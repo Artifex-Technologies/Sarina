@@ -56,7 +56,7 @@ Entry points: `sarina <command>`; the binary also answers to `sarina-gui` and
 
 ## 3. Rules
 
-- **Push every commit as you make it**; do not ask first. Pull (`git pull --rebase`) before each commit, stage by explicit
+- **Land work through pull requests**: one per finished item, on a branch named after its ID, merged with a merge commit once CI is green (`gh pr merge --merge --delete-branch`); do not ask first. Small doc fixes may go straight to main. Pull (`git pull --rebase`) before each commit, stage by explicit
   path (never `git add -A`), and check the diff names no host name, network address, SSID, MAC address, account name or
   the owner's name. Docs are written in the first person as the owner ("I decided"), and say "Sarina", not "her".
 - **Plans, training notes, owner steps and eval reports** go in `docs/plans/` (private and git-ignored; ask the owner),
