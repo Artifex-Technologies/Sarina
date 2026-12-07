@@ -43,4 +43,4 @@ rustls = { version = "=0.23.46", default-features = false, features = ["ring", "
 [dev-dependencies]
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 # float_roundtrip: numbers read as Go reads them (correctly rounded), so fixtures compare exactly
-serde_json = { version = "=1.0.149", features = ["float_roundtrip"] }
+serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
