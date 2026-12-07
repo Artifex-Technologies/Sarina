@@ -4,6 +4,7 @@
 
 [![rust](https://github.com/Artifex-Technologies/Sarina/actions/workflows/rust.yml/badge.svg)](https://github.com/Artifex-Technologies/Sarina/actions/workflows/rust.yml)
 [![helpers](https://github.com/Artifex-Technologies/Sarina/actions/workflows/helpers.yml/badge.svg)](https://github.com/Artifex-Technologies/Sarina/actions/workflows/helpers.yml)
+[![License](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](LICENSE)
 
 ***S***ystemic ***A***rtificial ***R***easoning & ***I***ntelligent ***N***etworked ***A***ssistant
 
@@ -303,10 +304,9 @@ packaging/voiced/ sarina-voiced (Rust): the voice service
 
 `VERSION` is Sarina's own version (1.0.0 since 2026-11-11, her first numbered release); her package is `sarina-git` `VERSION-<build number>`. How the numbers work and how to make a release: [Labyrinth_OS docs/VERSIONING.md](https://github.com/Artifex-Technologies/Labyrinth_OS/blob/main/docs/VERSIONING.md).
 
-## License
+## Notices
 
-MPL 2.0. See [LICENSE](LICENSE). The licence covers the current tree, which is a
-clean-room rewrite (see [NOTICE.md](NOTICE.md)).
+The current tree is a clean-room rewrite (see [NOTICE.md](NOTICE.md)).
 
 ## Disclaimer
 
