@@ -228,6 +228,8 @@ impl AgentTurns {
             Some(sid) => {
                 argv.push("resume".into());
                 argv.extend(self.flags());
+                // "--": what was said is never read as a flag, on a later turn either
+                argv.push("--".into());
                 argv.push(sid.clone());
                 argv.push(text.into());
             }
@@ -524,4 +526,51 @@ pub fn main(args: &[String]) -> i32 {
     };
     catch_sigint();
     run_loop(&mut turns, &mut voice, &mut Stdin::new(), !p.flag("--no-auto-memory-review"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// A stand-in `sarina` that writes its arguments, one a line, to `args.txt` beside it and answers "ok". Nothing of it is
+    /// looked up on PATH: the stand-in is started by its full name and uses only what the shell has built in.
+    fn stand_in(dir: &std::path::Path) -> String {
+        let bin = dir.join("sarina");
+        let log = dir.join("args.txt");
+        std::fs::write(&bin, format!("#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > '{}'\nprintf 'ok\\n'\n", log.display()))
+            .unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        bin.to_str().unwrap().to_string()
+    }
+
+    #[test]
+    fn what_was_said_is_never_a_flag_on_the_first_turn_or_a_later_one() {
+        let dir = std::env::temp_dir().join(format!("sarina-voice-chat-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let mut turns = AgentTurns {
+            sarina_bin: stand_in(&dir),
+            cwd: dir.to_str().unwrap().to_string(),
+            session_dir: dir.join("sessions").to_str().unwrap().to_string(),
+            agent_args: vec!["--allow-write".into()],
+            session_id: None,
+        };
+        let args = |dir: &std::path::Path| -> Vec<String> {
+            std::fs::read_to_string(dir.join("args.txt")).unwrap().lines().map(str::to_string).collect()
+        };
+        assert_eq!(turns.send("- hello there").unwrap(), ("ok".to_string(), 0));
+        let first = args(&dir);
+        assert_eq!(first[0], "chat");
+        assert_eq!(&first[first.len() - 2..], ["--", "- hello there"], "{first:?}");
+
+        turns.session_id = Some("abc123".into());
+        assert_eq!(turns.send("- hi").unwrap(), ("ok".to_string(), 0));
+        let later = args(&dir);
+        assert_eq!(later[0], "resume");
+        // after the "--" only the session and what was said: the core reads neither as a flag
+        assert_eq!(&later[later.len() - 3..], ["--", "abc123", "- hi"], "{later:?}");
+        assert!(later[1..later.len() - 3].contains(&"--allow-write".to_string()), "the flags stay before the --: {later:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

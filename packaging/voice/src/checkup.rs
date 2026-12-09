@@ -33,25 +33,23 @@ fn argv(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|p| p.to_string()).collect()
 }
 
-/// run(argv, timeout): stdout as text, "" when the program cannot be started or takes too long.
-pub fn run(cmd: &[String], timeout: f64) -> PyResult<String> {
+/// run(argv, timeout): stdout as text, "" when the program cannot be started or takes too long. Not the Python's: a byte
+/// that is not UTF-8 becomes U+FFFD (`df` prints a mount point's bytes as they are, `journalctl -o cat` a kernel message's;
+/// the Python ended the check-up on one, before it wrote down when it last ran, so it failed again every day).
+pub fn run(cmd: &[String], timeout: f64) -> String {
     match proc::run_capture(cmd, None, None, Some(timeout)) {
-        Ok(o) => {
-            let out = py::universal_newlines(py::decode_strict(o.stdout)?);
-            py::decode_strict(o.stderr)?;
-            Ok(out)
-        }
-        Err(_) => Ok(String::new()),
+        Ok(o) => py::universal_newlines(py::decode_replace(&o.stdout)),
+        Err(_) => String::new(),
     }
 }
 
-pub fn gpu_busy() -> PyResult<bool> {
-    let out = run(&argv(&["nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"]), 10.0)?;
+pub fn gpu_busy() -> bool {
+    let out = run(&argv(&["nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"]), 10.0);
     let lines = py::splitlines(py::strip(&out));
-    Ok(match lines.first().and_then(|l| py::parse_int(l)) {
+    match lines.first().and_then(|l| py::parse_int(l)) {
         Some(n) => n >= 40,
         None => false,
-    })
+    }
 }
 
 rx!(R_DF, concat!(r"^", crate::S!(), r"*(\d+)%", crate::S!(), r"+([^\s\x1c-\x1f]+)"));
@@ -65,7 +63,7 @@ pub fn findings(last: &Value) -> PyResult<Vec<String>> {
         },
         _ => LocalTime::now().minus_seconds(86400).ymd_hms(),
     };
-    let out = run(&argv(&["coredumpctl", "list", "--no-pager", "--no-legend", &format!("--since={}", since)]), 30.0)?;
+    let out = run(&argv(&["coredumpctl", "list", "--no-pager", "--no-legend", &format!("--since={}", since)]), 30.0);
     let uid = py::getuid().to_string();
     let mut progs: Vec<(String, u64)> = Vec::new();
     for line in py::splitlines(&out) {
@@ -88,7 +86,7 @@ pub fn findings(last: &Value) -> PyResult<Vec<String>> {
             cmd.push("--user".into());
         }
         cmd.extend(argv(&["--failed", "--no-legend", "--plain", "--no-pager"]));
-        let out = run(&cmd, 30.0)?;
+        let out = run(&cmd, 30.0);
         for line in py::splitlines(&out) {
             let unit = py::split_ws(line).first().copied().unwrap_or("");
             if !unit.is_empty() && !unit.starts_with("run-") {
@@ -96,7 +94,7 @@ pub fn findings(last: &Value) -> PyResult<Vec<String>> {
             }
         }
     }
-    let out = run(&argv(&["df", "--output=pcent,target", "-x", "tmpfs", "-x", "devtmpfs", "-x", "efivarfs"]), 30.0)?;
+    let out = run(&argv(&["df", "--output=pcent,target", "-x", "tmpfs", "-x", "devtmpfs", "-x", "efivarfs"]), 30.0);
     for line in py::splitlines(&out).into_iter().skip(1) {
         if let Some(c) = R_DF.captures(line) {
             let pct = c.get(1).unwrap().as_str();
@@ -107,7 +105,7 @@ pub fn findings(last: &Value) -> PyResult<Vec<String>> {
     }
     // stale_overrides(): Labyrinth's override copies of packaged units. The table is empty (as in the Python script: Ollama's
     // settings are a drop-in now), so there is nothing to compare; a new entry needs the unified diff ported too.
-    let out = run(&argv(&["journalctl", "-k", "-p", "err", &format!("--since={}", since), "--no-pager", "-q", "-o", "cat"]), 30.0)?;
+    let out = run(&argv(&["journalctl", "-k", "-p", "err", &format!("--since={}", since), "--no-pager", "-q", "-o", "cat"]), 30.0);
     let n = py::splitlines(&out).into_iter().filter(|l| !py::strip(l).is_empty()).count();
     if n >= 5 {
         found.push(format!("{} kernel errors", n));
@@ -157,7 +155,7 @@ pub fn broken_programs() -> PyResult<Vec<(String, String)>> {
         let mut cmd = argv(&["systemctl"]);
         cmd.extend(scope.clone());
         cmd.extend(argv(&["--failed", "--no-legend", "--plain", "--no-pager"]));
-        for line in py::splitlines(&run(&cmd, 30.0)?) {
+        for line in py::splitlines(&run(&cmd, 30.0)) {
             let unit = py::split_ws(line).first().copied().unwrap_or("").to_string();
             if unit.is_empty() {
                 continue;
@@ -165,13 +163,13 @@ pub fn broken_programs() -> PyResult<Vec<(String, String)>> {
             let mut show = argv(&["systemctl"]);
             show.extend(scope.clone());
             show.extend(argv(&["show", "-p", "ExecStart", "-p", "ExecStartPre", "--value", &unit]));
-            let execs = run(&show, 30.0)?;
+            let execs = run(&show, 30.0);
             out.push((execs, format!("the service {} failed{}", unit, if user { " (your session)" } else { "" })));
         }
     }
     let since = LocalTime::now().minus_seconds(2 * 3600).ymd_hms();
     let uid = py::getuid().to_string();
-    for line in py::splitlines(&run(&argv(&["coredumpctl", "list", "--no-pager", "--no-legend", &format!("--since={}", since)]), 30.0)?) {
+    for line in py::splitlines(&run(&argv(&["coredumpctl", "list", "--no-pager", "--no-legend", &format!("--since={}", since)]), 30.0)) {
         let f = py::split_ws(line);
         if f.len() >= 10 && f[5] == uid {
             out.push((f[9].to_string(), format!("{} crashed", py::basename(f[9]))));
@@ -326,11 +324,7 @@ pub fn security_review(c: &Checkup, env: &Env, vault: &str, new: &[String]) -> P
     let joined = new.join("; ");
     let cmd = argv(&["sarina", "skill", "run", "security-advisor", &format!("new since the last check-up: {}", joined)]);
     let answer = match proc::run_capture(&cmd, Some(&env), Some(&home), Some(600.0)) {
-        Ok(o) => {
-            let out = py::universal_newlines(py::decode_strict(o.stdout)?);
-            py::decode_strict(o.stderr)?;
-            py::strip(&out).to_string()
-        }
+        Ok(o) => py::strip(&py::universal_newlines(py::decode_replace(&o.stdout))).to_string(),
         Err(_) => String::new(),
     };
     if answer.is_empty() {
@@ -414,7 +408,7 @@ pub fn refresh_status(vault: &str) -> PyResult<()> {
     if vault.is_empty() || !py::isdir(vault) {
         return Ok(());
     }
-    run(&argv(&["sarina", "daily-report", "--path", vault]), 60.0)?;
+    run(&argv(&["sarina", "daily-report", "--path", vault]), 60.0);
     Ok(())
 }
 
@@ -437,7 +431,7 @@ fn run_main(c: &Checkup, args: &[String]) -> PyResult<i32> {
         }
         return Ok(0);
     }
-    if gpu_busy()? {
+    if gpu_busy() {
         py::print_flush("the graphics card is busy; trying again later");
         return Ok(75);
     }
@@ -469,8 +463,7 @@ fn run_main(c: &Checkup, args: &[String]) -> PyResult<i32> {
         let cmd = argv(&["labyrinth-ask-sarina", "--voice", "--cwd", &home, &q]);
         let answer = match proc::run_capture(&cmd, Some(&env), None, Some(300.0)) {
             Ok(o) => {
-                let out = py::universal_newlines(py::decode_strict(o.stdout)?);
-                py::decode_strict(o.stderr)?;
+                let out = py::universal_newlines(py::decode_replace(&o.stdout));
                 let a = py::strip(&out).to_string();
                 if a.is_empty() {
                     "(no answer)".to_string()
@@ -528,4 +521,17 @@ fn run_main(c: &Checkup, args: &[String]) -> PyResult<i32> {
     py::write_text(&c.state, &json::dumps(&st)).map_err(|e| Crash::new(format!("OSError: {}", e)))?;
     py::print_flush(if found.is_empty() { "all fine".to_string() } else { found.join("; ") }.as_str());
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_byte_that_is_not_utf8_in_a_programs_output_is_shown_not_fatal() {
+        // printf is the shell's own; nothing else is started
+        let out = run(&argv(&["/bin/sh", "-c", "printf ' 93%% /mnt/caf\\351\\r\\n'; printf 'bad \\377' >&2"]), 10.0);
+        assert_eq!(out, " 93% /mnt/caf\u{fffd}\n");
+        assert_eq!(run(&argv(&["/nowhere/no-such-program"]), 10.0), "");
+    }
 }

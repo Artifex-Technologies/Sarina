@@ -1,7 +1,7 @@
 {
  "case": "test_ask_programs.Programs.test_turns_of_one_conversation",
  "from": "sarina-voice",
- "changed": "SAR-115: the spoken brief asks for one or two short sentences, about 30 words (changed on purpose after the switch, commit 6c3221e, 2026-11-11); the Python original asks for at most three, about 60",
+ "changed": "SAR-115: the spoken brief asks for one or two short sentences, about 30 words (changed on purpose after the switch, commit 6c3221e, 2026-11-11); the Python original asks for at most three, about 60 | SAR-125: an echo of Sarina's own voice is turned away before anything is looked up, so the third turn asks no route, tone or vault-search and leaves no route-cache entry",
  "exchanges": [
   {
    "from": "sarina-voice",
@@ -254,87 +254,6 @@
            "XDG_RUNTIME_DIR": "<D>/run",
            "XDG_STATE_HOME": "<D>/home/.local/state"
           }
-         },
-         {
-          "prog": "sarina",
-          "args": [
-           "route",
-           "glad that landed with you, it really did"
-          ],
-          "cwd": "<D>",
-          "env": {
-           "FAKE_LOG": "<D>/bin/calls.log",
-           "FAKE_SCENARIO": "<D>/bin/scenario.json",
-           "HOME": "<D>/home",
-           "LC_CTYPE": "C.UTF-8",
-           "OUT": "<D>/out",
-           "PATH": "<D>/bin",
-           "PWD": "<D>",
-           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
-           "SARINA_PRIVATE_DIRS": "~/.mozilla:~/.config/vivaldi:~/.config/chromium:~/.config/google-chrome:~/.local/share/keyrings:~/.password-store:~/.gnupg:~/.ssh",
-           "SARINA_REQUEST_MAX_TOKENS": "6000",
-           "SARINA_SEMANTIC": "on",
-           "SARINA_SESSION_DIR": "<D>/sessions",
-           "SARINA_TEMPERATURE": "0.6",
-           "SARINA_VAULT": "<D>/vault",
-           "TZ": "UTC",
-           "XDG_CONFIG_HOME": "<D>/home/.config",
-           "XDG_RUNTIME_DIR": "<D>/run",
-           "XDG_STATE_HOME": "<D>/home/.local/state"
-          }
-         },
-         {
-          "prog": "sarina-tone",
-          "args": [
-           "--pattern"
-          ],
-          "cwd": "<D>",
-          "env": {
-           "FAKE_LOG": "<D>/bin/calls.log",
-           "FAKE_SCENARIO": "<D>/bin/scenario.json",
-           "HOME": "<D>/home",
-           "LC_CTYPE": "C.UTF-8",
-           "OUT": "<D>/out",
-           "PATH": "<D>/bin",
-           "PWD": "<D>",
-           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
-           "SARINA_SESSION_DIR": "<D>/sessions",
-           "SARINA_VAULT": "<D>/vault",
-           "TZ": "UTC",
-           "XDG_CONFIG_HOME": "<D>/home/.config",
-           "XDG_RUNTIME_DIR": "<D>/run",
-           "XDG_STATE_HOME": "<D>/home/.local/state"
-          }
-         },
-         {
-          "prog": "sarina",
-          "args": [
-           "vault-search",
-           "--path",
-           "<D>/vault",
-           "glad that landed with you, it really did"
-          ],
-          "cwd": "<D>",
-          "env": {
-           "FAKE_LOG": "<D>/bin/calls.log",
-           "FAKE_SCENARIO": "<D>/bin/scenario.json",
-           "HOME": "<D>/home",
-           "LC_CTYPE": "C.UTF-8",
-           "OUT": "<D>/out",
-           "PATH": "<D>/bin",
-           "PWD": "<D>",
-           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
-           "SARINA_PRIVATE_DIRS": "~/.mozilla:~/.config/vivaldi:~/.config/chromium:~/.config/google-chrome:~/.local/share/keyrings:~/.password-store:~/.gnupg:~/.ssh",
-           "SARINA_REQUEST_MAX_TOKENS": "6000",
-           "SARINA_SEMANTIC": "on",
-           "SARINA_SESSION_DIR": "<D>/sessions",
-           "SARINA_TEMPERATURE": "0.6",
-           "SARINA_VAULT": "<D>/vault",
-           "TZ": "UTC",
-           "XDG_CONFIG_HOME": "<D>/home/.config",
-           "XDG_RUNTIME_DIR": "<D>/run",
-           "XDG_STATE_HOME": "<D>/home/.local/state"
-          }
          }
         ]
        }
@@ -352,12 +271,12 @@
       [
        "bin/calls.log.sarina_route.n",
        "0o644",
-       "3"
+       "2"
       ],
       [
        "bin/calls.log.sarina_vault-search.n",
        "0o644",
-       "3"
+       "2"
       ],
       [
        "out/1",
@@ -404,7 +323,7 @@
       [
        "run/labyrinth-sarina/route-cache.json",
        "0o644",
-       "{\"why is the fan so loud tonight\": [\"chat\"], \"haha okay that was good\": [\"chat\"], \"glad that landed with you it really did\": [\"chat\"]}"
+       "{\"why is the fan so loud tonight\": [\"chat\"], \"haha okay that was good\": [\"chat\"]}"
       ],
       [
        "sessions/s00.json",

@@ -137,10 +137,21 @@ pub fn unicode_digit_value(c: char) -> u32 {
     (c as u32 - start) % 10
 }
 
-/// re.sub(r"<(\w+)>.*?</\1>", "", text, flags=re.S): a <tag>...</tag> block (a think block) is removed, the first matching
-/// close ending it.
+/// A reply without its <tag>...</tag> blocks (a think block): the Python's re.sub(r"<(\w+)>.*?</\1>", "", text, flags=re.S),
+/// with two differences on purpose, so that hidden reasoning stays hidden: a block that opens its own tag again inside
+/// itself ends at the close that matches the outer one (the Python ended it at the first close, and what followed was
+/// treated as the answer), and a close in another casing (`<Think>` ... `</think>`) ends its block.
 pub fn strip_tag_blocks(text: &str) -> String {
+    strip_tag_blocks_map(text).0
+}
+
+/// The same, with where each part of the result comes from: `ends[k]` is the offset in `text` just after the first `k`
+/// bytes of the result (`k` at a character boundary), before any block that follows them. The streamer moves through the
+/// reply by these offsets, never by searching the reply for a sentence again: the same words can stand inside a block.
+pub fn strip_tag_blocks_map(text: &str) -> (String, Vec<usize>) {
     let mut out = String::with_capacity(text.len());
+    let mut ends = Vec::with_capacity(text.len() + 1);
+    ends.push(0);
     let mut i = 0;
     while i < text.len() {
         if let Some(end) = tag_block_at(text, i) {
@@ -150,23 +161,48 @@ pub fn strip_tag_blocks(text: &str) -> String {
         let c = text[i..].chars().next().unwrap();
         out.push(c);
         i += c.len_utf8();
+        ends.extend(std::iter::repeat_n(i, c.len_utf8()));
     }
-    out
+    (out, ends)
 }
 
+/// The name of the tag `rest` starts with (`<name>`, the name one or more of Python's \w), or None.
+fn open_name(rest: &str) -> Option<&str> {
+    let inner = rest.strip_prefix('<')?;
+    let n: usize = inner.chars().take_while(|&c| is_py_word(c)).map(|c| c.len_utf8()).sum();
+    (n > 0 && inner[n..].starts_with('>')).then(|| &inner[..n])
+}
+
+/// Where the block that opens at `i` ends (just after its close), or None: no tag opens there, or it is not closed (yet).
 fn tag_block_at(text: &str, i: usize) -> Option<usize> {
-    let rest = &text[i..];
-    if !rest.starts_with('<') {
-        return None;
+    let name = open_name(&text[i..])?;
+    let mut depth = 1usize;
+    let mut j = i + name.len() + 2;
+    while let Some(f) = text[j..].find('<') {
+        let at = j + f;
+        let rest = &text[at..];
+        if open_name(rest).is_some_and(|n| n.eq_ignore_ascii_case(name)) {
+            depth += 1;
+            j = at + name.len() + 2;
+            continue;
+        }
+        let closes = rest.strip_prefix("</").is_some_and(|r| {
+            r.len() > name.len()
+                && r.is_char_boundary(name.len())
+                && r[..name.len()].eq_ignore_ascii_case(name)
+                && r[name.len()..].starts_with('>')
+        });
+        if closes {
+            depth -= 1;
+            j = at + name.len() + 3;
+            if depth == 0 {
+                return Some(j);
+            }
+            continue;
+        }
+        j = at + 1;
     }
-    let name_len: usize = rest[1..].chars().take_while(|&c| is_py_word(c)).map(|c| c.len_utf8()).sum();
-    if name_len == 0 || !rest[1 + name_len..].starts_with('>') {
-        return None;
-    }
-    let name = &rest[1..1 + name_len];
-    let close = format!("</{}>", name);
-    let body = 2 + name_len;
-    rest[body..].find(&close).map(|f| i + body + f + close.len())
+    None
 }
 
 /// re.search(r"<(\w+)>", text).start()
@@ -174,9 +210,7 @@ pub fn open_tag(text: &str) -> Option<usize> {
     let mut i = 0;
     while let Some(f) = text[i..].find('<') {
         let at = i + f;
-        let rest = &text[at + 1..];
-        let n: usize = rest.chars().take_while(|&c| is_py_word(c)).map(|c| c.len_utf8()).sum();
-        if n > 0 && rest[n..].starts_with('>') {
+        if open_name(&text[at..]).is_some() {
             return Some(at);
         }
         i = at + 1;

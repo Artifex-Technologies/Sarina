@@ -71,8 +71,8 @@ card) now runs while the vault is searched. It takes about 2 ms, so that is what
 ## Not quite 1:1
 
 - **A crash** (an error the Python never caught, exit 1) prints one line `Traceback: <what>` instead of Python's traceback.
-  In two rare cases it comes at a different moment: `sarina-tone` printing bytes that are not UTF-8 (noticed after the vault
-  lookups, since it now runs alongside), and Heimdall sending fields of the wrong type.
+  In one rare case it comes at a different moment: Heimdall sending fields of the wrong type. The crashes that ordinary
+  data could cause are gone on purpose ("Bad data is skipped" below).
 - **`-h`** is argparse's layout for an 80-column terminal; Python 3.14 wraps to the terminal's width and colours help and errors
   on a terminal.
 - **The environment given to programs** has the same variables and values, in sorted order (Python kept os.environ's order).
@@ -137,20 +137,25 @@ in Labyrinth_OS's history.
 
 The tests in `packaging/voice/tests` no longer need the originals: `tests/run.py --record --originals DIR` ran every test
 against the Python of Labyrinth_OS `1c905fe` once and wrote what it answered (results, output, exit status, every call to a
-stand-in program, every file left behind) to `testdata/recorded/`, one file per test, 70 for the 81 tests (eleven need
-none: five check what only the port does, telling the core what was said; two compare with Python's own library; four
-are the harness's own, of the names the clock is written by). `cargo test --features testhook` runs the tests against
+stand-in program, every file left behind) to `testdata/recorded/`, one file per test, 70 for the 82 tests (twelve need
+none: six check what only the port does, telling the core what was said and a check-up that meets a byte that is not
+UTF-8; two compare with Python's own library; four are the harness's own, of the names the clock is written by).
+`cargo test --features testhook` runs the tests against
 the Rust and compares with the recordings; a test without a recording, or a recording without a test, fails. As in the
 core's recorded referee the run happens in a made-up view of the system (its own user, mount, network and process
 namespaces, a made-up home and PATH), so nothing of the computer reaches a recording, and the clock is written by name
 (`{DAY}`, `{HH:MM}`, `{2 HOURS AGO}`) where a program reads the real one, so a recording holds at any hour of any day.
-`cargo test` without the feature runs the plain Rust tests: the command line handed to the core (`tests/command.rs`)
-and the 75-word limit of a spoken answer (`tests/spoken_limit.rs`).
+`cargo test` without the feature runs the plain Rust tests: the command line handed to the core (`tests/command.rs`),
+the 75-word limit of a spoken answer (`tests/spoken_limit.rs`), think blocks in a reply (`tests/think.rs`), whole
+spoken turns with a stand-in `sarina` written by the test (`tests/turns.rs`) and stopping speech with a stand-in
+service and player (`tests/speak_stop.rs`). They hold what the port does on purpose where the Python did otherwise,
+which no recording of the Python can hold.
 
 Where the Rust now differs from the originals on purpose, the test's recording was written again from the Rust with the
 reason in it (`--regen TEST --why "..."`; `--list-changed` lists them): 25 tests, all for the two changes below (the
 wording of the spoken-answer rule, and thinking off unless `LABYRINTH_VOICE_THINK` asks for it). With those two changes
-made to a copy of the originals every test agrees, so none of the 25 is a defect of the port.
+made to a copy of the originals every test agrees, so none of the 25 is a defect of the port. Four of the 25 also hold a
+change of 2026-12-09 ("Differences on purpose, 2026-12-09" below).
 
 Found while measuring: on my PC `~/.local/bin` comes first in the desktop's PATH, and it still held a Python
 `labyrinth-ask-sarina` (and a dev `sarina`) from 2026-11-10. So Super+S ran those, not `/usr/bin/sarina-voice`: the voice test
@@ -175,6 +180,71 @@ side-by-side tests pass again, except the one that checks the old wording):
   was asked) and then take it out of the comparison (`tests/parity.py`, `without_declared_difference`); with that check
   switched off, 21 of the 26 whole runs of ask-sarina differ. `tests/test_ask_said.py` (5 tests) checks it on the port
   alone, with no Python original needed.
+
+### Differences on purpose, 2026-12-09
+
+A review of the port found nine places where the Python's behaviour, kept faithfully, was wrong. I changed them in the
+port; the Python originals are history and stay as they were. Each has tests of the port alone, named here.
+
+- **Hidden reasoning is never spoken.** The Streamer found out how much of the reply it had used by searching the reply
+  for the last finished sentence. The search started before the think block, so a sentence of the answer that also stood
+  in the block was found there: the place moved into the block, the block was no block any more, and the rest of the
+  reasoning was spoken, shown, and kept in the talk log. The port counts what it used in the reply itself (`rx.rs`,
+  `strip_tag_blocks_map`: for every part of the visible text, where it ends in the reply), so the place never lands in a
+  block. Three more things about blocks differ: a block that opens its own tag again inside itself ends at the close of
+  the outer one (the Python ended it at the first close and spoke what followed; a tag opened again and never closed
+  keeps the block open, so that answer is not spoken at all: silence is the safe side); a close in another casing ends
+  its block (`<Think>` ... `</think>`); and an answer that is not streamed (a joke, `LABYRINTH_VOICE_STREAM=0`) is cut at
+  a tag that is never closed, as the streamed one always was (the Python spoke the unfinished reasoning there).
+  `tests/think.rs` (every way of cutting the reply in two, a byte at a time, nested, unclosed, other casings, an answer
+  that quotes its reasoning), `tests/turns.rs`.
+- **The 75-word limit ends the answer.** The Streamer left out a sentence that did not fit and went on, so a later,
+  shorter sentence was spoken: "First ... . Second ... . Then format it." without the step before it. Now nothing is
+  spoken after the first sentence that does not fit, as `shorten` does for an answer that is not streamed. A draft
+  withdrawn by the core starts the count again, and the first sentence of the corrected draft is always spoken, so the
+  apology is never the last thing said. `tests/spoken_limit.rs`.
+- **The tone is kept.** `sarina-tone` runs while the vault is searched (above), and its 5 seconds were counted when it was
+  read, after the lookups: when those took longer (the embedding model loading, 6 s), an answer it had given in 2 ms was
+  thrown away. Its output is now collected from the start and its limit runs from the start, as the Python's did.
+  `tests/turns.rs` (a lookup of 6 s; a tone program that hangs).
+- **Stopping speech stops it.** `labyrinth-sarina-speak-voiced` is stopped with SIGTERM. The Python (and the port) died
+  at once and left the player playing the sentence to its end, and the sentence files and `speech.env` in the run folder
+  until I logged out. Now the player runs in a process group of its own; on SIGTERM, SIGINT or SIGHUP the group is ended,
+  the files of the sentences already received and `speech.env` are removed, and the exit status is 128 + the signal. If
+  the program is killed outright the kernel ends the player (the parent-death signal), and `sarina-voiced` removes what
+  a caller left behind once it closes the connection, and at its start what an earlier run of the service left.
+  `tests/speak_stop.rs`; `packaging/voiced/src/server.rs` (tests).
+- **Bad data is skipped.** Four things ended a turn with exit 1 before Sarina was asked, and the caller then said "Sarina
+  could not answer". An observation in `Entities/About <name>.md` whose date is no date ("2026-02-30") now counts as not
+  recent: it is used when seen twice, else left out. A program's output with a byte that is not UTF-8 (`sarina-tone`,
+  `vault-search`, and in the check-up `df`, which prints a mount point's bytes as they are, and `journalctl -k -o cat`)
+  is read with U+FFFD in its place; the check-up ended before it wrote down when it last ran, so it failed again every
+  day. `route-cache.json` or `embed-cache.json` holding JSON that is not an object is a damaged cache and is replaced,
+  as one that is not JSON always was, and a cached route that is not a list of names is asked again. An embedding
+  server that sends fewer vectors than texts, or vectors that are not numbers, costs the turn the embeddings only: the
+  observations that share a word with what was said stand. `tests/turns.rs`, `tests/test_checkup_bytes.py`,
+  `src/checkup.rs` (test).
+- **A question is never a flag.** `sarina chat QUESTION --cwd ...` let the core read a question that starts with "-" as
+  a flag: "- Is my disk full?" (whisper writes such a dash) ended with "flag provided but not defined" and nothing was
+  said, and a typed `--allow-shell` was a flag. The port writes `sarina chat FLAGS -- QUESTION` and
+  `sarina resume FLAGS -- SESSION QUESTION` (`-stream` among the flags), and `sarina vault-search --path VAULT --
+  QUESTION`; the helper's `voice-chat` does the same on a resumed turn. `sarina route` takes its arguments as the
+  question and needs none. `tests/command.rs`, `tests/turns.rs`.
+- **An echo is turned away first.** Sarina's own voice coming back through the microphone was noticed after the route,
+  the tone, the vault lookups and the laugh note: when the echoed words matched a laugh ("that's funny"), a line went
+  into `Entities/Inside jokes.md` though nobody had laughed. The echo is now checked before anything else: nothing is
+  started and nothing is written. A real laugh that repeats most of Sarina's sentence is an echo too, as it always was
+  (exit 3), and no longer leaves a note. `tests/turns.rs`.
+- **One vault per turn.** The day's note (`sarina daily-report`, for "how is the system") was read from the vault
+  `sarina.env` names even when the environment named another, while every other lookup of the turn used the
+  environment's. It uses the environment's first now, like the rest. `tests/turns.rs`.
+
+The recorded cases compare the calls to `sarina` in the Python's argument order: `tests/parity.py` (`python_order`,
+`without_declared_difference`) checks on every call of the port that the flags end with "--" before the question and
+then writes the call the Python's way, so everything else in it is still compared byte for byte. Four recordings were
+written again from the port: `test_turns_of_one_conversation` (its third turn is an echo: no route, tone or
+vault-search is asked and no route-cache entry is left) and the three of `test_ask_rules` (their stand-in writes its
+arguments to a file in the order given).
 
 ## Not ported, on purpose
 
