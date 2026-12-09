@@ -1,0 +1,12 @@
+{
+ "case": "resume file holds another session's id",
+ "from": "sarina-rs",
+ "changed": "SAR-132: new case, recorded from sarina-rs: a file that holds another session's id is not loaded, so that session's file and notes are neither read nor saved over (Go continued it as the other session)",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: cannot load session demo: the file holds the session id \"other\", not \"demo\": a session file names only itself\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -369,6 +369,16 @@
   "- development build: 5 commit(s) since ARG-1.4.2r3",
   ""
  ],
+ "083baba152fc817c": [
+  "[notice] the session was saved with destructive shell commands (--unsafe) allowed; this run's flags and access tier do not allow that, so it is off",
+  "[notice] the session was started on another model server (\"127.0.0.1:9\"); it continues on the configured one (\"127.0.0.1:39001\"), and nothing is sent to the other",
+  "[notice] the session was saved with the model \"another-model\"; this run uses \"made-up-model\" (--model names another)",
+  "[notice] the session was saved in the workspace \"/\"; this run works in \"/tmp/parity/w/ws\" (--cwd names another)",
+  "[notice] the session's extra working directories are not carried over (--add-dir names this run's)",
+  "[notice] the session is saved in this run's session folder, \"/tmp/parity/w/ws/.port_sessions/agent\" (--session-dir names another)",
+  "[notice] the session was saved with 1000000 model turns allowed per call; this run allows 12 (--max-turns names another)",
+  ""
+ ],
  "087f501690f0b813": [
   "---",
   "created: DATE",
@@ -3104,6 +3114,16 @@
   "mysterytool, unknowntool, brokentool, plaintool",
   "",
   "Nothing was written. Re-run with --apply to write these entries.",
+  ""
+ ],
+ "3aacfab61eb669e9": [
+  "[notice] the session was saved with file writing (--allow-write), shell commands (--allow-shell), destructive shell commands (--unsafe) allowed; this run's flags and access tier do not allow that, so it is off",
+  "[notice] the session was started on another model server (\"127.0.0.1:9\"); it continues on the configured one (\"127.0.0.1:39001\"), and nothing is sent to the other",
+  "[notice] the session was saved with the model \"another-model\"; this run uses \"made-up-model\" (--model names another)",
+  "[notice] the session was saved in the workspace \"/\"; this run works in \"/tmp/parity/w/ws\" (--cwd names another)",
+  "[notice] the session's extra working directories are not carried over (--add-dir names this run's)",
+  "[notice] the session is saved in this run's session folder, \"/tmp/parity/w/ws/.port_sessions/agent\" (--session-dir names another)",
+  "[notice] the session was saved with 1000000 model turns allowed per call; this run allows 12 (--max-turns names another)",
   ""
  ],
  "3aca6023283e9be7": [
@@ -6438,6 +6458,12 @@
   "    \"verify\": \"skipped\"",
   "  }",
   "}"
+ ],
+ "7040cf3b2471ed16": [
+  "[notice] the session was started on another model server (\"127.0.0.1:9\"); it continues on the configured one (\"127.0.0.1:39001\"), and nothing is sent to the other",
+  "[notice] the session was saved in the workspace \"/tmp/parity/w/empty\"; this run works in \"/tmp/parity/w/ws\" (--cwd names another)",
+  "[notice] the session is saved in this run's session folder, \"/tmp/parity/w/ws/.port_sessions/agent\" (--session-dir names another)",
+  ""
  ],
  "70e551ad6e1c5bea": [
   "# Desktop menu audit",
