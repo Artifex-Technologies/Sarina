@@ -3,6 +3,7 @@
 
 use super::{hash_of, Files, Manifest, Runner, Store};
 use crate::goany::Any;
+use crate::goctx::Ctx;
 use crate::gojson;
 use crate::gopath;
 use crate::tools::defs::tool;
@@ -42,9 +43,9 @@ fn profile() -> String {
 struct LimboRunner;
 
 impl Runner for LimboRunner {
-    fn run_bundle(&self, profile: &str, command: &str, bundle: &[u8], timeout: i64) -> Result<(String, bool), String> {
+    fn run_bundle(&self, ctx: &Ctx, profile: &str, command: &str, bundle: &[u8], timeout: i64) -> Result<(String, bool), String> {
         let getenv = |k: &str| std::env::var(k).unwrap_or_default();
-        let run = crate::limbo::Client::default().validate_bundle(profile, command, bundle, timeout, &getenv).map_err(|e| e.0)?;
+        let run = crate::limbo::Client::default().validate_bundle(ctx, profile, command, bundle, timeout, &getenv).map_err(|e| e.0)?;
         Ok((run.as_text(), run.infrastructure_failure()))
     }
 }
@@ -137,9 +138,9 @@ pub fn tools_with(store: Store) -> Vec<Tool> {
         ),
         tool(
             "forge_run",
-            Arc::new(move |a, _| {
+            Arc::new(move |a, tc| {
                 let name = arg_str(a, "name");
-                match s3.run_with_input(&LimboRunner, &name, &profile(), &arg_str(a, "input")) {
+                match s3.run_with_input(&tc.ctx, &LimboRunner, &name, &profile(), &arg_str(a, "input")) {
                     Err(e) => fail(e),
                     Ok(text) => Output { content: text, metadata: md(vec![("action", "forge_run"), ("agent", &name)]), error: None },
                 }

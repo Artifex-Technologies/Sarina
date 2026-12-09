@@ -987,6 +987,12 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   line ending; nothing else is taken out), and an agent's hash is of its files as they are. `forge-list` writes an
   agent's purpose on its one line. Text without such characters is shown byte for byte as before.
   `tests/confirm_text.rs`.
+- **A run in a Limbo guest can be interrupted (2026-12-09).** Go's `Validate` took no context and slept between its
+  status checks: Ctrl-C during `limbo_validate` or `forge_run` did nothing until Limbo answered, up to the run's time
+  limit and five minutes more. The wait now runs under the turn's context (`limbo.rs`, `gohttp::request_ctx`): a
+  cancel ends it at once, between two checks and in the middle of a request, and the tool's answer says the wait was
+  interrupted and that the guest goes on until Limbo ends it at the run's time limit. `sarina limbo-validate` is as
+  before (its Ctrl-C ends the process). `tests/limbo_interrupt.rs`.
 - **Paths**: `realRoot` follows links with a port of Go's `EvalSymlinks` (not `std::fs::canonicalize`, which differs for
   relative paths and missing parts).
 

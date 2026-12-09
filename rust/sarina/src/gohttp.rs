@@ -965,21 +965,35 @@ pub fn request(
     timeout: Duration,
     limit: usize,
 ) -> Result<Reply, String> {
+    request_ctx(&Ctx::background(), dial, method, url, body, timeout, limit)
+}
+
+/// [`request`] under a context (Go's `NewRequestWithContext`): a cancel shuts the connection, so a request that waits
+/// for its answer ends at once, with the context's error in Go's words.
+pub fn request_ctx(
+    ctx: &Ctx,
+    dial: &Dial,
+    method: &str,
+    url: &str,
+    body: Option<(&str, &[u8])>,
+    timeout: Duration,
+    limit: usize,
+) -> Result<Reply, String> {
     let headers: Vec<(&str, &str)> = body.iter().map(|(ct, _)| ("Content-Type", *ct)).collect();
     let dial = match dial {
         Dial::Tcp => Dial::Tcp,
         Dial::Unix(p) => Dial::Unix(p),
     };
     let o = Opts { dial, method, url, headers: &headers, body: body.map(|(_, b)| b), tls: None };
-    let ctx = Ctx::background();
     let deadline: Deadline = Rc::new(Cell::new(Instant::now() + timeout));
-    let mut resp = open(&o, &ctx, &deadline).map_err(|f| {
+    let mut resp = open(&o, ctx, &deadline).map_err(|f| {
         url_error(
             method,
             url,
-            &match f {
-                Fail::Deadline | Fail::Ctx => "context deadline exceeded (Client.Timeout exceeded while awaiting headers)".into(),
-                Fail::Other(s) => s,
+            &match (f, ctx.err()) {
+                (Fail::Other(s), None) => s,
+                (_, Some(ended)) => ended.into(),
+                (Fail::Deadline | Fail::Ctx, None) => "context deadline exceeded (Client.Timeout exceeded while awaiting headers)".into(),
             },
         )
     })?;

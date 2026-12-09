@@ -5,6 +5,7 @@
 
 pub mod tool;
 
+use crate::goctx::Ctx;
 use crate::goerr;
 use crate::gojson;
 use crate::gopath;
@@ -285,8 +286,8 @@ pub fn hash_of(m: &Manifest, files: &Files) -> String {
 
 /// Go's `Runner`: what carries a bundle into a guest.
 pub trait Runner {
-    /// The text, whether Limbo itself failed, or an error.
-    fn run_bundle(&self, profile: &str, command: &str, bundle: &[u8], timeout: i64) -> Result<(String, bool), String>;
+    /// The text, whether Limbo itself failed, or an error. The wait ends when `ctx` does.
+    fn run_bundle(&self, ctx: &Ctx, profile: &str, command: &str, bundle: &[u8], timeout: i64) -> Result<(String, bool), String>;
 }
 
 /// Go's `Store`.
@@ -645,8 +646,8 @@ impl Store {
     }
 
     /// Go's `RunWithInput`: the agent sent into a fresh guest of `profile` (with `input` as input.txt), its output back
-    /// labelled as evidence.
-    pub fn run_with_input(&self, r: &dyn Runner, name: &str, profile: &str, input: &str) -> Result<String, String> {
+    /// labelled as evidence. Not Go's: the wait for the run ends when `ctx` does.
+    pub fn run_with_input(&self, ctx: &Ctx, r: &dyn Runner, name: &str, profile: &str, input: &str) -> Result<String, String> {
         let (m, mut files) = match self.load(name) {
             Ok(x) => x,
             Err(e) => {
@@ -683,7 +684,7 @@ impl Store {
             return Err(e);
         }
         let timeout = if m.timeout_seconds == 0 { 120 } else { m.timeout_seconds };
-        let (text, infra) = match r.run_bundle(profile, &m.command, &b, timeout) {
+        let (text, infra) = match r.run_bundle(ctx, profile, &m.command, &b, timeout) {
             Ok(x) => x,
             Err(e) => {
                 self.audit("run", name, &hash, "error", &e);
