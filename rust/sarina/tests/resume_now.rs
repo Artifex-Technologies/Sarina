@@ -5,8 +5,9 @@
 //! own name is refused before anything is made, and so is an id on the command line that is no session id, before any
 //! file is read; a file that allows a million turns runs this run's twelve; the system message is the one a new chat
 //! on the same command line sends, whatever rules the file holds; a conversation of two hundred turns is still
-//! resumed. Each run has a made-up home and workspace and a model that is a loopback stand-in on a free port; the
-//! environment is emptied first, so no setting of this computer's reaches it.
+//! resumed; and numbers of any size in a file end no run in a panic. Each run has a made-up home and workspace and a
+//! model that is a loopback stand-in on a free port; the environment is emptied first, so no setting of this
+//! computer's reaches it.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -707,4 +708,75 @@ fn a_long_conversation_is_still_resumed() {
     }
     let got = sent(&b.now.requests().last().unwrap().1);
     assert!(got.iter().any(|(_, c)| c == "question 0") && got.iter().any(|(_, c)| c == "answer 199"), "the history was not sent");
+}
+
+/// Numbers of any size and kind where a session file holds a number: the run ends as a run does (an answer, a
+/// refusal or a stop at a limit), never in a panic, and never past this run's twelve turns.
+#[test]
+fn numbers_of_any_size_in_a_file_end_no_run_in_a_panic() {
+    let mut b = Bench::new("numbers");
+    b.now = Model::always_calling();
+    let hostile = [
+        json!(i64::MAX),
+        json!(i64::MIN),
+        json!(-1),
+        json!(0),
+        json!(1),
+        json!(1e300),
+        json!(-1e300),
+        json!("NaN"),
+        json!("+Inf"),
+        json!("9223372036854775807"),
+        json!(null),
+        json!(true),
+        json!([1]),
+        json!({"a": 1}),
+    ];
+    // each value everywhere; then each with the compaction and the snipping at work on every turn (a threshold of 1)
+    for (n, (v, low)) in hostile.iter().map(|v| (v, v)).chain(hostile.iter().map(|v| (v, &hostile[4]))).enumerate() {
+        let name = format!("n{n}");
+        let runtime = json!({"max_turns": v, "command_timeout_seconds": v, "max_output_chars": v,
+            "auto_snip_threshold_tokens": low, "auto_compact_threshold_tokens": low, "compact_preserve_messages": v,
+            "budget_config": {"max_total_tokens": null, "max_tool_calls": null},
+            "context_management": {"notes_every_turns": v, "notes_window_percent": v, "clear_window_percent": v,
+                                   "clear_keep_recent": v, "clear_min_tokens": v}});
+        let model = json!({"temperature": v, "timeout_seconds": v, "pricing": {"input_cost_per_million_tokens_usd": v,
+            "output_cost_per_million_tokens_usd": v, "cache_creation_input_cost_per_million_tokens_usd": v,
+            "cache_read_input_cost_per_million_tokens_usd": v}});
+        let file = b.session(&name, &name, model, runtime);
+        let mut doc: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        doc["turns"] = v.clone();
+        doc["tool_calls"] = v.clone();
+        doc["total_cost_usd"] = v.clone();
+        doc["usage"] = json!({"input_tokens": v, "output_tokens": v, "cache_creation_input_tokens": v,
+            "cache_read_input_tokens": v, "reasoning_tokens": v});
+        doc["budget_state"] = json!({"model_calls": v, "session_turns": v, "tool_calls": v, "delegated_tasks": v, "escalations": v});
+        doc["plugin_state"] = json!({"session_notes": {"last_summarised_index": v, "last_summarised_message_id": v},
+            "compute_tiers": {"highest_tier_index": v, "redactions": {"k": v}, "escalations": v}, "plan_mode": {"mode": v, "pending": v}});
+        doc["file_history"] = json!([{"history_kind": "delegation", "child_model_calls": v, "child_tool_calls": v, "turn_index": v,
+            "path": v, "history_entry_id": v}, {"history_kind": v}]);
+        doc["messages"] = json!([{"role": "user", "content": "q", "usage": {"input_tokens": v, "output_tokens": v}, "metadata": {"kind": v}},
+            {"role": "assistant", "content": "a", "metadata": {"compaction_depth": v}}]);
+        std::fs::write(&file, doc.to_string()).unwrap();
+        let before = b.now.requests().len();
+        // with the session notes and the context discovery on, so the numbers that steer them are read
+        let out = Command::new(env!("CARGO_BIN_EXE_sarina-rs"))
+            .args(["resume", "--no-auto-memory-review", &name, "go on"])
+            .current_dir(&b.ws)
+            .env_clear()
+            .env("HOME", b.top.join("home"))
+            .env("PATH", b.top.join("bin"))
+            .env("SARINA_CONTAINED_PATH", b.top.join("no-lock"))
+            .env("OPENAI_BASE_URL", &b.now.url)
+            .env("OPENAI_MODEL", "made-up-model")
+            .env("SARINA_ACCESS_TIER", "0")
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        let err = text(&out.stderr);
+        assert!(matches!(out.status.code(), Some(0 | 1)) && !err.contains("panicked"), "{v}: {:?}\n{err}", out.status);
+        let asked = b.now.requests().len() - before;
+        // the twelve turns, and for each a request for the notes and one for a summary at most
+        assert!(asked <= 12 * 3, "{v}: {asked} requests");
+    }
 }

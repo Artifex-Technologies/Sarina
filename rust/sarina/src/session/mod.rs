@@ -125,6 +125,9 @@ pub fn sprint(v: &Any) -> String {
     }
 }
 
+/// The most a counter read from a session file counts as (2^53: far past any session, and sums of several stay in range).
+pub const MAX_COUNT: i64 = 1 << 53;
+
 /// The persisted counters.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BudgetState {
@@ -178,8 +181,10 @@ impl Session {
         self.messages.len() - 1
     }
 
-    /// Not in Go: the counters of a session read from a file, none below zero. A run's budgets are compared with them,
-    /// so a count below zero would hand out allowance that this run's flags did not give.
+    /// Not in Go: the counters of a session read from a file, none below zero and none past [`MAX_COUNT`]. A run's
+    /// budgets are compared with them, so a count below zero would hand out allowance that this run's flags did not
+    /// give; and the run adds to them, so one near the largest number there is would overflow (in a release build it
+    /// would wrap round to below zero, which is the same allowance).
     pub fn floor_counts(&mut self) {
         let u = &mut self.usage;
         let b = &mut self.budget_state;
@@ -197,7 +202,7 @@ impl Session {
             &mut b.delegated_tasks,
             &mut b.escalations,
         ] {
-            *n = (*n).max(0);
+            *n = (*n).clamp(0, MAX_COUNT);
         }
     }
 

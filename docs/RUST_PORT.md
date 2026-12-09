@@ -375,6 +375,8 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
     `--append-system-prompt` on the first turn gives it on every turn, as the spoken-question programs do. The other
     messages of a file stay the file writer's text: what a planted file says in the user's or the assistant's voice is
     still read by the model as the conversation so far, and only what the run may do is decided here.
+    `runtime_config`'s `disable_claude_md_discovery` is this run's as well (a file that set it kept the guidance files
+    from the helpers a resumed run starts): `cli::chatopts::resumed_tests`.
   - *Which session it is.* Go's `LoadByID` read `<dir>/<id>.json` for any id and never compared the `session_id`
     inside with the name, and the id inside then named the notes file read into the conversation, the scratchpad
     folder and the file the session was saved to: a planted `demo.json` saying it is `other` was continued with
@@ -395,7 +397,11 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
     above or below. A `temperature` outside 0 to 2 and a price below zero are this run's instead (a negative price
     makes the cost fall as the tokens rise, so `--max-cost-usd` would never end the run), and `Agent::resume` counts a
     stored counter below zero as none (`Session::floor_counts`: the turns, the tool calls, the usage, the budget
-    state), as the delegation counts already were.
+    state), as the delegation counts already were, and one above 2^53 as 2^53: the run adds to them, and a count near
+    the largest number there is wrapped round to below zero in a release build (a panic in a debug build). Tests:
+    `tests/resume_now.rs` (a run on files with numbers of any size and kind in every place) and
+    `tests/session_reads.rs` (four thousand session files with values changed at random: none widens a run, none ends
+    in a panic).
   - *The scratchpad folder.* `Agent::resume` kept a `scratchpad_directory` the file named. No tool writes there on
     the file's word (the file tools resolve every path against the workspace, and the folder is only named to the
     model in the first message of a new session), but the run's result reports it to callers as the session's own

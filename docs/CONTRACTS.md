@@ -40,14 +40,15 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   `sarina chat` on the same command line sends (so a caller passes `--system-prompt`, `--append-system-prompt` and
   `--tools` on every turn, as the spoken-question programs do) and saves it in place of the file's; a stored message
   in any role but `user`, `assistant` and `tool` is not sent and not saved again. The service's and the console's
-  answers to a resumed chat begin their `transcript` with that message, as a new session's do.
+  answers to a resumed chat begin their `transcript` with that message, as a new session's do. `runtime_config`'s
+  `disable_claude_md_discovery` is not read back either (`--disable-claude-md` on the turn's command line).
 - **Limits only ever lower (since 2026-12-09):** `runtime_config`'s `max_turns`, `command_timeout_seconds` and
   `max_output_chars` and `model_config`'s `timeout_seconds` are read back only where they are above nothing and at most
   what this run has without a flag (12 turns, 30 s, 12,000 characters, 120 s); any other value is this run's. A caller
   that wants more turns than 12 passes `--max-turns` on every turn, as it does the permissions (`--timeout-seconds`
   likewise); one `[notice]` line says when a file's turns were not carried over. A `temperature` outside 0 to 2 and a
-  price below zero are not read back either, and a counter below zero (`turns`, `tool_calls`, `usage`, `budget_state`)
-  counts as none. `scratchpad_directory` is written, and read back only when it is the folder of the session's id under
+  price below zero are not read back either, and a counter (`turns`, `tool_calls`, `usage`, `budget_state`) below zero
+  counts as none, one above 2^53 as 2^53. `scratchpad_directory` is written, and read back only when it is the folder of the session's id under
   this run's scratchpad root; otherwise the run makes and reports that folder.
 - **A file names only itself (since 2026-12-09):** a session is stored under an id of 1 to 64 letters, digits, `_` or
   `-` (every id Sarina makes is 32 hexadecimal digits), in `<session folder>/<id>.json`, and the `session_id` inside is

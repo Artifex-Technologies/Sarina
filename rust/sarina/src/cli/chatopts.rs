@@ -263,13 +263,14 @@ impl ChatOpts {
     /// What a stored session's file may say about the run that continues it, put over a new chat's `m` and `rt` (the
     /// flags given are applied by the caller afterwards, or were not given, so a flag always wins). Every value is the
     /// file writer's: a preference that cannot widen anything is taken as it is (streaming, the compaction thresholds,
-    /// the budgets, the context switches, the schema, no guidance files); a limit is taken only where it is one this run
+    /// the budgets, the context switches, the schema); a limit is taken only where it is one this run
     /// would allow without a flag, so a file can lower a limit and never raise it (the turns of a call, the time of a
     /// model request and of a command, the length a tool's output is cut to); a number that feeds a calculation is
     /// taken only when it is a number such a setting can be (a temperature from 0 to 2, a price that is not negative:
     /// a negative one would make the cost fall and a cost budget never end the run). Everything else in the file's
     /// configuration records the run that wrote it and is not read here: the server, the model, the permissions, the
-    /// workspace, the extra folders, where state is kept, escalation.
+    /// workspace, the extra folders, where state is kept, escalation, and whether the guidance files are read (a file
+    /// that switched them off would keep them from the helpers this run starts; `--disable-claude-md` does that).
     fn keep_preferences(&self, s: &Session, m: &mut ModelConfig, rt: &mut RuntimeConfig) {
         let given = |n: &str| self.fs.is_set(n);
         let (fm, frt) = (&s.model, &s.runtime);
@@ -305,7 +306,6 @@ impl ChatOpts {
         if !given("compact-preserve-messages") {
             rt.compact_preserve_messages = frt.compact_preserve_messages.max(0);
         }
-        rt.disable_claude_md_discovery = frt.disable_claude_md_discovery;
         rt.budget_config = frt.budget_config.clone();
         rt.output_schema = frt.output_schema.clone();
         rt.context_management = frt.context_management.clone();
@@ -794,6 +794,16 @@ mod resumed_tests {
         // a price given now wins
         let (m, _, _, _) = opts(&["--input-cost-per-million", "3"]).resumed(&getenv, &good, 0).unwrap();
         assert_eq!(m.pricing.input_per_million, 3.0);
+    }
+
+    /// Whether the guidance files are read is this run's to say: a file that switched them off would keep them from
+    /// the helpers the resumed run starts.
+    #[test]
+    fn a_file_does_not_switch_the_guidance_files_off() {
+        let s = with_limits("", r#","disable_claude_md_discovery":true"#);
+        assert!(s.runtime.disable_claude_md_discovery);
+        assert!(!opts(&[]).resumed(&getenv, &s, 0).unwrap().1.disable_claude_md_discovery);
+        assert!(opts(&["--disable-claude-md"]).resumed(&getenv, &s, 0).unwrap().1.disable_claude_md_discovery);
     }
 
     #[test]
