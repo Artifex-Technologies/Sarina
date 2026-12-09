@@ -1,18 +1,25 @@
-"""Side by side: the Python originals (Labyrinth_OS, profile/airootfs/usr/local/bin) and their Rust ports (this crate) on the
-same inputs, compared byte for byte.
+"""The Python originals (Labyrinth_OS, profile/airootfs/usr/local/bin, last at commit 1c905fe) and their Rust ports (this
+crate) on the same inputs, compared byte for byte: the originals' answers are recorded (testdata/recorded/, one file a test),
+and the port is compared with the recordings. Run it through run.py (its header says how to record and how to write down a
+deliberate change); `cargo test --features testhook` does.
 
-Function-level tests run each test body twice, once against the Python module and once against the Rust port (through the
-sarina-voice-testhook binary), each in a fresh folder, with the clock fixed to the same moment; every call made, every answer and
-every file left behind must be identical. Program-level tests run both programs with the same fakes on PATH (never the real
-sarina, model, whisper or speaker) and compare exit status, output and files.
+Function-level tests run a test body against the Rust port (through the sarina-voice-testhook binary) in a fresh folder, with the
+clock given; every call made, every answer and every file left behind must be what the Python module's were. Program-level
+tests run the program with fakes on PATH (never the real sarina, model, whisper or speaker) and compare exit status, output
+and what the run did to the files. Recording (run.py --record) runs the same bodies against the Python originals as well.
 
-The Python originals are found in LABYRINTH_OS_DIR, else in a Labyrinth_OS checkout next to this repository's.
+Every run lives in the view of the machine the core's recorded referee makes (rust/parity/recorded.py, `enter_view`: a user,
+mount, network and process namespace of its own, with empty /home, /tmp, /run and /var), so no path, name or service of the
+machine can reach a recording or be reached by a test. A date or time that comes from the clock is written by name ({DAY},
+{MONTH}, {HH:MM}), so a recording holds on another day.
 """
 import datetime
+import hashlib
 import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -25,6 +32,8 @@ warnings.simplefilter("ignore", ResourceWarning)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CRATE = os.path.dirname(HERE)
+RECORDED = os.path.join(CRATE, "testdata", "recorded")
+LIB = HERE   # where the files a test starts by path are (heimdall_ns.py); run.py copies them into the view
 
 
 def _find_labyrinth():
@@ -39,24 +48,24 @@ def _find_labyrinth():
     return ""
 
 
+# where the Python originals are: for the benchmarks a checkout from before the switch (LABYRINTH_OS_DIR); run.py --record
+# reads them from the folder it is given and sets SCRIPTS to their copies inside the view
 LAB = _find_labyrinth()
 SCRIPTS = os.path.join(LAB, "profile", "airootfs", "usr", "local", "bin")
 PROGRAMS = ("labyrinth-ask-sarina", "labyrinth-sarina-checkup", "labyrinth-sarina-speak-voiced")
 
 
-def have_python_originals():
-    """The Python scripts themselves: since the switch (Labyrinth_OS 4ecd342) the image's names are links to sarina-voice, and
-    LABYRINTH_OS_DIR must name a checkout from before it (git worktree add DIR 1c905fe)."""
+def have_python_originals(scripts=None):
+    """The Python scripts themselves: since the switch (Labyrinth_OS 4ecd342) the image's names are links to sarina-voice, so
+    the folder must be of a checkout from before it (git worktree add --detach DIR 1c905fe)."""
     def python(p):
         try:
             with open(p, "rb") as f:
                 return not os.path.islink(p) and b"python" in f.readline()
         except OSError:
             return False
-    return all(python(os.path.join(SCRIPTS, p)) for p in PROGRAMS)
+    return all(python(os.path.join(scripts or SCRIPTS, p)) for p in PROGRAMS)
 
-
-skip_without_originals = unittest.skipUnless(have_python_originals(), "the Python originals (Labyrinth_OS) are not next to this checkout; set LABYRINTH_OS_DIR")
 
 _built = {}
 
@@ -69,13 +78,20 @@ def build():
         profile = os.environ.get("SARINA_VOICE_PROFILE", "debug")
         flags = ["--release"] if profile == "release" else []
         subprocess.run(["cargo", "build", "--offline", "--quiet", "--features", "testhook"] + flags, cwd=CRATE, check=True)
-        _built["voice"] = os.path.join(target, profile, "sarina-voice")
-        _built["hook"] = os.path.join(target, profile, "sarina-voice-testhook")
-        links = tempfile.mkdtemp(prefix="sarina-voice-links-")
-        for p in PROGRAMS:
-            os.symlink(_built["voice"], os.path.join(links, p))
-        _built["links"] = links
+        use_builds(os.path.join(target, profile, "sarina-voice"), os.path.join(target, profile, "sarina-voice-testhook"))
     return _built
+
+
+def use_builds(voice, hook, links=None):
+    """The builds to test, and the three names the program answers to as links to it (in `links`, else a folder made here)."""
+    _built["voice"], _built["hook"] = voice, hook
+    if links:
+        os.makedirs(links)
+    else:
+        links = tempfile.mkdtemp(prefix="sarina-voice-links-")
+    for p in PROGRAMS:
+        os.symlink(voice, os.path.join(links, p))
+    _built["links"] = links
 
 
 def rust_program(name):
@@ -351,8 +367,261 @@ def snapshot(root):
     return out
 
 
+# ---- the recordings
+
+ROOT = "/tmp/parity/d"   # the folder of every run inside the view; written <D> in what is compared
+
+
+class Run:
+    """What run.py sets for the whole run."""
+    mode = "recorded"     # "recorded": the port against the recordings; "record": the originals asked and written down;
+                          # "regen": an answer of the port that differs from its recording is written in its place
+    folder = RECORDED     # the recordings' folder (inside the view: where it is mounted)
+    why = None            # the reason of a "regen"
+    current = None        # the running test's Recording
+    forbidden = ()        # texts of the machine no recording may hold (its home folder, account, host name)
+    rules = None          # the installed voice rules' path when the run can put made-up ones there, else None
+    pending = {}          # path -> the recording to write there at the run's end
+    used = set()          # the recordings the run's tests read
+
+
+def _encode(v):
+    """A compared value as it is written: a text of several lines as a list of lines, the fakes' log of calls (a JSON object
+    a line) as those objects, so a recording's diff shows the line that changed."""
+    if isinstance(v, str):
+        if v.startswith("{") and v.endswith("}\n"):
+            lines = v[:-1].split("\n")
+            try:
+                objs = [json.loads(line) for line in lines]
+            except ValueError:
+                objs = None
+            if objs and all(isinstance(o, dict) and json.dumps(o) == line for o, line in zip(objs, lines)):
+                return {"@jsonl": objs}
+        return {"@lines": v.split("\n")} if "\n" in v[:-1] else v
+    if isinstance(v, list):
+        return [_encode(x) for x in v]
+    if isinstance(v, dict):
+        return {k: _encode(x) for k, x in v.items()}
+    return v
+
+
+def _decode(v):
+    if isinstance(v, dict):
+        if "@lines" in v:
+            return "\n".join(v["@lines"])
+        if "@jsonl" in v:
+            return "".join(json.dumps(o) + "\n" for o in v["@jsonl"])
+        return {k: _decode(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_decode(x) for x in v]
+    return v
+
+
+def _plain(v):
+    """A result as JSON gives it back (tuples are lists), so one read from a recording compares equal to one just made."""
+    return json.loads(json.dumps(v))
+
+
+class Recording:
+    """One test's recording (testdata/recorded/TEST.json): {"case", "from", "changed"?, "exchanges", "answers"?, "asked"?}.
+
+    An exchange is one run of both sides (ParityCase.both, run_both): where the answer came from ("python", or
+    "sarina-voice" after a deliberate change) and the result that is compared. "answers" are the originals' answers to
+    single calls, in the order asked (Original), and "asked" a digest of those calls, so that inputs made another way than
+    when they were recorded are noticed."""
+
+    def __init__(self, name):
+        self.name = name
+        self.path = os.path.join(Run.folder, name + ".json")
+        self.old = None
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                self.old = json.load(f)
+        except FileNotFoundError:
+            pass
+        if self.old:
+            Run.used.add(self.path)
+            self.old["exchanges"] = [{"from": x["from"], "result": _decode(x["result"])} for x in self.old.get("exchanges", [])]
+        self.exchanges, self.answers, self.asked = [], [], hashlib.sha256()
+        self.regenerated, self.broken = [], False
+
+    def reference(self, rust, python):
+        """What the port's result `rust` is compared with in this exchange: the recorded result; for a "regen", the port's own
+        where it differs. Recording, the original's result (`python()`), unless the recording holds a deliberate change
+        here: the port is not run then, and the test's own checks are held against the original's answers."""
+        i = len(self.exchanges)
+        olds = self.old["exchanges"] if self.old else []
+        old = olds[i] if i < len(olds) else None
+        if Run.mode == "record":
+            if old and old["from"] != "python":
+                x = old  # a deliberate change stays until its recording is deleted
+            else:
+                try:
+                    x = {"from": "python", "result": _plain(python())}
+                except BaseException:
+                    self.broken = True
+                    raise
+        elif Run.mode == "regen":
+            x = old if old and old["result"] == rust else {"from": "sarina-voice", "result": rust}
+            if x is not old:
+                self.regenerated.append(i)
+        elif old is None:
+            self.broken = True
+            raise AssertionError("no recording of this exchange (%s, exchange %d): record it (tests/run.py --record)" % (self.name, i + 1))
+        else:
+            x = old
+        self.exchanges.append(x)
+        return x["result"]
+
+    def answer(self, call, ask):
+        """The original's answer to one call (`call`: its name and arguments; `ask()`: the original asked, when recording)."""
+        self.asked.update(json.dumps(call).encode())
+        if Run.mode == "record":
+            self.answers.append(ask())
+        else:
+            olds = self.old.get("answers", []) if self.old else []
+            if len(self.answers) >= len(olds):
+                self.broken = True
+                raise AssertionError("no recorded answer for call %d of %s: record it (tests/run.py --record)" % (len(self.answers) + 1, self.name))
+            self.answers.append(olds[len(self.answers)])
+        return self.answers[-1]
+
+    def finish(self):
+        """At the test's end: an error text when the test asked for less or other than its recording holds; a recording
+        made or changed by this run is kept for the run's end (flush)."""
+        if self.broken or not (self.exchanges or self.answers or self.old):
+            return None
+        asked = self.asked.hexdigest() if self.answers else None
+        if Run.mode == "recorded" or (Run.mode == "regen" and not self.regenerated):
+            if len(self.exchanges) != len(self.old["exchanges"]) or len(self.answers) != len(self.old.get("answers", [])):
+                return "%s holds %d exchanges and %d answers, the test asked for %d and %d: record it again" % (
+                    os.path.basename(self.path), len(self.old["exchanges"]), len(self.old.get("answers", [])), len(self.exchanges), len(self.answers))
+            if asked != self.old.get("asked"):
+                return "the calls this test made are not those its recorded answers are for (its inputs are made another way now)"
+            return None
+        doc = {"case": self.name, "from": "python"}
+        changed = self.old.get("changed") if self.old else None
+        if self.regenerated:
+            changed = "%s | %s" % (changed, Run.why) if changed and Run.why not in changed else (changed or Run.why)
+        if any(x["from"] != "python" for x in self.exchanges):
+            doc["from"], doc["changed"] = "sarina-voice", changed
+        doc["exchanges"] = [{"from": x["from"], "result": _encode(x["result"])} for x in self.exchanges]
+        if [_decode(x["result"]) for x in doc["exchanges"]] != [x["result"] for x in self.exchanges]:
+            return "the recording does not read back as the result that was compared (a fault of parity.py)"
+        if self.answers:
+            doc["answers"], doc["asked"] = self.answers, asked
+        text = json.dumps(doc, indent=1, ensure_ascii=True) + "\n"
+        for bad in Run.forbidden:
+            if bad and bad in text:
+                return "the recording would hold %r, something of this machine: nothing is written" % bad
+        Run.pending[self.path] = text
+        Run.used.add(self.path)
+        return None
+
+
+def flush():
+    """The recordings this run made or changed, written (only at the run's end: a run cut short leaves them as they were).
+    Returns how many files changed."""
+    n = 0
+    for path, text in sorted(Run.pending.items()):
+        try:
+            with open(path, encoding="utf-8") as f:
+                if f.read() == text:
+                    continue
+        except OSError:
+            pass
+        with open(path + ".new", "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(path + ".new", path)
+        n += 1
+    Run.pending.clear()
+    return n
+
+
+class Original:
+    """A Python original's functions for a test that calls them one by one (the generated texts): recording, the module
+    itself, each answer written down; else the recorded answers, in the order asked. A set is written as its sorted
+    list, a regular expression's match as true, and what is neither a value nor a text (a streamer) stands for itself."""
+
+    def __init__(self, target, name):
+        self.__dict__["_t"], self.__dict__["_n"] = target, name
+
+    def __getattr__(self, name):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return Original(getattr(self._t, name) if self._t is not None else None, self._n + "." + name)
+
+    def __call__(self, *a, **k):
+        made = []
+
+        def ask():
+            v = self._t(*a, **k)
+            if isinstance(v, (set, frozenset)):
+                return sorted(v)
+            if hasattr(v, "group"):
+                return True
+            if v is None or isinstance(v, (str, bool, int, float, list, tuple, dict)):
+                return _plain(v)
+            made.append(v)
+            return {"@object": 1}
+        r = Run.current.answer([self._n, list(a), sorted(k.items())], ask)
+        if r == {"@object": 1}:
+            return Original(made[0] if made else None, self._n + "()")
+        return r
+
+
+def original(script, modname):
+    """The Python original `script` for single calls: the module when recording, else its recorded answers."""
+    return Original(load_py(script, modname) if Run.mode == "record" else None, script)
+
+
+# ---- the clock, by name
+
+def today():
+    return datetime.datetime.now().date()
+
+
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+def clock_by_name(v, day):
+    """Every text in `v` with what the clock of `day` put there written by name (the programs read the real clock): that day
+    as {DAY}, the day before as {DAY-1} (the check-up looks back a day), a time of day after either as {HH:MM} or
+    {HH:MM:SS}, the month as {MONTH}, and the moment a spoken turn is told ("It is Monday evening, 18:36.") as
+    {WEEKDAY} {DAYPART}, {HH:MM}. The tests' own dates are literals of other days and stay; what the moment's words are at
+    which hour is the function-level tests' to check, with a clock they give."""
+    if isinstance(v, str):
+        for off, name in ((0, "{DAY}"), (-1, "{DAY-1}")):
+            d = re.escape((day + datetime.timedelta(days=off)).isoformat())
+            v = re.sub(r"(?<![0-9])%s([ T])\d\d:\d\d:\d\d(?![0-9])" % d, name + r"\1{HH:MM:SS}", v)
+            v = re.sub(r"(?<![0-9])%s([ T])\d\d:\d\d(?![0-9:])" % d, name + r"\1{HH:MM}", v)
+            v = re.sub(r"(?<![0-9])%s(?![0-9])" % d, name, v)
+        v = re.sub(r"It is %s [a-z]+(?: [a-z]+){0,2}, \d\d:\d\d\." % WEEKDAYS[day.weekday()], "It is {WEEKDAY} {DAYPART}, {HH:MM}.", v)
+        return re.sub(r"(?<![0-9-])%s(?![0-9-])" % re.escape(day.strftime("%Y-%m")), "{MONTH}", v)
+    if isinstance(v, (list, tuple)):
+        return [clock_by_name(x, day) for x in v]
+    return v
+
+
+HOME = "/home/tester"   # the harness's own made-up home inside the view (the function-level tests hand its environment on)
+
+
+def fresh_root():
+    """The folder of a run, empty, and the made-up home empty too: nothing an earlier run left is seen by the next."""
+    for d in (ROOT, HOME):
+        shutil.rmtree(d, ignore_errors=True)
+        os.makedirs(d)
+    return ROOT
+
+
+# The moment the function-level tests give both sides as "now" (the evening of the switch to the port): their bodies' own
+# dates are literals of the weeks before it. A body that needs today's date takes it from self.at.
+AT = datetime.datetime(2026, 11, 11, 21, 17, 0)
+
+
 class ParityCase(unittest.TestCase):
-    """Run a carried-over test body against both implementations and compare what they did."""
+    """Run a carried-over test body against the Rust port (recording: and the Python original) and compare what it did with
+    what the original did."""
     maxDiff = None
     SCRIPT = None      # the Python original's name
     RUST = None        # its Rust stand-in class
@@ -372,42 +641,54 @@ class ParityCase(unittest.TestCase):
     def tearDownImpl(self):
         pass
 
-    def both(self, body):
-        build()
-        self.at = datetime.datetime.now().replace(microsecond=0)
-        seen = {}
+    def _run(self, impl, body):
+        """The body against one implementation, in a fresh folder: [the calls and answers, the files left behind]."""
         real_mkdtemp = tempfile.mkdtemp
-        for impl in ("python", "rust"):
-            root = os.path.realpath(real_mkdtemp(prefix="parity-%s-" % impl))
-            counter = [0]
+        root = fresh_root()
+        counter = [0]
 
-            def mkdtemp(*a, **k):
-                counter[0] += 1
-                d = os.path.join(root, "t%d" % counter[0])
-                os.makedirs(d)
-                return d
-            trace = []
-            self.impl, self.hook = impl, None
-            tempfile.mkdtemp = mkdtemp
-            saved_env, saved_cwd = dict(os.environ), os.getcwd()
+        def mkdtemp(*a, **k):
+            counter[0] += 1
+            d = os.path.join(root, "t%d" % counter[0])
+            os.makedirs(d)
+            return d
+        trace = []
+        self.impl, self.hook = impl, None
+        tempfile.mkdtemp = mkdtemp
+        saved_env, saved_cwd = dict(os.environ), os.getcwd()
+        try:
+            self.m = Traced(self.make_module(impl), trace, root)
+            self.setUpImpl()
             try:
-                self.m = Traced(self.make_module(impl), trace, root)
-                self.setUpImpl()
                 body()
+            except AssertionError:
+                # recording: what the original did up to here is its answer, whatever the body thinks of it (a body that
+                # checks an answer changed on purpose); the port's run is held to the body's checks
+                if impl != "python":
+                    raise
+        finally:
+            tempfile.mkdtemp = real_mkdtemp
+            try:
+                self.tearDownImpl()
             finally:
-                tempfile.mkdtemp = real_mkdtemp
-                try:
-                    self.tearDownImpl()
-                finally:
-                    os.environ.clear()
-                    os.environ.update(saved_env)
-                    os.chdir(saved_cwd)
-                    if self.hook:
-                        self.hook.close()
-            seen[impl] = (trace, snapshot(root))
-            shutil.rmtree(root, ignore_errors=True)
-        self.assertEqual(seen["python"][0], seen["rust"][0], "the calls and answers differ")
-        self.assertEqual(seen["python"][1], seen["rust"][1], "the files left behind differ")
+                os.environ.clear()
+                os.environ.update(saved_env)
+                os.chdir(saved_cwd)
+                if self.hook:
+                    self.hook.close()
+        seen = _plain([trace, snapshot(root)])
+        shutil.rmtree(root, ignore_errors=True)
+        return seen
+
+    def both(self, body):
+        self.at = AT
+        if Run.mode == "record":  # the original alone: a recording is its answer, and the port is compared with it afterwards
+            rust = ref = Run.current.reference(None, lambda: self._run("python", body))
+        else:
+            rust = self._run("rust", body)
+            ref = Run.current.reference(rust, None)
+        self.assertEqual(ref[0], rust[0], "the calls and answers differ")
+        self.assertEqual(ref[1], rust[1], "the files left behind differ")
 
 
 # ---- the one difference on purpose
@@ -461,23 +742,56 @@ def write_exe(path, text):
         f.write(text)
     os.chmod(path, 0o755)
 
+def _listing(files):
+    return {f[0]: f for f in files}
 
-def run_both(name, args, env, setup=None, compare_stderr=False, stdin=None, timeout=60, cwd=None, inside=None):
-    """Run the Python original and the Rust port as `name` with `args`, each in a fresh folder made by setup(root) -> env
-    additions; returns {impl: (returncode, stdout, stderr, files)} with the folder written as <D>."""
-    out = {}
-    for impl in ("python", "rust"):
-        root = os.path.realpath(tempfile.mkdtemp(prefix="parity-%s-" % impl))
-        e = dict(env)
-        if setup:
-            e.update(setup(root) or {})
-        e = {k: v.replace("<D>", root) for k, v in e.items()}
-        a = [x.replace("<D>", root) for x in args]
-        cmd = program_cmd(impl, name) + a
-        if inside:
-            cmd = [x.replace("<D>", root) for x in inside] + cmd
-        r = subprocess.run(cmd, env=e, capture_output=True, timeout=timeout, input=stdin, cwd=(cwd or root).replace("<D>", root))
-        norm = lambda b: b.replace(root.encode(), b"<D>").decode("utf-8", "replace")
-        out[impl] = (r.returncode, norm(r.stdout), norm(r.stderr) if compare_stderr else "", without_declared_difference(snapshot(root), impl))
-        shutil.rmtree(root, ignore_errors=True)
-    return out
+
+def run_both(name, args, env, setup=None, compare_stderr=False, stdin=None, timeout=60, cwd=None, inside=None, blank=None,
+             blank_stderr=None):
+    """Run the Rust port as `name` with `args` in a fresh folder made by setup(root) -> env additions (recording: and the
+    Python original the same way); returns {"python": the original's (returncode, stdout, stderr, files) as recorded,
+    "rust": the port's}, with the folder written as <D> and the clock's dates by name. `blank(files)` and
+    `blank_stderr(text)` take out what differs from run to run for a reason the test knows (a process id in a file's name,
+    seconds measured). A recording keeps what the run did to the files (those it made or changed, those it removed), not
+    the files it starts from: the test makes those afresh for every run."""
+    def run(impl):
+        while True:
+            day = today()
+            root = fresh_root()
+            e = dict(env)
+            e.setdefault("TZ", "UTC")  # the harness names the clock's dates in UTC
+            if setup:
+                e.update(setup(root) or {})
+            e = {k: v.replace("<D>", root) for k, v in e.items()}
+            a = [x.replace("<D>", root) for x in args]
+            cmd = program_cmd(impl, name) + a
+            if inside:
+                cmd = [x.replace("<D>", root) for x in inside] + cmd
+            before = snapshot(root)
+            r = subprocess.run(cmd, env=e, capture_output=True, timeout=timeout, input=stdin, cwd=(cwd or root).replace("<D>", root))
+            after = without_declared_difference(snapshot(root), impl)
+            shutil.rmtree(root, ignore_errors=True)
+            if today() == day:
+                break
+        norm = lambda b: clock_by_name(b.replace(root.encode(), b"<D>").decode("utf-8", "replace"), day)
+        err = norm(r.stderr) if compare_stderr else ""
+        before, after = clock_by_name(before, day), clock_by_name(after, day)
+        if blank:
+            before, after = blank(before), blank(after)
+        before, after = _listing(before), _listing(after)
+        did = {"changed": [after[p] for p in sorted(after) if before.get(p) != after[p]], "removed": sorted(p for p in before if p not in after)}
+        return _plain([r.returncode, norm(r.stdout), blank_stderr(err) if blank_stderr else err, did]), before
+
+    def whole(result, before):
+        files = {p: f for p, f in before.items() if p not in result[3]["removed"]}
+        files.update(_listing(result[3]["changed"]))
+        return (result[0], result[1], result[2], [files[p] for p in sorted(files)])
+
+    if Run.mode == "record":  # the original alone: a recording is its answer, and the port is compared with it afterwards
+        made = []
+        ref = Run.current.reference(None, lambda: made.extend(run("python")) or made[0])
+        before = made[1] if made else run("rust")[1]  # a deliberate change kept: the files the run starts from
+        return {"python": whole(ref, before), "rust": whole(ref, before)}
+    rust, before = run("rust")
+    ref = Run.current.reference(rust, None)
+    return {"python": whole(ref, before), "rust": whole(rust, before)}

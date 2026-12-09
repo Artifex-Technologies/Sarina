@@ -1,0 +1,44 @@
+{
+ "case": "test_ask_rules.VoiceRules.test_empty_rules_stay_empty",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    0,
+    "It crashed in its renderer.\n",
+    "",
+    {
+     "changed": [
+      [
+       "args.txt",
+       "0o644",
+       {
+        "@lines": [
+         "chat",
+         "The program game just crashed (SIGSEGV). Look into it.",
+         "--cwd",
+         "<D>",
+         "--session-dir",
+         "<D>/sessions",
+         "--tools",
+         "read_file,list_dir,glob_search,grep_search,vault_search,vault_read,vault_write,system_status,crash_detail,stage_binary,reverse_engineer,crypto_identify,crypto_decode,crypto_classic,crypto_hash,crypto_modern,stego_inspect",
+         "--allow-write",
+         "--append-system-prompt",
+         "Your answer is spoken aloud: at most three short sentences, about 60 words. Lead with the one thing to do or the answer itself; leave out alternatives and background unless asked, and offer more in a few words if there is more.",
+         ""
+        ]
+       }
+      ],
+      [
+       "labyrinth-sarina/route-cache.json",
+       "0o644",
+       "{\"the program game just crashed sigsegv look into it\": [\"services\"]}"
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  }
+ ]
+}

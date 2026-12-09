@@ -1,0 +1,472 @@
+{
+ "case": "test_ask_programs.Programs.test_turns_of_one_conversation",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    0,
+    "",
+    "",
+    {
+     "changed": [
+      [
+       "bin/calls.log",
+       "0o644",
+       {
+        "@jsonl": [
+         {
+          "prog": "sarina",
+          "args": [
+           "route",
+           "why is the fan so loud tonight"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "OUT": "<D>/out",
+           "PATH": "<D>/bin",
+           "PWD": "<D>",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_PRIVATE_DIRS": "~/.mozilla:~/.config/vivaldi:~/.config/chromium:~/.config/google-chrome:~/.local/share/keyrings:~/.password-store:~/.gnupg:~/.ssh",
+           "SARINA_REQUEST_MAX_TOKENS": "6000",
+           "SARINA_SEMANTIC": "on",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_TEMPERATURE": "0.6",
+           "SARINA_VAULT": "<D>/vault",
+           "SHLVL": "1",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         },
+         {
+          "prog": "sarina-tone",
+          "args": [
+           "--pattern"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "OUT": "<D>/out",
+           "PATH": "<D>/bin",
+           "PWD": "<D>",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_VAULT": "<D>/vault",
+           "SHLVL": "1",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         },
+         {
+          "prog": "sarina",
+          "args": [
+           "vault-search",
+           "--path",
+           "<D>/vault",
+           "why is the fan so loud tonight"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "OUT": "<D>/out",
+           "PATH": "<D>/bin",
+           "PWD": "<D>",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_PRIVATE_DIRS": "~/.mozilla:~/.config/vivaldi:~/.config/chromium:~/.config/google-chrome:~/.local/share/keyrings:~/.password-store:~/.gnupg:~/.ssh",
+           "SARINA_REQUEST_MAX_TOKENS": "6000",
+           "SARINA_SEMANTIC": "on",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_TEMPERATURE": "0.6",
+           "SARINA_VAULT": "<D>/vault",
+           "SHLVL": "1",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         },
+         {
+          "prog": "sarina",
+          "args": [
+           "chat",
+           "About this moment (for you, not to recite):\nIt is {WEEKDAY} {DAYPART}, {HH:MM}.\n\nWhat they said: why is the fan so loud tonight /no_think",
+           "--cwd",
+           "<D>",
+           "--session-dir",
+           "<D>/sessions",
+           "--tools",
+           "read_file,list_dir,glob_search,grep_search,vault_search,vault_read,vault_write,system_status,crash_detail,stage_binary,reverse_engineer,crypto_identify,crypto_decode,crypto_classic,crypto_hash,crypto_modern,stego_inspect",
+           "--allow-write",
+           "--append-system-prompt",
+           "How you talk (your Persona note):\nWarm, brief, a little dry.\nNever a help desk.\n\nYour answer is spoken aloud: at most three short sentences, about 60 words. Lead with the one thing to do or the answer itself; leave out alternatives and background unless asked, and offer more in a few words if there is more.",
+           "-stream"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "OUT": "<D>/out",
+           "PATH": "<D>/bin",
+           "PWD": "<D>",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_PRIVATE_DIRS": "~/.mozilla:~/.config/vivaldi:~/.config/chromium:~/.config/google-chrome:~/.local/share/keyrings:~/.password-store:~/.gnupg:~/.ssh",
+           "SARINA_REQUEST_MAX_TOKENS": "6000",
+           "SARINA_SEMANTIC": "on",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_TEMPERATURE": "0.6",
+           "SARINA_VAULT": "<D>/vault",
+           "SHLVL": "1",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         },
+         {
+          "prog": "sarina",
+          "args": [
+           "route",
+           "haha okay that was good"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "OUT": "<D>/out",
+           "PATH": "<D>/bin",
+           "PWD": "<D>",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_PRIVATE_DIRS": "~/.mozilla:~/.config/vivaldi:~/.config/chromium:~/.config/google-chrome:~/.local/share/keyrings:~/.password-store:~/.gnupg:~/.ssh",
+           "SARINA_REQUEST_MAX_TOKENS": "6000",
+           "SARINA_SEMANTIC": "on",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_TEMPERATURE": "0.6",
+           "SARINA_VAULT": "<D>/vault",
+           "SHLVL": "1",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         },
+         {
+          "prog": "sarina-tone",
+          "args": [
+           "--pattern"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "OUT": "<D>/out",
+           "PATH": "<D>/bin",
+           "PWD": "<D>",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_VAULT": "<D>/vault",
+           "SHLVL": "1",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         },
+         {
+          "prog": "sarina",
+          "args": [
+           "vault-search",
+           "--path",
+           "<D>/vault",
+           "haha okay that was good"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "OUT": "<D>/out",
+           "PATH": "<D>/bin",
+           "PWD": "<D>",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_PRIVATE_DIRS": "~/.mozilla:~/.config/vivaldi:~/.config/chromium:~/.config/google-chrome:~/.local/share/keyrings:~/.password-store:~/.gnupg:~/.ssh",
+           "SARINA_REQUEST_MAX_TOKENS": "6000",
+           "SARINA_SEMANTIC": "on",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_TEMPERATURE": "0.6",
+           "SARINA_VAULT": "<D>/vault",
+           "SHLVL": "1",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         },
+         {
+          "prog": "sarina",
+          "args": [
+           "resume",
+           "s00",
+           "About this moment (for you, not to recite):\nIt is {WEEKDAY} {DAYPART}, {HH:MM}.\n\nWhat they said: (They laughed.) haha okay that was good /no_think",
+           "--cwd",
+           "<D>",
+           "--session-dir",
+           "<D>/sessions",
+           "--tools",
+           "read_file,list_dir,glob_search,grep_search,vault_search,vault_read,vault_write,system_status,crash_detail,stage_binary,reverse_engineer,crypto_identify,crypto_decode,crypto_classic,crypto_hash,crypto_modern,stego_inspect",
+           "--allow-write",
+           "--append-system-prompt",
+           "How you talk (your Persona note):\nWarm, brief, a little dry.\nNever a help desk.\n\nYour answer is spoken aloud: at most three short sentences, about 60 words. Lead with the one thing to do or the answer itself; leave out alternatives and background unless asked, and offer more in a few words if there is more.",
+           "-stream"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "OUT": "<D>/out",
+           "PATH": "<D>/bin",
+           "PWD": "<D>",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_PRIVATE_DIRS": "~/.mozilla:~/.config/vivaldi:~/.config/chromium:~/.config/google-chrome:~/.local/share/keyrings:~/.password-store:~/.gnupg:~/.ssh",
+           "SARINA_REQUEST_MAX_TOKENS": "6000",
+           "SARINA_SEMANTIC": "on",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_TEMPERATURE": "0.6",
+           "SARINA_VAULT": "<D>/vault",
+           "SHLVL": "1",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         },
+         {
+          "prog": "sarina",
+          "args": [
+           "route",
+           "glad that landed with you, it really did"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "OUT": "<D>/out",
+           "PATH": "<D>/bin",
+           "PWD": "<D>",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_PRIVATE_DIRS": "~/.mozilla:~/.config/vivaldi:~/.config/chromium:~/.config/google-chrome:~/.local/share/keyrings:~/.password-store:~/.gnupg:~/.ssh",
+           "SARINA_REQUEST_MAX_TOKENS": "6000",
+           "SARINA_SEMANTIC": "on",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_TEMPERATURE": "0.6",
+           "SARINA_VAULT": "<D>/vault",
+           "SHLVL": "1",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         },
+         {
+          "prog": "sarina-tone",
+          "args": [
+           "--pattern"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "OUT": "<D>/out",
+           "PATH": "<D>/bin",
+           "PWD": "<D>",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_VAULT": "<D>/vault",
+           "SHLVL": "1",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         },
+         {
+          "prog": "sarina",
+          "args": [
+           "vault-search",
+           "--path",
+           "<D>/vault",
+           "glad that landed with you, it really did"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "OUT": "<D>/out",
+           "PATH": "<D>/bin",
+           "PWD": "<D>",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_PRIVATE_DIRS": "~/.mozilla:~/.config/vivaldi:~/.config/chromium:~/.config/google-chrome:~/.local/share/keyrings:~/.password-store:~/.gnupg:~/.ssh",
+           "SARINA_REQUEST_MAX_TOKENS": "6000",
+           "SARINA_SEMANTIC": "on",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_TEMPERATURE": "0.6",
+           "SARINA_VAULT": "<D>/vault",
+           "SHLVL": "1",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         }
+        ]
+       }
+      ],
+      [
+       "bin/calls.log.sarina_chat.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.sarina_resume.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.sarina_route.n",
+       "0o644",
+       "3"
+      ],
+      [
+       "bin/calls.log.sarina_vault-search.n",
+       "0o644",
+       "3"
+      ],
+      [
+       "out/1",
+       "0o644",
+       "[joking] It is doing cardio for both of us.\n"
+      ],
+      [
+       "out/2",
+       "0o644",
+       "Glad that landed with you.\n"
+      ],
+      [
+       "out/3",
+       "0o644",
+       "I did not catch that: it sounded like my own voice.\n"
+      ],
+      [
+       "out/rc",
+       "0o644",
+       {
+        "@lines": [
+         "0",
+         "0",
+         "3",
+         ""
+        ]
+       }
+      ],
+      [
+       "run/labyrinth-sarina/conv-t2.session",
+       "0o644",
+       "s00"
+      ],
+      [
+       "run/labyrinth-sarina/conv-t2.session.last",
+       "0o600",
+       {
+        "@lines": [
+         "haha okay that was good",
+         "Glad that landed with you."
+        ]
+       }
+      ],
+      [
+       "run/labyrinth-sarina/route-cache.json",
+       "0o644",
+       "{\"why is the fan so loud tonight\": [\"chat\"], \"haha okay that was good\": [\"chat\"], \"glad that landed with you it really did\": [\"chat\"]}"
+      ],
+      [
+       "sessions/s00.json",
+       "0o644",
+       "{}"
+      ],
+      [
+       "vault/Entities/Inside jokes.md",
+       "0o644",
+       {
+        "@lines": [
+         "# Inside jokes",
+         "",
+         "- 2026-10-17: Slothmothra is Sloth plus Mothra.",
+         "- 2026-10-18: the fan does cardio.",
+         "- {DAY}: they laughed when I said \"It is doing cardio for both of us.\" (to: why is the fan so loud tonight)",
+         ""
+        ]
+       }
+      ],
+      [
+       "vault/Jokes/{MONTH}.md",
+       "0o644",
+       {
+        "@lines": [
+         "# Jokes {MONTH}",
+         "",
+         "Each line: when, what the owner said, what I said. I chose a joke because of what was said just before it.",
+         "",
+         "- {DAY} {HH:MM} | they said: why is the fan so loud tonight | I said: It is doing cardio for both of us.",
+         ""
+        ]
+       }
+      ],
+      [
+       "vault/Talks/{MONTH}.md",
+       "0o644",
+       {
+        "@lines": [
+         "# Talks {MONTH}",
+         "",
+         "What we talked about when it was not about the computer. Each line: when, what the owner said, what I said.",
+         "",
+         "- {DAY} {HH:MM} | they said: haha okay that was good | I said: Glad that landed with you.",
+         ""
+        ]
+       }
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  }
+ ]
+}

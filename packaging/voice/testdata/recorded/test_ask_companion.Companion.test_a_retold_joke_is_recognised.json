@@ -1,0 +1,119 @@
+{
+ "case": "test_ask_companion.Companion.test_a_retold_joke_is_recognised",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    [
+     [
+      "told_jokes",
+      [
+       "<D>/t1/vault"
+      ],
+      [],
+      [
+       "It had a paper cut."
+      ]
+     ],
+     [
+      "a_repeat",
+      [
+       "[joking] Why did the printer go to the doctor? It had a paper cut!",
+       [
+        "Why did the printer go to the doctor? It had a paper cut.",
+        "Why don't backups get lonely? They have a backup plan."
+       ]
+      ],
+      [],
+      "Why did the printer go to the doctor? It had a paper cut."
+     ],
+     [
+      "a_repeat",
+      [
+       "Why did the printer see a doctor? Because it had a paper cut.",
+       [
+        "Why did the printer go to the doctor? It had a paper cut.",
+        "Why don't backups get lonely? They have a backup plan."
+       ]
+      ],
+      [],
+      "Why did the printer go to the doctor? It had a paper cut."
+     ],
+     [
+      "a_repeat",
+      [
+       "Why did the printer get promoted? It was outstanding in its field.",
+       [
+        "Why did the printer go to the doctor? It had a paper cut.",
+        "Why don't backups get lonely? They have a backup plan."
+       ]
+      ],
+      [],
+      ""
+     ],
+     [
+      "a_repeat",
+      [
+       "Ha.",
+       [
+        "Why did the printer go to the doctor? It had a paper cut.",
+        "Why don't backups get lonely? They have a backup plan."
+       ]
+      ],
+      [],
+      ""
+     ]
+    ],
+    [
+     [
+      "t1/bin/sarina",
+      "0o744",
+      {
+       "@lines": [
+        "#!/bin/sh",
+        "printf 'Talks/2026-10.md  [meaning]\\n  - 2026-10-20 21:00 | they said: my cat knocked the mug over | I said: Gravity tests.\\nEntities/Inside jokes.md  [meaning]\\n  - 2026-10-17: Slothmothra is Sloth plus Mothra.\\nHome.md  [keywords]\\n  - 2026-10-01 not a moment\\n'",
+        ""
+       ]
+      }
+     ],
+     [
+      "t1/bin/sarina-tone",
+      "0o744",
+      {
+       "@lines": [
+        "#!/bin/sh",
+        "echo 'This week they have sounded low or tired in 5 of 12 questions.'",
+        ""
+       ]
+      }
+     ],
+     [
+      "t1/vault/Entities/Inside jokes.md",
+      "0o644",
+      {
+       "@lines": [
+        "# Inside jokes",
+        "",
+        "- 2026-10-17: Slothmothra is Sloth plus Mothra.",
+        ""
+       ]
+      }
+     ],
+     [
+      "t1/vault/Jokes/2026-10.md",
+      "0o644",
+      {
+       "@lines": [
+        "# Jokes",
+        "",
+        "- 2026-10-22 09:09 | they said: a printer joke | I said: It had a paper cut.",
+        ""
+       ]
+      }
+     ]
+    ]
+   ]
+  }
+ ]
+}

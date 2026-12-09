@@ -1,0 +1,108 @@
+{
+ "case": "test_ask_programs.Programs.test_security_advice_and_warnings",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    0,
+    {
+     "@lines": [
+      "Do not disable the firewall though.",
+      "It is DNS.",
+      ""
+     ]
+    },
+    "",
+    {
+     "changed": [
+      [
+       "bin/calls.log",
+       "0o644",
+       {
+        "@jsonl": [
+         {
+          "prog": "sarina",
+          "args": [
+           "route",
+           "why is the network so slow tonight"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_PRIVATE_DIRS": "~/.mozilla:~/.config/vivaldi:~/.config/chromium:~/.config/google-chrome:~/.local/share/keyrings:~/.password-store:~/.gnupg:~/.ssh",
+           "SARINA_REQUEST_MAX_TOKENS": "6000",
+           "SARINA_SEMANTIC": "on",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_TEMPERATURE": "0.6",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         },
+         {
+          "prog": "sarina",
+          "args": [
+           "chat",
+           "why is the network so slow tonight",
+           "--cwd",
+           "<D>",
+           "--session-dir",
+           "<D>/sessions",
+           "--tools",
+           "read_file,list_dir,glob_search,grep_search,vault_search,vault_read,vault_write,system_status,crash_detail,stage_binary,reverse_engineer,crypto_identify,crypto_decode,crypto_classic,crypto_hash,crypto_modern,stego_inspect",
+           "--allow-write",
+           "--append-system-prompt",
+           "Your answer is spoken aloud: at most three short sentences, about 60 words. Lead with the one thing to do or the answer itself; leave out alternatives and background unless asked, and offer more in a few words if there is more.",
+           "-stream"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_PRIVATE_DIRS": "~/.mozilla:~/.config/vivaldi:~/.config/chromium:~/.config/google-chrome:~/.local/share/keyrings:~/.password-store:~/.gnupg:~/.ssh",
+           "SARINA_REQUEST_MAX_TOKENS": "6000",
+           "SARINA_SEMANTIC": "on",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_TEMPERATURE": "0.6",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         }
+        ]
+       }
+      ],
+      [
+       "bin/calls.log.sarina_chat.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.sarina_route.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "run/labyrinth-sarina/route-cache.json",
+       "0o644",
+       "{\"why is the network so slow tonight\": [\"network\"]}"
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  }
+ ]
+}

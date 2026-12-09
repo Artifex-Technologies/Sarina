@@ -1,0 +1,42 @@
+{
+ "case": "test_speak_voiced.SpeakVoiced.test_no_service_and_no_text",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    1,
+    "",
+    "",
+    {
+     "changed": [],
+     "removed": []
+    }
+   ]
+  },
+  {
+   "from": "python",
+   "result": [
+    2,
+    "",
+    "",
+    {
+     "changed": [],
+     "removed": []
+    }
+   ]
+  },
+  {
+   "from": "python",
+   "result": [
+    1,
+    "",
+    "",
+    {
+     "changed": [],
+     "removed": []
+    }
+   ]
+  }
+ ]
+}

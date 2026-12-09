@@ -1,0 +1,48 @@
+{
+ "case": "test_speak_voiced.SpeakVoiced.test_sentences_are_played_with_their_loudness",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    0,
+    "",
+    "",
+    {
+     "changed": [
+      [
+       "played.log",
+       "0o644",
+       {
+        "@lines": [
+         "played <D>/run/labyrinth-sarina/s1.wav",
+         "<ms>",
+         "22 50 75 53 0 100 92 74 51 22 0",
+         "played <D>/run/labyrinth-sarina/s2.wav",
+         "<ms>",
+         "12 27 42 56 67 77 70 0 0 0 100 97 93 86 77 67 55 42 27 12",
+         "played <D>/run/labyrinth-sarina/s3.wav",
+         "<ms>",
+         "21 50 74 52 0 100 90 74 50 21",
+         "played <D>/run/labyrinth-sarina/s4.wav",
+         "<ms>",
+         "",
+         "played <D>/run/labyrinth-sarina/s5.wav",
+         "<ms>",
+         "100",
+         ""
+        ]
+       }
+      ],
+      [
+       "service.log",
+       "0o644",
+       "request {\"op\": \"speak\", \"text\": \"Hello there, Caf\\u00e9 \\u2615 \\\"quoted\\\"\"}\n"
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  }
+ ]
+}

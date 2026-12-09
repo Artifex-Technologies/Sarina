@@ -1,0 +1,57 @@
+{
+ "case": "test_checkup.Held.test_copies_and_an_exact_command_line",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    [
+     [
+      "held_check",
+      [
+       [
+        [
+         [
+          "sha256",
+          "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"
+         ],
+         [
+          "original",
+          "/gone"
+         ],
+         [
+          "copies",
+          [
+           "/opt/tool"
+          ]
+         ],
+         [
+          "status",
+          "held"
+         ]
+        ]
+       ],
+       [
+        [
+         "/opt/tool",
+         "tool crashed"
+        ]
+       ]
+      ],
+      [],
+      [
+       "/opt/tool: tool crashed"
+      ]
+     ]
+    ],
+    [
+     [
+      "t1/request.json",
+      "0o644",
+      "{\"release_if_proven\": \"efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef\", \"why\": \"tool crashed, and it runs /opt/tool, which Heimdall holds\"}"
+     ]
+    ]
+   ]
+  }
+ ]
+}

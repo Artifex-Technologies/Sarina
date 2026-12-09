@@ -1,0 +1,28 @@
+{
+ "case": "test_checkup.Held.test_nothing_held_nothing_asked",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    [
+     [
+      "held_check",
+      [
+       [],
+       [
+        [
+         "x",
+         "y"
+        ]
+       ]
+      ],
+      [],
+      []
+     ]
+    ],
+    []
+   ]
+  }
+ ]
+}

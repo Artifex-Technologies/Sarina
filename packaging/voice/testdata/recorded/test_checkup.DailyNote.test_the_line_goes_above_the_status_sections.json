@@ -1,0 +1,49 @@
+{
+ "case": "test_checkup.DailyNote.test_the_line_goes_above_the_status_sections",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    [
+     [
+      "note",
+      [
+       "<D>/t1",
+       "spotify crashed 2 times"
+      ],
+      [],
+      null
+     ]
+    ],
+    [
+     [
+      "t1/Daily/2026-11-11.md",
+      "0o644",
+      {
+       "@lines": [
+        "---",
+        "created: 2026-11-11",
+        "---",
+        "",
+        "# 2026-11-11",
+        "",
+        "- 10:00 check-up: all fine",
+        "",
+        "- 21:17 check-up: spotify crashed 2 times",
+        "## Status (12:00)",
+        "",
+        "- Load: 0.5",
+        "",
+        "## Numbers",
+        "",
+        "- 12:00 | disk / 40% | crashes 0 | failed 0 | memory 30% | load 0.5",
+        ""
+       ]
+      }
+     ]
+    ]
+   ]
+  }
+ ]
+}
