@@ -89,7 +89,7 @@ jobs:
                      sum=35758d7606d578ec5b9d65f6e8a1f488013194c3f6097038a3223cb26d35ef9a ;;
             *) echo "no ONNX Runtime for $(uname -m)"; exit 1 ;;
           esac
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/onnxruntime.whl" "$url"
+          curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors -o "$RUNNER_TEMP/onnxruntime.whl" "$url"
           echo "$sum  $RUNNER_TEMP/onnxruntime.whl" | sha256sum -c -
           unzip -q -j "$RUNNER_TEMP/onnxruntime.whl" 'onnxruntime/capi/libonnxruntime.so.*' -d "$RUNNER_TEMP/onnxruntime"
           echo "ORT_DYLIB_PATH=$(ls "$RUNNER_TEMP"/onnxruntime/libonnxruntime.so.*)" >> "$GITHUB_ENV"
