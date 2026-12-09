@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub enum Any {
     Null,
     Bool(bool),
@@ -34,6 +34,34 @@ impl Drop for Any {
                 _ => {}
             }
         }
+    }
+}
+
+impl PartialEq for Any {
+    /// Without recursion, as the drop and the copy: two values decoded from documents 10,000 levels deep are compared
+    /// pair by pair from a list of the pairs still to look at.
+    fn eq(&self, other: &Any) -> bool {
+        let mut pairs = vec![(self, other)];
+        while let Some(pair) = pairs.pop() {
+            match pair {
+                (Any::Null, Any::Null) => {}
+                (Any::Bool(a), Any::Bool(b)) if a == b => {}
+                (Any::Number(a), Any::Number(b)) if a == b => {}
+                (Any::Int(a), Any::Int(b)) if a == b => {}
+                (Any::Num(a), Any::Num(b)) | (Any::String(a), Any::String(b)) if a == b => {}
+                (Any::Array(a), Any::Array(b)) if a.len() == b.len() => pairs.extend(a.iter().zip(b)),
+                (Any::Object(a), Any::Object(b)) if a.len() == b.len() => {
+                    for ((ka, va), (kb, vb)) in a.iter().zip(b) {
+                        if ka != kb {
+                            return false;
+                        }
+                        pairs.push((va, vb));
+                    }
+                }
+                _ => return false,
+            }
+        }
+        true
     }
 }
 
@@ -180,6 +208,53 @@ pub(crate) mod tests {
         }
         assert_eq!(Any::Array(Vec::new()).clone(), Any::Array(Vec::new()));
         assert_eq!(Any::Object(BTreeMap::new()).clone(), Any::Object(BTreeMap::new()));
+    }
+
+    #[test]
+    fn equal_is_what_the_derived_comparison_was() {
+        let v = |text: &str| crate::gojson::unmarshal_any(text.as_bytes()).0;
+        let a = r#"{"a":[1,2.5,"x",null,true,{"b":[]},{}],"c":{"d":[[],[[3]]]}}"#;
+        assert!(v(a) == v(a));
+        for other in [
+            r#"{"a":[1,2.5,"x",null,true,{"b":[]},{}],"c":{"d":[[],[[4]]]}}"#,
+            r#"{"a":[1,2.5,"x",null,true,{"b":[]}],"c":{"d":[[],[[3]]]}}"#,
+            r#"{"a":[1,2.5,"x",null,true,{"b":[]},{}],"e":{"d":[[],[[3]]]}}"#,
+            r#"{"a":[1,2.5,"x",null,false,{"b":[]},{}],"c":{"d":[[],[[3]]]}}"#,
+            r#"{"a":[1,2.5,"x",null,true,{"b":[]},{}],"c":{"d":[[],[[3]]]},"z":1}"#,
+            r#"{"a":[1,2.5,"x",0,true,{"b":[]},{}],"c":{"d":[[],[[3]]]}}"#,
+            r#"[]"#,
+        ] {
+            assert!(v(a) != v(other), "{other}");
+        }
+        // one kind is never another, whatever it holds
+        let kinds = [
+            Any::Null,
+            Any::Bool(false),
+            Any::Number(0.0),
+            Any::Int(0),
+            Any::Num("0".into()),
+            Any::String("0".into()),
+            Any::Array(Vec::new()),
+            Any::Object(BTreeMap::new()),
+        ];
+        for (i, a) in kinds.iter().enumerate() {
+            for (j, b) in kinds.iter().enumerate() {
+                assert_eq!(a == b, i == j, "{a:?} and {b:?}");
+            }
+        }
+        assert!(Any::Number(f64::NAN) != Any::Number(f64::NAN));
+        assert!(Any::Num("1.0".into()) != Any::Num("1".into()));
+    }
+
+    #[test]
+    fn two_deep_values_are_compared_without_the_stack() {
+        for maps in [false, true] {
+            let (same, other) = on_a_small_stack(move || {
+                let (a, b) = (nested(9_990, maps), nested(9_990, maps));
+                (a == b, a == nested(9_989, maps) || a == nested(9_990, !maps))
+            });
+            assert!(same && !other);
+        }
     }
 
     #[test]
