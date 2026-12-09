@@ -1,6 +1,11 @@
 //! Go: `trust` (`trust.go`, `contained.go`): Sarina's behaviour files checked against Heimdall's signed list of approved
 //! files (ed25519 over `manifest.json`, the key in `owner.pub`, both in Heimdall's root-owned folder), and Heimdall's
 //! containment lock. Only in "enforce" mode is anything refused; files under /usr belong to packages and are not checked.
+//!
+//! Not Go's: the two variables that name another trust folder and another lock ([`ENV_DIR`], [`ENV_CONTAINED`]) exist
+//! only in a build with the `testhook` feature, which the tests and the differentials use. Go read them in every build,
+//! so whoever started Sarina could switch both checks off with a variable; the installed build (no feature) has neither
+//! the names nor the code that reads them, and always asks Heimdall's own files.
 
 use crate::gopath;
 use crate::gostruct::{self, Field, Ty, Val};
@@ -12,11 +17,13 @@ use std::sync::OnceLock;
 
 /// Heimdall's trust folder.
 pub const DEFAULT_DIR: &str = "/etc/heimdall/trust";
-/// Overrides the folder (tests).
+/// Names another folder: only in a build with the `testhook` feature (the tests', the differentials').
+#[cfg(feature = "testhook")]
 pub const ENV_DIR: &str = "SARINA_TRUST_DIR";
 /// Heimdall's lock: while it exists Sarina does not start.
 pub const CONTAINED_PATH: &str = "/etc/heimdall/contained";
-/// Overrides the lock's path (tests).
+/// Names another lock: only in a build with the `testhook` feature (the tests', the differentials').
+#[cfg(feature = "testhook")]
 pub const ENV_CONTAINED: &str = "SARINA_CONTAINED_PATH";
 
 /// Go's `base64.StdEncoding.DecodeString`: padding required, newlines (\r, \n) skipped, anything else outside the alphabet
@@ -79,7 +86,8 @@ pub struct Checker {
     loaded: OnceLock<Loaded>,
 }
 
-/// Go's `Default`'s folder: Heimdall's, or SARINA_TRUST_DIR.
+/// Go's `Default`'s folder: Heimdall's. A build with the `testhook` feature takes another from SARINA_TRUST_DIR.
+#[cfg(feature = "testhook")]
 pub fn default_dir(getenv: &dyn Fn(&str) -> String) -> String {
     let d = getenv(ENV_DIR);
     if d.is_empty() {
@@ -87,6 +95,12 @@ pub fn default_dir(getenv: &dyn Fn(&str) -> String) -> String {
     } else {
         d
     }
+}
+
+/// Go's `Default`'s folder: Heimdall's, whatever the environment says.
+#[cfg(not(feature = "testhook"))]
+pub fn default_dir(_getenv: &dyn Fn(&str) -> String) -> String {
+    DEFAULT_DIR.into()
 }
 
 impl Checker {
@@ -184,13 +198,23 @@ impl Checker {
 
 static LOCK: Ty = Ty::Struct(r#"struct { Reason string "json:\"reason\"" }"#, "", &[Field("reason", &Ty::Str)]);
 
-/// Go's `Contained`: whether Heimdall has contained Sarina, and why (SARINA_CONTAINED_PATH, else Heimdall's lock).
+/// Go's `Contained`: whether Heimdall has contained Sarina, and why. A build with the `testhook` feature reads the lock
+/// SARINA_CONTAINED_PATH names instead.
+#[cfg(feature = "testhook")]
 pub fn contained(getenv: &dyn Fn(&str) -> String) -> (bool, String) {
-    let mut p = getenv(ENV_CONTAINED);
-    if p.is_empty() {
-        p = CONTAINED_PATH.into();
-    }
-    let Ok(b) = std::fs::read(&p) else { return (false, String::new()) };
+    let p = getenv(ENV_CONTAINED);
+    contained_at(if p.is_empty() { CONTAINED_PATH } else { &p })
+}
+
+/// Go's `Contained`: whether Heimdall has contained Sarina, and why; Heimdall's lock, whatever the environment says.
+#[cfg(not(feature = "testhook"))]
+pub fn contained(_getenv: &dyn Fn(&str) -> String) -> (bool, String) {
+    contained_at(CONTAINED_PATH)
+}
+
+/// The lock at `p`: there or not, and its reason.
+pub fn contained_at(p: &str) -> (bool, String) {
+    let Ok(b) = std::fs::read(p) else { return (false, String::new()) };
     let (v, err) = gostruct::unmarshal(&LOCK, &b);
     let reason = gostruct::str_field(&LOCK, &v, "reason");
     if err.is_some() || reason.is_empty() {

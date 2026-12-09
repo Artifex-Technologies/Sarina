@@ -24,8 +24,8 @@ never competes with a game or the local model) and under a memory cap (a test ru
 ```bash
 CAP="systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0"
 $CAP rust/scripts/nicecargo.sh build -j4 --release --locked --bin sarina-rs --bin sarina-tone
-$CAP rust/scripts/nicecargo.sh test -j4 --locked        # offline: no test may need a network or a model backend
-$CAP rust/scripts/nicecargo.sh clippy -j4 --locked --all-targets -- -D warnings
+$CAP rust/scripts/nicecargo.sh test -j4 --locked --features testhook    # offline: no test may need a network or a model backend
+$CAP rust/scripts/nicecargo.sh clippy -j4 --locked --all-targets --features testhook -- -D warnings   # and once without the feature
 rust/scripts/nicecargo.sh fmt --all --check
 bash evals/install-dev.sh                               # the build the evals measure, as ~/.local/bin/sarina
 ```
@@ -71,11 +71,18 @@ case of the three differentials are recorded in `testdata/parity-recorded/` (doc
 The differentials compare sarina-rs with the recordings; no Go is needed:
 
 ```bash
-RS=rust/target/debug/sarina-rs                          # after: nicecargo.sh build -j4 --locked --bin sarina-rs
+RS=rust/target/debug/sarina-rs                          # after: nicecargo.sh build -j4 --locked -p sarina --features testhook --bin sarina-rs
 $CAP python3 -I rust/parity/cli-differential.py --rs $RS --jobs 4       # also service-differential.py, gui-differential.py
 python3 -I rust/parity/cli-differential.py --rs $RS --regen "CASE NAME" --why "SAR-1: what changed and why"
 python3 -I rust/parity/cli-differential.py --list-changed               # the deliberate departures from Go
 ```
+
+**The `testhook` feature.** The tests and the differentials are built with it (`--features testhook`): only then do
+`SARINA_CONTAINED_PATH` and `SARINA_TRUST_DIR` point Heimdall's lock and signed list at made-up files. Nothing turns it
+on by itself: a plain `cargo build` or `cargo test`, the package's build and check and `evals/install-dev.sh` read
+Heimdall's own files only, and the names are not in the program (`python3 -I rust/parity/shipped-build.py --rs BUILD`
+shows it; CI runs it). A test that needs the hooks stops with that advice when they are missing. Never build a
+`sarina-rs` that is installed with the feature.
 
 A deliberate change to an answer the differentials compare is made with `--regen` (the case's recording written again
 from sarina-rs, with the reason in it; the recording's diff is reviewed with the code); a refusal that sends nothing can

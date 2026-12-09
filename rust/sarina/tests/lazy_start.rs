@@ -142,6 +142,7 @@ impl World {
 
     /// `sarina-rs ARGS` with only this world in its environment (and `more`), one "ok" from the model unless scripted.
     fn run(&self, args: &[&str], more: &[(&str, &str)]) -> Output {
+        common::needs_test_hooks();
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_sarina-rs"));
         cmd.args(args)
             .current_dir(self.top.join("ws"))

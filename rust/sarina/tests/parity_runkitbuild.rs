@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 
 #[test]
 fn runkit_build_matches_go() {
+    common::needs_test_hooks();
     std::env::set_var("SARINA_LESSONS_FILE", "off");
     let trust = std::env::temp_dir().join(format!("sarina-runkit-trust-{}", std::process::id()));
     std::fs::create_dir_all(&trust).unwrap();

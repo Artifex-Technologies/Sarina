@@ -59,7 +59,8 @@ pub fn validate(env: &mut Env, args: &[String]) -> i32 {
         return EXIT_USAGE;
     }
     let client = Client { path: env.getenv(ENV_VAR), ..Client::default() };
-    let got = client.validate(profile, &parts.join(" "), fs.num("timeout"), &env.getenv_fn());
+    // the command's own Ctrl-C ends the process, as Go's did
+    let got = client.validate(&crate::goctx::Ctx::background(), profile, &parts.join(" "), fs.num("timeout"), &env.getenv_fn());
     match got {
         Ok(run) => {
             env.println(&run.as_text());

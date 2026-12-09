@@ -19,6 +19,12 @@ if [[ -e $BIN/sarina ]]; then
 fi
 TARGET=$(realpath -m "${CARGO_TARGET_DIR:-$REPO/rust/target}")
 (cd "$REPO/rust" && cargo build --release --locked --bin sarina-rs --target-dir "$TARGET")
+# never a build with the test hooks (the cargo feature `testhook`, rust/sarina/Cargo.toml): the variables that point Heimdall's
+# lock and signed list at other files are not in the program this installs, however it came to be built
+if grep -qa -e SARINA_CONTAINED_PATH -e SARINA_TRUST_DIR "$TARGET/release/sarina-rs"; then
+  echo "install-dev: $TARGET/release/sarina-rs was built with the test hooks (SARINA_CONTAINED_PATH, SARINA_TRUST_DIR): not installed" >&2
+  exit 1
+fi
 install -m 755 "$TARGET/release/sarina-rs" "$BIN/sarina.new"
 mv -f "$BIN/sarina.new" "$BIN/sarina"
 if [[ -f $ASK ]]; then
