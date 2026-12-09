@@ -1,0 +1,90 @@
+{
+ "case": "council remote declined",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:926b3843f5b5b7a2"},
+  "stderr": "Send this question to \"far\" (192.0.2.1:9, remote)? [y/N] ",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "POST",
+     "target": "/m1/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "small",
+       "messages": [
+        {
+         "role": "system",
+         "content": "You are one member of a council of models advising an operator. Answer the question directly and concisely. Say what you are unsure of. You have no tools and cannot run anything: describe, do not claim to have done."
+        },
+        {"role": "user", "content": "q"}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "max_tokens": 1024
+      },
+      "@style": "go+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/m2/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "small",
+       "messages": [
+        {
+         "role": "system",
+         "content": "You are one member of a council of models advising an operator. Answer the question directly and concisely. Say what you are unsure of. You have no tools and cannot run anything: describe, do not claim to have done."
+        },
+        {"role": "user", "content": "q"}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "max_tokens": 1024
+      },
+      "@style": "go+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/m1/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "small",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:51b18ecde1911bef"}},
+        {"role": "user", "content": "Question:\nq\n\nAnswers:\n<answer member=\"m1\">\nOne says yes.\n</answer>\n<answer member=\"m2\">\nTwo says no.\n</answer>\n"}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "max_tokens": 1024
+      },
+      "@style": "go-plain+newline"
+     }
+    }
+   ]
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

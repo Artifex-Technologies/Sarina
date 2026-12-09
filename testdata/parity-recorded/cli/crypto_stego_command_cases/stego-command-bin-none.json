@@ -1,0 +1,11 @@
+{
+ "case": "stego command [] ['bin/'] None",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "usage: sarina stego inspect FILE | lsb FILE [ORDER] | text FILE | watermark FILE|DIR | clean FILE | diff A B | embed IN.png OUT.png TEXT\n",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

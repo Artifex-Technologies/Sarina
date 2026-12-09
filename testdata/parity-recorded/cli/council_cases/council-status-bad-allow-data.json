@@ -1,0 +1,11 @@
+{
+ "case": "council status bad allow_data",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: /tmp/parity/w/home/.sarina/council.json: member \"m1\": allow_data must be \"all\" or a list of classes\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

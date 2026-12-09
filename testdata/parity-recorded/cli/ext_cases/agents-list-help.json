@@ -1,0 +1,11 @@
+{
+ "case": "agents 'list --help'",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "Usage of agents list:\n  -cwd string\n    \tworkspace directory (default \".\")\n",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

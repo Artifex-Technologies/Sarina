@@ -1,0 +1,5 @@
+{
+ "case": "stego command ['inspect', 'dir'] ['bin/'] None",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina stego: read dir: is a directory\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

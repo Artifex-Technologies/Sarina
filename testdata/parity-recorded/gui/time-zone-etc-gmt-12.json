@@ -1,0 +1,132 @@
+{
+ "case": "time zone Etc/GMT+12",
+ "from": "go",
+ "result": {
+  "responses": [
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Transfer-Encoding: chunked\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {"@shared": "text:608a0a8d3f702333"}
+    }
+   ]
+  ],
+  "stderr": {
+   "@lines": [
+    "sarina gui: http://127.0.0.1:PORT/?t=TOKEN",
+    "  workspace=/tmp/parity/w/ws",
+    "  model=made-up-model base_url=http://127.0.0.1:39001/v1",
+    "  session_dir=/tmp/parity/w/ws/.port_sessions/agent",
+    "  permissions=read-only approval=ask",
+    "  The link carries a token for this launch; keep it to yourself.",
+    ""
+   ]
+  },
+  "stdout": "",
+  "exit": 0,
+  "requests": [
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/api/ps"},
+   {
+    "authorization": "Bearer local-token",
+    "body": "{\"model\":\"made-up-model\",\"name\":\"made-up-model\"}",
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "probe",
+    "method": "POST",
+    "target": "/api/show"
+   },
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/props"},
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/v1/models"},
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+       {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}},
+       {"role": "user", "content": "what day is it"}
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:a8a081c9"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   }
+  ],
+  "limbo": [],
+  "files": {
+   "changed": {
+    "ws/.port_sessions/agent/ID0.json": {
+     "@pre": "file 600 13679 ",
+     "@text": {
+      "@json": {
+       "session_id": "ID0",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@0817c3a3"},
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@b9ddeb9a"},
+       "user_context": {"@shared": "json:user_context@d9213d0e"},
+       "system_context": {},
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}, "blocks": [{"text": {"@shared": "text:ca6e6d9e53359ebe"}, "type": "text"}], "message_id": "system_0"},
+        {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}, "blocks": [{"text": {"@shared": "text:915ca40ff3d337bc"}, "type": "text"}], "message_id": "user_context_0"},
+        {"role": "user", "content": "what day is it", "blocks": [{"text": "what day is it", "type": "text"}], "message_id": "user_2"},
+        {
+         "role": "assistant",
+         "content": "today",
+         "blocks": [{"text": "today", "type": "text"}],
+         "message_id": "assistant_3",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        }
+       ],
+       "turns": 1,
+       "tool_calls": 0,
+       "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17},
+       "total_cost_usd": 0,
+       "file_history": [],
+       "budget_state": {"model_calls": 1, "session_turns": 1, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/ID0"
+      },
+      "@style": "go-indent-plain"
+     }
+    },
+    "ws/.port_sessions/scratchpad": "dir 755",
+    "ws/.port_sessions/scratchpad/ID0": "dir 755"
+   },
+   "removed": []
+  }
+ }
+}

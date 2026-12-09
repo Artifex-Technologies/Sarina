@@ -1,0 +1,11 @@
+{
+ "case": "council status null",
+ "from": "go",
+ "result": {
+  "stdout": {"@lines": ["Config: /tmp/parity/w/home/.sarina/council.json", "Comparison: none (no local member)", "Status reads the config only; nothing was sent to any member.", ""]},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,11 @@
+{
+ "case": "memory-show bad syntax",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {"@lines": ["bad flag syntax: ---cwd", "Usage of memory-show:", "  -cwd string", "    \tworkspace directory (default \".\")", ""]},
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

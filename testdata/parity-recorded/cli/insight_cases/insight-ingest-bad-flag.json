@@ -1,0 +1,5 @@
+{
+ "case": "insight ingest bad flag",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:2c10343fb67068e5"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

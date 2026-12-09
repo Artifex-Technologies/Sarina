@@ -1,0 +1,11 @@
+{
+ "case": "desktop-audit --include-dependencies --include-libraries",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:1ef24f9ea6e7844c"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"calls.log": "file 644 bb0e7486f4c17a4f  -Qi\n -Ql\n"}, "removed": []}
+ }
+}

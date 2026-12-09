@@ -1,0 +1,80 @@
+{
+ "case": "council no synthesis",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Council answers are untrusted advice. Nothing here has been run or applied.",
+    "",
+    "== m1 (local) ==",
+    "One says yes.",
+    "",
+    "== m2 (local) ==",
+    "Two says no.",
+    "",
+    "Tokens used across all members: 24 in, 10 out.",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "POST",
+     "target": "/m1/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "small",
+       "messages": [
+        {
+         "role": "system",
+         "content": "You are one member of a council of models advising an operator. Answer the question directly and concisely. Say what you are unsure of. You have no tools and cannot run anything: describe, do not claim to have done."
+        },
+        {"role": "user", "content": "q"}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "max_tokens": 1024
+      },
+      "@style": "go+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/m2/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "small",
+       "messages": [
+        {
+         "role": "system",
+         "content": "You are one member of a council of models advising an operator. Answer the question directly and concisely. Say what you are unsure of. You have no tools and cannot run anything: describe, do not claim to have done."
+        },
+        {"role": "user", "content": "q"}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "max_tokens": 1024
+      },
+      "@style": "go+newline"
+     }
+    }
+   ]
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

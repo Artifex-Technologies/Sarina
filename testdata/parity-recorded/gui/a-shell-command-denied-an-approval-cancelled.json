@@ -1,0 +1,615 @@
+{
+ "case": "a shell command denied, an approval cancelled",
+ "from": "go",
+ "result": {
+  "responses": [
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 942\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {
+      "@json": {
+       "active_session_id": null,
+       "additional_working_directories": [],
+       "allow_shell": true,
+       "allow_write": false,
+       "api_key_set": true,
+       "append_system_prompt": null,
+       "approval_mode": "ask",
+       "auto_compact_threshold_tokens": null,
+       "auto_snip_threshold_tokens": null,
+       "base_url": "http://127.0.0.1:39001/v1",
+       "busy": false,
+       "compact_preserve_messages": 4,
+       "cwd": "/tmp/parity/w/ws",
+       "disable_claude_md_discovery": false,
+       "max_delegated_tasks": null,
+       "max_input_tokens": null,
+       "max_model_calls": null,
+       "max_output_tokens": null,
+       "max_reasoning_tokens": null,
+       "max_session_turns": null,
+       "max_tool_calls": null,
+       "max_total_cost_usd": null,
+       "max_total_tokens": null,
+       "max_turns": 12,
+       "model": "made-up-model",
+       "override_system_prompt": null,
+       "permission_mode": "shell",
+       "response_schema": null,
+       "response_schema_name": "response",
+       "response_schema_strict": false,
+       "session_directory": "/tmp/parity/w/ws/.port_sessions/agent",
+       "stream_model_responses": false,
+       "system_prompt": null,
+       "temperature": 0,
+       "timeout_seconds": 120
+      },
+      "@style": "go+newline"
+     }
+    }
+   ],
+   {
+    "@pre": {
+     "@lines": [
+      "HTTP/1.1 200 OK\r",
+      "Cache-Control: no-store\r",
+      "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+      "Content-Type: application/json\r",
+      "Referrer-Policy: no-referrer\r",
+      "X-Content-Type-Options: nosniff\r",
+      "X-Frame-Options: DENY\r",
+      "Date: DATE\r",
+      "Content-Length: 349\r",
+      "\r",
+      ""
+     ]
+    },
+    "@text": {
+     "@json": [
+      {
+       "approval_id": "a1-APPROVAL",
+       "arguments": {"command": "rm -rf build && echo api_key=[REDACTED]"},
+       "created_at": "TIME",
+       "kind": "tool",
+       "risk": "high: this command looks destructive (rm removes files)",
+       "run_id": "RUN0",
+       "session_id": "",
+       "summary": "run: rm -rf build && echo api_key=[REDACTED]",
+       "tool_name": "bash"
+      }
+     ],
+     "@style": "go+newline"
+    }
+   },
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 48\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"approval_id\":\"a1-APPROVAL\",\"decision\":\"deny\"}\n"
+    }
+   ],
+   [
+    [
+     {
+      "@pre": {
+       "@lines": [
+        "HTTP/1.1 200 OK\r",
+        "Cache-Control: no-store\r",
+        "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+        "Content-Type: text/event-stream\r",
+        "Referrer-Policy: no-referrer\r",
+        "X-Accel-Buffering: no\r",
+        "X-Content-Type-Options: nosniff\r",
+        "X-Frame-Options: DENY\r",
+        "Date: DATE\r",
+        "Transfer-Encoding: chunked\r",
+        "\r",
+        ""
+       ]
+      },
+      "@text": {"@shared": "text:2646bcdb69781000"}
+     }
+    ]
+   ],
+   {
+    "@pre": {
+     "@lines": [
+      "HTTP/1.1 200 OK\r",
+      "Cache-Control: no-store\r",
+      "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+      "Content-Type: application/json\r",
+      "Referrer-Policy: no-referrer\r",
+      "X-Content-Type-Options: nosniff\r",
+      "X-Frame-Options: DENY\r",
+      "Date: DATE\r",
+      "Content-Length: 3\r",
+      "\r",
+      ""
+     ]
+    },
+    "@text": "[]\n"
+   },
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 166\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"last_seq\":19,\"pending_approvals\":[],\"run_id\":\"RUN1\",\"session_id\":\"ID1\",\"started_at\":\"TIME\",\"state\":\"finished\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 20\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"cancelled\":false}\n"
+    }
+   ],
+   [
+    [
+     {
+      "@pre": {
+       "@lines": [
+        "HTTP/1.1 200 OK\r",
+        "Cache-Control: no-store\r",
+        "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+        "Content-Type: application/json\r",
+        "Referrer-Policy: no-referrer\r",
+        "X-Content-Type-Options: nosniff\r",
+        "X-Frame-Options: DENY\r",
+        "Date: DATE\r",
+        "Transfer-Encoding: chunked\r",
+        "\r",
+        ""
+       ]
+      },
+      "@text": {"@shared": "text:c9b88a06b78d83ca"}
+     }
+    ]
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 166\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"last_seq\":19,\"pending_approvals\":[],\"run_id\":\"RUN1\",\"session_id\":\"ID1\",\"started_at\":\"TIME\",\"state\":\"finished\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/event-stream\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Accel-Buffering: no\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Transfer-Encoding: chunked\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {"@shared": "text:e17f0f0a89a0d2d3"}
+    }
+   ]
+  ],
+  "stderr": {
+   "@lines": [
+    "sarina gui: http://127.0.0.1:PORT/?t=TOKEN",
+    "  workspace=/tmp/parity/w/ws",
+    "  model=made-up-model base_url=http://127.0.0.1:39001/v1",
+    "  session_dir=/tmp/parity/w/ws/.port_sessions/agent",
+    "  permissions=read-only approval=ask",
+    "  The link carries a token for this launch; keep it to yourself.",
+    ""
+   ]
+  },
+  "stdout": "",
+  "exit": 0,
+  "requests": [
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/api/ps"},
+   {
+    "authorization": "Bearer local-token",
+    "body": "{\"model\":\"made-up-model\",\"name\":\"made-up-model\"}",
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "probe",
+    "method": "POST",
+    "target": "/api/show"
+   },
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/props"},
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/v1/models"},
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [{"role": "system", "content": {"@shared": "text:64ba18018f1aec47"}}, {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}}, {"role": "user", "content": "clean up"}],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:bffff442"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:64ba18018f1aec47"}},
+       {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}},
+       {"role": "user", "content": "clean up"},
+       {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"rm -rf build && echo api_key=sk-abcdefghijk\"}"}}]
+       },
+       {
+        "role": "tool",
+        "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"denied by the operator: not now\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
+        "name": "bash",
+        "tool_call_id": "call_0"
+       }
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:bffff442"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:64ba18018f1aec47"}},
+       {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}},
+       {"role": "user", "content": "clean up"},
+       {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"rm -rf build && echo api_key=sk-abcdefghijk\"}"}}]
+       },
+       {
+        "role": "tool",
+        "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"denied by the operator: not now\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
+        "name": "bash",
+        "tool_call_id": "call_0"
+       },
+       {"role": "assistant", "content": "Understood."},
+       {"role": "user", "content": {"@shared": "text:bcde8f3100b8b7ae"}}
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:bffff442"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:64ba18018f1aec47"}},
+       {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}},
+       {"role": "user", "content": "clean up"},
+       {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"rm -rf build && echo api_key=sk-abcdefghijk\"}"}}]
+       },
+       {
+        "role": "tool",
+        "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"denied by the operator: not now\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
+        "name": "bash",
+        "tool_call_id": "call_0"
+       },
+       {"role": "assistant", "content": "Understood."},
+       {"role": "user", "content": {"@shared": "text:bcde8f3100b8b7ae"}},
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"echo hi\"}"}}]},
+       {
+        "role": "tool",
+        "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+        "name": "bash",
+        "tool_call_id": "call_0"
+       }
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:bffff442"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [{"role": "system", "content": {"@shared": "text:64ba18018f1aec47"}}, {"role": "user", "content": {"@shared": "text:8e6831f0b4bc8383"}}, {"role": "user", "content": "run it"}],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:bffff442"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [{"role": "system", "content": {"@shared": "text:64ba18018f1aec47"}}, {"role": "user", "content": {"@shared": "text:8e6831f0b4bc8383"}}, {"role": "user", "content": "run it"}],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:bffff442"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   }
+  ],
+  "limbo": [],
+  "files": {
+   "changed": {
+    "ws/.port_sessions/agent/ID0.json": {
+     "@pre": "file 600 18055 ",
+     "@text": {
+      "@json": {
+       "session_id": "ID0",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@1fe17bd8"},
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@fe5f3a43"},
+       "user_context": {"@shared": "json:user_context@d9213d0e"},
+       "system_context": {},
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:64ba18018f1aec47"}, "blocks": [{"text": {"@shared": "text:64ba18018f1aec47"}, "type": "text"}], "message_id": "system_0"},
+        {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}, "blocks": [{"text": {"@shared": "text:915ca40ff3d337bc"}, "type": "text"}], "message_id": "user_context_0"},
+        {"role": "user", "content": "clean up", "blocks": [{"text": "clean up", "type": "text"}], "message_id": "user_2"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"rm -rf build && echo api_key=sk-abcdefghijk\"}"}}],
+         "blocks": [{"arguments": "{\"command\":\"rm -rf build && echo api_key=sk-abcdefghijk\"}", "id": "call_0", "name": "bash", "type": "tool_call"}],
+         "message_id": "assistant_3",
+         "stop_reason": "tool_calls",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"denied by the operator: not now\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
+         "name": "bash",
+         "tool_call_id": "call_0",
+         "blocks": [
+          {
+           "name": "bash",
+           "text": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"denied by the operator: not now\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
+           "tool_call_id": "call_0",
+           "type": "tool_result"
+          }
+         ],
+         "message_id": "tool_4",
+         "stop_reason": "tool_completed",
+         "metadata": {"error_kind": "permission_denied", "phase": "completed", "tool_call_id": "call_0", "tool_name": "bash"}
+        },
+        {
+         "role": "assistant",
+         "content": "Understood.",
+         "blocks": [{"text": "Understood.", "type": "text"}],
+         "message_id": "assistant_5",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {"role": "user", "content": {"@shared": "text:bcde8f3100b8b7ae"}, "blocks": [{"text": {"@shared": "text:bcde8f3100b8b7ae"}, "type": "text"}], "message_id": "claim_check_2"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"echo hi\"}"}}],
+         "blocks": [{"arguments": "{\"command\":\"echo hi\"}", "id": "call_0", "name": "bash", "type": "tool_call"}],
+         "message_id": "assistant_7",
+         "stop_reason": "tool_calls",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+         "name": "bash",
+         "tool_call_id": "call_0",
+         "blocks": [
+          {
+           "name": "bash",
+           "text": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+           "tool_call_id": "call_0",
+           "type": "tool_result"
+          }
+         ],
+         "message_id": "tool_8",
+         "stop_reason": "tool_duplicate",
+         "metadata": {"phase": "completed", "tool_call_id": "call_0", "tool_name": "bash"}
+        },
+        {
+         "role": "assistant",
+         "content": "unused",
+         "blocks": [{"text": "unused", "type": "text"}],
+         "message_id": "assistant_9",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        }
+       ],
+       "turns": 4,
+       "tool_calls": 1,
+       "usage": {"input_tokens": 48, "output_tokens": 20, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 68},
+       "total_cost_usd": 0,
+       "file_history": [],
+       "budget_state": {"model_calls": 4, "session_turns": 4, "tool_calls": 1, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/ID0"
+      },
+      "@style": "go-indent-plain"
+     }
+    },
+    "ws/.port_sessions/agent/ID1.json": {
+     "@pre": "file 600 12999 ",
+     "@text": {
+      "@json": {
+       "session_id": "ID1",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@1fe17bd8"},
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@fe5f3a43"},
+       "user_context": {"@shared": "json:user_context@a7726605"},
+       "system_context": {},
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:64ba18018f1aec47"}, "blocks": [{"text": {"@shared": "text:64ba18018f1aec47"}, "type": "text"}], "message_id": "system_0"},
+        {"role": "user", "content": {"@shared": "text:8e6831f0b4bc8383"}, "blocks": [{"text": {"@shared": "text:8e6831f0b4bc8383"}, "type": "text"}], "message_id": "user_context_0"},
+        {"role": "user", "content": "run it", "blocks": [{"text": "run it", "type": "text"}], "message_id": "user_2"}
+       ],
+       "turns": 0,
+       "tool_calls": 0,
+       "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0},
+       "total_cost_usd": 0,
+       "file_history": [],
+       "budget_state": {"model_calls": 0, "session_turns": 0, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/ID1"
+      },
+      "@style": "go-indent-plain"
+     }
+    },
+    "ws/.port_sessions/scratchpad": "dir 755",
+    "ws/.port_sessions/scratchpad/ID0": "dir 755",
+    "ws/.port_sessions/scratchpad/ID1": "dir 755"
+   },
+   "removed": []
+  }
+ }
+}

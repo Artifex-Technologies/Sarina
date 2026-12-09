@@ -1,0 +1,5 @@
+{
+ "case": "chat slash skill hidden",
+ "from": "go",
+ "result": {"stdout": "Skill \"hidden\" is not user-invocable\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

@@ -1,0 +1,5 @@
+{
+ "case": "search damaged session",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:4b5a538ebe606ab1"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

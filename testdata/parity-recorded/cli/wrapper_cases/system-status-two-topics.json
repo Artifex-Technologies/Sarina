@@ -1,0 +1,11 @@
+{
+ "case": "system-status two topics",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "usage: sarina system-status TOPIC (audio, boot, crashes, disk, gaming, hardware, kernel, logs, network, performance, security, services)\n",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

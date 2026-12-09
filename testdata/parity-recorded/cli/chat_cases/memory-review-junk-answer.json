@@ -1,0 +1,34 @@
+{
+ "case": "memory-review junk answer",
+ "from": "go",
+ "result": {
+  "stdout": "memory_review: proposed 0 entries (0 pending, 0 blocked) -- run 'sarina memory-review-list' to inspect, 'sarina memory-review-approve <id>' to apply\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [{"role": "system", "content": {"@shared": "text:23c5296d14ea8307"}}, {"role": "user", "content": "user: where is the blue widget?\n\nassistant: The blue widget is in the box."}],
+       "temperature": 0,
+       "stream": false
+      },
+      "@style": "go+newline"
+     }
+    }
+   ]
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

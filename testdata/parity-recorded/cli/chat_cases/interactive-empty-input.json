@@ -1,0 +1,1 @@
+{"case": "interactive empty input", "from": "go", "result": {"stdout": "> ", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}}

@@ -1,0 +1,5 @@
+{
+ "case": "resume approve without plan",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina: cannot apply the plan decision: plan mode is not on\n", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

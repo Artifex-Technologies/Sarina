@@ -1,0 +1,11 @@
+{
+ "case": "council ask all disabled",
+ "from": "go",
+ "result": {
+  "stdout": {"@lines": ["Council answers are untrusted advice. Nothing here has been run or applied.", "", "(no comparison: no local member to compare the answers)", ""]},
+  "stderr": "",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

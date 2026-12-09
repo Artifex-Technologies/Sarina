@@ -1,0 +1,118 @@
+{
+ "case": "system_status huge output and a child holding it",
+ "from": "go",
+ "result": {
+  "stdout": "The performance report is in.\n",
+  "stderr": "[tool] system_status\n",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "GET",
+     "target": "/api/ps",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "POST",
+     "target": "/api/show",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": "{\"model\":\"made-up-model\",\"name\":\"made-up-model\"}"
+    },
+    {
+     "method": "GET",
+     "target": "/props",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/v1/models",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [{"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}}, {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}}, {"role": "user", "content": "x"}],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:9a0eb06a"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
+        {"role": "user", "content": "x"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "system_status", "arguments": "{\"topic\":\"performance\"}"}}]},
+        {"role": "tool", "content": {"@shared": "text:25d3978ae0976239"}, "name": "system_status", "tool_call_id": "call_0"}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:9a0eb06a"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    }
+   ]
+  },
+  "files": {
+   "changed": {
+    "calls.log": {
+     "@pre": "file 644 8a9555262175364d ",
+     "@text": {"@lines": [" ", " -h", " -eo pid,comm,pcpu,pmem --sort=-pcpu", " -eo pid,comm,pcpu,pmem --sort=-pmem", " /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io", ""]}
+    },
+    "ws/.port_sessions/agent/SESSIONID.json": "file 600 b0b7cd60ac328051",
+    "ws/.port_sessions/scratchpad": "dir 755",
+    "ws/.port_sessions/scratchpad/SESSIONID": "dir 755"
+   },
+   "removed": []
+  }
+ }
+}

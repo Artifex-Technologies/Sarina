@@ -1,0 +1,918 @@
+{
+ "case": "a write approved once, then for the session",
+ "from": "go",
+ "result": {
+  "responses": [
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 942\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {
+      "@json": {
+       "active_session_id": null,
+       "additional_working_directories": [],
+       "allow_shell": false,
+       "allow_write": true,
+       "api_key_set": true,
+       "append_system_prompt": null,
+       "approval_mode": "ask",
+       "auto_compact_threshold_tokens": null,
+       "auto_snip_threshold_tokens": null,
+       "base_url": "http://127.0.0.1:39001/v1",
+       "busy": false,
+       "compact_preserve_messages": 4,
+       "cwd": "/tmp/parity/w/ws",
+       "disable_claude_md_discovery": false,
+       "max_delegated_tasks": null,
+       "max_input_tokens": null,
+       "max_model_calls": null,
+       "max_output_tokens": null,
+       "max_reasoning_tokens": null,
+       "max_session_turns": null,
+       "max_tool_calls": null,
+       "max_total_cost_usd": null,
+       "max_total_tokens": null,
+       "max_turns": 12,
+       "model": "made-up-model",
+       "override_system_prompt": null,
+       "permission_mode": "write",
+       "response_schema": null,
+       "response_schema_name": "response",
+       "response_schema_strict": false,
+       "session_directory": "/tmp/parity/w/ws/.port_sessions/agent",
+       "stream_model_responses": false,
+       "system_prompt": null,
+       "temperature": 0,
+       "timeout_seconds": 120
+      },
+      "@style": "go+newline"
+     }
+    }
+   ],
+   {
+    "@pre": {
+     "@lines": [
+      "HTTP/1.1 200 OK\r",
+      "Cache-Control: no-store\r",
+      "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+      "Content-Type: application/json\r",
+      "Referrer-Policy: no-referrer\r",
+      "X-Content-Type-Options: nosniff\r",
+      "X-Frame-Options: DENY\r",
+      "Date: DATE\r",
+      "Content-Length: 272\r",
+      "\r",
+      ""
+     ]
+    },
+    "@text": "[{\"approval_id\":\"a1-APPROVAL\",\"arguments\":{\"content\":\"one\\n\",\"path\":\"a.txt\"},\"created_at\":\"TIME\",\"kind\":\"tool\",\"risk\":\"medium: changes files or saved state\",\"run_id\":\"RUN0\",\"session_id\":\"\",\"summary\":\"write_file on a.txt\",\"tool_name\":\"write_file\"}]\n"
+   },
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 412\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {
+      "@json": {
+       "last_seq": 5,
+       "pending_approvals": [
+        {
+         "approval_id": "a1-APPROVAL",
+         "arguments": {"content": "one\n", "path": "a.txt"},
+         "created_at": "TIME",
+         "kind": "tool",
+         "risk": "medium: changes files or saved state",
+         "run_id": "RUN0",
+         "session_id": "",
+         "summary": "write_file on a.txt",
+         "tool_name": "write_file"
+        }
+       ],
+       "run_id": "RUN0",
+       "session_id": null,
+       "started_at": "TIME",
+       "state": "waiting_approval"
+      },
+      "@style": "go+newline"
+     }
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 59\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"mode\":\"normal\",\"note\":\"\",\"pending\":\"\",\"session_id\":null}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 400 Bad Request\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 55\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"detail\":\"decision is not valid for a tool approval\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 404 Not Found\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 87\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"detail\":\"no pending approval with that id (it may have been answered or timed out)\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 400 Bad Request\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 55\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"detail\":\"decision is not valid for a tool approval\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 422 Unprocessable Entity\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 72\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"detail\":[{\"msg\":\"body: expected a JSON object\",\"type\":\"type_error\"}]}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 54\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"approval_id\":\"a1-APPROVAL\",\"decision\":\"allow_once\"}\n"
+    }
+   ],
+   {
+    "@pre": {
+     "@lines": [
+      "HTTP/1.1 200 OK\r",
+      "Cache-Control: no-store\r",
+      "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+      "Content-Type: application/json\r",
+      "Referrer-Policy: no-referrer\r",
+      "X-Content-Type-Options: nosniff\r",
+      "X-Frame-Options: DENY\r",
+      "Date: DATE\r",
+      "Content-Length: 272\r",
+      "\r",
+      ""
+     ]
+    },
+    "@text": "[{\"approval_id\":\"a2-APPROVAL\",\"arguments\":{\"content\":\"two\\n\",\"path\":\"b.txt\"},\"created_at\":\"TIME\",\"kind\":\"tool\",\"risk\":\"medium: changes files or saved state\",\"run_id\":\"RUN0\",\"session_id\":\"\",\"summary\":\"write_file on b.txt\",\"tool_name\":\"write_file\"}]\n"
+   },
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 57\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"approval_id\":\"a2-APPROVAL\",\"decision\":\"allow_session\"}\n"
+    }
+   ],
+   [
+    [
+     {
+      "@pre": {
+       "@lines": [
+        "HTTP/1.1 200 OK\r",
+        "Cache-Control: no-store\r",
+        "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+        "Content-Type: application/json\r",
+        "Referrer-Policy: no-referrer\r",
+        "X-Content-Type-Options: nosniff\r",
+        "X-Frame-Options: DENY\r",
+        "Date: DATE\r",
+        "Transfer-Encoding: chunked\r",
+        "\r",
+        ""
+       ]
+      },
+      "@text": {"@shared": "text:8f611d30d6b3b1e8"}
+     }
+    ]
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 404 Not Found\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 87\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"detail\":\"no pending approval with that id (it may have been answered or timed out)\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 3\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "[]\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/event-stream\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Accel-Buffering: no\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Transfer-Encoding: chunked\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {"@shared": "text:f86b8bf5be72fe85"}
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Transfer-Encoding: chunked\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {
+      "@json": {
+       "a second's entries in the session's order": true,
+       "entries": [
+        {
+         "action": "write_file",
+         "after_preview": "one",
+         "after_sha256": "BOUNDARY4806",
+         "after_size": 4,
+         "after_snapshot_id": "a.txt:2c8b08da5ce6",
+         "before_exists": false,
+         "before_preview": null,
+         "before_sha256": null,
+         "before_size": null,
+         "changed_paths": ["a.txt"],
+         "content_length": 4,
+         "history_entry_id": "1:call_0:write_file",
+         "history_kind": "file_change",
+         "ok": true,
+         "path": "a.txt",
+         "result_preview": "Wrote a.txt (4 characters). Read back from disk: it matches.",
+         "session_id": "ID0",
+         "timestamp": "TIME",
+         "tool_call_id": "call_0",
+         "tool_name": "write_file",
+         "turn_index": 1,
+         "verified_on_disk": true,
+         "verify": "skipped"
+        },
+        {
+         "action": "write_file",
+         "after_preview": "three",
+         "after_sha256": "BOUNDARY0776",
+         "after_size": 6,
+         "after_snapshot_id": "c.txt:f69369121844",
+         "before_exists": false,
+         "before_preview": null,
+         "before_sha256": null,
+         "before_size": null,
+         "changed_paths": ["c.txt"],
+         "content_length": 6,
+         "history_entry_id": "3:call_2:write_file",
+         "history_kind": "file_change",
+         "ok": true,
+         "path": "c.txt",
+         "result_preview": "Wrote c.txt (6 characters). Read back from disk: it matches.",
+         "session_id": "ID0",
+         "timestamp": "TIME",
+         "tool_call_id": "call_2",
+         "tool_name": "write_file",
+         "turn_index": 3,
+         "verified_on_disk": true,
+         "verify": "skipped"
+        },
+        {
+         "action": "write_file",
+         "after_preview": "two",
+         "after_sha256": "BOUNDARY0a5a",
+         "after_size": 4,
+         "after_snapshot_id": "b.txt:27dd8ed44a83",
+         "before_exists": false,
+         "before_preview": null,
+         "before_sha256": null,
+         "before_size": null,
+         "changed_paths": ["b.txt"],
+         "content_length": 4,
+         "history_entry_id": "2:call_1:write_file",
+         "history_kind": "file_change",
+         "ok": true,
+         "path": "b.txt",
+         "result_preview": "Wrote b.txt (4 characters). Read back from disk: it matches.",
+         "session_id": "ID0",
+         "timestamp": "TIME",
+         "tool_call_id": "call_1",
+         "tool_name": "write_file",
+         "turn_index": 2,
+         "verified_on_disk": true,
+         "verify": "skipped"
+        }
+       ],
+       "newest first": true,
+       "returned": 3,
+       "total": 3
+      },
+      "@style": "python"
+     }
+    }
+   ]
+  ],
+  "stderr": {
+   "@lines": [
+    "sarina gui: http://127.0.0.1:PORT/?t=TOKEN",
+    "  workspace=/tmp/parity/w/ws",
+    "  model=made-up-model base_url=http://127.0.0.1:39001/v1",
+    "  session_dir=/tmp/parity/w/ws/.port_sessions/agent",
+    "  permissions=read-only approval=ask",
+    "  The link carries a token for this launch; keep it to yourself.",
+    ""
+   ]
+  },
+  "stdout": "",
+  "exit": 0,
+  "requests": [
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/api/ps"},
+   {
+    "authorization": "Bearer local-token",
+    "body": "{\"model\":\"made-up-model\",\"name\":\"made-up-model\"}",
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "probe",
+    "method": "POST",
+    "target": "/api/show"
+   },
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/props"},
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/v1/models"},
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}},
+       {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}},
+       {"role": "user", "content": "write two files"}
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:513406a2"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}},
+       {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}},
+       {"role": "user", "content": "write two files"},
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"one\\n\",\"path\":\"a.txt\"}"}}]},
+       {"role": "tool", "content": {"@shared": "text:702727e6fd55bf10"}, "name": "write_file", "tool_call_id": "call_0"}
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:513406a2"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}},
+       {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}},
+       {"role": "user", "content": "write two files"},
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"one\\n\",\"path\":\"a.txt\"}"}}]},
+       {"role": "tool", "content": {"@shared": "text:702727e6fd55bf10"}, "name": "write_file", "tool_call_id": "call_0"},
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"two\\n\",\"path\":\"b.txt\"}"}}]},
+       {"role": "tool", "content": {"@shared": "text:eb8f644ed82081d7"}, "name": "write_file", "tool_call_id": "call_1"}
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:513406a2"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}},
+       {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}},
+       {"role": "user", "content": "write two files"},
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"one\\n\",\"path\":\"a.txt\"}"}}]},
+       {"role": "tool", "content": {"@shared": "text:702727e6fd55bf10"}, "name": "write_file", "tool_call_id": "call_0"},
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"two\\n\",\"path\":\"b.txt\"}"}}]},
+       {"role": "tool", "content": {"@shared": "text:eb8f644ed82081d7"}, "name": "write_file", "tool_call_id": "call_1"},
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_2", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"three\\n\",\"path\":\"c.txt\"}"}}]},
+       {"role": "tool", "content": {"@shared": "text:f35f0de4616e4c06"}, "name": "write_file", "tool_call_id": "call_2"}
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:513406a2"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}},
+       {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}},
+       {"role": "user", "content": "write two files"},
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"one\\n\",\"path\":\"a.txt\"}"}}]},
+       {"role": "tool", "content": {"@shared": "text:702727e6fd55bf10"}, "name": "write_file", "tool_call_id": "call_0"},
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"two\\n\",\"path\":\"b.txt\"}"}}]},
+       {"role": "tool", "content": {"@shared": "text:eb8f644ed82081d7"}, "name": "write_file", "tool_call_id": "call_1"},
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_2", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"three\\n\",\"path\":\"c.txt\"}"}}]},
+       {"role": "tool", "content": {"@shared": "text:f35f0de4616e4c06"}, "name": "write_file", "tool_call_id": "call_2"},
+       {"role": "assistant", "content": "Wrote three files."},
+       {
+        "role": "user",
+        "content": "Check before you finish: in this task you changed a.txt, but your answer does not say so. Write your whole answer again, complete, and say plainly what you changed in a.txt and what it holds now."
+       }
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:513406a2"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}},
+       {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}},
+       {"role": "user", "content": "write two files"},
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"one\\n\",\"path\":\"a.txt\"}"}}]},
+       {"role": "tool", "content": {"@shared": "text:702727e6fd55bf10"}, "name": "write_file", "tool_call_id": "call_0"},
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"two\\n\",\"path\":\"b.txt\"}"}}]},
+       {"role": "tool", "content": {"@shared": "text:eb8f644ed82081d7"}, "name": "write_file", "tool_call_id": "call_1"},
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_2", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"three\\n\",\"path\":\"c.txt\"}"}}]},
+       {"role": "tool", "content": {"@shared": "text:f35f0de4616e4c06"}, "name": "write_file", "tool_call_id": "call_2"},
+       {"role": "assistant", "content": "Wrote three files."},
+       {
+        "role": "user",
+        "content": "Check before you finish: in this task you changed a.txt, but your answer does not say so. Write your whole answer again, complete, and say plainly what you changed in a.txt and what it holds now."
+       }
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:513406a2"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   }
+  ],
+  "limbo": [],
+  "files": {
+   "changed": {
+    "ws/.port_sessions/agent/ID0.json": {
+     "@pre": "file 600 24974 ",
+     "@text": {
+      "@json": {
+       "session_id": "ID0",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@04658639"},
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@e4ed6702"},
+       "user_context": {"@shared": "json:user_context@d9213d0e"},
+       "system_context": {},
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}, "blocks": [{"text": {"@shared": "text:68745a2a2d7705be"}, "type": "text"}], "message_id": "system_0"},
+        {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}, "blocks": [{"text": {"@shared": "text:915ca40ff3d337bc"}, "type": "text"}], "message_id": "user_context_0"},
+        {"role": "user", "content": "write two files", "blocks": [{"text": "write two files", "type": "text"}], "message_id": "user_2"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"one\\n\",\"path\":\"a.txt\"}"}}],
+         "blocks": [{"arguments": "{\"content\":\"one\\n\",\"path\":\"a.txt\"}", "id": "call_0", "name": "write_file", "type": "tool_call"}],
+         "message_id": "assistant_3",
+         "stop_reason": "tool_calls",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "tool",
+         "content": {"@shared": "text:702727e6fd55bf10"},
+         "name": "write_file",
+         "tool_call_id": "call_0",
+         "blocks": [{"name": "write_file", "text": {"@shared": "text:702727e6fd55bf10"}, "tool_call_id": "call_0", "type": "tool_result"}],
+         "message_id": "tool_4",
+         "stop_reason": "tool_completed",
+         "metadata": {
+          "action": "write_file",
+          "after_preview": "one",
+          "after_sha256": "BOUNDARY4806",
+          "after_size": 4,
+          "before_exists": false,
+          "before_preview": null,
+          "before_sha256": null,
+          "before_size": null,
+          "content_length": 4,
+          "path": "a.txt",
+          "phase": "completed",
+          "tool_call_id": "call_0",
+          "tool_name": "write_file",
+          "verified_on_disk": true,
+          "verify": "skipped"
+         }
+        },
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"two\\n\",\"path\":\"b.txt\"}"}}],
+         "blocks": [{"arguments": "{\"content\":\"two\\n\",\"path\":\"b.txt\"}", "id": "call_1", "name": "write_file", "type": "tool_call"}],
+         "message_id": "assistant_5",
+         "stop_reason": "tool_calls",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "tool",
+         "content": {"@shared": "text:eb8f644ed82081d7"},
+         "name": "write_file",
+         "tool_call_id": "call_1",
+         "blocks": [{"name": "write_file", "text": {"@shared": "text:eb8f644ed82081d7"}, "tool_call_id": "call_1", "type": "tool_result"}],
+         "message_id": "tool_6",
+         "stop_reason": "tool_completed",
+         "metadata": {
+          "action": "write_file",
+          "after_preview": "two",
+          "after_sha256": "BOUNDARY0a5a",
+          "after_size": 4,
+          "before_exists": false,
+          "before_preview": null,
+          "before_sha256": null,
+          "before_size": null,
+          "content_length": 4,
+          "path": "b.txt",
+          "phase": "completed",
+          "tool_call_id": "call_1",
+          "tool_name": "write_file",
+          "verified_on_disk": true,
+          "verify": "skipped"
+         }
+        },
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_2", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"three\\n\",\"path\":\"c.txt\"}"}}],
+         "blocks": [{"arguments": "{\"content\":\"three\\n\",\"path\":\"c.txt\"}", "id": "call_2", "name": "write_file", "type": "tool_call"}],
+         "message_id": "assistant_7",
+         "stop_reason": "tool_calls",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "tool",
+         "content": {"@shared": "text:f35f0de4616e4c06"},
+         "name": "write_file",
+         "tool_call_id": "call_2",
+         "blocks": [{"name": "write_file", "text": {"@shared": "text:f35f0de4616e4c06"}, "tool_call_id": "call_2", "type": "tool_result"}],
+         "message_id": "tool_8",
+         "stop_reason": "tool_completed",
+         "metadata": {
+          "action": "write_file",
+          "after_preview": "three",
+          "after_sha256": "BOUNDARY0776",
+          "after_size": 6,
+          "before_exists": false,
+          "before_preview": null,
+          "before_sha256": null,
+          "before_size": null,
+          "content_length": 6,
+          "path": "c.txt",
+          "phase": "completed",
+          "tool_call_id": "call_2",
+          "tool_name": "write_file",
+          "verified_on_disk": true,
+          "verify": "skipped"
+         }
+        },
+        {
+         "role": "assistant",
+         "content": "Wrote three files.",
+         "blocks": [{"text": "Wrote three files.", "type": "text"}],
+         "message_id": "assistant_9",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "user",
+         "content": "Check before you finish: in this task you changed a.txt, but your answer does not say so. Write your whole answer again, complete, and say plainly what you changed in a.txt and what it holds now.",
+         "blocks": [
+          {
+           "text": "Check before you finish: in this task you changed a.txt, but your answer does not say so. Write your whole answer again, complete, and say plainly what you changed in a.txt and what it holds now.",
+           "type": "text"
+          }
+         ],
+         "message_id": "claim_check_4"
+        }
+       ],
+       "turns": 4,
+       "tool_calls": 3,
+       "usage": {"input_tokens": 48, "output_tokens": 20, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 68},
+       "total_cost_usd": 0,
+       "file_history": [
+        {
+         "action": "write_file",
+         "after_preview": "one",
+         "after_sha256": "BOUNDARY4806",
+         "after_size": 4,
+         "after_snapshot_id": "a.txt:2c8b08da5ce6",
+         "before_exists": false,
+         "before_preview": null,
+         "before_sha256": null,
+         "before_size": null,
+         "changed_paths": ["a.txt"],
+         "content_length": 4,
+         "history_entry_id": "1:call_0:write_file",
+         "history_kind": "file_change",
+         "ok": true,
+         "path": "a.txt",
+         "result_preview": "Wrote a.txt (4 characters). Read back from disk: it matches.",
+         "timestamp": "TIME",
+         "tool_call_id": "call_0",
+         "tool_name": "write_file",
+         "turn_index": 1,
+         "verified_on_disk": true,
+         "verify": "skipped"
+        },
+        {
+         "action": "write_file",
+         "after_preview": "two",
+         "after_sha256": "BOUNDARY0a5a",
+         "after_size": 4,
+         "after_snapshot_id": "b.txt:27dd8ed44a83",
+         "before_exists": false,
+         "before_preview": null,
+         "before_sha256": null,
+         "before_size": null,
+         "changed_paths": ["b.txt"],
+         "content_length": 4,
+         "history_entry_id": "2:call_1:write_file",
+         "history_kind": "file_change",
+         "ok": true,
+         "path": "b.txt",
+         "result_preview": "Wrote b.txt (4 characters). Read back from disk: it matches.",
+         "timestamp": "TIME",
+         "tool_call_id": "call_1",
+         "tool_name": "write_file",
+         "turn_index": 2,
+         "verified_on_disk": true,
+         "verify": "skipped"
+        },
+        {
+         "action": "write_file",
+         "after_preview": "three",
+         "after_sha256": "BOUNDARY0776",
+         "after_size": 6,
+         "after_snapshot_id": "c.txt:f69369121844",
+         "before_exists": false,
+         "before_preview": null,
+         "before_sha256": null,
+         "before_size": null,
+         "changed_paths": ["c.txt"],
+         "content_length": 6,
+         "history_entry_id": "3:call_2:write_file",
+         "history_kind": "file_change",
+         "ok": true,
+         "path": "c.txt",
+         "result_preview": "Wrote c.txt (6 characters). Read back from disk: it matches.",
+         "timestamp": "TIME",
+         "tool_call_id": "call_2",
+         "tool_name": "write_file",
+         "turn_index": 3,
+         "verified_on_disk": true,
+         "verify": "skipped"
+        }
+       ],
+       "budget_state": {"model_calls": 4, "session_turns": 4, "tool_calls": 3, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/ID0"
+      },
+      "@style": "go-indent-plain"
+     }
+    },
+    "ws/.port_sessions/scratchpad": "dir 755",
+    "ws/.port_sessions/scratchpad/ID0": "dir 755",
+    "ws/a.txt": "file 644 4 one\n",
+    "ws/b.txt": "file 644 4 two\n",
+    "ws/c.txt": "file 644 6 three\n"
+   },
+   "removed": []
+  }
+ }
+}

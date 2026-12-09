@@ -1,0 +1,1 @@
+{"case": "not utf-8: version --json", "from": "go", "result": {"stdout": "{\"version\":\"{VERSION}\",\"commit\":STAMP,\"go\":\"TOOLCHAIN\"}\n", "stderr": "", "exit": 0}}

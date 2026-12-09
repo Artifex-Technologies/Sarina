@@ -1,0 +1,11 @@
+{
+ "case": "migrate read-only folder",
+ "from": "go",
+ "result": {
+  "stdout": "session-migrate: 3 files scanned, 0 changed, 0 calls rewritten, 0 results renamed, 0 unreadable skipped, 1 failed\n",
+  "stderr": "session-migrate: not migrated, left as it was: old1.json: open /tmp/parity/w/ws/.port_sessions/agent/old1.json.bak: permission denied\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

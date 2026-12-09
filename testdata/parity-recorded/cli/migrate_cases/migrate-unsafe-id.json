@@ -1,0 +1,11 @@
+{
+ "case": "migrate unsafe id",
+ "from": "go",
+ "result": {
+  "stdout": "session-migrate: 3 files scanned, 0 changed, 0 calls rewritten, 0 results renamed, 0 unreadable skipped, 1 failed\n",
+  "stderr": "session-migrate: not migrated, left as it was: old2.json: session id \"../escape\" cannot name a file: it holds a slash or a NUL byte\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

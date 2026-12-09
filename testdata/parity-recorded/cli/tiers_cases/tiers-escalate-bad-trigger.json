@@ -1,0 +1,26 @@
+{
+ "case": "tiers escalate bad trigger",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:1de941b1b087d3bd"},
+  "stderr": "[tier] warning: escalation trigger boredom is decided by the agent loop, not the tier router, and is ignored here\n",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "GET",
+     "target": "/v1/models",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    }
+   ]
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

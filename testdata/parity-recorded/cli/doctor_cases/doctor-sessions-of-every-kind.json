@@ -1,0 +1,73 @@
+{
+ "case": "doctor sessions of every kind",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@json": [
+    {"id": "backend", "status": "PASS", "finding": "http://127.0.0.1:39001 reachable and lists model \"made-up-model\" (API key unset)", "remedy": ""},
+    {"id": "context_window", "status": "PASS", "finding": "context window is 16384 tokens (from ollama)", "remedy": ""},
+    {
+     "id": "sessions",
+     "status": "WARN",
+     "finding": "/tmp/parity/w/ws/.port_sessions/agent is writable; 15 session files, 10 parse, 5 unreadable: array.json, broken.json, dangling.json, null.json, planted.json",
+     "remedy": "inspect or delete the named files (a damaged file is skipped; Sarina rewrites a session on its next turn)"
+    },
+    {
+     "id": "session_retired_tools",
+     "status": "WARN",
+     "finding": "2 session file(s) still contain retired tool names: old.json, oldresult.json",
+     "remedy": "run `sarina session-migrate` (use --dry-run first to preview)"
+    },
+    {
+     "id": "session_contract",
+     "status": "FAIL",
+     "finding": "an api_key value is stored in 2 session file(s): leak.json, nested.json (value not shown)",
+     "remedy": "SECRET LEAK: rotate that key, delete or redact the named files, and report it; Sarina never writes the key, so something else did"
+    },
+    {"id": "tiers_config", "status": "PASS", "finding": "tiers.json absent: a single local tier (the OPENAI_* backend)", "remedy": ""},
+    {"id": "ext_skills", "status": "PASS", "finding": "0 skill(s) loaded from 0 existing director(ies)", "remedy": ""},
+    {"id": "ext_mcp", "status": "PASS", "finding": "mcp.json absent; 0 server(s) defined", "remedy": ""},
+    {"id": "ext_policy", "status": "PASS", "finding": "policy.json absent; 0 denial rule(s), trusted=true", "remedy": ""},
+    {"id": "limbo", "status": "SKIP", "finding": "SARINA_LIMBO_SOCKET is unset: Limbo validation tools are inactive", "remedy": ""},
+    {
+     "id": "heimdall",
+     "status": "SKIP",
+     "finding": "HEIMDALL_REVIEW_URL is unset: no external governance review; memory writes rely on Sarina's own in-process scan (fail-open by design)",
+     "remedy": ""
+    },
+    {"id": "ports", "status": "PASS", "finding": "gui 8765 free; service 8899 free (informational: 'in use' is normal while that server runs)", "remedy": ""}
+   ],
+   "@style": "go-indent+newline"
+  },
+  "stderr": "",
+  "exit": 1,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "GET",
+     "target": "/v1/models",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/api/ps",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    }
+   ]
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

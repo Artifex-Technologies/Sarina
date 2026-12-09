@@ -1,0 +1,5 @@
+{
+ "case": "fleet-usage --write the folder a file",
+ "from": "go",
+ "result": {"stdout": "fleet-usage: mkdir /tmp/parity/w/panel: not a directory\n", "stderr": "", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

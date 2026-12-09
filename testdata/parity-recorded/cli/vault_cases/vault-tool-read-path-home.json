@@ -1,0 +1,192 @@
+{
+ "case": "vault tool read {\"path\": \"Home\"}",
+ "from": "go",
+ "result": {
+  "stdout": "Done.\n",
+  "stderr": "[tool] vault_read\n",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "GET",
+     "target": "/api/ps",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "POST",
+     "target": "/api/show",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": "{\"model\":\"made-up-model\",\"name\":\"made-up-model\"}"
+    },
+    {
+     "method": "GET",
+     "target": "/props",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/v1/models",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [{"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}}, {"role": "user", "content": {"@shared": "text:2f34cef5a6d68131"}}, {"role": "user", "content": "notes"}],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:94ee4254"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}},
+        {"role": "user", "content": {"@shared": "text:2f34cef5a6d68131"}},
+        {"role": "user", "content": "notes"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "vault_read", "arguments": "{\"path\":\"Home\"}"}}]},
+        {"role": "tool", "content": {"@shared": "text:2f322fa204a19cfe"}, "name": "vault_read", "tool_call_id": "call_0"}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:94ee4254"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    }
+   ]
+  },
+  "files": {
+   "changed": {
+    "ws/.port_sessions/agent/SESSIONID.json": {
+     "@pre": "file 600 fd4967730d955764 ",
+     "@text": {
+      "@json": {
+       "session_id": "SESSIONID",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@04658639"},
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@e4ed6702"},
+       "user_context": {"@shared": "json:user_context@c12e2a51"},
+       "system_context": {},
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}, "blocks": [{"text": {"@shared": "text:68745a2a2d7705be"}, "type": "text"}], "message_id": "system_0"},
+        {"role": "user", "content": {"@shared": "text:2f34cef5a6d68131"}, "blocks": [{"text": {"@shared": "text:2f34cef5a6d68131"}, "type": "text"}], "message_id": "user_context_0"},
+        {"role": "user", "content": "notes", "blocks": [{"text": "notes", "type": "text"}], "message_id": "user_2"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "vault_read", "arguments": "{\"path\":\"Home\"}"}}],
+         "blocks": [{"arguments": "{\"path\":\"Home\"}", "id": "call_0", "name": "vault_read", "type": "tool_call"}],
+         "message_id": "assistant_3",
+         "stop_reason": "tool_calls",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "tool",
+         "content": {"@shared": "text:2f322fa204a19cfe"},
+         "name": "vault_read",
+         "tool_call_id": "call_0",
+         "blocks": [{"name": "vault_read", "text": {"@shared": "text:2f322fa204a19cfe"}, "tool_call_id": "call_0", "type": "tool_result"}],
+         "message_id": "tool_4",
+         "stop_reason": "tool_completed",
+         "metadata": {"action": "vault_read", "path": "Home.md", "phase": "completed", "tool_call_id": "call_0", "tool_name": "vault_read"}
+        },
+        {
+         "role": "assistant",
+         "content": "Done.",
+         "blocks": [{"text": "Done.", "type": "text"}],
+         "message_id": "assistant_5",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        }
+       ],
+       "turns": 2,
+       "tool_calls": 1,
+       "usage": {"input_tokens": 24, "output_tokens": 10, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 34},
+       "total_cost_usd": 0,
+       "file_history": [
+        {
+         "action": "vault_read",
+         "changed_paths": ["Home.md"],
+         "history_entry_id": "1:call_0:vault_read",
+         "history_kind": "file_change",
+         "ok": true,
+         "path": "Home.md",
+         "result_preview": "Home.md # Home [[Lessons/Verify after writing]] [[Entities/Proton]] [[Missing]] Links to: Lessons/Verify after writing.md, Entities/Proton.md, Missing (no such note yet)",
+         "timestamp": "TIME",
+         "tool_call_id": "call_0",
+         "tool_name": "vault_read",
+         "turn_index": 1
+        }
+       ],
+       "budget_state": {"model_calls": 2, "session_turns": 2, "tool_calls": 1, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/SESSIONID"
+      },
+      "@style": "go-indent-plain"
+     }
+    },
+    "ws/.port_sessions/scratchpad": "dir 755",
+    "ws/.port_sessions/scratchpad/SESSIONID": "dir 755"
+   },
+   "removed": []
+  }
+ }
+}

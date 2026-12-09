@@ -1,0 +1,34 @@
+{
+ "case": "cwd roots",
+ "from": "go",
+ "result": {
+  "responses": [
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID0\",\"tools\":12}\n"}],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID1\",\"tools\":12}\n"}],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 69\r", "\r", ""]},
+     "@text": "{\"detail\":\"cwd is outside the directories this service may work in\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 69\r", "\r", ""]},
+     "@text": "{\"detail\":\"cwd is outside the directories this service may work in\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 69\r", "\r", ""]},
+     "@text": "{\"detail\":\"cwd is outside the directories this service may work in\"}\n"
+    }
+   ]
+  ],
+  "stderr": {"@shared": "text:49c9ed09d93441dc"},
+  "stdout": "",
+  "exit": 0,
+  "requests": [],
+  "limbo": [],
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,20 @@
+{
+ "case": "search two words",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Found 2 matching message(s) in saved sessions:",
+    "session=s1 turn=0 role=user",
+    "  where is the blue widget?",
+    "session=s1 turn=1 role=assistant",
+    "  The blue widget is in the box.",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

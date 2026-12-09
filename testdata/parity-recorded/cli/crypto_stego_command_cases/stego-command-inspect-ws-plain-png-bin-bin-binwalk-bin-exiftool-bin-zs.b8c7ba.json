@@ -1,0 +1,11 @@
+{
+ "case": "stego command ['inspect', '../ws/plain.png'] ['bin/', 'bin/binwalk*', 'bin/exiftool*', 'bin/zsteg*'] None",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:9ae9c595459ed500"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"calls.log": {"@pre": "file 644 7670ba5cdd391368 ", "@text": " -S -q -q /tmp/parity/w/ws/plain.png\n /tmp/parity/w/ws/plain.png\n"}}, "removed": []}
+ }
+}

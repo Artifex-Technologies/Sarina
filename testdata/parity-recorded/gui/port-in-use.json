@@ -1,0 +1,13 @@
+{
+ "case": "port in use",
+ "from": "go",
+ "result": {
+  "responses": [],
+  "stderr": "sarina gui: listen tcp 127.0.0.1:39003: bind: address already in use\n",
+  "stdout": "",
+  "exit": 1,
+  "requests": [],
+  "limbo": [],
+  "files": {"changed": {}, "removed": []}
+ }
+}

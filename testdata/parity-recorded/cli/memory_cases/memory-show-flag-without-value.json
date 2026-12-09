@@ -1,0 +1,11 @@
+{
+ "case": "memory-show flag without value",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {"@lines": ["flag needs an argument: -cwd", "Usage of memory-show:", "  -cwd string", "    \tworkspace directory (default \".\")", ""]},
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

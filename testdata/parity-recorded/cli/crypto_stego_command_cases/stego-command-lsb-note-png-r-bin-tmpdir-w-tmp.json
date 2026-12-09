@@ -1,0 +1,11 @@
+{
+ "case": "stego command ['lsb', 'note.png', 'r'] ['bin/'] {'TMPDIR': '{W}/tmp'}",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:d6b9ce9e9a603bc7"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"tmp/sarina-stego-N": "dir 700", "tmp/sarina-stego-N/note-lsb-r.bin": {"@pre": "file 600 bdc5661b589c312b ", "@text": {"@shared": "text:aabf5806b386f38b"}}}, "removed": []}
+ }
+}

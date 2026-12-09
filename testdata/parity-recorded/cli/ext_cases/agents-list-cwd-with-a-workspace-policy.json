@@ -1,0 +1,5 @@
+{
+ "case": "agents list --cwd with a workspace policy",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:20d1d3b046ea1590"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

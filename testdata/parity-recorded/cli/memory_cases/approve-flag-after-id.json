@@ -1,0 +1,5 @@
+{
+ "case": "approve flag after id",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "usage: sarina memory-review-approve [--cwd D] <entry_id>\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

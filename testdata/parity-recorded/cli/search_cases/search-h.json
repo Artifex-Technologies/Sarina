@@ -1,0 +1,22 @@
+{
+ "case": "search -h",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {
+   "@lines": [
+    "Usage of session-search:",
+    "  -cwd string",
+    "    \tworkspace directory (default \".\")",
+    "  -max int",
+    "    \tmaximum number of hits (default 10)",
+    "  -session-dir string",
+    "    \tsession directory (default <cwd>/.port_sessions/agent)",
+    ""
+   ]
+  },
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,5 @@
+{
+ "case": "crypto command ['classic', 'atbash', 'crack']",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina crypto: no text\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

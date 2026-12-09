@@ -1,0 +1,11 @@
+{
+ "case": "council ask invalid JSON",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: /tmp/parity/w/home/.sarina/council.json: invalid JSON: invalid character 'n' looking for beginning of object key string\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

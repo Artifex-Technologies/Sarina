@@ -1,0 +1,11 @@
+{
+ "case": "system-status kernel",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:fb275f6a2c4eadc4"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"calls.log": "file 644 776bc6562445d775  -k -b -p warning -n 30 --no-pager -o short\n"}, "removed": []}
+ }
+}

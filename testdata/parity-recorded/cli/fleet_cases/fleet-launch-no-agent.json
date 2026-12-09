@@ -1,0 +1,5 @@
+{
+ "case": "fleet-launch no agent",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:0da9018bb35c92ca"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

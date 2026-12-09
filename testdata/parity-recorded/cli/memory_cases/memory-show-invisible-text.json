@@ -1,0 +1,5 @@
+{
+ "case": "memory-show invisible text",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:8ea11758e5a273ee"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

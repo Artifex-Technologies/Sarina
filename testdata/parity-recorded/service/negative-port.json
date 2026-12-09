@@ -1,0 +1,5 @@
+{
+ "case": "negative port",
+ "from": "go",
+ "result": {"responses": [], "stderr": "sarina service: listen tcp: address -1: invalid port\n", "stdout": "", "exit": 1, "requests": [], "limbo": [], "files": {"changed": {}, "removed": []}}
+}

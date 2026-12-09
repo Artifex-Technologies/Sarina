@@ -1,0 +1,699 @@
+{
+ "case": "the static files",
+ "from": "go",
+ "result": {
+  "responses": [
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Accept-Ranges: bytes\r",
+       "Cache-Control: no-store\r",
+       "Content-Length: 13729\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/css; charset=utf-8\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {"@shared": "text:bfd5fcc459e95159"}
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Accept-Ranges: bytes\r",
+       "Cache-Control: no-store\r",
+       "Content-Length: 43428\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/javascript; charset=utf-8\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {"@shared": "text:9bcde3ba141ed086"}
+    }
+   ],
+   [{"@shared": "text:e5782f9edcac6ee9"}],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Accept-Ranges: bytes\r",
+       "Cache-Control: no-store\r",
+       "Content-Length: 10866\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/html; charset=utf-8\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {"@shared": "text:6c6739726e432251"}
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 307 Temporary Redirect\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/html; charset=utf-8\r",
+       "Location: /static/\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 44\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "<a href=\"/static/\">Temporary Redirect</a>.\n\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 307 Temporary Redirect\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/html; charset=utf-8\r",
+       "Location: /static/?x=1\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 48\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "<a href=\"/static/?x=1\">Temporary Redirect</a>.\n\n"
+    }
+   ],
+   [{"@shared": "text:e17ef2217638570c"}],
+   [{"@shared": "text:c6df7eee363c81ac"}],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 404 Not Found\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/plain; charset=utf-8\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 19\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "404 page not found\n"
+    }
+   ],
+   [{"@shared": "text:e9f5fd65bbe2bd57"}],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 404 Not Found\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/plain; charset=utf-8\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 19\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "404 page not found\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 307 Temporary Redirect\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/html; charset=utf-8\r",
+       "Location: /api/state\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 46\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "<a href=\"/api/state\">Temporary Redirect</a>.\n\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 404 Not Found\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/plain; charset=utf-8\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 19\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "404 page not found\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Accept-Ranges: bytes\r",
+       "Cache-Control: no-store\r",
+       "Content-Length: 13729\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/css; charset=utf-8\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {"@shared": "text:bfd5fcc459e95159"}
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 307 Temporary Redirect\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/html; charset=utf-8\r",
+       "Location: /static/app.css\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 51\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "<a href=\"/static/app.css\">Temporary Redirect</a>.\n\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 404 Not Found\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 23\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"detail\":\"not found\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 404 Not Found\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 23\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"detail\":\"not found\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 206 Partial Content\r",
+       "Accept-Ranges: bytes\r",
+       "Cache-Control: no-store\r",
+       "Content-Length: 10\r",
+       "Content-Range: bytes 0-9/13729\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/css; charset=utf-8\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": ":root {\n  "
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 206 Partial Content\r",
+       "Accept-Ranges: bytes\r",
+       "Cache-Control: no-store\r",
+       "Content-Length: 5\r",
+       "Content-Range: bytes 13724-13728/13729\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/css; charset=utf-8\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "0; }\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 206 Partial Content\r",
+       "Accept-Ranges: bytes\r",
+       "Cache-Control: no-store\r",
+       "Content-Length: 9\r",
+       "Content-Range: bytes 13720-13728/13729\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/css; charset=utf-8\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "ex: 0; }\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 206 Partial Content\r",
+       "Accept-Ranges: bytes\r",
+       "Cache-Control: no-store\r",
+       "Content-Length: 348\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: multipart/byteranges; boundary=BOUNDARY\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {
+      "@lines": [
+       "--BOUNDARY\r",
+       "Content-Range: bytes 0-1/13729\r",
+       "Content-Type: text/css; charset=utf-8\r",
+       "\r",
+       ":r\r",
+       "--BOUNDARY\r",
+       "Content-Range: bytes 4-5/13729\r",
+       "Content-Type: text/css; charset=utf-8\r",
+       "\r",
+       "t \r",
+       "--BOUNDARY--\r",
+       ""
+      ]
+     }
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 206 Partial Content\r",
+       "Accept-Ranges: bytes\r",
+       "Cache-Control: no-store\r",
+       "Content-Length: 348\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: multipart/byteranges; boundary=BOUNDARY\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {
+      "@lines": [
+       "--BOUNDARY\r",
+       "Content-Range: bytes 0-1/13729\r",
+       "Content-Type: text/css; charset=utf-8\r",
+       "\r",
+       ":r\r",
+       "--BOUNDARY\r",
+       "Content-Range: bytes 1-2/13729\r",
+       "Content-Type: text/css; charset=utf-8\r",
+       "\r",
+       "ro\r",
+       "--BOUNDARY--\r",
+       ""
+      ]
+     }
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 416 Requested Range Not Satisfiable\r",
+       "Content-Range: bytes */13729\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/plain; charset=utf-8\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 33\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "invalid range: failed to overlap\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 416 Requested Range Not Satisfiable\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/plain; charset=utf-8\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 14\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "invalid range\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 416 Requested Range Not Satisfiable\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/plain; charset=utf-8\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 14\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "invalid range\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 416 Requested Range Not Satisfiable\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/plain; charset=utf-8\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 14\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "invalid range\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Accept-Ranges: bytes\r",
+       "Cache-Control: no-store\r",
+       "Content-Length: 13729\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/css; charset=utf-8\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {"@shared": "text:bfd5fcc459e95159"}
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Accept-Ranges: bytes\r",
+       "Cache-Control: no-store\r",
+       "Content-Length: 13729\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/css; charset=utf-8\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {"@shared": "text:bfd5fcc459e95159"}
+    }
+   ],
+   [{"@shared": "text:3f7587f1168c0a77"}],
+   [{"@shared": "text:3f7587f1168c0a77"}],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Accept-Ranges: bytes\r",
+       "Cache-Control: no-store\r",
+       "Content-Length: 13729\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/css; charset=utf-8\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {"@shared": "text:bfd5fcc459e95159"}
+    }
+   ],
+   [{"@shared": "text:2781bf6b9074ef95"}],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Accept-Ranges: bytes\r",
+       "Cache-Control: no-store\r",
+       "Content-Length: 13729\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/css; charset=utf-8\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {"@shared": "text:bfd5fcc459e95159"}
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Accept-Ranges: bytes\r",
+       "Cache-Control: no-store\r",
+       "Content-Length: 13729\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/css; charset=utf-8\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {"@shared": "text:bfd5fcc459e95159"}
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Accept-Ranges: bytes\r",
+       "Cache-Control: no-store\r",
+       "Content-Length: 13729\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/css; charset=utf-8\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {"@shared": "text:bfd5fcc459e95159"}
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.0 206 Partial Content\r",
+       "Accept-Ranges: bytes\r",
+       "Cache-Control: no-store\r",
+       "Content-Length: 4\r",
+       "Content-Range: bytes 0-3/13729\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/css; charset=utf-8\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": ":roo"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 403 Forbidden\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 85\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"detail\":\"unexpected Host header: this console only answers on a loopback address\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 403 Forbidden\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 40\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"detail\":\"cross-site request refused\"}\n"
+    }
+   ]
+  ],
+  "stderr": {
+   "@lines": [
+    "sarina gui: http://127.0.0.1:PORT/?t=TOKEN",
+    "  workspace=/tmp/parity/w/ws",
+    "  model=made-up-model base_url=http://127.0.0.1:39001/v1",
+    "  session_dir=/tmp/parity/w/ws/.port_sessions/agent",
+    "  permissions=read-only approval=ask",
+    "  The link carries a token for this launch; keep it to yourself.",
+    ""
+   ]
+  },
+  "stdout": "",
+  "exit": 0,
+  "requests": [],
+  "limbo": [],
+  "files": {"changed": {}, "removed": []}
+ }
+}

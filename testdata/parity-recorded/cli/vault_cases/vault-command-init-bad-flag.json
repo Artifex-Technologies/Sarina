@@ -1,0 +1,11 @@
+{
+ "case": "vault command init bad flag",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {"@lines": ["flag provided but not defined: -nope", "Usage of vault-init:", "  -path string", "    \tthe vault folder (default $SARINA_VAULT) (default \"/tmp/parity/w/vault\")", ""]},
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

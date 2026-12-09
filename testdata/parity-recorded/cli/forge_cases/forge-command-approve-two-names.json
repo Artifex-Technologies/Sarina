@@ -1,0 +1,5 @@
+{
+ "case": "forge command approve two names",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "usage: sarina forge-approve NAME\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

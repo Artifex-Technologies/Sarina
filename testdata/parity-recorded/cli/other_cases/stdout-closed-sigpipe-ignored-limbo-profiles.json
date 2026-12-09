@@ -1,0 +1,5 @@
+{
+ "case": "stdout closed, SIGPIPE ignored limbo-profiles",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "", "exit": -13, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

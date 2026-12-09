@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-console status values",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:8f45b920a7748a4b"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"status\",\"id\":1}", "{\"cmd\":\"capture.list\",\"id\":2,\"limit\":10}"]},
+  "files": {"changed": {}, "removed": []}
+ }
+}

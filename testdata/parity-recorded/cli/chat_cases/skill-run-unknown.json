@@ -1,0 +1,11 @@
+{
+ "case": "skill run unknown",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: unknown skill \"nope\" (run 'sarina skill list' to see what exists)\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

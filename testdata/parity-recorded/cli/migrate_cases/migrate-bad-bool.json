@@ -1,0 +1,23 @@
+{
+ "case": "migrate bad bool",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {
+   "@lines": [
+    "invalid boolean value \"maybe\" for -dry-run: parse error",
+    "Usage of session-migrate:",
+    "  -cwd string",
+    "    \tworkspace directory (default \".\")",
+    "  -dry-run",
+    "    \treport what would change without writing anything",
+    "  -session-dir string",
+    "    \tsession directory (default <cwd>/.port_sessions/agent)",
+    ""
+   ]
+  },
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

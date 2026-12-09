@@ -1,0 +1,5 @@
+{
+ "case": "trachtenberg command ['12']",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "usage: sarina trachtenberg A B [ANSWER-TO-CHECK]\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

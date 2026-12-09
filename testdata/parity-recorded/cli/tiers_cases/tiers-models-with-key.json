@@ -1,0 +1,35 @@
+{
+ "case": "tiers models with key",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Config: /tmp/parity/w/home/.sarina/tiers.json",
+    "* 1. local [openai_compat] healthy",
+    "     endpoint http://127.0.0.1:39001/v1  model base-model",
+    "     allow_data all  key from $TEST_LOCAL_KEY (set)",
+    "Resources: memory N% (limit 90%), GPU memory unknown",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "GET",
+     "target": "/v1/models",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer not-a-real-key",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    }
+   ]
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

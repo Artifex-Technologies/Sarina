@@ -1,0 +1,35 @@
+{
+ "case": "insight reflect state later",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:9476f0281373f4dd"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {"model": "made-up-model", "messages": [{"role": "user", "content": {"@shared": "text:2922463d2f88df84"}}], "temperature": 0, "stream": false, "max_tokens": 3000},
+      "@style": "go+newline"
+     }
+    }
+   ]
+  },
+  "files": {
+   "changed": {
+    "home/.local/state/sarina/reflect.json": "file 600 81567de21e8b5788 {\"last\":\"DATET12:00:00Z\"}",
+    "vault/Entities/About the owner.md": {"@pre": "file 644 21e995e805a67671 ", "@text": {"@shared": "text:21e995e805a67671"}}
+   },
+   "removed": []
+  }
+ }
+}

@@ -1,0 +1,5 @@
+{
+ "case": "skill list",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:43db4b4e11ff676d"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

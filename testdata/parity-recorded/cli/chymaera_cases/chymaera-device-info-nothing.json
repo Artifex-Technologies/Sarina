@@ -1,0 +1,5 @@
+{
+ "case": "chymaera-device-info nothing",
+ "from": "go",
+ "result": {"stdout": "# Argus device (Flipper Zero)\n\nNo device_info fields parsed.\n", "stderr": "", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

@@ -1,0 +1,427 @@
+{
+ "case": "auto-approve",
+ "from": "go",
+ "result": {
+  "responses": [
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 948\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {
+      "@json": {
+       "active_session_id": null,
+       "additional_working_directories": [],
+       "allow_shell": true,
+       "allow_write": true,
+       "api_key_set": true,
+       "append_system_prompt": null,
+       "approval_mode": "auto",
+       "auto_compact_threshold_tokens": null,
+       "auto_snip_threshold_tokens": null,
+       "base_url": "http://127.0.0.1:39001/v1",
+       "busy": false,
+       "compact_preserve_messages": 4,
+       "cwd": "/tmp/parity/w/ws",
+       "disable_claude_md_discovery": false,
+       "max_delegated_tasks": null,
+       "max_input_tokens": null,
+       "max_model_calls": null,
+       "max_output_tokens": null,
+       "max_reasoning_tokens": null,
+       "max_session_turns": null,
+       "max_tool_calls": null,
+       "max_total_cost_usd": null,
+       "max_total_tokens": null,
+       "max_turns": 12,
+       "model": "made-up-model",
+       "override_system_prompt": null,
+       "permission_mode": "write+shell",
+       "response_schema": null,
+       "response_schema_name": "response",
+       "response_schema_strict": false,
+       "session_directory": "/tmp/parity/w/ws/.port_sessions/agent",
+       "stream_model_responses": false,
+       "system_prompt": null,
+       "temperature": 0,
+       "timeout_seconds": 120
+      },
+      "@style": "go+newline"
+     }
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Transfer-Encoding: chunked\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {"@shared": "text:5ae415877d8c02bf"}
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/event-stream\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Accel-Buffering: no\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Transfer-Encoding: chunked\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {"@shared": "text:8c5cb7bcbd59a186"}
+    }
+   ]
+  ],
+  "stderr": {
+   "@lines": [
+    "sarina gui: http://127.0.0.1:PORT/?t=TOKEN",
+    "  workspace=/tmp/parity/w/ws",
+    "  model=made-up-model base_url=http://127.0.0.1:39001/v1",
+    "  session_dir=/tmp/parity/w/ws/.port_sessions/agent",
+    "  permissions=read-only approval=ask",
+    "  The link carries a token for this launch; keep it to yourself.",
+    ""
+   ]
+  },
+  "stdout": "",
+  "exit": 0,
+  "requests": [
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/api/ps"},
+   {
+    "authorization": "Bearer local-token",
+    "body": "{\"model\":\"made-up-model\",\"name\":\"made-up-model\"}",
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "probe",
+    "method": "POST",
+    "target": "/api/show"
+   },
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/props"},
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/v1/models"},
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [{"role": "system", "content": {"@shared": "text:04a7664891cc50d9"}}, {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}}, {"role": "user", "content": "write and run"}],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:e4c16323"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:04a7664891cc50d9"}},
+       {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}},
+       {"role": "user", "content": "write and run"},
+       {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+         {"id": "call_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"made by the model\\n\",\"path\":\"out.txt\"}"}},
+         {"id": "call_1", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"cat out.txt\"}"}}
+        ]
+       },
+       {"role": "tool", "content": {"@shared": "text:38bdd7cc5baa1c4e"}, "name": "write_file", "tool_call_id": "call_0"},
+       {
+        "role": "tool",
+        "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"bash is not available on this machine, so shell commands cannot run\",\n  \"metadata\": {\n    \"error_kind\": \"tool_execution_error\"\n  }\n}",
+        "name": "bash",
+        "tool_call_id": "call_1"
+       }
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:e4c16323"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:04a7664891cc50d9"}},
+       {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}},
+       {"role": "user", "content": "write and run"},
+       {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+         {"id": "call_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"made by the model\\n\",\"path\":\"out.txt\"}"}},
+         {"id": "call_1", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"cat out.txt\"}"}}
+        ]
+       },
+       {"role": "tool", "content": {"@shared": "text:38bdd7cc5baa1c4e"}, "name": "write_file", "tool_call_id": "call_0"},
+       {
+        "role": "tool",
+        "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"bash is not available on this machine, so shell commands cannot run\",\n  \"metadata\": {\n    \"error_kind\": \"tool_execution_error\"\n  }\n}",
+        "name": "bash",
+        "tool_call_id": "call_1"
+       },
+       {"role": "assistant", "content": "Wrote and ran."},
+       {
+        "role": "user",
+        "content": "Check before you finish: in this task you changed out.txt, but your answer does not say so. Write your whole answer again, complete, and say plainly what you changed in out.txt and what it holds now."
+       }
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:e4c16323"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:04a7664891cc50d9"}},
+       {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}},
+       {"role": "user", "content": "write and run"},
+       {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+         {"id": "call_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"made by the model\\n\",\"path\":\"out.txt\"}"}},
+         {"id": "call_1", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"cat out.txt\"}"}}
+        ]
+       },
+       {"role": "tool", "content": {"@shared": "text:38bdd7cc5baa1c4e"}, "name": "write_file", "tool_call_id": "call_0"},
+       {
+        "role": "tool",
+        "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"bash is not available on this machine, so shell commands cannot run\",\n  \"metadata\": {\n    \"error_kind\": \"tool_execution_error\"\n  }\n}",
+        "name": "bash",
+        "tool_call_id": "call_1"
+       },
+       {"role": "assistant", "content": "Wrote and ran."},
+       {
+        "role": "user",
+        "content": "Check before you finish: in this task you changed out.txt, but your answer does not say so. Write your whole answer again, complete, and say plainly what you changed in out.txt and what it holds now."
+       }
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:e4c16323"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   }
+  ],
+  "limbo": [],
+  "files": {
+   "changed": {
+    "ws/.port_sessions/agent/ID0.json": {
+     "@pre": "file 600 18363 ",
+     "@text": {
+      "@json": {
+       "session_id": "ID0",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@bebcff35"},
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@170104f7"},
+       "user_context": {"@shared": "json:user_context@d9213d0e"},
+       "system_context": {},
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:04a7664891cc50d9"}, "blocks": [{"text": {"@shared": "text:04a7664891cc50d9"}, "type": "text"}], "message_id": "system_0"},
+        {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}, "blocks": [{"text": {"@shared": "text:915ca40ff3d337bc"}, "type": "text"}], "message_id": "user_context_0"},
+        {"role": "user", "content": "write and run", "blocks": [{"text": "write and run", "type": "text"}], "message_id": "user_2"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [
+          {"id": "call_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"made by the model\\n\",\"path\":\"out.txt\"}"}},
+          {"id": "call_1", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"cat out.txt\"}"}}
+         ],
+         "blocks": [
+          {"arguments": "{\"content\":\"made by the model\\n\",\"path\":\"out.txt\"}", "id": "call_0", "name": "write_file", "type": "tool_call"},
+          {"arguments": "{\"command\":\"cat out.txt\"}", "id": "call_1", "name": "bash", "type": "tool_call"}
+         ],
+         "message_id": "assistant_3",
+         "stop_reason": "tool_calls",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "tool",
+         "content": {"@shared": "text:38bdd7cc5baa1c4e"},
+         "name": "write_file",
+         "tool_call_id": "call_0",
+         "blocks": [{"name": "write_file", "text": {"@shared": "text:38bdd7cc5baa1c4e"}, "tool_call_id": "call_0", "type": "tool_result"}],
+         "message_id": "tool_4",
+         "stop_reason": "tool_completed",
+         "metadata": {
+          "action": "write_file",
+          "after_preview": "made by the model",
+          "after_sha256": "BOUNDARYa8fd",
+          "after_size": 18,
+          "before_exists": false,
+          "before_preview": null,
+          "before_sha256": null,
+          "before_size": null,
+          "content_length": 18,
+          "path": "out.txt",
+          "phase": "completed",
+          "tool_call_id": "call_0",
+          "tool_name": "write_file",
+          "verified_on_disk": true,
+          "verify": "skipped"
+         }
+        },
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"bash is not available on this machine, so shell commands cannot run\",\n  \"metadata\": {\n    \"error_kind\": \"tool_execution_error\"\n  }\n}",
+         "name": "bash",
+         "tool_call_id": "call_1",
+         "blocks": [
+          {
+           "name": "bash",
+           "text": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"bash is not available on this machine, so shell commands cannot run\",\n  \"metadata\": {\n    \"error_kind\": \"tool_execution_error\"\n  }\n}",
+           "tool_call_id": "call_1",
+           "type": "tool_result"
+          }
+         ],
+         "message_id": "tool_5",
+         "stop_reason": "tool_completed",
+         "metadata": {"error_kind": "tool_execution_error", "phase": "completed", "tool_call_id": "call_1", "tool_name": "bash"}
+        },
+        {
+         "role": "assistant",
+         "content": "Wrote and ran.",
+         "blocks": [{"text": "Wrote and ran.", "type": "text"}],
+         "message_id": "assistant_6",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "user",
+         "content": "Check before you finish: in this task you changed out.txt, but your answer does not say so. Write your whole answer again, complete, and say plainly what you changed in out.txt and what it holds now.",
+         "blocks": [
+          {
+           "text": "Check before you finish: in this task you changed out.txt, but your answer does not say so. Write your whole answer again, complete, and say plainly what you changed in out.txt and what it holds now.",
+           "type": "text"
+          }
+         ],
+         "message_id": "claim_check_2"
+        }
+       ],
+       "turns": 2,
+       "tool_calls": 2,
+       "usage": {"input_tokens": 24, "output_tokens": 10, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 34},
+       "total_cost_usd": 0,
+       "file_history": [
+        {
+         "action": "write_file",
+         "after_preview": "made by the model",
+         "after_sha256": "BOUNDARYa8fd",
+         "after_size": 18,
+         "after_snapshot_id": "out.txt:7134359be9ae",
+         "before_exists": false,
+         "before_preview": null,
+         "before_sha256": null,
+         "before_size": null,
+         "changed_paths": ["out.txt"],
+         "content_length": 18,
+         "history_entry_id": "1:call_0:write_file",
+         "history_kind": "file_change",
+         "ok": true,
+         "path": "out.txt",
+         "result_preview": "Wrote out.txt (18 characters). Read back from disk: it matches.",
+         "timestamp": "TIME",
+         "tool_call_id": "call_0",
+         "tool_name": "write_file",
+         "turn_index": 1,
+         "verified_on_disk": true,
+         "verify": "skipped"
+        }
+       ],
+       "budget_state": {"model_calls": 2, "session_turns": 2, "tool_calls": 2, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/ID0"
+      },
+      "@style": "go-indent-plain"
+     }
+    },
+    "ws/.port_sessions/scratchpad": "dir 755",
+    "ws/.port_sessions/scratchpad/ID0": "dir 755",
+    "ws/out.txt": "file 644 18 made by the model\n"
+   },
+   "removed": []
+  }
+ }
+}

@@ -1,0 +1,20 @@
+{
+ "case": "crypto command ['modern', 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjMiLCJuYW1lIjoiVGV",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "JWT (JSON Web Token)",
+    "  Header: alg: \"HS256\", typ: \"JWT\"",
+    "  Payload: name: \"Test\", sub: \"123\"",
+    "  Signature: present (alg HS256) but NOT VERIFIED: that needs the shared secret. Decoding a JWT proves nothing about who issued it; treat the claims as unverified.",
+    "",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,42 @@
+{
+ "case": "fleet-usage an unreadable session",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@json": {
+    "schemaVersion": 1,
+    "id": "sarina",
+    "name": "Sarina",
+    "updatedAt": "NOW",
+    "ready": true,
+    "hasLocalStats": true,
+    "todayPrompts": 18,
+    "todaySessions": 5,
+    "todayTotalTokens": -9223372036854769223,
+    "todayTokensByModel": {"local-model": -9223372036854769238, "other-model": 15},
+    "recentDays": [
+     {"date": "{DAY-6}", "messageCount": 0},
+     {"date": "{DAY-5}", "messageCount": 0},
+     {"date": "{DAY-4}", "messageCount": 0},
+     {"date": "{DAY-3}", "messageCount": 0},
+     {"date": "{DAY-2}", "messageCount": 0},
+     {"date": "{DAY-1}", "messageCount": 0},
+     {"date": "{DAY}", "messageCount": -9223372036854769223}
+    ],
+    "totalPrompts": 18,
+    "totalSessions": 5,
+    "activeDays": 1,
+    "activeDates": ["{DAY}"],
+    "modelUsage": {
+     "local-model": {"inputTokens": 5500, "outputTokens": 900, "cacheReadInputTokens": 150, "cacheCreationInputTokens": -9223372036854775788},
+     "other-model": {"inputTokens": 10, "outputTokens": 5, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0}
+    }
+   },
+   "@style": "go+newline"
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

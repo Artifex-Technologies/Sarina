@@ -1,0 +1,11 @@
+{
+ "case": "resume damaged",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: cannot load session bad: session file is not a JSON object: unexpected end of JSON input\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

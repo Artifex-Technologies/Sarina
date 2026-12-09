@@ -1,0 +1,357 @@
+{
+ "case": "chat to-dos and plan",
+ "from": "go",
+ "result": {
+  "stdout": "Planned.\n",
+  "stderr": "[tool] todo_write\n[tool] task_list\n[tool] update_plan\n[tool] plan_get\n",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "GET",
+     "target": "/api/ps",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "POST",
+     "target": "/api/show",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": "{\"model\":\"made-up-model\",\"name\":\"made-up-model\"}"
+    },
+    {
+     "method": "GET",
+     "target": "/props",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/v1/models",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [{"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}}, {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}}, {"role": "user", "content": "plan"}],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:513406a2"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
+        {"role": "user", "content": "plan"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "todo_write", "arguments": "{\"items\":[{\"task_id\":\"t1\",\"title\":\"Read notes\"},{\"title\":\"Answer\"}]}"}}]
+        },
+        {"role": "tool", "content": {"@shared": "text:0d2e8f71aee591b5"}, "name": "todo_write", "tool_call_id": "call_0"}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:513406a2"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
+        {"role": "user", "content": "plan"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "todo_write", "arguments": "{\"items\":[{\"task_id\":\"t1\",\"title\":\"Read notes\"},{\"title\":\"Answer\"}]}"}}]
+        },
+        {"role": "tool", "content": {"@shared": "text:0d2e8f71aee591b5"}, "name": "todo_write", "tool_call_id": "call_0"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [
+          {"id": "call_1", "type": "function", "function": {"name": "task_list", "arguments": "{}"}},
+          {"id": "call_2", "type": "function", "function": {"name": "update_plan", "arguments": "{\"steps\":[{\"status\":\"done\",\"step\":\"read\"}]}"}},
+          {"id": "call_3", "type": "function", "function": {"name": "plan_get", "arguments": "{}"}}
+         ]
+        },
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"task_list\",\n  \"ok\": true,\n  \"content\": \"Tasks:\\n- task_2_ID [pending] Answer\\n- t1 [pending] Read notes\",\n  \"metadata\": {\n    \"total_tasks\": 2\n  }\n}",
+         "name": "task_list",
+         "tool_call_id": "call_1"
+        },
+        {"role": "tool", "content": {"@shared": "text:d891264c2e142d02"}, "name": "update_plan", "tool_call_id": "call_2"},
+        {"role": "tool", "content": "{\n  \"tool\": \"plan_get\",\n  \"ok\": true,\n  \"content\": \"There is no plan.\"\n}", "name": "plan_get", "tool_call_id": "call_3"}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:513406a2"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    }
+   ]
+  },
+  "files": {
+   "changed": {
+    "ws/.port_sessions/agent/SESSIONID.json": {
+     "@pre": "file 600 35e9af942b1ae4fb ",
+     "@text": {
+      "@json": {
+       "session_id": "SESSIONID",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@04658639"},
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@e4ed6702"},
+       "user_context": {"@shared": "json:user_context@c93f3ec0"},
+       "system_context": {},
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}, "blocks": [{"text": {"@shared": "text:68745a2a2d7705be"}, "type": "text"}], "message_id": "system_0"},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}, "blocks": [{"text": {"@shared": "text:55d8e3e997f37b62"}, "type": "text"}], "message_id": "user_context_0"},
+        {"role": "user", "content": "plan", "blocks": [{"text": "plan", "type": "text"}], "message_id": "user_2"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "todo_write", "arguments": "{\"items\":[{\"task_id\":\"t1\",\"title\":\"Read notes\"},{\"title\":\"Answer\"}]}"}}],
+         "blocks": [{"arguments": "{\"items\":[{\"task_id\":\"t1\",\"title\":\"Read notes\"},{\"title\":\"Answer\"}]}", "id": "call_0", "name": "todo_write", "type": "tool_call"}],
+         "message_id": "assistant_3",
+         "stop_reason": "tool_calls",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "tool",
+         "content": {"@shared": "text:0d2e8f71aee591b5"},
+         "name": "todo_write",
+         "tool_call_id": "call_0",
+         "blocks": [{"name": "todo_write", "text": {"@shared": "text:0d2e8f71aee591b5"}, "tool_call_id": "call_0", "type": "tool_result"}],
+         "message_id": "tool_4",
+         "stop_reason": "tool_completed",
+         "metadata": {
+          "action": "todo_write",
+          "after_preview": "{ \"tasks\": [ { \"task_id\": \"t1\", \"title\": \"Read notes\", \"status\": \"pending\", \"description\": null, \"priority\": null, \"active_form\": null, \"own...",
+          "after_sha256": "SESSIONIDSESSIONID",
+          "after_task_count": 2,
+          "before_preview": null,
+          "before_sha256": null,
+          "before_task_count": 0,
+          "path": ".port_sessions/task_runtime.json",
+          "phase": "completed",
+          "tool_call_id": "call_0",
+          "tool_name": "todo_write",
+          "total_tasks": 2
+         }
+        },
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [
+          {"id": "call_1", "type": "function", "function": {"name": "task_list", "arguments": "{}"}},
+          {"id": "call_2", "type": "function", "function": {"name": "update_plan", "arguments": "{\"steps\":[{\"status\":\"done\",\"step\":\"read\"}]}"}},
+          {"id": "call_3", "type": "function", "function": {"name": "plan_get", "arguments": "{}"}}
+         ],
+         "blocks": [
+          {"arguments": "{}", "id": "call_1", "name": "task_list", "type": "tool_call"},
+          {"arguments": "{\"steps\":[{\"status\":\"done\",\"step\":\"read\"}]}", "id": "call_2", "name": "update_plan", "type": "tool_call"},
+          {"arguments": "{}", "id": "call_3", "name": "plan_get", "type": "tool_call"}
+         ],
+         "message_id": "assistant_5",
+         "stop_reason": "tool_calls",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"task_list\",\n  \"ok\": true,\n  \"content\": \"Tasks:\\n- task_2_ID [pending] Answer\\n- t1 [pending] Read notes\",\n  \"metadata\": {\n    \"total_tasks\": 2\n  }\n}",
+         "name": "task_list",
+         "tool_call_id": "call_1",
+         "blocks": [
+          {
+           "name": "task_list",
+           "text": "{\n  \"tool\": \"task_list\",\n  \"ok\": true,\n  \"content\": \"Tasks:\\n- task_2_ID [pending] Answer\\n- t1 [pending] Read notes\",\n  \"metadata\": {\n    \"total_tasks\": 2\n  }\n}",
+           "tool_call_id": "call_1",
+           "type": "tool_result"
+          }
+         ],
+         "message_id": "tool_6",
+         "stop_reason": "tool_completed",
+         "metadata": {"phase": "completed", "tool_call_id": "call_1", "tool_name": "task_list", "total_tasks": 2}
+        },
+        {
+         "role": "tool",
+         "content": {"@shared": "text:d891264c2e142d02"},
+         "name": "update_plan",
+         "tool_call_id": "call_2",
+         "blocks": [{"name": "update_plan", "text": {"@shared": "text:d891264c2e142d02"}, "tool_call_id": "call_2", "type": "tool_result"}],
+         "message_id": "tool_7",
+         "stop_reason": "tool_completed",
+         "metadata": {"changed": false, "guide": true, "phase": "completed", "tool_call_id": "call_2", "tool_name": "update_plan"}
+        },
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"plan_get\",\n  \"ok\": true,\n  \"content\": \"There is no plan.\"\n}",
+         "name": "plan_get",
+         "tool_call_id": "call_3",
+         "blocks": [{"name": "plan_get", "text": "{\n  \"tool\": \"plan_get\",\n  \"ok\": true,\n  \"content\": \"There is no plan.\"\n}", "tool_call_id": "call_3", "type": "tool_result"}],
+         "message_id": "tool_8",
+         "stop_reason": "tool_completed",
+         "metadata": {"phase": "completed", "tool_call_id": "call_3", "tool_name": "plan_get"}
+        },
+        {
+         "role": "assistant",
+         "content": "Planned.",
+         "blocks": [{"text": "Planned.", "type": "text"}],
+         "message_id": "assistant_9",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        }
+       ],
+       "turns": 3,
+       "tool_calls": 4,
+       "usage": {"input_tokens": 36, "output_tokens": 15, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 51},
+       "total_cost_usd": 0,
+       "file_history": [
+        {
+         "action": "todo_write",
+         "after_preview": "{ \"tasks\": [ { \"task_id\": \"t1\", \"title\": \"Read notes\", \"status\": \"pending\", \"description\": null, \"priority\": null, \"active_form\": null, \"own...",
+         "after_sha256": "SESSIONIDSESSIONID",
+         "after_snapshot_id": ".port_sessions/task_runtime.json:HASH",
+         "after_task_count": 2,
+         "before_preview": null,
+         "before_sha256": null,
+         "before_task_count": 0,
+         "changed_paths": [".port_sessions/task_runtime.json"],
+         "history_entry_id": "1:call_0:todo_write",
+         "history_kind": "file_change",
+         "ok": true,
+         "path": ".port_sessions/task_runtime.json",
+         "result_preview": "Replaced the to-do list with 2 tasks.",
+         "timestamp": "TIME",
+         "tool_call_id": "call_0",
+         "tool_name": "todo_write",
+         "total_tasks": 2,
+         "turn_index": 1
+        }
+       ],
+       "budget_state": {"model_calls": 3, "session_turns": 3, "tool_calls": 4, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/SESSIONID"
+      },
+      "@style": "go-indent-plain"
+     }
+    },
+    "ws/.port_sessions/scratchpad": "dir 755",
+    "ws/.port_sessions/scratchpad/SESSIONID": "dir 755",
+    "ws/.port_sessions/task_runtime.json": {
+     "@pre": "file 600 e21dc4d03621112b ",
+     "@text": {
+      "@json": {
+       "tasks": [
+        {
+         "task_id": "t1",
+         "title": "Read notes",
+         "status": "pending",
+         "description": null,
+         "priority": null,
+         "active_form": null,
+         "owner": null,
+         "blocks": [],
+         "blocked_by": [],
+         "metadata": {},
+         "created_at": "TIME",
+         "updated_at": "TIME"
+        },
+        {
+         "task_id": "task_2_ID",
+         "title": "Answer",
+         "status": "pending",
+         "description": null,
+         "priority": null,
+         "active_form": null,
+         "owner": null,
+         "blocks": [],
+         "blocked_by": [],
+         "metadata": {},
+         "created_at": "TIME",
+         "updated_at": "TIME"
+        }
+       ]
+      },
+      "@style": "go-indent+newline"
+     }
+    }
+   },
+   "removed": []
+  }
+ }
+}

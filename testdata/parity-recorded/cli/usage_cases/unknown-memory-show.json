@@ -1,0 +1,5 @@
+{
+ "case": "unknown 'memory_show'",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:6d32351215ff5522"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

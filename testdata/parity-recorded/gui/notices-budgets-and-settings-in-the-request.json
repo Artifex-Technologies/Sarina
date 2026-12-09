@@ -1,0 +1,454 @@
+{
+ "case": "notices, budgets and settings in the request",
+ "from": "go",
+ "result": {
+  "responses": [
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 1003\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {
+      "@json": {
+       "active_session_id": null,
+       "additional_working_directories": ["/tmp/parity/w/empty"],
+       "allow_shell": false,
+       "allow_write": false,
+       "api_key_set": true,
+       "append_system_prompt": "Always add a smile.",
+       "approval_mode": "ask",
+       "auto_compact_threshold_tokens": null,
+       "auto_snip_threshold_tokens": null,
+       "base_url": "http://127.0.0.1:39001/v1",
+       "busy": false,
+       "compact_preserve_messages": 4,
+       "cwd": "/tmp/parity/w/ws",
+       "disable_claude_md_discovery": true,
+       "max_delegated_tasks": null,
+       "max_input_tokens": null,
+       "max_model_calls": null,
+       "max_output_tokens": null,
+       "max_reasoning_tokens": null,
+       "max_session_turns": null,
+       "max_tool_calls": 1,
+       "max_total_cost_usd": null,
+       "max_total_tokens": null,
+       "max_turns": 2,
+       "model": "made-up-model",
+       "override_system_prompt": null,
+       "permission_mode": "read-only",
+       "response_schema": {"type": "object"},
+       "response_schema_name": "reply",
+       "response_schema_strict": true,
+       "session_directory": "/tmp/parity/w/ws/.port_sessions/agent",
+       "stream_model_responses": false,
+       "system_prompt": "You are terse.",
+       "temperature": 0.5,
+       "timeout_seconds": 120
+      },
+      "@style": "go+newline"
+     }
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 1970\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {
+      "@json": {
+       "final_output": "tool-call budget exceeded: 2 used, limit 1",
+       "session_id": "ID0",
+       "stop_reason": "budget_exceeded",
+       "tool_calls": 2,
+       "total_cost_usd": 0,
+       "transcript": [
+        {"content": "You are terse.\n\nAlways add a smile.", "message_id": "system_0", "role": "system"},
+        {"content": {"@shared": "text:72a8e9b22738d75a"}, "message_id": "user_context_0", "role": "user"},
+        {"content": "go", "message_id": "user_2", "role": "user"},
+        {
+         "content": "",
+         "message_id": "assistant_3",
+         "role": "assistant",
+         "tool_calls": [
+          {"function": {"arguments": "{\"path\":\".\"}", "name": "list_dir"}, "id": "call_0", "type": "function"},
+          {"function": {"arguments": "{\"path\":\".\"}", "name": "list_dir"}, "id": "call_1", "type": "function"}
+         ]
+        },
+        {
+         "content": "{\n  \"tool\": \"list_dir\",\n  \"ok\": true,\n  \"content\": \"dir\\t.port_sessions\\nfile\\tCLAUDE.md\"\n}",
+         "message_id": "tool_4",
+         "metadata": {"ok": true, "phase": "completed", "tool_call_id": "call_0", "tool_name": "list_dir"},
+         "name": "list_dir",
+         "role": "tool",
+         "tool_call_id": "call_0"
+        },
+        {
+         "content": "{\n  \"tool\": \"list_dir\",\n  \"ok\": false,\n  \"content\": \"not run: tool-call budget exceeded: 2 used, limit 1\",\n  \"metadata\": {\n    \"error_kind\": \"not_run\"\n  }\n}",
+         "message_id": "tool_5",
+         "metadata": {"error_kind": "not_run", "ok": false, "phase": "completed", "tool_call_id": "call_1", "tool_name": "list_dir"},
+         "name": "list_dir",
+         "role": "tool",
+         "tool_call_id": "call_1"
+        }
+       ],
+       "turns": 1,
+       "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+      },
+      "@style": "go+newline"
+     }
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/event-stream\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Accel-Buffering: no\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Transfer-Encoding: chunked\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {"@shared": "text:b7823eb17e7a172d"}
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 1030\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {
+      "@json": {
+       "active_session_id": "ID0",
+       "additional_working_directories": ["/tmp/parity/w/empty"],
+       "allow_shell": false,
+       "allow_write": false,
+       "api_key_set": true,
+       "append_system_prompt": "Always add a smile.",
+       "approval_mode": "ask",
+       "auto_compact_threshold_tokens": null,
+       "auto_snip_threshold_tokens": null,
+       "base_url": "http://127.0.0.1:39001/v1",
+       "busy": false,
+       "compact_preserve_messages": 4,
+       "cwd": "/tmp/parity/w/ws",
+       "disable_claude_md_discovery": true,
+       "max_delegated_tasks": null,
+       "max_input_tokens": null,
+       "max_model_calls": null,
+       "max_output_tokens": null,
+       "max_reasoning_tokens": null,
+       "max_session_turns": null,
+       "max_tool_calls": null,
+       "max_total_cost_usd": null,
+       "max_total_tokens": null,
+       "max_turns": 2,
+       "model": "made-up-model",
+       "override_system_prompt": "Override.",
+       "permission_mode": "read-only",
+       "response_schema": null,
+       "response_schema_name": "reply",
+       "response_schema_strict": true,
+       "session_directory": "/tmp/parity/w/ws/.port_sessions/agent",
+       "stream_model_responses": false,
+       "system_prompt": "You are terse.",
+       "temperature": 0.5,
+       "timeout_seconds": 120
+      },
+      "@style": "go+newline"
+     }
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 1016\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {
+      "@json": {
+       "final_output": "done",
+       "session_id": "ID1",
+       "stop_reason": "stop",
+       "tool_calls": 0,
+       "total_cost_usd": 0,
+       "transcript": [
+        {"content": "Override.", "message_id": "system_0", "role": "system"},
+        {"content": {"@shared": "text:fe006ba6f4c98cd5"}, "message_id": "user_context_0", "role": "user"},
+        {"content": "again", "message_id": "user_2", "role": "user"},
+        {"content": "done", "message_id": "assistant_3", "role": "assistant"}
+       ],
+       "turns": 1,
+       "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+      },
+      "@style": "go+newline"
+     }
+    }
+   ]
+  ],
+  "stderr": {
+   "@lines": [
+    "sarina gui: http://127.0.0.1:PORT/?t=TOKEN",
+    "  workspace=/tmp/parity/w/ws",
+    "  model=made-up-model base_url=http://127.0.0.1:39001/v1",
+    "  session_dir=/tmp/parity/w/ws/.port_sessions/agent",
+    "  permissions=read-only approval=ask",
+    "  The link carries a token for this launch; keep it to yourself.",
+    ""
+   ]
+  },
+  "stdout": "",
+  "exit": 0,
+  "requests": [
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/api/ps"},
+   {
+    "authorization": "Bearer local-token",
+    "body": "{\"model\":\"made-up-model\",\"name\":\"made-up-model\"}",
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "probe",
+    "method": "POST",
+    "target": "/api/show"
+   },
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/props"},
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/v1/models"},
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [{"role": "system", "content": "You are terse.\n\nAlways add a smile."}, {"role": "user", "content": {"@shared": "text:72a8e9b22738d75a"}}, {"role": "user", "content": "go"}],
+      "temperature": 0.5,
+      "stream": false,
+      "tools": {"@shared": "tools:a8a081c9"},
+      "tool_choice": "auto",
+      "response_format": {"json_schema": {"name": "reply", "schema": {"type": "object"}, "strict": true}, "type": "json_schema"}
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [{"role": "system", "content": "Override."}, {"role": "user", "content": {"@shared": "text:fe006ba6f4c98cd5"}}, {"role": "user", "content": "again"}],
+      "temperature": 0.5,
+      "stream": false,
+      "tools": {"@shared": "tools:a8a081c9"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   }
+  ],
+  "limbo": [],
+  "files": {
+   "changed": {
+    "ws/.port_sessions/agent/ID0.json": {
+     "@pre": "file 600 7180 ",
+     "@text": {
+      "@json": {
+       "session_id": "ID0",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0.5,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@e93c199f"},
+       "system_prompt_parts": ["You are terse.", "Always add a smile."],
+       "user_context": {
+        "currentDate": "Today's date is DAY.",
+        "scratchpad": "Scratch space for temporary working files you create yourself (use it instead of /tmp): /tmp/parity/w/ws/.port_sessions/scratchpad/ID0. Files the user asks for belong in the workspace, not here."
+       },
+       "system_context": {},
+       "messages": [
+        {"role": "system", "content": "You are terse.\n\nAlways add a smile.", "blocks": [{"text": "You are terse.\n\nAlways add a smile.", "type": "text"}], "message_id": "system_0"},
+        {"role": "user", "content": {"@shared": "text:72a8e9b22738d75a"}, "blocks": [{"text": {"@shared": "text:72a8e9b22738d75a"}, "type": "text"}], "message_id": "user_context_0"},
+        {"role": "user", "content": "go", "blocks": [{"text": "go", "type": "text"}], "message_id": "user_2"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [
+          {"id": "call_0", "type": "function", "function": {"name": "list_dir", "arguments": "{\"path\":\".\"}"}},
+          {"id": "call_1", "type": "function", "function": {"name": "list_dir", "arguments": "{\"path\":\".\"}"}}
+         ],
+         "blocks": [
+          {"arguments": "{\"path\":\".\"}", "id": "call_0", "name": "list_dir", "type": "tool_call"},
+          {"arguments": "{\"path\":\".\"}", "id": "call_1", "name": "list_dir", "type": "tool_call"}
+         ],
+         "message_id": "assistant_3",
+         "stop_reason": "tool_calls",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"list_dir\",\n  \"ok\": true,\n  \"content\": \"dir\\t.port_sessions\\nfile\\tCLAUDE.md\"\n}",
+         "name": "list_dir",
+         "tool_call_id": "call_0",
+         "blocks": [
+          {"name": "list_dir", "text": "{\n  \"tool\": \"list_dir\",\n  \"ok\": true,\n  \"content\": \"dir\\t.port_sessions\\nfile\\tCLAUDE.md\"\n}", "tool_call_id": "call_0", "type": "tool_result"}
+         ],
+         "message_id": "tool_4",
+         "stop_reason": "tool_completed",
+         "metadata": {"phase": "completed", "tool_call_id": "call_0", "tool_name": "list_dir"}
+        },
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"list_dir\",\n  \"ok\": false,\n  \"content\": \"not run: tool-call budget exceeded: 2 used, limit 1\",\n  \"metadata\": {\n    \"error_kind\": \"not_run\"\n  }\n}",
+         "name": "list_dir",
+         "tool_call_id": "call_1",
+         "blocks": [
+          {
+           "name": "list_dir",
+           "text": "{\n  \"tool\": \"list_dir\",\n  \"ok\": false,\n  \"content\": \"not run: tool-call budget exceeded: 2 used, limit 1\",\n  \"metadata\": {\n    \"error_kind\": \"not_run\"\n  }\n}",
+           "tool_call_id": "call_1",
+           "type": "tool_result"
+          }
+         ],
+         "message_id": "tool_5",
+         "stop_reason": "tool_not_run",
+         "metadata": {"error_kind": "not_run", "phase": "completed", "tool_call_id": "call_1", "tool_name": "list_dir"}
+        }
+       ],
+       "turns": 1,
+       "tool_calls": 2,
+       "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17},
+       "total_cost_usd": 0,
+       "file_history": [],
+       "budget_state": {"model_calls": 1, "session_turns": 1, "tool_calls": 2, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/ID0"
+      },
+      "@style": "go-indent-plain"
+     }
+    },
+    "ws/.port_sessions/agent/ID1.json": {
+     "@pre": "file 600 4811 ",
+     "@text": {
+      "@json": {
+       "session_id": "ID1",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0.5,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@14cd7a01"},
+       "system_prompt_parts": ["Override."],
+       "user_context": {
+        "currentDate": "Today's date is DAY.",
+        "scratchpad": "Scratch space for temporary working files you create yourself (use it instead of /tmp): /tmp/parity/w/ws/.port_sessions/scratchpad/ID1. Files the user asks for belong in the workspace, not here."
+       },
+       "system_context": {},
+       "messages": [
+        {"role": "system", "content": "Override.", "blocks": [{"text": "Override.", "type": "text"}], "message_id": "system_0"},
+        {"role": "user", "content": {"@shared": "text:fe006ba6f4c98cd5"}, "blocks": [{"text": {"@shared": "text:fe006ba6f4c98cd5"}, "type": "text"}], "message_id": "user_context_0"},
+        {"role": "user", "content": "again", "blocks": [{"text": "again", "type": "text"}], "message_id": "user_2"},
+        {
+         "role": "assistant",
+         "content": "done",
+         "blocks": [{"text": "done", "type": "text"}],
+         "message_id": "assistant_3",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        }
+       ],
+       "turns": 1,
+       "tool_calls": 0,
+       "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17},
+       "total_cost_usd": 0,
+       "file_history": [],
+       "budget_state": {"model_calls": 1, "session_turns": 1, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/ID1"
+      },
+      "@style": "go-indent-plain"
+     }
+    },
+    "ws/.port_sessions/scratchpad": "dir 755",
+    "ws/.port_sessions/scratchpad/ID0": "dir 755",
+    "ws/.port_sessions/scratchpad/ID1": "dir 755"
+   },
+   "removed": []
+  }
+ }
+}

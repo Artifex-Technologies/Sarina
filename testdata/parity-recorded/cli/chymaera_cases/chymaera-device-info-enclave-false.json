@@ -1,0 +1,5 @@
+{
+ "case": "chymaera-device-info enclave false",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:0c2d3066cec66e8e"}, "stderr": "", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

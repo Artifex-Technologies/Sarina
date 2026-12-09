@@ -1,0 +1,23 @@
+{
+ "case": "fleet-status --usage-dir (2)",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {
+   "@lines": [
+    "flag needs an argument: -usage-dir",
+    "Usage of fleet-status:",
+    "  -json",
+    "    \tprint one JSON object (the records, and Sarina's own state) instead of text",
+    "  -suggest",
+    "    \talso name the agent with the most headroom",
+    "  -usage-dir string",
+    "    \tpanel usage directory (default ~/.local/state/omarchy/agents/usage)",
+    ""
+   ]
+  },
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

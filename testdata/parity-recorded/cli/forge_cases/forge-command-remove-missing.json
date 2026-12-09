@@ -1,0 +1,17 @@
+{
+ "case": "forge command remove missing",
+ "from": "go",
+ "result": {
+  "stdout": "Removed ghost.\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "fstate": "dir 700",
+    "fstate/forge-audit.jsonl": {"@pre": "file 600 e5e532811dcb3378 ", "@text": "{\"action\":\"remove\",\"agent\":\"ghost\",\"detail\":\"\",\"hash\":\"\",\"outcome\":\"ok\",\"time\":\"TIME\"}\n"}
+   },
+   "removed": []
+  }
+ }
+}

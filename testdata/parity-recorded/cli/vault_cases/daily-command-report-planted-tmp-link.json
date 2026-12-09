@@ -1,0 +1,17 @@
+{
+ "case": "daily command report planted tmp link",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:62d714acda161710"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {"method": "GET", "target": "/v1/audit", "version": "HTTP/1.1", "host": "127.0.0.1:39001", "content-type": null, "authorization": null, "x-api-key": null, "other headers": [], "body": ""},
+    {"method": "GET", "target": "/v1/quarantine", "version": "HTTP/1.1", "host": "127.0.0.1:39001", "content-type": null, "authorization": null, "x-api-key": null, "other headers": [], "body": ""}
+   ]
+  },
+  "files": {"changed": {"vault/Daily/DATE.md": {"@pre": "file 644 087f501690f0b813 ", "@text": {"@shared": "text:087f501690f0b813"}}}, "removed": ["vault/Daily/DATE.md.tmp"]}
+ }
+}

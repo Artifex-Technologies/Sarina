@@ -1,0 +1,5 @@
+{
+ "case": "forge command list folder is a file",
+ "from": "go",
+ "result": {"stdout": "open /tmp/parity/w/agents: not a directory\n", "stderr": "", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

@@ -1,0 +1,11 @@
+{
+ "case": "tiers claude without a model",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: /tmp/parity/w/home/.sarina/tiers.json: tier \"claude\": a claude tier needs a model\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

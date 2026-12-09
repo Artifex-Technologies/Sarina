@@ -1,0 +1,22 @@
+{
+ "case": "fleet-launch at a terminal, answer end of input",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Proposed launch: codex",
+    "  command : codex -- <prompt>",
+    "  cwd     : /tmp/parity/w/ws",
+    "  prompt  : 6 characters",
+    "  approval: Sarina passes no auto-approve flag; the agent will ask before acting",
+    "Launch? [y/N] ",
+    "Not launching: no answer was given.",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,29 @@
+{
+ "case": "chymaera-console --captures",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "# Argus App console",
+    "",
+    "version: 1.2.3",
+    "serverRunning: True",
+    "serverPort: 44700",
+    "sessionActive: False",
+    "sessionName: lab <test>",
+    "datastorePath: /data/argus.db",
+    "eventCount: 4",
+    "",
+    "## Captures (3)",
+    "- [nfc] badge.nfc (512 bytes)",
+    "- [nfc] badge-again.nfc (512 bytes)",
+    "- [subghz] gate.sub (2048 bytes)",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"status\",\"id\":1}", "{\"cmd\":\"capture.list\",\"id\":2,\"limit\":3}"]},
+  "files": {"changed": {}, "removed": []}
+ }
+}

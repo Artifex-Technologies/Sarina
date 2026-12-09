@@ -1,0 +1,30 @@
+{
+ "case": "system-status boot",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:472e7a9d5e59ceae"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "calls.log": {
+     "@pre": "file 644 a9e041f9a6627b4f ",
+     "@text": {
+      "@lines": [
+       " critical-chain display-manager.service --no-pager",
+       " critical-chain --no-pager",
+       " blame --no-pager",
+       " --no-pager",
+       " critical-chain display-manager.service --no-pager",
+       " critical-chain --no-pager",
+       " blame --no-pager",
+       ""
+      ]
+     }
+    }
+   },
+   "removed": []
+  }
+ }
+}

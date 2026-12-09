@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-analyze --model-dir no groups",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:8bc5243709e43288"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"capture.list\",\"id\":1,\"limit\":100}"]},
+  "files": {"changed": {"helper.log": {"@pre": "file 644 6a934462ac213c9e ", "@text": {"@shared": "text:6a934462ac213c9e"}}}, "removed": []}
+ }
+}

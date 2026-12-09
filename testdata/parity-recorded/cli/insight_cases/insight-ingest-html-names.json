@@ -1,0 +1,38 @@
+{
+ "case": "insight ingest html names",
+ "from": "go",
+ "result": {
+  "stdout": "Inbox/a<b&c>.md -> Sources/Cat trees how to build one x.md\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {"model": "made-up-model", "messages": [{"role": "user", "content": {"@shared": "text:93885b9db1cf8a79"}}], "temperature": 0, "stream": false, "max_tokens": 2500},
+      "@style": "go-plain+newline"
+     }
+    }
+   ]
+  },
+  "files": {
+   "changed": {
+    "home/.local": "dir 700",
+    "home/.local/state": "dir 700",
+    "home/.local/state/sarina": "dir 700",
+    "home/.local/state/sarina/ingest.json": "file 600 4cbfe9b72e4dda49 {\"Inbox/a\\u003cb\\u0026c\\u003e.md\":\"cc5ec4060fd174fa\"}",
+    "vault/Sources/Cat trees how to build one x.md": {"@pre": "file 644 30a6877bef8cc2a0 ", "@text": {"@shared": "text:30a6877bef8cc2a0"}}
+   },
+   "removed": []
+  }
+ }
+}

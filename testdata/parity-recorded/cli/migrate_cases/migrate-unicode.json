@@ -1,0 +1,86 @@
+{
+ "case": "migrate unicode",
+ "from": "go",
+ "result": {
+  "stdout": {"@lines": ["changed: u.json", "session-migrate: 3 files scanned, 1 changed, 1 calls rewritten, 1 results renamed, 0 unreadable skipped, 0 failed", ""]},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "ws/.port_sessions/agent/u.json": {
+     "@pre": "file 600 8de6a04dac34efca ",
+     "@text": {
+      "@json": {
+       "session_id": "u",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:9/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@f06ea37a"},
+       "system_prompt_parts": ["You are a test."],
+       "user_context": {},
+       "system_context": {},
+       "messages": [
+        {"role": "user", "content": "café   <b>&</b>", "blocks": [{"text": "café   <b>&</b>", "type": "text"}]},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "r0", "type": "function", "function": {"name": "task_list", "arguments": "{\"task_id\":\"a\"}"}}],
+         "blocks": [{"arguments": "{\"task_id\":\"a\"}", "id": "r0", "name": "task_list", "type": "tool_call"}]
+        },
+        {
+         "role": "tool",
+         "content": "done",
+         "name": "task_list",
+         "tool_call_id": "r0",
+         "blocks": [{"name": "task_list", "text": "done", "tool_call_id": "r0", "type": "tool_result"}],
+         "metadata": {"action": "task_list", "task_id": "a", "tool_name": "task_list"}
+        }
+       ],
+       "turns": 1,
+       "tool_calls": 0,
+       "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0},
+       "total_cost_usd": 0,
+       "file_history": [],
+       "budget_state": {"model_calls": 0, "session_turns": 0, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {},
+       "scratchpad_directory": null
+      },
+      "@style": "python-indent"
+     }
+    },
+    "ws/.port_sessions/agent/u.json.bak": {
+     "@pre": "file 600 4903ecfec9d97611 ",
+     "@text": {
+      "@json": {
+       "session_id": "u",
+       "model_config": {"model": "made-up-model", "base_url": "http://127.0.0.1:9/v1", "temperature": 0},
+       "runtime_config": {"cwd": "/nowhere", "max_turns": 12},
+       "system_prompt_parts": ["You are a test."],
+       "user_context": {},
+       "system_context": {},
+       "messages": [
+        {"role": "user", "content": "café   <b>&</b>"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "r0", "type": "function", "function": {"name": "task_get", "arguments": "{\"task_id\":\"a\"}"}}]},
+        {"role": "tool", "name": "task_get", "tool_call_id": "r0", "content": "done", "metadata": {"action": "task_get", "tool_name": "task_get", "task_id": "a"}}
+       ],
+       "turns": 1,
+       "tool_calls": 0
+      },
+      "@style": "python"
+     }
+    }
+   },
+   "removed": []
+  }
+ }
+}

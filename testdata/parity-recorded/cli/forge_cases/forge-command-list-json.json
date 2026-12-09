@@ -1,0 +1,53 @@
+{
+ "case": "forge command list json",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@json": [
+    {
+     "name": "badcmd",
+     "language": "",
+     "purpose": "",
+     "command": "",
+     "files": 0,
+     "hash": "",
+     "approved": false,
+     "problem": "the command must start with an interpreter the guest has (python3, node, go, bash, sh, gcc, make, jq) or ./a-file-of-the-agent, then the file: for example \"python3 main.py\" (got \"rm\")"
+    },
+    {
+     "name": "badfile",
+     "language": "",
+     "purpose": "",
+     "command": "",
+     "files": 0,
+     "hash": "",
+     "approved": false,
+     "problem": "\"bad name.py\" is not an allowed file name (relative, no \"..\", letters, digits and . _ - /)"
+    },
+    {"name": "badjson", "language": "", "purpose": "", "command": "", "files": 0, "hash": "", "approved": false, "problem": "the manifest is not valid"},
+    {"name": "linked", "language": "", "purpose": "", "command": "", "files": 0, "hash": "", "approved": false, "problem": "/tmp/parity/w/agents/linked/main.py is not a plain file"},
+    {"name": "longnames", "language": "python", "purpose": "Counts words in the input <fast> & small.", "command": "python3 main.py", "files": 2, "hash": "cdf93ffb503a", "approved": false},
+    {"name": "nomanifest", "language": "", "purpose": "", "command": "", "files": 0, "hash": "", "approved": false, "problem": "the agent has no manifest"},
+    {"name": "other", "language": "", "purpose": "", "command": "", "files": 0, "hash": "", "approved": false, "problem": "the manifest names a different agent"},
+    {"name": "slow", "language": "python", "purpose": "Counts words in the input <fast> & small.", "command": "python3 main.py", "files": 2, "hash": "99901da06ffa", "approved": false},
+    {"name": "tally", "language": "python", "purpose": "Counts words in the input <fast> & small.", "command": "python3 main.py", "files": 2, "hash": "f2815a4be2c9", "approved": false},
+    {
+     "name": "toolarge",
+     "language": "",
+     "purpose": "",
+     "command": "",
+     "files": 0,
+     "hash": "",
+     "approved": false,
+     "problem": "/tmp/parity/w/agents/toolarge/main.py is larger than 40960 bytes; not read"
+    },
+    {"name": "typed", "language": "", "purpose": "", "command": "", "files": 0, "hash": "", "approved": false, "problem": "the manifest is not valid"}
+   ],
+   "@style": "go+newline"
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,11 @@
+{
+ "case": "agents 'list --cwd'",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {"@lines": ["flag needs an argument: -cwd", "Usage of agents list:", "  -cwd string", "    \tworkspace directory (default \".\")", ""]},
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

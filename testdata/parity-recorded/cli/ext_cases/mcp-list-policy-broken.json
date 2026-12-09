@@ -1,0 +1,5 @@
+{
+ "case": "mcp list policy broken",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:d6417130997dbe58"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

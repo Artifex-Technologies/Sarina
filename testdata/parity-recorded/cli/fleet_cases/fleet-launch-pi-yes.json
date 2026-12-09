@@ -1,0 +1,32 @@
+{
+ "case": "fleet-launch pi --yes",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Proposed launch: pi",
+    "  command : pi <prompt>",
+    "  cwd     : /tmp/parity/w/proj",
+    "  prompt  : 13 characters",
+    "  approval: Sarina passes no auto-approve flag",
+    "  warning : pi has no approval prompts of its own, so it will run unattended",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "agents.log": "file 644 762126aa44fab26a pi fix the build|/tmp/parity/w/proj\n",
+    "state": "dir 755",
+    "state/sarina": "dir 755",
+    "state/sarina/agent-launch.jsonl": {
+     "@pre": "file 644 7e408f3cc3f297f2 ",
+     "@text": "{\"time\":\"NOW\",\"agent\":\"pi\",\"argv0\":\"pi\",\"cwd\":\"/tmp/parity/w/proj\",\"promptSha256\":\"7897f0894282f5d6c35a6d185af7aaa5992c8dd0bfe88e2cba02645a8fe70ef1\",\"promptLength\":13,\"promptPreview\":\"fix the build\",\"outcome\":\"launched\",\"detail\":\"\"}\n"
+    }
+   },
+   "removed": []
+  }
+ }
+}

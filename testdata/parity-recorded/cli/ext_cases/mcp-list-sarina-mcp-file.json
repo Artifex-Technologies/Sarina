@@ -1,0 +1,5 @@
+{
+ "case": "mcp list SARINA_MCP_FILE",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:a8b8da4edd9eed4c"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

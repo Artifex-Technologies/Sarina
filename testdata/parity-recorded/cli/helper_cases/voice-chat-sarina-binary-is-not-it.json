@@ -1,0 +1,11 @@
+{
+ "case": "voice-chat --sarina-binary is not it",
+ "from": "go",
+ "result": {
+  "stdout": "voice-chat with: --sarina-bin SARINA_BIN --sarina-binary x\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"helper.log": {"@pre": "file 644 d4b0f8a3884997ed ", "@text": "\nvoice-chat --sarina-bin SARINA_BIN --sarina-binary x\n"}}, "removed": []}
+ }
+}

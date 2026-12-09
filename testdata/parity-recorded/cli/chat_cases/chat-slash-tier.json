@@ -1,0 +1,11 @@
+{
+ "case": "chat slash tier",
+ "from": "go",
+ "result": {
+  "stdout": "Compute tiers are not configured: only the local backend is used. Define tiers in ~/.sarina/tiers.json.\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

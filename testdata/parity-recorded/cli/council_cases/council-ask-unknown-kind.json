@@ -1,0 +1,11 @@
+{
+ "case": "council ask unknown kind",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: /tmp/parity/w/home/.sarina/council.json: member \"m1\": unknown kind \"gemini\" (use \"openai_compat\" or \"claude\")\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

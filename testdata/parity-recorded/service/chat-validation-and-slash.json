@@ -1,0 +1,385 @@
+{
+ "case": "chat validation and slash",
+ "from": "go",
+ "result": {
+  "responses": [
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID0\",\"tools\":12}\n"}],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 91\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"prompt\"],\"msg\":\"field required\",\"type\":\"value_error.missing\"}]}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 131\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"prompt\"],\"msg\":\"ensure this value has at least 1 characters\",\"type\":\"value_error.any_str.min_length\"}]}\n"
+    }
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 38\r", "\r", ""]}, "@text": "{\"detail\":\"prompt must not be blank\"}\n"}],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 95\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"prompt\"],\"msg\":\"wrong type: expected string\",\"type\":\"type_error\"}]}\n"
+    }
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:a6df494c8761bffe"}}],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 94\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"\"],\"msg\":\"request body is not valid JSON\",\"type\":\"json_invalid\"}]}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 1164\r", "\r", ""]},
+     "@text": {
+      "@json": {
+       "final_output": {"@shared": "text:2d6aa0a2e7dd500a"},
+       "session_id": "ID1",
+       "stop_reason": "slash_command",
+       "tool_calls": 0,
+       "total_cost_usd": 0,
+       "transcript": [{"content": "/help", "role": "user"}, {"content": {"@shared": "text:2d6aa0a2e7dd500a"}, "role": "assistant"}],
+       "turns": 0,
+       "usage": {"cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0}
+      },
+      "@style": "go+newline"
+     }
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 1167\r", "\r", ""]},
+     "@text": {
+      "@json": {
+       "final_output": {"@shared": "text:2d6aa0a2e7dd500a"},
+       "session_id": "ID1",
+       "stop_reason": "slash_command",
+       "tool_calls": 0,
+       "total_cost_usd": 0,
+       "transcript": [{"content": "/HELP me", "role": "user"}, {"content": {"@shared": "text:2d6aa0a2e7dd500a"}, "role": "assistant"}],
+       "turns": 0,
+       "usage": {"cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0}
+      },
+      "@style": "go+newline"
+     }
+    }
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:8dbebe6581191050"}}],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:6b8cfeaf964c52bf"}}],
+   [{"@pre": {"@lines": ["HTTP/1.1 404 Not Found\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 41\r", "\r", ""]}, "@text": "{\"detail\":\"session to resume not found\"}\n"}],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 404 Not Found\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 69\r", "\r", ""]},
+     "@text": "{\"detail\":\"session to resume not found in this session's directory\"}\n"
+    }
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 404 Not Found\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 41\r", "\r", ""]}, "@text": "{\"detail\":\"session to resume not found\"}\n"}],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 467\r", "\r", ""]},
+     "@text": {
+      "@json": {
+       "final_output": "backend returned HTTP 599: no answer scripted",
+       "session_id": "s1",
+       "stop_reason": "backend_error",
+       "tool_calls": 0,
+       "total_cost_usd": 0,
+       "transcript": [{"content": "where is the blue widget?", "role": "user"}, {"content": "In the box.", "role": "assistant"}, {"content": "hi", "message_id": "user_2", "role": "user"}],
+       "turns": 0,
+       "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0}
+      },
+      "@style": "go+newline"
+     }
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 1134\r", "\r", ""]},
+     "@text": {
+      "@json": {
+       "final_output": {"@shared": "text:2d6aa0a2e7dd500a"},
+       "session_id": "s2",
+       "stop_reason": "slash_command",
+       "tool_calls": 0,
+       "total_cost_usd": 0,
+       "transcript": [{"content": "/help", "role": "user"}, {"content": {"@shared": "text:2d6aa0a2e7dd500a"}, "role": "assistant"}],
+       "turns": 0,
+       "usage": {"cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0}
+      },
+      "@style": "go+newline"
+     }
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 404 Not Found\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 139\r", "\r", ""]},
+     "@text": "{\"detail\":\"session not found (it may have been evicted); create a new one and pass the agent session_id as resume_session_id to continue\"}\n"
+    }
+   ],
+   [{"@lines": ["HTTP/1.1 307 Temporary Redirect\r", "Location: /v1/sessions/chat\r", "Date: DATE\r", "Content-Length: 0\r", "\r", ""]}],
+   [{"@pre": {"@lines": ["HTTP/1.1 404 Not Found\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 23\r", "\r", ""]}, "@text": "{\"detail\":\"not found\"}\n"}]
+  ],
+  "stderr": {"@shared": "text:aa43e308d8e59bd7"},
+  "stdout": "",
+  "exit": 0,
+  "requests": [
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/api/ps"},
+   {
+    "authorization": "Bearer local-token",
+    "body": "{\"model\":\"made-up-model\",\"name\":\"made-up-model\"}",
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "probe",
+    "method": "POST",
+    "target": "/api/show"
+   },
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/props"},
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/v1/models"},
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+       {"role": "user", "content": {"@shared": "text:8e6831f0b4bc8383"}},
+       {"role": "user", "content": "not json at all"}
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:9d076136"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+       {"role": "user", "content": {"@shared": "text:8e6831f0b4bc8383"}},
+       {"role": "user", "content": "not json at all"},
+       {"role": "assistant", "content": "Plan noted."},
+       {"role": "user", "content": "/help\tx"}
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:9d076136"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+       {"role": "user", "content": {"@shared": "text:8e6831f0b4bc8383"}},
+       {"role": "user", "content": "not json at all"},
+       {"role": "assistant", "content": "Plan noted."},
+       {"role": "user", "content": "/help\tx"},
+       {"role": "assistant", "content": "Resumed: the blue widget is in the box."},
+       {"role": "user", "content": "/plan"}
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:9d076136"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+       {"role": "user", "content": {"@shared": "text:8e6831f0b4bc8383"}},
+       {"role": "user", "content": "not json at all"},
+       {"role": "assistant", "content": "Plan noted."},
+       {"role": "user", "content": "/help\tx"},
+       {"role": "assistant", "content": "Resumed: the blue widget is in the box."},
+       {"role": "user", "content": "/plan"}
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:9d076136"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [{"role": "user", "content": "where is the blue widget?"}, {"role": "assistant", "content": "In the box."}, {"role": "user", "content": "hi"}],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:9d076136"},
+      "tool_choice": "auto"
+     },
+     "@style": "go+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [{"role": "user", "content": "where is the blue widget?"}, {"role": "assistant", "content": "In the box."}, {"role": "user", "content": "hi"}],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:9d076136"},
+      "tool_choice": "auto"
+     },
+     "@style": "go+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   }
+  ],
+  "limbo": [],
+  "files": {
+   "changed": {
+    "ws/.port_sessions/agent/ID1.json": {
+     "@pre": "file 600 14594 ",
+     "@text": {
+      "@json": {
+       "session_id": "ID1",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@0817c3a3"},
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@b9ddeb9a"},
+       "user_context": {"@shared": "json:user_context@a7726605"},
+       "system_context": {},
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}, "blocks": [{"text": {"@shared": "text:ca6e6d9e53359ebe"}, "type": "text"}], "message_id": "system_0"},
+        {"role": "user", "content": {"@shared": "text:8e6831f0b4bc8383"}, "blocks": [{"text": {"@shared": "text:8e6831f0b4bc8383"}, "type": "text"}], "message_id": "user_context_0"},
+        {"role": "user", "content": "not json at all", "blocks": [{"text": "not json at all", "type": "text"}], "message_id": "user_2"},
+        {
+         "role": "assistant",
+         "content": "Plan noted.",
+         "blocks": [{"text": "Plan noted.", "type": "text"}],
+         "message_id": "assistant_3",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {"role": "user", "content": "/help\tx", "blocks": [{"text": "/help\tx", "type": "text"}], "message_id": "user_4"},
+        {
+         "role": "assistant",
+         "content": "Resumed: the blue widget is in the box.",
+         "blocks": [{"text": "Resumed: the blue widget is in the box.", "type": "text"}],
+         "message_id": "assistant_5",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {"role": "user", "content": "/plan", "blocks": [{"text": "/plan", "type": "text"}], "message_id": "user_6"}
+       ],
+       "turns": 2,
+       "tool_calls": 0,
+       "usage": {"input_tokens": 24, "output_tokens": 10, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 34},
+       "total_cost_usd": 0,
+       "file_history": [],
+       "budget_state": {"model_calls": 2, "session_turns": 2, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/ID1"
+      },
+      "@style": "go-indent-plain"
+     }
+    },
+    "ws/.port_sessions/agent/s1.json": {
+     "@pre": "file 600 3050 ",
+     "@text": {
+      "@json": {
+       "session_id": "s1",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@0817c3a3"},
+       "system_prompt_parts": ["You are a test."],
+       "user_context": {},
+       "system_context": {},
+       "messages": [
+        {"role": "user", "content": "where is the blue widget?", "blocks": [{"text": "where is the blue widget?", "type": "text"}]},
+        {"role": "assistant", "content": "In the box.", "blocks": [{"text": "In the box.", "type": "text"}]},
+        {"role": "user", "content": "hi", "blocks": [{"text": "hi", "type": "text"}], "message_id": "user_2"}
+       ],
+       "turns": 1,
+       "tool_calls": 0,
+       "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0},
+       "total_cost_usd": 0,
+       "file_history": [],
+       "budget_state": {"model_calls": 0, "session_turns": 1, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/s1"
+      },
+      "@style": "go-indent"
+     }
+    },
+    "ws/.port_sessions/scratchpad": "dir 755",
+    "ws/.port_sessions/scratchpad/ID1": "dir 755",
+    "ws/.port_sessions/scratchpad/s1": "dir 755"
+   },
+   "removed": []
+  }
+ }
+}

@@ -1,0 +1,5 @@
+{
+ "case": "mcp list the workspace's file trusted",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:6c8e16c1c057fa7e"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

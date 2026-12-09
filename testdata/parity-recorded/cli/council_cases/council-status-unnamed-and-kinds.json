@@ -1,0 +1,5 @@
+{
+ "case": "council status unnamed and kinds",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:a21015071862ceb2"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

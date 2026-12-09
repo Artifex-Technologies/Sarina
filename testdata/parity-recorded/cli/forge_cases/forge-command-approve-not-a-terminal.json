@@ -1,0 +1,11 @@
+{
+ "case": "forge command approve not a terminal",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "forge-approve needs you at a terminal: it cannot be given its answer by a program.\n",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

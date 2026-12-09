@@ -1,0 +1,11 @@
+{
+ "case": "stego command ['clean', 'clean.txt'] ['bin/'] None",
+ "from": "go",
+ "result": {
+  "stdout": "Nothing to clean: no invisible characters, stray variation selectors or trailing whitespace.\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

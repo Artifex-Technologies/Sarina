@@ -1,0 +1,5 @@
+{
+ "case": "memory-show no files",
+ "from": "go",
+ "result": {"stdout": "No curated memory is stored.\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

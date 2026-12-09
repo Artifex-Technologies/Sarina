@@ -1,0 +1,5 @@
+{
+ "case": "chymaera-console --token (2)",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:41d63ce5442b88a6"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

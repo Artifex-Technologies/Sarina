@@ -1,0 +1,5 @@
+{
+ "case": "system-status services nothing installed",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:f4d554b87b0a6b88"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

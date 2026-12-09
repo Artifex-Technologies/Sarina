@@ -1,0 +1,11 @@
+{
+ "case": "crypto command ['decode', 'NjE0NzU2NzM2MjQ3Mzg2NzY0MzIzOTc5NjI0NzUxNzM0OTQ4NTI2ZjYzNmQ1NjZjNDk0",
+ "from": "go",
+ "result": {
+  "stdout": {"@lines": ["Decoded to text (3 layer(s): base64 -> hex -> base64).", "Result (25 characters):", "hello world, three layers", "", ""]},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

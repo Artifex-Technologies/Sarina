@@ -1,0 +1,39 @@
+{
+ "case": "fleet-usage nothing",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@json": {
+    "schemaVersion": 1,
+    "id": "sarina",
+    "name": "Sarina",
+    "updatedAt": "NOW",
+    "ready": true,
+    "hasLocalStats": true,
+    "todayPrompts": 0,
+    "todaySessions": 0,
+    "todayTotalTokens": 0,
+    "todayTokensByModel": {},
+    "recentDays": [
+     {"date": "{DAY-6}", "messageCount": 0},
+     {"date": "{DAY-5}", "messageCount": 0},
+     {"date": "{DAY-4}", "messageCount": 0},
+     {"date": "{DAY-3}", "messageCount": 0},
+     {"date": "{DAY-2}", "messageCount": 0},
+     {"date": "{DAY-1}", "messageCount": 0},
+     {"date": "{DAY}", "messageCount": 0}
+    ],
+    "totalPrompts": 0,
+    "totalSessions": 0,
+    "activeDays": 0,
+    "activeDates": [],
+    "modelUsage": {}
+   },
+   "@style": "go+newline"
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

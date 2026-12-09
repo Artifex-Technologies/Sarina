@@ -1,0 +1,13 @@
+{
+ "case": "daily command trends help",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {
+   "@lines": ["Usage of trends:", "  -days int", "    \thow many days back (default 30)", "  -path string", "    \tthe vault folder (default $SARINA_VAULT) (default \"/tmp/parity/w/vault\")", ""]
+  },
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

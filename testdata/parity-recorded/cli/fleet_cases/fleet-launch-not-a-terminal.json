@@ -1,0 +1,5 @@
+{
+ "case": "fleet-launch not a terminal",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:b200215e37e2f443"}, "stderr": "", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

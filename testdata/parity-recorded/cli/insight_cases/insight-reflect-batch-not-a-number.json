@@ -1,0 +1,5 @@
+{
+ "case": "insight reflect batch not a number",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:e86438bdc5e00cca"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

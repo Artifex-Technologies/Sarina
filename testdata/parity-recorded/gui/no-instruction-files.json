@@ -1,0 +1,95 @@
+{
+ "case": "no instruction files",
+ "from": "go",
+ "result": {
+  "responses": [
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 419\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {
+      "@json": {
+       "additional_working_directories": null,
+       "cwd": "/tmp/parity/w/ws",
+       "files": [
+        {"path": "/tmp/parity/w/ws/CLAUDE.md", "name": "CLAUDE.md", "parent": "/tmp/parity/w/ws", "size": 0, "modified_at": 0, "writable": true, "exists": false},
+        {"path": "/tmp/parity/w/home/.claude/CLAUDE.md", "name": "CLAUDE.md", "parent": "/tmp/parity/w/home/.claude", "size": 0, "modified_at": 0, "writable": true, "exists": false}
+       ],
+       "global_dir": "/tmp/parity/w/home/.claude"
+      },
+      "@style": "go+newline"
+     }
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 47\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"path\":\"/tmp/parity/w/ws/CLAUDE.md\",\"size\":5}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 427\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {"@shared": "text:896d158afa62dffc"}
+    }
+   ]
+  ],
+  "stderr": {
+   "@lines": [
+    "sarina gui: http://127.0.0.1:PORT/?t=TOKEN",
+    "  workspace=/tmp/parity/w/ws",
+    "  model=made-up-model base_url=http://127.0.0.1:39001/v1",
+    "  session_dir=/tmp/parity/w/ws/.port_sessions/agent",
+    "  permissions=read-only approval=ask",
+    "  The link carries a token for this launch; keep it to yourself.",
+    ""
+   ]
+  },
+  "stdout": "",
+  "exit": 0,
+  "requests": [],
+  "limbo": [],
+  "files": {"changed": {"ws/CLAUDE.md": "file 600 5 first"}, "removed": []}
+ }
+}

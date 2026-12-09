@@ -1,0 +1,5 @@
+{
+ "case": "insight reflect batch 0",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina reflect: --batch must be at least 1\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

@@ -1,0 +1,5 @@
+{
+ "case": "crypto command ['modern', '-----BEGIN CERTIFICATE-----\\nMIIBsjCCAVegAwIBAgIUX3DjraLVXWsVd22PtFw",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:869eccb53df0e1ea"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

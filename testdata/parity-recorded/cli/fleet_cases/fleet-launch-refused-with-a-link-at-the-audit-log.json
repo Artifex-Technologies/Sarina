@@ -1,0 +1,21 @@
+{
+ "case": "fleet-launch refused with a link at the audit log",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Proposed launch: claude",
+    "  command : claude -- <prompt>",
+    "  cwd     : /tmp/parity/w/ws",
+    "  prompt  : 1 characters",
+    "  approval: Sarina passes no auto-approve flag; the agent will ask before acting",
+    "Launch? [y/N] Cancelled.",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

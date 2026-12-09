@@ -1,0 +1,11 @@
+{
+ "case": "chat schema missing",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: cannot read schema file: open /tmp/parity/w/nope.json: no such file or directory\n",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

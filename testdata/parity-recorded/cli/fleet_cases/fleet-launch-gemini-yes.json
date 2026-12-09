@@ -1,0 +1,31 @@
+{
+ "case": "fleet-launch gemini --yes",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Proposed launch: gemini",
+    "  command : gemini --prompt-interactive <prompt>",
+    "  cwd     : /tmp/parity/w/proj",
+    "  prompt  : 13 characters",
+    "  approval: Sarina passes no auto-approve flag; the agent will ask before acting",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "agents.log": {"@pre": "file 644 6e385e8eed6bbf6a ", "@text": "gemini --prompt-interactive fix the build|/tmp/parity/w/proj\n"},
+    "state": "dir 755",
+    "state/sarina": "dir 755",
+    "state/sarina/agent-launch.jsonl": {
+     "@pre": "file 644 f92780ddd4e33439 ",
+     "@text": "{\"time\":\"NOW\",\"agent\":\"gemini\",\"argv0\":\"gemini\",\"cwd\":\"/tmp/parity/w/proj\",\"promptSha256\":\"7897f0894282f5d6c35a6d185af7aaa5992c8dd0bfe88e2cba02645a8fe70ef1\",\"promptLength\":13,\"promptPreview\":\"fix the build\",\"outcome\":\"launched\",\"detail\":\"\"}\n"
+    }
+   },
+   "removed": []
+  }
+ }
+}

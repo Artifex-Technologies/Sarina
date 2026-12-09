@@ -1,0 +1,18 @@
+{
+ "case": "forge command list approvals null",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@json": [
+    {"name": "longnames", "language": "python", "purpose": "Counts words in the input <fast> & small.", "command": "python3 main.py", "files": 2, "hash": "cdf93ffb503a", "approved": false},
+    {"name": "slow", "language": "python", "purpose": "Counts words in the input <fast> & small.", "command": "python3 main.py", "files": 2, "hash": "99901da06ffa", "approved": false},
+    {"name": "tally", "language": "python", "purpose": "Counts words in the input <fast> & small.", "command": "python3 main.py", "files": 2, "hash": "f2815a4be2c9", "approved": false}
+   ],
+   "@style": "go+newline"
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

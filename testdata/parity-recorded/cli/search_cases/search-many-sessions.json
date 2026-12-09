@@ -1,0 +1,5 @@
+{
+ "case": "search many sessions",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:759c896003a09935"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

@@ -1,0 +1,5 @@
+{
+ "case": "stego command ['diff', 'note.png'] ['bin/'] None",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina stego: diff needs two files\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

@@ -1,0 +1,5 @@
+{
+ "case": "help",
+ "from": "go",
+ "result": {"responses": [], "stderr": {"@shared": "text:de34b15f618b6ca5"}, "stdout": "", "exit": 0, "requests": [], "limbo": [], "files": {"changed": {}, "removed": []}}
+}

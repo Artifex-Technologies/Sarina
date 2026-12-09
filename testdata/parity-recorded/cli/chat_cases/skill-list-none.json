@@ -1,0 +1,11 @@
+{
+ "case": "skill list none",
+ "from": "go",
+ "result": {
+  "stdout": "No skills found. Put skill files in ~/.sarina/skills/ or a directory named by SARINA_SKILLS_DIR.\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

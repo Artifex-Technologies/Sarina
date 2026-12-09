@@ -1,0 +1,19 @@
+{
+ "case": "daily command report fresh",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Status of the computer as of HH:MM today (from the day's note, no new probe; read-only facts, say what they show in plain words):",
+    "- Load: L",
+    "Today's check-up notes:",
+    "- HH:MM check-up: all fine",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

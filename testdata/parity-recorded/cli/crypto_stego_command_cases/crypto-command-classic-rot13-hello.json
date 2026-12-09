@@ -1,0 +1,5 @@
+{
+ "case": "crypto command ['classic', 'rot13', 'Hello']",
+ "from": "go",
+ "result": {"stdout": "ROT13:\nUryyb\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

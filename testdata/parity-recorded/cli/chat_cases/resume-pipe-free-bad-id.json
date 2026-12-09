@@ -1,0 +1,11 @@
+{
+ "case": "resume pipe-free bad id",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: cannot load session ../escape: open /tmp/parity/w/ws/.port_sessions/escape.json: no such file or directory\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

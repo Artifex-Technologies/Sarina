@@ -1,0 +1,11 @@
+{
+ "case": "system-status gaming",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:1507b71b25bdf8d7"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"calls.log": {"@pre": "file 644 b61ad3b8291e3679 ", "@text": {"@shared": "text:b61ad3b8291e3679"}}}, "removed": []}
+ }
+}

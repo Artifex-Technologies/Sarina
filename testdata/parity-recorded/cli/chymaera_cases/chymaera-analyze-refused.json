@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-analyze refused",
+ "from": "go",
+ "result": {
+  "stdout": "capture.list: nope\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"capture.list\",\"id\":1,\"limit\":100}"]},
+  "files": {"changed": {}, "removed": []}
+ }
+}

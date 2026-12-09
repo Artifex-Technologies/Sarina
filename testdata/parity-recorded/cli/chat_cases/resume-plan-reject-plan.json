@@ -1,0 +1,149 @@
+{
+ "case": "resume plan --reject-plan",
+ "from": "go",
+ "result": {
+  "stdout": "Carrying on.\n",
+  "stderr": "[plan decision: reject]\n",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "GET",
+     "target": "/api/ps",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "POST",
+     "target": "/api/show",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": "{\"model\":\"made-up-model\",\"name\":\"made-up-model\"}"
+    },
+    {
+     "method": "GET",
+     "target": "/props",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/v1/models",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "user", "content": "plan it"},
+        {"role": "assistant", "content": "Here is the plan."},
+        {"role": "user", "content": "<system-reminder>\nThe operator rejected the plan. Plan mode is off and the plan is discarded; do not carry it out.\n</system-reminder>"},
+        {"role": "user", "content": "Carry on, following the operator's plan decision above."}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:a8a081c9"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    }
+   ]
+  },
+  "files": {
+   "changed": {
+    "ws/.port_sessions/agent/p1.json": {
+     "@pre": "file 600 c64b12b9d1ccd27b ",
+     "@text": {
+      "@json": {
+       "session_id": "p1",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@0817c3a3"},
+       "system_prompt_parts": ["You are a test."],
+       "user_context": {},
+       "system_context": {},
+       "messages": [
+        {"role": "user", "content": "plan it", "blocks": [{"text": "plan it", "type": "text"}]},
+        {"role": "assistant", "content": "Here is the plan.", "blocks": [{"text": "Here is the plan.", "type": "text"}]},
+        {
+         "role": "user",
+         "content": "<system-reminder>\nThe operator rejected the plan. Plan mode is off and the plan is discarded; do not carry it out.\n</system-reminder>",
+         "blocks": [{"text": "<system-reminder>\nThe operator rejected the plan. Plan mode is off and the plan is discarded; do not carry it out.\n</system-reminder>", "type": "text"}],
+         "message_id": "plan_decision_2",
+         "metadata": {"decision": "reject", "kind": "plan_decision"}
+        },
+        {
+         "role": "user",
+         "content": "Carry on, following the operator's plan decision above.",
+         "blocks": [{"text": "Carry on, following the operator's plan decision above.", "type": "text"}],
+         "message_id": "user_3"
+        },
+        {
+         "role": "assistant",
+         "content": "Carrying on.",
+         "blocks": [{"text": "Carrying on.", "type": "text"}],
+         "message_id": "assistant_4",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        }
+       ],
+       "turns": 2,
+       "tool_calls": 0,
+       "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17},
+       "total_cost_usd": 0,
+       "file_history": [],
+       "budget_state": {"model_calls": 1, "session_turns": 2, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/p1"
+      },
+      "@style": "go-indent-plain"
+     }
+    },
+    "ws/.port_sessions/scratchpad": "dir 755",
+    "ws/.port_sessions/scratchpad/p1": "dir 755"
+   },
+   "removed": []
+  }
+ }
+}

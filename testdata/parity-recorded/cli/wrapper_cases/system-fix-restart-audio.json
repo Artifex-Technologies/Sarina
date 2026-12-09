@@ -1,0 +1,16 @@
+{
+ "case": "system-fix restart_audio",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:eb307dd76c1293ee"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "calls.log": {"@pre": "file 644 d21afa3667050745 ", "@text": {"@lines": [" --user restart pipewire pipewire-pulse wireplumber", " --user is-active pipewire pipewire-pulse wireplumber", ""]}}
+   },
+   "removed": []
+  }
+ }
+}

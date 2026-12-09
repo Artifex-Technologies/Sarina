@@ -1,0 +1,5 @@
+{
+ "case": "chat slash help",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:f00af9294c8fa1fd"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

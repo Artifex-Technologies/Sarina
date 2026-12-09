@@ -1,0 +1,5 @@
+{
+ "case": "system-fix nothing installed",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:00050cf9399b13c8"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

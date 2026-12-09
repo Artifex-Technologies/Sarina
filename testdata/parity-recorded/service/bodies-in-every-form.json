@@ -1,0 +1,378 @@
+{
+ "case": "bodies in every form",
+ "from": "go",
+ "result": {
+  "responses": [
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 94\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"\"],\"msg\":\"request body is not valid JSON\",\"type\":\"json_invalid\"}]}\n"
+    },
+    {"@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]}, "@text": "400 Bad Request"},
+    "CLOSED"
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID0\",\"tools\":12}\n"}],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID1\",\"tools\":12}\n"}],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:d61c6d5621a84b2f"}}, "OPEN"],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 100 Continue\r", "\r", ""]},
+     "@text": {"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:aa2f3a7998d2202c"}}
+    },
+    "OPEN"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.0 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "\r", ""]},
+     "@text": {
+      "@json": {
+       "final_output": "c",
+       "session_id": "ID2",
+       "stop_reason": "stop",
+       "tool_calls": 0,
+       "total_cost_usd": 0,
+       "transcript": [
+        {"content": {"@shared": "text:ca6e6d9e53359ebe"}, "message_id": "system_0", "role": "system"},
+        {"content": {"@shared": "text:86ed7a6ac66868fc"}, "message_id": "user_context_0", "role": "user"},
+        {"content": "hi", "message_id": "user_2", "role": "user"},
+        {"content": "a", "message_id": "assistant_3", "role": "assistant"},
+        {"content": "more", "message_id": "user_4", "role": "user"},
+        {"content": "b", "message_id": "assistant_5", "role": "assistant"},
+        {"content": "older", "message_id": "user_6", "role": "user"},
+        {"content": "c", "message_id": "assistant_7", "role": "assistant"}
+       ],
+       "turns": 1,
+       "usage": {"input_tokens": 36, "output_tokens": 15, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 51}
+      },
+      "@style": "go+newline"
+     }
+    },
+    "CLOSED"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Connection: close\r", "Transfer-Encoding: chunked\r", "\r", ""]},
+     "@text": {"@shared": "text:1b1a677ebbaf1dc5"}
+    },
+    "CLOSED"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 404 Not Found\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 139\r", "\r", ""]},
+     "@text": "{\"detail\":\"session not found (it may have been evicted); create a new one and pass the agent session_id as resume_session_id to continue\"}\n"
+    },
+    {"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":2,\"status\":\"ok\"}\n"},
+    {"@pre": {"@lines": ["HTTP/1.1 404 Not Found\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 31\r", "\r", ""]}, "@text": "{\"detail\":\"session not found\"}\n"},
+    "OPEN"
+   ],
+   [
+    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:9ac20f06c2e33c72"}}],
+    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:a661d50fc5c55569"}}]
+   ]
+  ],
+  "stderr": {"@shared": "text:aa43e308d8e59bd7"},
+  "stdout": "",
+  "exit": 0,
+  "requests": [
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/api/ps"},
+   {
+    "authorization": "Bearer local-token",
+    "body": "{\"model\":\"made-up-model\",\"name\":\"made-up-model\"}",
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "probe",
+    "method": "POST",
+    "target": "/api/show"
+   },
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/props"},
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/v1/models"},
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [{"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}}, {"role": "user", "content": {"@shared": "text:86ed7a6ac66868fc"}}, {"role": "user", "content": "hi"}],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:9d076136"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+       {"role": "user", "content": {"@shared": "text:86ed7a6ac66868fc"}},
+       {"role": "user", "content": "hi"},
+       {"role": "assistant", "content": "a"},
+       {"role": "user", "content": "more"}
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:9d076136"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+       {"role": "user", "content": {"@shared": "text:86ed7a6ac66868fc"}},
+       {"role": "user", "content": "hi"},
+       {"role": "assistant", "content": "a"},
+       {"role": "user", "content": "more"},
+       {"role": "assistant", "content": "b"},
+       {"role": "user", "content": "older"}
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:9d076136"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+       {"role": "user", "content": {"@shared": "text:86ed7a6ac66868fc"}},
+       {"role": "user", "content": "hi"},
+       {"role": "assistant", "content": "a"},
+       {"role": "user", "content": "more"},
+       {"role": "assistant", "content": "b"},
+       {"role": "user", "content": "older"},
+       {"role": "assistant", "content": "c"},
+       {"role": "user", "content": "last"}
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:9d076136"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [{"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}}, {"role": "user", "content": {"@shared": "text:a04bd3b7d020d1a5"}}, {"role": "user", "content": "to the first"}],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:9d076136"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+       {"role": "user", "content": {"@shared": "text:86ed7a6ac66868fc"}},
+       {"role": "user", "content": "hi"},
+       {"role": "assistant", "content": "a"},
+       {"role": "user", "content": "more"},
+       {"role": "assistant", "content": "b"},
+       {"role": "user", "content": "older"},
+       {"role": "assistant", "content": "c"},
+       {"role": "user", "content": "last"},
+       {"role": "assistant", "content": "d"},
+       {"role": "user", "content": "to the second"}
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:9d076136"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   }
+  ],
+  "limbo": [],
+  "files": {
+   "changed": {
+    "ws/.port_sessions/agent/ID2.json": {
+     "@pre": "file 600 16178 ",
+     "@text": {
+      "@json": {
+       "session_id": "ID2",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@0817c3a3"},
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@b9ddeb9a"},
+       "user_context": {"@shared": "json:user_context@ce326fad"},
+       "system_context": {},
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}, "blocks": [{"text": {"@shared": "text:ca6e6d9e53359ebe"}, "type": "text"}], "message_id": "system_0"},
+        {"role": "user", "content": {"@shared": "text:86ed7a6ac66868fc"}, "blocks": [{"text": {"@shared": "text:86ed7a6ac66868fc"}, "type": "text"}], "message_id": "user_context_0"},
+        {"role": "user", "content": "hi", "blocks": [{"text": "hi", "type": "text"}], "message_id": "user_2"},
+        {
+         "role": "assistant",
+         "content": "a",
+         "blocks": [{"text": "a", "type": "text"}],
+         "message_id": "assistant_3",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {"role": "user", "content": "more", "blocks": [{"text": "more", "type": "text"}], "message_id": "user_4"},
+        {
+         "role": "assistant",
+         "content": "b",
+         "blocks": [{"text": "b", "type": "text"}],
+         "message_id": "assistant_5",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {"role": "user", "content": "older", "blocks": [{"text": "older", "type": "text"}], "message_id": "user_6"},
+        {
+         "role": "assistant",
+         "content": "c",
+         "blocks": [{"text": "c", "type": "text"}],
+         "message_id": "assistant_7",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {"role": "user", "content": "last", "blocks": [{"text": "last", "type": "text"}], "message_id": "user_8"},
+        {
+         "role": "assistant",
+         "content": "d",
+         "blocks": [{"text": "d", "type": "text"}],
+         "message_id": "assistant_9",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {"role": "user", "content": "to the second", "blocks": [{"text": "to the second", "type": "text"}], "message_id": "user_10"},
+        {
+         "role": "assistant",
+         "content": "f",
+         "blocks": [{"text": "f", "type": "text"}],
+         "message_id": "assistant_11",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        }
+       ],
+       "turns": 5,
+       "tool_calls": 0,
+       "usage": {"input_tokens": 60, "output_tokens": 25, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 85},
+       "total_cost_usd": 0,
+       "file_history": [],
+       "budget_state": {"model_calls": 5, "session_turns": 5, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/ID2"
+      },
+      "@style": "go-indent-plain"
+     }
+    },
+    "ws/.port_sessions/agent/ID3.json": {
+     "@pre": "file 600 13667 ",
+     "@text": {
+      "@json": {
+       "session_id": "ID3",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@0817c3a3"},
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@b9ddeb9a"},
+       "user_context": {"@shared": "json:user_context@46f3e66c"},
+       "system_context": {},
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}, "blocks": [{"text": {"@shared": "text:ca6e6d9e53359ebe"}, "type": "text"}], "message_id": "system_0"},
+        {"role": "user", "content": {"@shared": "text:a04bd3b7d020d1a5"}, "blocks": [{"text": {"@shared": "text:a04bd3b7d020d1a5"}, "type": "text"}], "message_id": "user_context_0"},
+        {"role": "user", "content": "to the first", "blocks": [{"text": "to the first", "type": "text"}], "message_id": "user_2"},
+        {
+         "role": "assistant",
+         "content": "e",
+         "blocks": [{"text": "e", "type": "text"}],
+         "message_id": "assistant_3",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        }
+       ],
+       "turns": 1,
+       "tool_calls": 0,
+       "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17},
+       "total_cost_usd": 0,
+       "file_history": [],
+       "budget_state": {"model_calls": 1, "session_turns": 1, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/ID3"
+      },
+      "@style": "go-indent-plain"
+     }
+    },
+    "ws/.port_sessions/scratchpad": "dir 755",
+    "ws/.port_sessions/scratchpad/ID2": "dir 755",
+    "ws/.port_sessions/scratchpad/ID3": "dir 755"
+   },
+   "removed": []
+  }
+ }
+}

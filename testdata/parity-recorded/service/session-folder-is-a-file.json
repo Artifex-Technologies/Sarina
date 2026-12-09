@@ -1,0 +1,78 @@
+{
+ "case": "session folder is a file",
+ "from": "go",
+ "result": {
+  "responses": [
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID0\",\"tools\":12}\n"}],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 500 Internal Server Error\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 98\r", "\r", ""]},
+     "@text": "{\"error\":\"saving session: mkdir /tmp/parity/w/blocked: not a directory\",\"error_type\":\"wrapError\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 500 Internal Server Error\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 98\r", "\r", ""]},
+     "@text": "{\"error\":\"saving session: mkdir /tmp/parity/w/blocked: not a directory\",\"error_type\":\"wrapError\"}\n"
+    }
+   ]
+  ],
+  "stderr": {"@shared": "text:c83792696b26b436"},
+  "stdout": "",
+  "exit": 0,
+  "requests": [
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/api/ps"},
+   {
+    "authorization": "Bearer local-token",
+    "body": "{\"model\":\"made-up-model\",\"name\":\"made-up-model\"}",
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "probe",
+    "method": "POST",
+    "target": "/api/show"
+   },
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/props"},
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/v1/models"},
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [{"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}}, {"role": "user", "content": {"@shared": "text:8e6831f0b4bc8383"}}, {"role": "user", "content": "hello"}],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:9d076136"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [{"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}}, {"role": "user", "content": {"@shared": "text:86ed7a6ac66868fc"}}, {"role": "user", "content": "again"}],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:9d076136"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   }
+  ],
+  "limbo": [],
+  "files": {"changed": {"ws/.port_sessions/scratchpad": "dir 755", "ws/.port_sessions/scratchpad/ID1": "dir 755", "ws/.port_sessions/scratchpad/ID2": "dir 755"}, "removed": []}
+ }
+}

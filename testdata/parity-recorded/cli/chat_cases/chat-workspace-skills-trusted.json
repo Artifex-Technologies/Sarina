@@ -1,0 +1,11 @@
+{
+ "case": "chat workspace skills trusted",
+ "from": "go",
+ "result": {
+  "stdout": "Skills (use /skill <name> [args]):\n- local: From the workspace.\n",
+  "stderr": "[notice] workspace skills are enabled (--trust-workspace-skills): loading skills from /tmp/parity/w/ws/.sarina/skills\n",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

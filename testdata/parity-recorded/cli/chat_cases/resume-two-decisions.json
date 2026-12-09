@@ -1,0 +1,11 @@
+{
+ "case": "resume two decisions",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: give only one of --approve-plan, --reject-plan, --revise-plan\n",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

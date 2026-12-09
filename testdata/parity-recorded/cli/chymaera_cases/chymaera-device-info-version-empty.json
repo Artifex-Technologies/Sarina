@@ -1,0 +1,5 @@
+{
+ "case": "chymaera-device-info version empty",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:371c917362d82ab5"}, "stderr": "", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

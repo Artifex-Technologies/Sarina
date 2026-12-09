@@ -1,0 +1,11 @@
+{
+ "case": "stego command ['embed', 'plain.png', 'out.png', 'hello', 'there'] ['bin/'] None",
+ "from": "go",
+ "result": {
+  "stdout": "wrote out.png\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"ws/out.png": {"@pre": "file 644 96df297e040ffff9 ", "@text": {"@shared": "text:ee54dcb0e87815c7"}}}, "removed": []}
+ }
+}

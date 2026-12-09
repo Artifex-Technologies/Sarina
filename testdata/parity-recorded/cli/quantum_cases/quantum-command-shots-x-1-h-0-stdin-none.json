@@ -1,0 +1,11 @@
+{
+ "case": "quantum command ['--shots', 'x', '1', 'h 0'] stdin None",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {"@lines": ["invalid value \"x\" for flag -shots: parse error", "Usage of quantum:", "  -shots int", "    \talso measure this many times", ""]},
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

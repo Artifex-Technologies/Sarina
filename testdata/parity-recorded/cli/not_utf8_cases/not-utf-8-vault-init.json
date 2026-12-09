@@ -1,0 +1,1 @@
+{"case": "not utf-8: vault-init", "from": "go", "result": {"stdout": "", "stderr": "sarina vault-init: vault folder v\\xff does not exist\n", "exit": 1}}

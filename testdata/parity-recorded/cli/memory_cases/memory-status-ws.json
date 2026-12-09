@@ -1,0 +1,5 @@
+{
+ "case": "memory-status ws",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:9922bd8df58b4296"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

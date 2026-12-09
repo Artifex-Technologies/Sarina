@@ -1,0 +1,5 @@
+{
+ "case": "forge command approve missing",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "lstat /tmp/parity/w/agents/ghost: no such file or directory\n", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

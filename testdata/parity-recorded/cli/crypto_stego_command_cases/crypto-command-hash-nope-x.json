@@ -1,0 +1,11 @@
+{
+ "case": "crypto command ['hash', 'nope', 'x']",
+ "from": "go",
+ "result": {
+  "stdout": "unknown algorithm \"nope\" (one of md5, sha1, sha224, sha256, sha384, sha512, sha3-256, sha3-512, crc32)\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

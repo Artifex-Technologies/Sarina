@@ -1,0 +1,5 @@
+{
+ "case": "council context file too large",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina: big.txt is larger than 64 KB; trim it first\n", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

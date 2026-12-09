@@ -1,0 +1,5 @@
+{
+ "case": "system-status crashes nothing installed",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:a9dbac8fd0f5b128"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

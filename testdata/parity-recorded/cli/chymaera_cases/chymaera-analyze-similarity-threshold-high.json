@@ -1,0 +1,5 @@
+{
+ "case": "chymaera-analyze --similarity-threshold high",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:cd101d917c34d45b"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

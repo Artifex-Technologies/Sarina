@@ -1,0 +1,5 @@
+{
+ "case": "chymaera-console --captures (2)",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:b7edacd13643e78d"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

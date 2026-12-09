@@ -1,0 +1,19 @@
+{
+ "case": "system-status hardware",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:66c4286442aa51e3"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "calls.log": {
+     "@pre": "file 644 03d1acb567315741 ",
+     "@text": {"@lines": [" ", " --query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu --format=csv,noheader", " /sys/class/power_supply/BAT0/capacity", ""]}
+    }
+   },
+   "removed": []
+  }
+ }
+}

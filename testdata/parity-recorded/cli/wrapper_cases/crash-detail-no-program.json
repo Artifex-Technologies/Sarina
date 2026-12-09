@@ -1,0 +1,5 @@
+{
+ "case": "crash-detail no program",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "usage: sarina crash-detail PROGRAM\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

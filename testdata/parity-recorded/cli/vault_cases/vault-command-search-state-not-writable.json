@@ -1,0 +1,149 @@
+{
+ "case": "vault command search state not writable",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:77a4c1e0fd242239"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "POST",
+     "target": "/api/embed",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": null,
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "input": [
+        "search_document: Filler 6: filler words number 6",
+        "search_document: Filler 5: filler words number 5",
+        "search_document: Filler 4: filler words number 4",
+        "search_document: Filler 3: filler words number 3",
+        "search_document: Filler 2: filler words number 2",
+        "search_document: Filler 1: filler words number 1",
+        "search_document: Filler 0: filler words number 0",
+        "search_document: Caps: Caps",
+        "search_document: Pentest: Pentest",
+        "search_document: Persona: Persona",
+        {"@shared": "text:acfec7e29eff6421"},
+        "search_document: Game fixes: Dead Space 2 at 3440x1440 [[Entities/Proton]]",
+        "search_document: Proton: Valve's Wine for games. [[Projects/Game fixes]]",
+        "search_document: Short: Short",
+        "search_document: Verify after writing: read it back #lesson",
+        "search_document: Home: [[Lessons/Verify after writing]] [[Entities/Proton]] [[Missing]]"
+       ],
+       "keep_alive": "30m",
+       "model": "nomic-embed-text"
+      }
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/api/embed",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": null,
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "input": [
+        "search_document: Lists: item filler 0",
+        "search_document: Lists: item filler 1",
+        "search_document: Lists: item filler 2",
+        "search_document: Lists: item filler 3",
+        "search_document: Lists: item filler 4",
+        "search_document: Lists: item filler 5",
+        "search_document: Lists: item filler 6",
+        "search_document: Lists: item filler 7",
+        "search_document: Lists: item filler 8",
+        "search_document: Lists: item filler 9",
+        "search_document: Lists: item filler 10",
+        "search_document: Lists: item filler 11",
+        "search_document: Lists: item filler 12",
+        "search_document: Lists: item filler 13",
+        "search_document: Lists: item filler 14",
+        "search_document: Lists: item filler 15",
+        "search_document: Lists: item filler 16",
+        "search_document: Lists: item filler 17",
+        "search_document: Lists: item filler 18",
+        "search_document: Lists: item filler 19",
+        "search_document: Lists: item filler 20",
+        "search_document: Lists: item filler 21",
+        "search_document: Lists: item filler 22",
+        "search_document: Lists: item filler 23",
+        "search_document: Lists: item filler 24",
+        "search_document: Lists: item filler 25",
+        "search_document: Lists: item filler 26",
+        "search_document: Lists: item filler 27",
+        "search_document: Lists: item filler 28",
+        "search_document: Lists: item filler 29",
+        "search_document: Lists: item filler 30",
+        "search_document: Lists: item filler 31"
+       ],
+       "keep_alive": "30m",
+       "model": "nomic-embed-text"
+      }
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/api/embed",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": null,
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "input": [
+        "search_document: Lists: item filler 32",
+        "search_document: Lists: item filler 33",
+        "search_document: Lists: item filler 34",
+        "search_document: Lists: item filler 35",
+        "search_document: Lists: item filler 36",
+        "search_document: Lists: item filler 37",
+        "search_document: Lists: item filler 38",
+        "search_document: Lists: item filler 39",
+        "search_document: Lists: item filler 40",
+        "search_document: Lists: item filler 41",
+        "search_document: Lists: item filler 42",
+        "search_document: Lists: item filler 43",
+        "search_document: Lists: item filler 44",
+        "search_document: Lists: item filler 45",
+        "search_document: Lists: item filler 46",
+        "search_document: Lists: item filler 47",
+        "search_document: Lists: item filler 48",
+        "search_document: Lists: item filler 49",
+        "search_document: Lists: item filler 50",
+        "search_document: Lists: item filler 51",
+        "search_document: Lists: item filler 52",
+        "search_document: Lists: item filler 53",
+        "search_document: Lists: item filler 54",
+        "search_document: Lists: item filler 55",
+        "search_document: Lists: item filler 56",
+        "search_document: Lists: item filler 57",
+        "search_document: Lists: item filler 58",
+        "search_document: Lists: item filler 59",
+        "search_document: Mix: wifi steam sound disk",
+        "search_document: Filler 9: filler words number 9",
+        "search_document: Filler 8: filler words number 8",
+        "search_document: Filler 7: filler words number 7"
+       ],
+       "keep_alive": "30m",
+       "model": "nomic-embed-text"
+      }
+     }
+    }
+   ]
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

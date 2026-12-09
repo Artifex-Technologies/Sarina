@@ -1,0 +1,11 @@
+{
+ "case": "tiers bad allow_data",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: /tmp/parity/w/home/.sarina/tiers.json: tier \"desktop\": allow_data must be \"all\" or a list of classes, got \"some\"\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

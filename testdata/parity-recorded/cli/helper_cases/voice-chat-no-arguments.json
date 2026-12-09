@@ -1,0 +1,11 @@
+{
+ "case": "voice-chat no arguments",
+ "from": "go",
+ "result": {
+  "stdout": "voice-chat with: --sarina-bin SARINA_BIN\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"helper.log": "file 644 dfd86d18ef7a285e \nvoice-chat --sarina-bin SARINA_BIN\n"}, "removed": []}
+ }
+}

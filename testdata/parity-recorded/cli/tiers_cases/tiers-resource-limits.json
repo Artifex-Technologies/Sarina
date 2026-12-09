@@ -1,0 +1,27 @@
+{
+ "case": "tiers resource limits",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:273fccc7e62deeab"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "GET",
+     "target": "/v1/models",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {"method": "GET", "target": "/desk/v1/models", "version": "HTTP/1.1", "host": "127.0.0.1:39001", "content-type": null, "authorization": null, "x-api-key": null, "other headers": [], "body": ""}
+   ]
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

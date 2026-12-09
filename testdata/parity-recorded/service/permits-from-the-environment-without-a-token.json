@@ -1,0 +1,22 @@
+{
+ "case": "permits from the environment without a token",
+ "from": "go",
+ "result": {
+  "responses": [
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID0\",\"tools\":15}\n"}],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 74\r", "\r", ""]},
+     "@text": "{\"detail\":\"allow_write is not permitted by this service's configuration\"}\n"
+    }
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID1\",\"tools\":12}\n"}]
+  ],
+  "stderr": {"@shared": "text:44935c229e97b5b2"},
+  "stdout": "",
+  "exit": 0,
+  "requests": [],
+  "limbo": [],
+  "files": {"changed": {}, "removed": []}
+ }
+}

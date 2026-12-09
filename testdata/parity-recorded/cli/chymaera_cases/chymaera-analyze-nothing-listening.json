@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-analyze nothing listening",
+ "from": "go",
+ "result": {
+  "stdout": "capture.list: console closed the connection without replying\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"capture.list\",\"id\":1,\"limit\":100}"]},
+  "files": {"changed": {}, "removed": []}
+ }
+}

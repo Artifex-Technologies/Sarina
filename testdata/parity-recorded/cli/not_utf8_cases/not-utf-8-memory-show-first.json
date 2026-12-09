@@ -1,0 +1,1 @@
+{"case": "not utf-8: memory-show, first", "from": "go", "result": {"stdout": {"@shared": "text:e1aaacede41d9cdb"}, "stderr": "", "exit": 0}}

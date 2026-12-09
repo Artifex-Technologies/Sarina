@@ -1,0 +1,19 @@
+{
+ "case": "system-status network",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:49eaedc4d3ba5b32"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "calls.log": {
+     "@pre": "file 644 426161d351d24103 ",
+     "@text": {"@lines": [" -t -f STATE,CONNECTIVITY general status", " -t -f DEVICE,TYPE,STATE,CONNECTION device status", " -brief address", " route", " hosts archlinux.org", ""]}
+    }
+   },
+   "removed": []
+  }
+ }
+}

@@ -1,0 +1,11 @@
+{
+ "case": "voice-chat helper fails",
+ "from": "go",
+ "result": {
+  "stdout": "voice-chat with: --sarina-bin SARINA_BIN --fail\n",
+  "stderr": "helper failed\n",
+  "exit": 3,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"helper.log": "file 644 3314290040e1c33a \nvoice-chat --sarina-bin SARINA_BIN --fail\n"}, "removed": []}
+ }
+}

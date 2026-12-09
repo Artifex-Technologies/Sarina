@@ -1,0 +1,5 @@
+{
+ "case": "stego command ['inspect', 'zw.txt'] ['bin/', 'bin/zsteg*'] None",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:847f3f1420846e34"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

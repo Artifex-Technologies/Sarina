@@ -1,0 +1,39 @@
+{
+ "case": "insight reflect vault with brackets",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:10aaeb8b4c9358af"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {"model": "made-up-model", "messages": [{"role": "user", "content": {"@shared": "text:64da6e1ec0163bf7"}}], "temperature": 0, "stream": false, "max_tokens": 3000},
+      "@style": "go+newline"
+     }
+    }
+   ]
+  },
+  "files": {
+   "changed": {
+    "Notes [old]/Entities": "dir 755",
+    "Notes [old]/Entities/About the owner.md": {"@pre": "file 644 a8ab1585ce093d07 ", "@text": {"@shared": "text:a8ab1585ce093d07"}},
+    "home/.local": "dir 700",
+    "home/.local/state": "dir 700",
+    "home/.local/state/sarina": "dir 700",
+    "home/.local/state/sarina/reflect.json": "file 600 f78c99ee46b898e2 {\"last\":\"DATET18:30:00Z\"}"
+   },
+   "removed": []
+  }
+ }
+}

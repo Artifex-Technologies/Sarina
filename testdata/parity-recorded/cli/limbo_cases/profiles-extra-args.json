@@ -1,0 +1,22 @@
+{
+ "case": "profiles extra args",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "lab: network=none, sudo=yes, commands may run up to 600s",
+    "decompile: network=allowlist, sudo=no, command time limit unknown",
+    "web: network=unknown, sudo=unknown, command time limit unknown",
+    "unavailable: broken: profile_invalid: the file is not valid JSON (operator remedy: fix it)",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [{"method": "GET", "target": "/v1/profiles", "version": "HTTP/1.1", "host": "limbo", "content-type": null, "authorization": null, "x-api-key": null, "other headers": [], "body": ""}],
+   "http": []
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

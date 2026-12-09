@@ -1,0 +1,11 @@
+{
+ "case": "system-fix two actions",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "usage: sarina system-fix --list | ACTION (restart_audio, restart_bluetooth)\n",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

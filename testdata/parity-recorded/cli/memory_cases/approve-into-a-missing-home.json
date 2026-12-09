@@ -1,0 +1,5 @@
+{
+ "case": "approve into a missing home",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina: no stored entry contains that text\n", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

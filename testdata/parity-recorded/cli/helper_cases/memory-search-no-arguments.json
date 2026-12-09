@@ -1,0 +1,11 @@
+{
+ "case": "memory-search no arguments",
+ "from": "go",
+ "result": {
+  "stdout": "memory-search for: \n",
+  "stderr": "a warning\n",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"helper.log": "file 644 c41bca26ca1a1b5d \nmemory-search\n"}, "removed": []}
+ }
+}

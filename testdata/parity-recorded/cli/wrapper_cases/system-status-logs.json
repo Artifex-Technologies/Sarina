@@ -1,0 +1,11 @@
+{
+ "case": "system-status logs",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:a00b36b009bd5782"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"calls.log": "file 644 f66af0c5c28271fa  -b -p warning -n 40 --no-pager -o short\n"}, "removed": []}
+ }
+}

@@ -1,0 +1,11 @@
+{
+ "case": "crypto command ['modern', '-----BEGIN PGP MESSAGE-----\\n\\nhQEMA\\n-----END PGP MESSAGE-----']",
+ "from": "go",
+ "result": {
+  "stdout": "PGP armored block: PGP MESSAGE. gpg is not installed, so I cannot list its packets (key ids, algorithms); the header is all I can say.\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

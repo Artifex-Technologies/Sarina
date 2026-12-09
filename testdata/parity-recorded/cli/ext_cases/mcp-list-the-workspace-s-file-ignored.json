@@ -1,0 +1,17 @@
+{
+ "case": "mcp list the workspace's file ignored",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "NOTICE: ignored MCP definition file /tmp/parity/w/ws/.mcp.json: a workspace file can start programs, so it is only used with --trust-workspace-mcp",
+    "No MCP servers configured. Define them in ~/.sarina/mcp.json or a file named by SARINA_MCP_FILE.",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

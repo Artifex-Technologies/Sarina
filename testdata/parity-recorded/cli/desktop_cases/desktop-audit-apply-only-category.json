@@ -1,0 +1,89 @@
+{
+ "case": "desktop-audit --apply --only-category",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:91df6295c20a5bc7"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "calls.log": "file 644 bb0e7486f4c17a4f  -Qi\n -Ql\n",
+    "out": "dir 755",
+    "out/crlf.desktop": {
+     "@pre": "file 644 17459cad4fa19ec2 ",
+     "@text": {"@lines": ["[Desktop Entry]", "Name=Crlf Packet sniffer", "Exec=crlf", "Type=Application", "Categories=Network;Security;", "X-Sarina-Generated=sarina", ""]}
+    },
+    "out/nmap-zenmap.desktop": {
+     "@pre": "file 644 195d10892819a1b0 ",
+     "@text": {"@lines": ["[Desktop Entry]", "Name=Zenmap", "Exec=env LANG=C GTK=1 zenmap %F", "Categories=Network;Security;", "Icon=zenmap", "Terminal=TRUE", "X-Sarina-Generated=sarina", ""]}
+    },
+    "out/sarina-ghidra.desktop": {
+     "@pre": "file 644 180c762d1c764c46 ",
+     "@text": {
+      "@lines": [
+       "[Desktop Entry]",
+       "Type=Application",
+       "Name=ghidra",
+       "Comment=Software reverse engineering framework with a decompiler",
+       "Exec=ghidra",
+       "Terminal=true",
+       "Categories=Development;Security;",
+       "X-Sarina-Generated=sarina",
+       ""
+      ]
+     }
+    },
+    "out/sarina-nmap.desktop": {
+     "@pre": "file 644 542556a05b58a9d2 ",
+     "@text": {
+      "@lines": [
+       "[Desktop Entry]",
+       "Type=Application",
+       "Name=nmap",
+       "Comment=Utility for network discovery and security auditing",
+       "Exec=nmap",
+       "Terminal=true",
+       "Categories=Network;Security;",
+       "X-Sarina-Generated=sarina",
+       ""
+      ]
+     }
+    },
+    "out/sarina-sqlmap.desktop": {
+     "@pre": "file 644 d66af62d2e5aa0a0 ",
+     "@text": {
+      "@lines": [
+       "[Desktop Entry]",
+       "Type=Application",
+       "Name=sqlmap",
+       "Comment=Automatic SQL injection and database takeover tool",
+       "Exec=sqlmap",
+       "Terminal=true",
+       "Categories=Network;Security;",
+       "X-Sarina-Generated=sarina",
+       ""
+      ]
+     }
+    },
+    "out/sarina-tietool.desktop": {
+     "@pre": "file 644 79da215e17f369d1 ",
+     "@text": {
+      "@lines": [
+       "[Desktop Entry]",
+       "Type=Application",
+       "Name=tietool",
+       "Comment=A packet tool with two commands",
+       "Exec=aaa",
+       "Terminal=true",
+       "Categories=Network;Security;",
+       "X-Sarina-Generated=sarina",
+       ""
+      ]
+     }
+    }
+   },
+   "removed": []
+  }
+ }
+}

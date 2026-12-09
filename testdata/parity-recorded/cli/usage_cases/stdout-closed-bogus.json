@@ -1,0 +1,5 @@
+{
+ "case": "stdout closed ['bogus']",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:56e01a2ce6b896c7"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

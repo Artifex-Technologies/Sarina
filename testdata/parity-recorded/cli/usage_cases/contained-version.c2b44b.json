@@ -1,0 +1,5 @@
+{
+ "case": "contained ['version']",
+ "from": "go",
+ "result": {"stdout": "sarina {VERSION} (commit STAMP, TOOLCHAIN)\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

@@ -1,0 +1,11 @@
+{
+ "case": "voice-chat helper killed",
+ "from": "go",
+ "result": {
+  "stdout": "voice-chat with: --sarina-bin SARINA_BIN --die\n",
+  "stderr": "",
+  "exit": 255,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"helper.log": "file 644 e5436cf7ae7104c4 \nvoice-chat --sarina-bin SARINA_BIN --die\n"}, "removed": []}
+ }
+}

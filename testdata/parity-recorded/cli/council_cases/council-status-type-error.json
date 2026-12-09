@@ -1,0 +1,11 @@
+{
+ "case": "council status type error",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: /tmp/parity/w/home/.sarina/council.json: invalid JSON: json: cannot unmarshal object into Go struct field configFile.members of type []council.memberFile\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

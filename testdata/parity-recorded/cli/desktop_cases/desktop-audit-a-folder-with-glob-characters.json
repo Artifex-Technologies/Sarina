@@ -1,0 +1,5 @@
+{
+ "case": "desktop-audit a folder with glob characters",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:1cb7584f2e97333e"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

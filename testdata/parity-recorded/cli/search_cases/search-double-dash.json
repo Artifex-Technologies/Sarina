@@ -1,0 +1,5 @@
+{
+ "case": "search double dash",
+ "from": "go",
+ "result": {"stdout": "No matching messages were found in the saved sessions.\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

@@ -1,0 +1,11 @@
+{
+ "case": "fleet-status --suggest over 100",
+ "from": "go",
+ "result": {
+  "stdout": {"@lines": ["Agents", "", "P (p): 12.0k today, 17.0k this week, 4 sessions", "    a: 100% used", "", "Most headroom: P (0% left in its tightest window)", ""]},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

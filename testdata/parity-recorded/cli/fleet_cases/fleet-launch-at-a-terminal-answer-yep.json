@@ -1,0 +1,31 @@
+{
+ "case": "fleet-launch at a terminal, answer yep",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Proposed launch: codex",
+    "  command : codex -- <prompt>",
+    "  cwd     : /tmp/parity/w/ws",
+    "  prompt  : 6 characters",
+    "  approval: Sarina passes no auto-approve flag; the agent will ask before acting",
+    "Launch? [y/N] Cancelled.",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "state": "dir 755",
+    "state/sarina": "dir 755",
+    "state/sarina/agent-launch.jsonl": {
+     "@pre": "file 644 0a4e6b54895e6fc8 ",
+     "@text": "{\"time\":\"NOW\",\"agent\":\"codex\",\"argv0\":\"codex\",\"cwd\":\"/tmp/parity/w/ws\",\"promptSha256\":\"ab0d1307766ce08eadfdc7655cd528e2036bd93310e33aecf7aaa78fa5cb9429\",\"promptLength\":6,\"promptPreview\":\"fix it\",\"outcome\":\"refused\",\"detail\":\"not confirmed by the operator\"}\n"
+    }
+   },
+   "removed": []
+  }
+ }
+}

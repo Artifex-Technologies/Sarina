@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-analyze --model-dir no helper",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:2d04f9290bec18c5"},
+  "stderr": "semantic grouping unavailable: semantic grouping needs the embedding helper (/usr/lib/sarina/sarina-helpers from the sarina package, with onnxruntime-cpu (or set SARINA_HELPERS_BIN)): fork/exec /tmp/parity/w/bin/sarina-helpers: no such file or directory\n",
+  "exit": 0,
+  "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"capture.list\",\"id\":1,\"limit\":100}"]},
+  "files": {"changed": {}, "removed": []}
+ }
+}

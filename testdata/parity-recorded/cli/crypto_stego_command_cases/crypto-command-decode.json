@@ -1,0 +1,11 @@
+{
+ "case": "crypto command ['decode', '!!']",
+ "from": "go",
+ "result": {
+  "stdout": "Nothing decoded: none of the encodings I know fit, or the result was not readable.\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,5 @@
+{
+ "case": "stego command ['inspect', 'missing.png'] ['bin/'] None",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina stego: open missing.png: no such file or directory\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

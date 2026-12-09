@@ -1,0 +1,5 @@
+{
+ "case": "tiers bogus flag",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:c79ca55b5458d352"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

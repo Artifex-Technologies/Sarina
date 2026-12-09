@@ -1,0 +1,5 @@
+{
+ "case": "trachtenberg command ['', '5']",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina trachtenberg: give a whole number of 1 to 40 digits\n", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

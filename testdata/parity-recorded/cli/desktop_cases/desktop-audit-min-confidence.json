@@ -1,0 +1,5 @@
+{
+ "case": "desktop-audit --min-confidence",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:a9850c67249971ca"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

@@ -1,0 +1,21 @@
+{
+ "case": "mcp 'list --nope'",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {
+   "@lines": [
+    "flag provided but not defined: -nope",
+    "Usage of mcp list:",
+    "  -cwd string",
+    "    \tworkspace directory (default \".\")",
+    "  -trust-workspace-mcp",
+    "    \talso read MCP definition files in the workspace",
+    ""
+   ]
+  },
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,14 @@
+{
+ "case": "profiles many skipped",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:4bb1b5b30ea84c5f"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [{"method": "GET", "target": "/v1/profiles", "version": "HTTP/1.1", "host": "limbo", "content-type": null, "authorization": null, "x-api-key": null, "other headers": [], "body": ""}],
+   "http": []
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,5 @@
+{
+ "case": "mcp list --cwd",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:ec311e9eedfcdb4b"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

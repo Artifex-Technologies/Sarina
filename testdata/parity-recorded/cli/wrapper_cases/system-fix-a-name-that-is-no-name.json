@@ -1,0 +1,11 @@
+{
+ "case": "system-fix a name that is no name",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "no such repair \"x; rm -rf /\": the repairs are restart_audio, restart_bluetooth\n",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,5 @@
+{
+ "case": "forge command list folder is a file json",
+ "from": "go",
+ "result": {"stdout": "[]\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

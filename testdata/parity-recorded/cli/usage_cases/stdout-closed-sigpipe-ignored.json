@@ -1,0 +1,1 @@
+{"case": "stdout closed, SIGPIPE ignored []", "from": "go", "result": {"stdout": "", "stderr": "", "exit": -13, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}}

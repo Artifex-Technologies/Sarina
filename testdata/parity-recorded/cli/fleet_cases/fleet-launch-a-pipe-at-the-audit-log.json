@@ -1,0 +1,5 @@
+{
+ "case": "fleet-launch a pipe at the audit log",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:5634290ec210586f"}, "stderr": "", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

@@ -1,0 +1,5 @@
+{
+ "case": "unknown 'caf\\udce9'",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:38787b2b90874d94"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

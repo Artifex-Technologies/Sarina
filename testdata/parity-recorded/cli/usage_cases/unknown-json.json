@@ -1,0 +1,5 @@
+{
+ "case": "unknown '--json'",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:c5d59f9effe7113c"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

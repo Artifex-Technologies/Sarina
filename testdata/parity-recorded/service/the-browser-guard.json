@@ -1,0 +1,111 @@
+{
+ "case": "the browser guard",
+ "from": "go",
+ "result": {
+  "responses": [
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 85\r", "\r", ""]},
+     "@text": "{\"detail\":\"unexpected Host header: this service only answers on a loopback address\"}\n"
+    }
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"}],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"}],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"}],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"}],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 85\r", "\r", ""]},
+     "@text": "{\"detail\":\"unexpected Host header: this service only answers on a loopback address\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 85\r", "\r", ""]},
+     "@text": "{\"detail\":\"unexpected Host header: this service only answers on a loopback address\"}\n"
+    }
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"}],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"}],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 85\r", "\r", ""]},
+     "@text": "{\"detail\":\"unexpected Host header: this service only answers on a loopback address\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 400 Bad Request: missing required Host header\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]},
+     "@text": "400 Bad Request: missing required Host header"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.0 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 85\r", "\r", ""]},
+     "@text": "{\"detail\":\"unexpected Host header: this service only answers on a loopback address\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 85\r", "\r", ""]},
+     "@text": "{\"detail\":\"unexpected Host header: this service only answers on a loopback address\"}\n"
+    }
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 40\r", "\r", ""]}, "@text": "{\"detail\":\"cross-site request refused\"}\n"}],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"}],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"}],
+   [{"@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 40\r", "\r", ""]}, "@text": "{\"detail\":\"cross-site request refused\"}\n"}],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"}],
+   [
+    {"@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 42\r", "\r", ""]}, "@text": "{\"detail\":\"cross-origin request refused\"}\n"}
+   ],
+   [
+    {"@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 42\r", "\r", ""]}, "@text": "{\"detail\":\"cross-origin request refused\"}\n"}
+   ],
+   [
+    {"@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 42\r", "\r", ""]}, "@text": "{\"detail\":\"cross-origin request refused\"}\n"}
+   ],
+   [
+    {"@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 42\r", "\r", ""]}, "@text": "{\"detail\":\"cross-origin request refused\"}\n"}
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 85\r", "\r", ""]},
+     "@text": "{\"detail\":\"unexpected Host header: this service only answers on a loopback address\"}\n"
+    },
+    "OPEN"
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"}, "OPEN"],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 307 Temporary Redirect\r", "Content-Type: text/html; charset=utf-8\r", "Location: /healthz\r", "Date: DATE\r", "Content-Length: 44\r", "\r", ""]},
+     "@text": "<a href=\"/healthz\">Temporary Redirect</a>.\n\n"
+    },
+    "OPEN"
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]}, "@text": "400 Bad Request"}, "CLOSED"],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 400 Bad Request: malformed Host header\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]},
+     "@text": "400 Bad Request: malformed Host header"
+    },
+    "CLOSED"
+   ],
+   [
+    {"@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 42\r", "\r", ""]}, "@text": "{\"detail\":\"cross-origin request refused\"}\n"}
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 85\r", "\r", ""]},
+     "@text": "{\"detail\":\"unexpected Host header: this service only answers on a loopback address\"}\n"
+    }
+   ]
+  ],
+  "stderr": {"@shared": "text:aa43e308d8e59bd7"},
+  "stdout": "",
+  "exit": 0,
+  "requests": [],
+  "limbo": [],
+  "files": {"changed": {}, "removed": []}
+ }
+}

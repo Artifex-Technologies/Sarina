@@ -1,0 +1,5 @@
+{
+ "case": "doctor everything failing",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:ce65e51cfd191ce4"}, "stderr": "", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

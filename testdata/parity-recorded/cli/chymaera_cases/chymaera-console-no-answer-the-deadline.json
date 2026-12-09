@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-console no answer (the deadline)",
+ "from": "go",
+ "result": {
+  "stdout": "status: connection failed (read tcp LOCAL->REMOTE: i/o timeout)\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"status\",\"id\":1}"]},
+  "files": {"changed": {}, "removed": []}
+ }
+}

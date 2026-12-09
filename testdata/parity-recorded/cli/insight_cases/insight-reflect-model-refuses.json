@@ -1,0 +1,29 @@
+{
+ "case": "insight reflect model refuses",
+ "from": "go",
+ "result": {
+  "stdout": "skipped (my own voice heard back): \"i'm here whenever you need me\"\n",
+  "stderr": "sarina reflect: the model did not answer: backend returned HTTP 400: {\"error\": {\"message\": \"made-up refusal\"}}\n",
+  "exit": 1,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {"model": "made-up-model", "messages": [{"role": "user", "content": {"@shared": "text:408f5720580626eb"}}], "temperature": 0, "stream": false, "max_tokens": 3000},
+      "@style": "go+newline"
+     }
+    }
+   ]
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

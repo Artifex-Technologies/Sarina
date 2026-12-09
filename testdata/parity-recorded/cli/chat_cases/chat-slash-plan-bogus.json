@@ -1,0 +1,11 @@
+{
+ "case": "chat slash plan bogus",
+ "from": "go",
+ "result": {
+  "stdout": "Unknown /plan option \"fly\". Use /plan, /plan show, /plan approve, /plan revise <feedback> or /plan reject.\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

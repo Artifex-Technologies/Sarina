@@ -1,0 +1,5 @@
+{
+ "case": "chymaera-console error null",
+ "from": "go",
+ "result": {"stdout": "status: None\n", "stderr": "", "exit": 1, "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"status\",\"id\":1}"]}, "files": {"changed": {}, "removed": []}}
+}

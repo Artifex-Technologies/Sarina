@@ -1,0 +1,5 @@
+{
+ "case": "council unknown flag",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:9ef2930da9106077"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

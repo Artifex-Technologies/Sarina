@@ -1,0 +1,25 @@
+{
+ "case": "memory-status empty",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "# Curated Memory",
+    "",
+    "## agent",
+    "- Path: /tmp/parity/w/empty/.port_sessions/memory/AGENT_MEMORY.md",
+    "- Usage: 0/4000 chars, 0 entries",
+    "",
+    "## user",
+    "- Path: /tmp/parity/w/home/.sarina/memory/USER_MEMORY.md",
+    "- Usage: 22/4000 chars, 1 entries",
+    "  - Prefers short answers.",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

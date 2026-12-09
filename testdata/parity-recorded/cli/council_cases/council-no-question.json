@@ -1,0 +1,11 @@
+{
+ "case": "council no question",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {"@lines": ["usage: sarina council [--context-file F] [--members a,b] [--local-only] [--no-synthesis] [--json] QUESTION", "       sarina council status [--probe]", ""]},
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

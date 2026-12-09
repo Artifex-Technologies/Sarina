@@ -1,0 +1,5 @@
+{
+ "case": "quantum command ['99999999999999999999', 'h 0'] stdin None",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina quantum: the first argument is the number of qubits\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

@@ -1,0 +1,5 @@
+{
+ "case": "crypto command ['classic', 'caesar', 'x', 'Khoor']",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina crypto: caesar needs a numeric key (the shift)\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

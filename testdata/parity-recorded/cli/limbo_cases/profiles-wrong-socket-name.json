@@ -1,0 +1,11 @@
+{
+ "case": "profiles wrong socket name",
+ "from": "go",
+ "result": {
+  "stdout": "refusing to use \"/tmp/parity/w/control.sock\": this client only talks to Limbo's agent.sock, never to its admin or control sockets\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

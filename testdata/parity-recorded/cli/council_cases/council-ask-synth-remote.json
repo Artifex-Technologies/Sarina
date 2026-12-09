@@ -1,0 +1,11 @@
+{
+ "case": "council ask synth remote",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: /tmp/parity/w/home/.sarina/council.json: synthesizer \"far\" is remote; the synthesizer reads every member's answer, so it must be a local member\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

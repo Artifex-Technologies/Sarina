@@ -1,0 +1,1 @@
+{"case": "forge command list none", "from": "go", "result": {"stdout": "No agents yet.\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}}

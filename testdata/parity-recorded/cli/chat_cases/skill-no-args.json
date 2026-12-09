@@ -1,0 +1,11 @@
+{
+ "case": "skill no args",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {"@lines": ["usage: sarina skill list [--trust-workspace-skills]", "       sarina skill run [flags] <name> [arguments...]", ""]},
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

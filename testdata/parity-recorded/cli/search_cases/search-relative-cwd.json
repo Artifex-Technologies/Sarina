@@ -1,0 +1,22 @@
+{
+ "case": "search relative cwd",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Found 3 matching message(s) in saved sessions:",
+    "session=s1 turn=0 role=user",
+    "  where is the blue widget?",
+    "session=s1 turn=1 role=assistant",
+    "  The blue widget is in the box.",
+    "session=s2 turn=1 role=assistant",
+    "  Then the red widget needs glue; the blue one is fine.",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,11 @@
+{
+ "case": "mcp 'list -h'",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {"@lines": ["Usage of mcp list:", "  -cwd string", "    \tworkspace directory (default \".\")", "  -trust-workspace-mcp", "    \talso read MCP definition files in the workspace", ""]},
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

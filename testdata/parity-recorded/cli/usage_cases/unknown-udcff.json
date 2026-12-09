@@ -1,0 +1,5 @@
+{
+ "case": "unknown '\\udcff'",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:256e4d292c8bf369"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

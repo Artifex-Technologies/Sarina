@@ -1,0 +1,5 @@
+{
+ "case": "stego command ['lsb', 'zw.txt'] ['bin/'] {'TMPDIR': '{W}/tmp'}",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina stego: not an image I can decode: image: unknown format\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

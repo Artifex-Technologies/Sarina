@@ -1,0 +1,11 @@
+{
+ "case": "memory-search at a terminal",
+ "from": "go",
+ "result": {
+  "stdout": "standard input is a terminal\nmemory-search for: q\nstdin: spoken\n",
+  "stderr": "a warning\n",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"helper.log": "file 644 b46ab1a6312184cf \nmemory-search q\n"}, "removed": []}
+ }
+}

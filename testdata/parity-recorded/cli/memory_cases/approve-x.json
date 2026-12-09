@@ -1,0 +1,5 @@
+{
+ "case": "approve '../x'",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina: no pending review entry with id ../x\n", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

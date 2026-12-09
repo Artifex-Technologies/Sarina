@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-merge-report the folder missing",
+ "from": "go",
+ "result": {
+  "stdout": "git merge-base HEAD upstream/dev failed: chdir /tmp/parity/w/none: no such file or directory\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,5 @@
+{
+ "case": "vault command lessons bad",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina lessons: list or digest\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

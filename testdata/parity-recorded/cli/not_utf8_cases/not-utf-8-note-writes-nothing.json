@@ -1,0 +1,1 @@
+{"case": "not utf-8: note writes nothing", "from": "go", "result": {"stdout": "noted in Inbox/Notes {DAY}.md\n", "stderr": "", "exit": 0}}

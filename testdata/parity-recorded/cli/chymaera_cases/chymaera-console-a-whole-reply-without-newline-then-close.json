@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-console a whole reply without newline then close",
+ "from": "go",
+ "result": {
+  "stdout": "capture.list: console closed the connection without replying\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"status\",\"id\":1}"]},
+  "files": {"changed": {}, "removed": []}
+ }
+}

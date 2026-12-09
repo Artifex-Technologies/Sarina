@@ -1,0 +1,5 @@
+{
+ "case": "chymaera-device-info --expected-commit no commit",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:343a05e584807d34"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

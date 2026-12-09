@@ -1,0 +1,5 @@
+{
+ "case": "desktop-audit --apply=2",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:55c5e0d78d6bb8df"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

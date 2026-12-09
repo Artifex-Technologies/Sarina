@@ -1,0 +1,17 @@
+{
+ "case": "stego command clean picture tiny.gif",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Cleaned the picture: written again from its pixels only (metadata and anything after the end of the format dropped: 56 bytes became M), the lowest bit of every colour randomised.",
+    "Cleaned copy: tiny.clean.png (the original is unchanged)",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"ws/tiny.clean.png": "file 644 (contents vary)"}, "removed": []}
+ }
+}

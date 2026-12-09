@@ -1,0 +1,5 @@
+{
+ "case": "desktop-audit --similarity-threshold x",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:c99194210c4db215"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

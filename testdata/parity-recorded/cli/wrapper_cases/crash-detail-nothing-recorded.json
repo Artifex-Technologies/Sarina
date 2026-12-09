@@ -1,0 +1,14 @@
+{
+ "case": "crash-detail nothing recorded",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:19c52e888fdd140c"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {"calls.log": {"@pre": "file 644 fe0f2a02d24b1aaf ", "@text": {"@lines": [" info --no-pager -1 mygame", " -Qo /tmp/parity/w/bin/mygame", " -b --no-pager -n 40 -g mygame -o short", ""]}}},
+   "removed": []
+  }
+ }
+}

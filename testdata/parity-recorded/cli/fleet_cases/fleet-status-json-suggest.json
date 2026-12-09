@@ -1,0 +1,5 @@
+{
+ "case": "fleet-status --json --suggest",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:f2ce4b81a014fcee"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

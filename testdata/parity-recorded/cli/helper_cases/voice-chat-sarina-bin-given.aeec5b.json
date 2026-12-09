@@ -1,0 +1,11 @@
+{
+ "case": "voice-chat --sarina-bin given",
+ "from": "go",
+ "result": {
+  "stdout": "voice-chat with: --sarina-bin /opt/other --tts-model v.onnx\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"helper.log": {"@pre": "file 644 094e491911a2f74d ", "@text": "\nvoice-chat --sarina-bin /opt/other --tts-model v.onnx\n"}}, "removed": []}
+ }
+}

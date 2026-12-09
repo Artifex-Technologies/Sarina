@@ -1,0 +1,5 @@
+{
+ "case": "vault command init missing",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina vault-init: vault folder /tmp/parity/w/nowhere does not exist\n", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

@@ -1,0 +1,21 @@
+{
+ "case": "forge command approve yes",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:46ca6dab2949fb61"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "fstate": "dir 700",
+    "fstate/approvals.json": "file 600 39d6459be0d770f1 {\n  \"tally\": \"SESSIONIDSESSIONID\"\n}",
+    "fstate/forge-audit.jsonl": {
+     "@pre": "file 600 b96c33edf10c19b9 ",
+     "@text": "{\"action\":\"approve\",\"agent\":\"tally\",\"detail\":\"\",\"hash\":\"SESSIONIDSESSIONID\",\"outcome\":\"ok\",\"time\":\"TIME\"}\n"
+    }
+   },
+   "removed": []
+  }
+ }
+}

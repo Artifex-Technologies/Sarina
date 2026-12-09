@@ -1,0 +1,20 @@
+{
+ "case": "crypto command ['identify', 'SGVsbG8gd29ybGQ=']",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "What the string looks like, most likely first:",
+    "1. base64-encoded text (fit 90/100). Evidence: base64 characters, and the bytes read as text.",
+    "   -> Hello world",
+    "Length 16 characters: 12 letters (6 upper, 6 lower), 3 digits, 1 punctuation, 0 spaces, 0 non-printable; entropy 3.58 bits per byte.",
+    "",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

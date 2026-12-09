@@ -1,0 +1,11 @@
+{
+ "case": "search session-dir",
+ "from": "go",
+ "result": {
+  "stdout": {"@lines": ["Found 1 matching message(s) in saved sessions:", "session=s1 turn=1 role=assistant", "  The blue widget is in the box.", ""]},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

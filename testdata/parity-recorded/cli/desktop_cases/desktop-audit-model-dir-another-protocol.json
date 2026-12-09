@@ -1,0 +1,11 @@
+{
+ "case": "desktop-audit --model-dir another protocol",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:c2ffd62e9097b8ed"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"calls.log": "file 644 bb0e7486f4c17a4f  -Qi\n -Ql\n", "helper.log": "file 644 e58f65eec8ceee51 serve --model-dir /tmp/parity/w/model\n{\"op\":\"ping\"}\n"}, "removed": []}
+ }
+}

@@ -1,0 +1,11 @@
+{
+ "case": "vault command lessons list",
+ "from": "go",
+ "result": {
+  "stdout": {"@lines": ["proposed  Short", "          Keep it", "active    Verify after writing", "          Read a file back after writing it.", ""]},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

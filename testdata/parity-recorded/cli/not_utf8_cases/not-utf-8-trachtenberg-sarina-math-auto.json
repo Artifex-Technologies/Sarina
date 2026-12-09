@@ -1,0 +1,1 @@
+{"case": "not utf-8: trachtenberg, SARINA_MATH=auto", "from": "go", "result": {"stdout": "", "stderr": "sarina trachtenberg: \"\\xff\" is not a whole number\n", "exit": 1}}

@@ -1,0 +1,180 @@
+{
+ "case": "resume snip",
+ "from": "go",
+ "result": {
+  "stdout": "Going on.\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "GET",
+     "target": "/api/ps",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "POST",
+     "target": "/api/show",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": "{\"model\":\"made-up-model\",\"name\":\"made-up-model\"}"
+    },
+    {
+     "method": "GET",
+     "target": "/props",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/v1/models",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "user", "content": {"@shared": "text:b18ebdae187b8812"}},
+        {"role": "assistant", "content": {"@shared": "text:54030856b06af0c5"}},
+        {"role": "user", "content": {"@shared": "text:3961d8bcfc3b3033"}},
+        {"role": "assistant", "content": {"@shared": "text:4307b2d6d0fca90f"}},
+        {"role": "user", "content": {"@shared": "text:0bd5bafb498aa5cb"}},
+        {"role": "assistant", "content": {"@shared": "text:21d6f2b1326acf9d"}},
+        {"role": "user", "content": {"@shared": "text:7ff9dfb0a6ba60fb"}},
+        {"role": "assistant", "content": {"@shared": "text:8e180f2d64270524"}},
+        {"role": "user", "content": {"@shared": "text:3fe4a8bf81272cd2"}},
+        {"role": "assistant", "content": {"@shared": "text:e798ed7eb5f7e5c5"}},
+        {"role": "user", "content": {"@shared": "text:4d70f4dcb7783ea8"}},
+        {"role": "assistant", "content": {"@shared": "text:2b6d83e8a91ff894"}},
+        {"role": "user", "content": {"@shared": "text:d13caaec3c51ff8e"}},
+        {"role": "assistant", "content": {"@shared": "text:8e96b56668d39f09"}},
+        {"role": "user", "content": {"@shared": "text:c88cebefbb7997df"}},
+        {"role": "assistant", "content": {"@shared": "text:e2e202d83d1d1fa5"}},
+        {"role": "user", "content": {"@shared": "text:d92e5b3021da8c86"}},
+        {"role": "assistant", "content": {"@shared": "text:881c5b6d3d3832e9"}},
+        {"role": "user", "content": {"@shared": "text:b04d3f42bec334df"}},
+        {"role": "assistant", "content": {"@shared": "text:19b543eb7e5687ef"}},
+        {"role": "user", "content": {"@shared": "text:c1525d3b99713e09"}},
+        {"role": "assistant", "content": {"@shared": "text:625d4450c7c74300"}},
+        {"role": "user", "content": {"@shared": "text:5af73dbd32a447e6"}},
+        {"role": "assistant", "content": {"@shared": "text:91e690754e551fab"}},
+        {"role": "user", "content": "go on"}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:a8a081c9"},
+       "tool_choice": "auto"
+      },
+      "@style": "go+newline"
+     }
+    }
+   ]
+  },
+  "files": {
+   "changed": {
+    "ws/.port_sessions/agent/big.json": {
+     "@pre": "file 600 b45265344ed0a6b6 ",
+     "@text": {
+      "@json": {
+       "session_id": "big",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@8ae0baba"},
+       "system_prompt_parts": ["You are a test."],
+       "user_context": {},
+       "system_context": {},
+       "messages": [
+        {"role": "user", "content": {"@shared": "text:b18ebdae187b8812"}, "blocks": [{"text": {"@shared": "text:b18ebdae187b8812"}, "type": "text"}]},
+        {"role": "assistant", "content": {"@shared": "text:54030856b06af0c5"}, "blocks": [{"text": {"@shared": "text:54030856b06af0c5"}, "type": "text"}]},
+        {"role": "user", "content": {"@shared": "text:3961d8bcfc3b3033"}, "blocks": [{"text": {"@shared": "text:3961d8bcfc3b3033"}, "type": "text"}]},
+        {"role": "assistant", "content": {"@shared": "text:4307b2d6d0fca90f"}, "blocks": [{"text": {"@shared": "text:4307b2d6d0fca90f"}, "type": "text"}]},
+        {"role": "user", "content": {"@shared": "text:0bd5bafb498aa5cb"}, "blocks": [{"text": {"@shared": "text:0bd5bafb498aa5cb"}, "type": "text"}]},
+        {"role": "assistant", "content": {"@shared": "text:21d6f2b1326acf9d"}, "blocks": [{"text": {"@shared": "text:21d6f2b1326acf9d"}, "type": "text"}]},
+        {"role": "user", "content": {"@shared": "text:7ff9dfb0a6ba60fb"}, "blocks": [{"text": {"@shared": "text:7ff9dfb0a6ba60fb"}, "type": "text"}]},
+        {"role": "assistant", "content": {"@shared": "text:8e180f2d64270524"}, "blocks": [{"text": {"@shared": "text:8e180f2d64270524"}, "type": "text"}]},
+        {"role": "user", "content": {"@shared": "text:3fe4a8bf81272cd2"}, "blocks": [{"text": {"@shared": "text:3fe4a8bf81272cd2"}, "type": "text"}]},
+        {"role": "assistant", "content": {"@shared": "text:e798ed7eb5f7e5c5"}, "blocks": [{"text": {"@shared": "text:e798ed7eb5f7e5c5"}, "type": "text"}]},
+        {"role": "user", "content": {"@shared": "text:4d70f4dcb7783ea8"}, "blocks": [{"text": {"@shared": "text:4d70f4dcb7783ea8"}, "type": "text"}]},
+        {"role": "assistant", "content": {"@shared": "text:2b6d83e8a91ff894"}, "blocks": [{"text": {"@shared": "text:2b6d83e8a91ff894"}, "type": "text"}]},
+        {"role": "user", "content": {"@shared": "text:d13caaec3c51ff8e"}, "blocks": [{"text": {"@shared": "text:d13caaec3c51ff8e"}, "type": "text"}]},
+        {"role": "assistant", "content": {"@shared": "text:8e96b56668d39f09"}, "blocks": [{"text": {"@shared": "text:8e96b56668d39f09"}, "type": "text"}]},
+        {"role": "user", "content": {"@shared": "text:c88cebefbb7997df"}, "blocks": [{"text": {"@shared": "text:c88cebefbb7997df"}, "type": "text"}]},
+        {"role": "assistant", "content": {"@shared": "text:e2e202d83d1d1fa5"}, "blocks": [{"text": {"@shared": "text:e2e202d83d1d1fa5"}, "type": "text"}]},
+        {"role": "user", "content": {"@shared": "text:d92e5b3021da8c86"}, "blocks": [{"text": {"@shared": "text:d92e5b3021da8c86"}, "type": "text"}]},
+        {"role": "assistant", "content": {"@shared": "text:881c5b6d3d3832e9"}, "blocks": [{"text": {"@shared": "text:881c5b6d3d3832e9"}, "type": "text"}]},
+        {"role": "user", "content": {"@shared": "text:b04d3f42bec334df"}, "blocks": [{"text": {"@shared": "text:b04d3f42bec334df"}, "type": "text"}]},
+        {"role": "assistant", "content": {"@shared": "text:19b543eb7e5687ef"}, "blocks": [{"text": {"@shared": "text:19b543eb7e5687ef"}, "type": "text"}]},
+        {"role": "user", "content": {"@shared": "text:c1525d3b99713e09"}, "blocks": [{"text": {"@shared": "text:c1525d3b99713e09"}, "type": "text"}]},
+        {"role": "assistant", "content": {"@shared": "text:625d4450c7c74300"}, "blocks": [{"text": {"@shared": "text:625d4450c7c74300"}, "type": "text"}]},
+        {"role": "user", "content": {"@shared": "text:5af73dbd32a447e6"}, "blocks": [{"text": {"@shared": "text:5af73dbd32a447e6"}, "type": "text"}]},
+        {"role": "assistant", "content": {"@shared": "text:91e690754e551fab"}, "blocks": [{"text": {"@shared": "text:91e690754e551fab"}, "type": "text"}]},
+        {"role": "user", "content": "go on", "blocks": [{"text": "go on", "type": "text"}], "message_id": "user_24"},
+        {
+         "role": "assistant",
+         "content": "Going on.",
+         "blocks": [{"text": "Going on.", "type": "text"}],
+         "message_id": "assistant_25",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        }
+       ],
+       "turns": 2,
+       "tool_calls": 0,
+       "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17},
+       "total_cost_usd": 0,
+       "file_history": [],
+       "budget_state": {"model_calls": 1, "session_turns": 2, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/big"
+      },
+      "@style": "go-indent"
+     }
+    },
+    "ws/.port_sessions/scratchpad": "dir 755",
+    "ws/.port_sessions/scratchpad/big": "dir 755"
+   },
+   "removed": []
+  }
+ }
+}

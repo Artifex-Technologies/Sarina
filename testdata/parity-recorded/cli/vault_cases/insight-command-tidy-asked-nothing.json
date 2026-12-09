@@ -1,0 +1,5 @@
+{
+ "case": "insight command tidy asked nothing",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:39916ed59447ccad"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

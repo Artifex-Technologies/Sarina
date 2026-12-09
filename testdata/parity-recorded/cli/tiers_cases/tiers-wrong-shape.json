@@ -1,0 +1,11 @@
+{
+ "case": "tiers wrong shape",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: /tmp/parity/w/home/.sarina/tiers.json: invalid JSON: json: cannot unmarshal number into Go struct field configFile.tiers of type []tiers.tierFile\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

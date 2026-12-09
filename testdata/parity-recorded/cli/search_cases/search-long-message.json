@@ -1,0 +1,5 @@
+{
+ "case": "search long message",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:b99ec3ec37cf4390"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

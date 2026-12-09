@@ -1,0 +1,1 @@
+{"case": "forge command list none json", "from": "go", "result": {"stdout": "[]\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}}

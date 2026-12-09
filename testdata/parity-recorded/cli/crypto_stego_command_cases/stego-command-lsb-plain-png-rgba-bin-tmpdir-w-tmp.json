@@ -1,0 +1,20 @@
+{
+ "case": "stego command ['lsb', 'plain.png', 'rgba'] ['bin/'] {'TMPDIR': '{W}/tmp'}",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:c04359f03e92e30c"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "tmp/sarina-stego-N": "dir 700",
+    "tmp/sarina-stego-N/plain-lsb-rgba.bin": {
+     "@pre": "file 600 5c1052b55d93cc1b ",
+     "@text": "\u0011\u0011\u0011\u0011\u0011\u0011\u0011\u0011\u0013\u0013\u0013\u0013\u0013\u0013\u0013\u0013\u0011\u0011\u0011\u0011\u0011\u0011\u0011\u0011\u0013\u0013\u0013\u0013\u0013\u0013\u0013\u0013\u0011\u0011\u0011\u0011\u0011\u0011\u0011\u0011\u0013\u0013\u0013\u0013\u0013\u0013\u0013\u0013\u0011\u0011\u0011\u0011\u0011\u0011\u0011\u0011\u0013\u0013\u0013\u0013\u0013\u0013\u0013\u0013\u0011\u0011\u0011\u0011\u0011\u0011\u0011\u0011"
+    }
+   },
+   "removed": []
+  }
+ }
+}

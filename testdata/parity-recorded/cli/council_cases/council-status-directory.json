@@ -1,0 +1,11 @@
+{
+ "case": "council status directory",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: cannot read /tmp/parity/w/home/.sarina/council.json: read /tmp/parity/w/home/.sarina/council.json: is a directory\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,11 @@
+{
+ "case": "fleet-status --json self, no folders",
+ "from": "go",
+ "result": {
+  "stdout": "{\"agents\":[],\"self\":{\"id\":\"sarina\",\"name\":\"Sarina\",\"running\":true,\"lastActive\":\"\"}}\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

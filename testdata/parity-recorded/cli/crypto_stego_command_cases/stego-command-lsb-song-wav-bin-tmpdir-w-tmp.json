@@ -1,0 +1,19 @@
+{
+ "case": "stego command ['lsb', 'song.wav'] ['bin/'] {'TMPDIR': '{W}/tmp'}",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Extracted 500 bytes (sample LSBs, most significant bit first) to /tmp/parity/w/tmp/sarina-stego-N/song-lsb-rgb.bin (a temporary folder; it is not kept).",
+    "It reads as text:",
+    "SECRET MESSAGE IN THE SAMPLES",
+    "",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"tmp/sarina-stego-N": "dir 700", "tmp/sarina-stego-N/song-lsb-rgb.bin": {"@pre": "file 600 3522ed6e23a017b9 ", "@text": {"@shared": "text:3522ed6e23a017b9"}}}, "removed": []}
+ }
+}

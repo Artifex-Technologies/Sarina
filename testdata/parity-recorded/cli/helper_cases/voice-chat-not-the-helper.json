@@ -1,0 +1,17 @@
+{
+ "case": "voice-chat not the helper",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {
+   "@lines": [
+    "sarina: the helper does not run: error: libonnxruntime.so: cannot open shared object file",
+    "  install: /usr/lib/sarina/sarina-helpers from the sarina package, with onnxruntime-cpu (or set SARINA_HELPERS_BIN)",
+    ""
+   ]
+  },
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"calls.log": "file 644 e16f1596201850fd  \n"}, "removed": []}
+ }
+}

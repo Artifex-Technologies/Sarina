@@ -1,0 +1,11 @@
+{
+ "case": "validate -h",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {"@lines": ["usage: sarina limbo-validate [--timeout SECONDS] PROFILE COMMAND [ARG ...]", "  -timeout int", "    \tseconds for the command; Limbo caps this per profile (default 300)", ""]},
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

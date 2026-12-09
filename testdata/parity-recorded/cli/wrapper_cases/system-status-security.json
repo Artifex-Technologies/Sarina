@@ -1,0 +1,5 @@
+{
+ "case": "system-status security",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:c3324912fed662eb"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

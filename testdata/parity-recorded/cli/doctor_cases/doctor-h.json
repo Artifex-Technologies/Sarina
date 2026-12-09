@@ -1,0 +1,22 @@
+{
+ "case": "doctor -h",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {
+   "@lines": [
+    "Usage of doctor:",
+    "  -cwd string",
+    "    \tworkspace directory (default \".\")",
+    "  -json",
+    "    \tprint the report as a JSON array of {id,status,finding,remedy}",
+    "  -session-dir string",
+    "    \tsession directory (default <cwd>/.port_sessions/agent)",
+    ""
+   ]
+  },
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

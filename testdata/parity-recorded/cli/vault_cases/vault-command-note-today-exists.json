@@ -1,0 +1,14 @@
+{
+ "case": "vault command note today exists",
+ "from": "go",
+ "result": {
+  "stdout": "noted in Inbox/Notes DATE.md\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {"vault/Inbox/Notes DATE.md": {"@pre": "file 644 cf82ad6f38caa1bd ", "@text": "---\ncreated: DATE\nupdated: DATE\nsource: sarina\n---\n\n# Notes DATE\n\n- HH:MM more\n"}},
+   "removed": []
+  }
+ }
+}

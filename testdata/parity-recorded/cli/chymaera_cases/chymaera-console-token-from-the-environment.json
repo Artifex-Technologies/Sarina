@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-console token from the environment",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:ed197b9ec026e625"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"status\",\"id\":1,\"token\":\"from-env\"}", "{\"cmd\":\"capture.list\",\"id\":2,\"limit\":10,\"token\":\"from-env\"}"]},
+  "files": {"changed": {}, "removed": []}
+ }
+}

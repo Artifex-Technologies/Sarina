@@ -1,0 +1,1 @@
+{"case": "profiles -h", "from": "go", "result": {"stdout": "", "stderr": "Usage of limbo-profiles:\n", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}}

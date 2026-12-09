@@ -1,0 +1,5 @@
+{
+ "case": "fleet-usage --usage-dir",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:4042551f2e4570a3"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

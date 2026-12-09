@@ -1,0 +1,5 @@
+{
+ "case": "chymaera-device-info quotes in values",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:129c271d71891527"}, "stderr": "", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

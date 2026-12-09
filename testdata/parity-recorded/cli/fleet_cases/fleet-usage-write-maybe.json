@@ -1,0 +1,5 @@
+{
+ "case": "fleet-usage --write=maybe",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:6ec803e8a5c22823"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

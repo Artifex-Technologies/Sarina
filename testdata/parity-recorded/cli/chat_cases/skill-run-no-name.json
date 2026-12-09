@@ -1,0 +1,5 @@
+{
+ "case": "skill run no name",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "usage: sarina skill run [flags] <name> [arguments...]\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

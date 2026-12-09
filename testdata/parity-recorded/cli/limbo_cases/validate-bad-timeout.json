@@ -1,0 +1,19 @@
+{
+ "case": "validate bad timeout",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {
+   "@lines": [
+    "invalid value \"soon\" for flag -timeout: parse error",
+    "usage: sarina limbo-validate [--timeout SECONDS] PROFILE COMMAND [ARG ...]",
+    "  -timeout int",
+    "    \tseconds for the command; Limbo caps this per profile (default 300)",
+    ""
+   ]
+  },
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

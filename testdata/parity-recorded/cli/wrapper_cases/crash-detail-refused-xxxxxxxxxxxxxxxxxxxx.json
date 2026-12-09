@@ -1,0 +1,11 @@
+{
+ "case": "crash-detail refused 'xxxxxxxxxxxxxxxxxxxx'",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" is not a program name or path\n",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,11 @@
+{
+ "case": "memory-search SARINA_HELPERS_BIN a bare name",
+ "from": "go",
+ "result": {
+  "stdout": "memory-search for: q\n",
+  "stderr": "a warning\n",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"helper.log": "file 644 b46ab1a6312184cf \nmemory-search q\n"}, "removed": []}
+ }
+}

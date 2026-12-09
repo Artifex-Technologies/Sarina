@@ -1,0 +1,19 @@
+{
+ "case": "system-status long and odd output",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:b4f738169a91a4ae"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "calls.log": {
+     "@pre": "file 644 8a9555262175364d ",
+     "@text": {"@lines": [" ", " -h", " -eo pid,comm,pcpu,pmem --sort=-pcpu", " -eo pid,comm,pcpu,pmem --sort=-pmem", " /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io", ""]}
+    }
+   },
+   "removed": []
+  }
+ }
+}

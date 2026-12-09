@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-merge-report no git",
+ "from": "go",
+ "result": {
+  "stdout": "git merge-base HEAD upstream/dev failed: exec: \"git\": executable file not found in $PATH\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

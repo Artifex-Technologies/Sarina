@@ -1,0 +1,11 @@
+{
+ "case": "fleet-launch unsupported",
+ "from": "go",
+ "result": {
+  "stdout": "fleet-launch: crush is not supported: its only prompt-seeded mode (`crush run`) never asks for approval.\n",
+  "stderr": "",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,11 @@
+{
+ "case": "system-status disk",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:c616287aaef9e7df"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"calls.log": {"@pre": "file 644 3f648dfa143b05eb ", "@text": " -h -x tmpfs -x devtmpfs -x squashfs\n -o NAME,SIZE,TYPE,MOUNTPOINTS\n"}}, "removed": []}
+ }
+}

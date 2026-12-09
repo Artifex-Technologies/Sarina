@@ -1,0 +1,13 @@
+{
+ "case": "chymaera-analyze nothing",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": ["# Capture analysis", "", "total captures: 0", "", "Semantic grouping unavailable: no embedding model given (pass --model-dir; semantic grouping needs the embedding helper)", ""]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"capture.list\",\"id\":1,\"limit\":100}"]},
+  "files": {"changed": {}, "removed": []}
+ }
+}
