@@ -1,0 +1,30 @@
+{
+ "case": "test_ask_timing.Timing.test_nothing_written_when_off",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    0,
+    {
+     "@lines": [
+      "Nothing is slowing it down.",
+      "The load is low.",
+      ""
+     ]
+    },
+    "",
+    {
+     "changed": [
+      [
+       "labyrinth-sarina/route-cache.json",
+       "0o644",
+       "{\"is my computer running slow right now\": [\"services\"]}"
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  }
+ ]
+}

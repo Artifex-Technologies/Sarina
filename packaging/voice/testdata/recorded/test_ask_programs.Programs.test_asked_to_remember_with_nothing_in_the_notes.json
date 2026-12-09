@@ -1,0 +1,173 @@
+{
+ "case": "test_ask_programs.Programs.test_asked_to_remember_with_nothing_in_the_notes",
+ "from": "sarina-voice",
+ "changed": "SAR-115: the spoken brief asks for one or two short sentences, about 30 words (changed on purpose after the switch, commit 6c3221e, 2026-11-11); the Python original asks for at most three, about 60",
+ "exchanges": [
+  {
+   "from": "sarina-voice",
+   "result": [
+    0,
+    "I do not remember that.\n",
+    "",
+    {
+     "changed": [
+      [
+       "bin/calls.log",
+       "0o644",
+       {
+        "@jsonl": [
+         {
+          "prog": "sarina",
+          "args": [
+           "route",
+           "do you remember what I said about the boat last time"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_PRIVATE_DIRS": "~/.mozilla:~/.config/vivaldi:~/.config/chromium:~/.config/google-chrome:~/.local/share/keyrings:~/.password-store:~/.gnupg:~/.ssh",
+           "SARINA_REQUEST_MAX_TOKENS": "6000",
+           "SARINA_SEMANTIC": "on",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_TEMPERATURE": "0.6",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         },
+         {
+          "prog": "sarina-tone",
+          "args": [
+           "--pattern"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         },
+         {
+          "prog": "sarina",
+          "args": [
+           "vault-search",
+           "--path",
+           "<D>/vault",
+           "do you remember what I said about the boat last time"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_PRIVATE_DIRS": "~/.mozilla:~/.config/vivaldi:~/.config/chromium:~/.config/google-chrome:~/.local/share/keyrings:~/.password-store:~/.gnupg:~/.ssh",
+           "SARINA_REQUEST_MAX_TOKENS": "6000",
+           "SARINA_SEMANTIC": "on",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_TEMPERATURE": "0.6",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         },
+         {
+          "prog": "sarina",
+          "args": [
+           "chat",
+           "About this moment (for you, not to recite):\nIt is {WEEKDAY} {DAYPART}, {HH:MM}.\n\nYour inside jokes with them (they may be asking about one of these):\n- 2026-10-17: Slothmothra is Sloth plus Mothra.\n- 2026-10-18: the fan does cardio.\n\nWhat they said: do you remember what I said about the boat last time /no_think",
+           "--cwd",
+           "<D>",
+           "--session-dir",
+           "<D>/sessions",
+           "--tools",
+           "read_file,list_dir,glob_search,grep_search,vault_search,vault_read,vault_write,system_status,crash_detail,stage_binary,reverse_engineer,crypto_identify,crypto_decode,crypto_classic,crypto_hash,crypto_modern,stego_inspect",
+           "--allow-write",
+           "--append-system-prompt",
+           "How you talk (your Persona note):\nWarm, brief, a little dry.\nNever a help desk.\n\nYour answer is spoken aloud: one or two short sentences, about 30 words. Give the answer itself or the one thing to do; details, alternatives and background only when asked for them.",
+           "-stream"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_PRIVATE_DIRS": "~/.mozilla:~/.config/vivaldi:~/.config/chromium:~/.config/google-chrome:~/.local/share/keyrings:~/.password-store:~/.gnupg:~/.ssh",
+           "SARINA_REQUEST_MAX_TOKENS": "6000",
+           "SARINA_SEMANTIC": "on",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_TEMPERATURE": "0.6",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         }
+        ]
+       }
+      ],
+      [
+       "bin/calls.log.sarina_chat.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.sarina_route.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.sarina_vault-search.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "run/labyrinth-sarina/route-cache.json",
+       "0o644",
+       "{\"do you remember what i said about the boat last time\": [\"chat\"]}"
+      ],
+      [
+       "vault/Talks/{MONTH}.md",
+       "0o644",
+       {
+        "@lines": [
+         "# Talks {MONTH}",
+         "",
+         "What we talked about when it was not about the computer. Each line: when, what the owner said, what I said.",
+         "",
+         "- {DAY} {HH:MM} | they said: do you remember what I said about the boat last time | I said: I do not remember that.",
+         ""
+        ]
+       }
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  }
+ ]
+}

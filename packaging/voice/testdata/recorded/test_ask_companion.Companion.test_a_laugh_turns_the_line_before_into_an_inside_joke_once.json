@@ -1,0 +1,135 @@
+{
+ "case": "test_ask_companion.Companion.test_a_laugh_turns_the_line_before_into_an_inside_joke_once",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    [
+     [
+      "save_turn",
+      [
+       "<D>/t1/conv-x.session",
+       "why is the fan loud",
+       "[joking] It is doing cardio for both of us."
+      ],
+      [],
+      null
+     ],
+     [
+      "last_turn",
+      [
+       "<D>/t1/conv-x.session"
+      ],
+      [],
+      [
+       "why is the fan loud",
+       "[joking] It is doing cardio for both of us."
+      ]
+     ],
+     [
+      "note_laugh",
+      [
+       [
+        "why is the fan loud",
+        "[joking] It is doing cardio for both of us."
+       ],
+       [
+        [
+         "SARINA_VAULT",
+         "<D>/t1/vault"
+        ],
+        [
+         "PATH",
+         "<D>/t1/bin:/usr/bin:/bin"
+        ]
+       ]
+      ],
+      [],
+      null
+     ],
+     [
+      "note_laugh",
+      [
+       [
+        "why is the fan loud",
+        "[joking] It is doing cardio for both of us."
+       ],
+       [
+        [
+         "SARINA_VAULT",
+         "<D>/t1/vault"
+        ],
+        [
+         "PATH",
+         "<D>/t1/bin:/usr/bin:/bin"
+        ]
+       ]
+      ],
+      [],
+      null
+     ]
+    ],
+    [
+     [
+      "t1/conv-x.session.last",
+      "0o600",
+      {
+       "@lines": [
+        "why is the fan loud",
+        "[joking] It is doing cardio for both of us."
+       ]
+      }
+     ],
+     [
+      "t1/bin/sarina",
+      "0o744",
+      {
+       "@lines": [
+        "#!/bin/sh",
+        "printf 'Talks/2026-10.md  [meaning]\\n  - 2026-10-20 21:00 | they said: my cat knocked the mug over | I said: Gravity tests.\\nEntities/Inside jokes.md  [meaning]\\n  - 2026-10-17: Slothmothra is Sloth plus Mothra.\\nHome.md  [keywords]\\n  - 2026-10-01 not a moment\\n'",
+        ""
+       ]
+      }
+     ],
+     [
+      "t1/bin/sarina-tone",
+      "0o744",
+      {
+       "@lines": [
+        "#!/bin/sh",
+        "echo 'This week they have sounded low or tired in 5 of 12 questions.'",
+        ""
+       ]
+      }
+     ],
+     [
+      "t1/vault/Entities/Inside jokes.md",
+      "0o644",
+      {
+       "@lines": [
+        "# Inside jokes",
+        "",
+        "- 2026-10-17: Slothmothra is Sloth plus Mothra.",
+        "- 2026-11-11: they laughed when I said \"It is doing cardio for both of us.\" (to: why is the fan loud)",
+        ""
+       ]
+      }
+     ],
+     [
+      "t1/vault/Jokes/2026-10.md",
+      "0o644",
+      {
+       "@lines": [
+        "# Jokes",
+        "",
+        "- 2026-10-22 09:09 | they said: a printer joke | I said: It had a paper cut.",
+        ""
+       ]
+      }
+     ]
+    ]
+   ]
+  }
+ ]
+}

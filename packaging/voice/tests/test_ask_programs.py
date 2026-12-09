@@ -2,6 +2,7 @@
 fakes (fakes.py; PATH holds nothing else, so the real sarina, model, coredumpctl or sarina-tone can never be reached), and the
 same exit status, output, files, and calls to the fakes (arguments, working folder and the whole environment) must come out.
 A fake embedding server answers the meaning lookups with fixed vectors."""
+import datetime
 import hashlib
 import http.server
 import json
@@ -10,7 +11,7 @@ import threading
 import unittest
 
 import fakes
-from parity import run_both, skip_without_originals, write_exe
+from parity import run_both, today, write_exe
 
 ASK = "labyrinth-ask-sarina"
 
@@ -48,7 +49,8 @@ SERVER = None
 def embed_url():
     global SERVER
     if SERVER is None:
-        SERVER = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Embeddings)
+        # a fixed port (the run has a network of its own): it is in the environment the fakes write down
+        SERVER = http.server.ThreadingHTTPServer(("127.0.0.1", 39001), Embeddings)
         threading.Thread(target=SERVER.serve_forever, daemon=True).start()
     return "http://127.0.0.1:%d/api/embed" % SERVER.server_address[1]
 
@@ -60,7 +62,9 @@ def base_env(**extra):
     return env
 
 
-def vault_files(d, persona=True, guides=True, about=True):
+def vault_files(d, persona=True, guides=True, about=True, seen_yesterday=False):
+    """A made-up vault. `seen_yesterday`: one more observation, seen once and only the day before the run (the programs
+    read the real clock: one seen once counts for a week, and the one below dated 2026-11-08 no longer does)."""
     v = os.path.join(d, "vault")
     for sub in ("Entities", "Jokes", "Talks", "Guides", "Daily"):
         os.makedirs(os.path.join(v, sub), exist_ok=True)
@@ -87,8 +91,10 @@ def vault_files(d, persona=True, guides=True, about=True):
                     "- Sam is learning to draw — seen 1×, last 2026-11-08.\n"
                     "- Sam likes the cat videos — seen 2×, last 2026-09-01.\n"
                     "- Sam once mentioned rain — seen 1×, last 2026-09-01.\n"
-                    "- Sam plays Dead Space at night — seen 5×, last 2026-11-01.\n"
-                    "\n## Forgotten\n\n- Sam's sister is called Ana — seen 4×, last 2026-10-21.\n")
+                    "- Sam plays Dead Space at night — seen 5×, last 2026-11-01.\n")
+            if seen_yesterday:
+                f.write("- Sam took the cat to the vet — seen 1×, last %s.\n" % (today() - datetime.timedelta(days=1)).isoformat())
+            f.write("\n## Forgotten\n\n- Sam's sister is called Ana — seen 4×, last 2026-10-21.\n")
     return v
 
 
@@ -101,7 +107,6 @@ STREAM_DRAFT = ["<think>\nhm.\n</think>\n", "Let me check. ", "The fan is loud b
                 "Close the game.\r\n", "It frees four cores. Café ", "☕ time? ", "1. Rebuild it. 2. Run it."]
 
 
-@skip_without_originals
 class Programs(unittest.TestCase):
     maxDiff = None
 
@@ -198,13 +203,16 @@ class Programs(unittest.TestCase):
                 "sarina chat": [{"stream": ["Pixel is probably asleep. ", "Want me to remind you to feed her? ", "Is there anything else?"]}]}
 
         def setup(d):
-            vault_files(d)
+            vault_files(d, seen_yesterday=True)
         env = base_env(SARINA_VAULT="<D>/vault", SARINA_OWNER_NAME="Sam", SARINA_EMBED_URL=embed_url())
         r = self.compare(["--voice", "(Style hint, never mention it: be brief.) how is my cat doing, do you think"], env, scen, setup)
         self.assertEqual(r[1], "Pixel is probably asleep.\n")
         prompt = [c for c in fakes.calls(r[3]) if c["args"][:1] == ["chat"]][0]["args"][1]
         self.assertIn("What you have learned about them that bears on this", prompt)
         self.assertIn("Sam has a cat named Pixel", prompt)
+        # seen once: the one of yesterday is known, the one of 2026-11-08 is too long ago
+        self.assertIn("Sam took the cat to the vet", prompt)
+        self.assertNotIn("learning to draw", prompt)
         self.assertIn("They sound rushed  lately.", prompt)
         files = dict((f[0], f[2]) for f in r[3])
         self.assertIn("run/labyrinth-sarina/embed-cache.json", files)
@@ -254,34 +262,26 @@ class Programs(unittest.TestCase):
     def test_turns_of_one_conversation(self):
         """Three turns, each a separate run of the program in the same folder: the session is kept, a laugh makes an inside joke,
         her own voice coming back is not a question (exit 3)."""
+        # "$@" is the program as it is started (the port's link; recording, the Python original under its interpreter). bash
+        # tells a program its own path in the variable "_" and counts its depth in SHLVL, and dash does neither: both are
+        # taken out, so the fakes see the same whichever shell /bin/sh is
         script = ("set -e\n"
-                  "\"$PROG\" --voice --conversation t2 'why is the fan so loud tonight' > \"$OUT/1\"; echo $? >> \"$OUT/rc\"\n"
-                  "\"$PROG\" --voice --conversation t2 '(They laughed.) haha okay that was good' > \"$OUT/2\"; echo $? >> \"$OUT/rc\"\n"
-                  "\"$PROG\" --voice --conversation t2 'glad that landed with you, it really did' > \"$OUT/3\" || echo $? >> \"$OUT/rc\"\n")
+                  "run() { /usr/bin/env -u _ -u SHLVL \"$@\"; }\n"
+                  "run \"$@\" --voice --conversation t2 'why is the fan so loud tonight' > \"$OUT/1\"; echo $? >> \"$OUT/rc\"\n"
+                  "run \"$@\" --voice --conversation t2 '(They laughed.) haha okay that was good' > \"$OUT/2\"; echo $? >> \"$OUT/rc\"\n"
+                  "run \"$@\" --voice --conversation t2 'glad that landed with you, it really did' > \"$OUT/3\" || echo $? >> \"$OUT/rc\"\n")
         scen = {"sarina route": [{"out": "chat\n"}], "sarina vault-search": [{"out": ""}],
                 "sarina chat": [{"stream": ["[joking] It is doing cardio for both of us."], "session": True}],
                 "sarina resume": [{"stream": ["Glad that landed with you."]}]}
-        out = {}
-        import subprocess
-        import tempfile
-        import shutil
-        from parity import program_cmd, snapshot, without_declared_difference
-        for impl in ("python", "rust"):
-            root = os.path.realpath(tempfile.mkdtemp(prefix="parity-turns-"))
-            add = fakes.install(os.path.join(root, "bin"), scen)
-            vault_files(root)
-            os.makedirs(os.path.join(root, "out"))
-            env = {k: v.replace("<D>", root) for k, v in base_env(SARINA_VAULT="<D>/vault").items()}
-            env.update(add)
-            wrapper = os.path.join(tempfile.mkdtemp(prefix="parity-prog-"), "prog")
-            write_exe(wrapper, "#!/bin/sh\nexec %s \"$@\"\n" % " ".join("'%s'" % c for c in program_cmd(impl, ASK)))
-            env.update({"PROG": wrapper, "OUT": os.path.join(root, "out")})
-            subprocess.run(["/bin/sh", "-c", script], env=env, check=False, timeout=60)
-            out[impl] = [[x.replace(wrapper, "<PROG>") if isinstance(x, str) else x for x in f]
-                         for f in without_declared_difference(snapshot(root), impl)]
-            shutil.rmtree(root, ignore_errors=True)
+
+        def setup(d):
+            add = fakes.install(os.path.join(d, "bin"), scen)
+            vault_files(d)
+            os.makedirs(os.path.join(d, "out"))
+            return add
+        out = run_both(ASK, [], base_env(SARINA_VAULT="<D>/vault", OUT="<D>/out"), setup, inside=["/bin/sh", "-c", script, "sh"])
         self.assertEqual(out["python"], out["rust"])
-        files = dict((f[0], f[2]) for f in out["rust"])
+        files = dict((f[0], f[2]) for f in out["rust"][3])
         self.assertIn("cardio for both of us", files["vault/Entities/Inside jokes.md"])
         self.assertEqual(files["out/3"], "I did not catch that: it sounded like my own voice.\n")
 

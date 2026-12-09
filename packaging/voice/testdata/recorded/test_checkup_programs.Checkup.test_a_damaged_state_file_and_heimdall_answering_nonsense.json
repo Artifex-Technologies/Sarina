@@ -1,0 +1,251 @@
+{
+ "case": "test_checkup_programs.Checkup.test_a_damaged_state_file_and_heimdall_answering_nonsense",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    0,
+    "all fine\n",
+    "",
+    {
+     "changed": [
+      [
+       "bin/calls.log",
+       "0o644",
+       {
+        "@jsonl": [
+         {
+          "prog": "nvidia-smi",
+          "args": [
+           "--query-gpu=utilization.gpu",
+           "--format=csv,noheader,nounits"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "coredumpctl",
+          "args": [
+           "list",
+           "--no-pager",
+           "--no-legend",
+           "--since={DAY-1} {HH:MM:SS}"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "systemctl",
+          "args": [
+           "--failed",
+           "--no-legend",
+           "--plain",
+           "--no-pager"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "systemctl",
+          "args": [
+           "--user",
+           "--failed",
+           "--no-legend",
+           "--plain",
+           "--no-pager"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "df",
+          "args": [
+           "--output=pcent,target",
+           "-x",
+           "tmpfs",
+           "-x",
+           "devtmpfs",
+           "-x",
+           "efivarfs"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "journalctl",
+          "args": [
+           "-k",
+           "-p",
+           "err",
+           "--since={DAY-1} {HH:MM:SS}",
+           "--no-pager",
+           "-q",
+           "-o",
+           "cat"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "sarina",
+          "args": [
+           "daily-report",
+           "--path",
+           "<D>/vault"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         }
+        ]
+       }
+      ],
+      [
+       "bin/calls.log.coredumpctl.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.df.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.journalctl.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.nvidia-smi.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.sarina_daily-report.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.systemctl.n",
+       "0o644",
+       "2"
+      ],
+      [
+       "heimdall.log",
+       "0o644",
+       "GET /v1/audit\n"
+      ],
+      [
+       "state/sarina/checkup.json",
+       "0o644",
+       "{\"last\": \"{DAY} {HH:MM:SS}\"}"
+      ],
+      [
+       "vault/Daily/{DAY}.md",
+       "0o644",
+       {
+        "@lines": [
+         "---",
+         "created: {DAY}",
+         "source: labyrinth-sarina-checkup",
+         "tags: [daily]",
+         "---",
+         "",
+         "# {DAY}",
+         "",
+         "- <hm> check-up: all fine",
+         ""
+        ]
+       }
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  }
+ ]
+}

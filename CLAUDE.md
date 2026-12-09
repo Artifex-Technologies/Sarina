@@ -31,9 +31,39 @@ bash evals/install-dev.sh                               # the build the evals me
 ```
 
 Put `CARGO_TARGET_DIR` outside the tree for throwaway builds and delete it afterwards. Never set `RUST_MIN_STACK` around
-cargo (rustc reads it too). The other Rust crates build the same way from their folders (`packaging/helpers`,
-`packaging/voice`, `packaging/voiced`). CI (`.github/workflows/rust.yml`, `helpers.yml`) runs fmt, clippy, the tests and
-the differentials, once for a pull request and once on main; docs changes do not start it.
+cargo (rustc reads it too). CI (`.github/workflows/rust.yml`, `packaging.yml`) runs fmt, clippy, the tests and the
+differentials, once for a pull request and once on main; docs changes do not start `rust.yml`, and `packaging.yml` runs
+on every pull request.
+
+**The voice programs, the voice service and the helpers** (`packaging/voice`, `packaging/voiced`, `packaging/helpers`)
+are three crates of their own, built and tested from their folders under the same cap. Their tests compare the Rust
+with recorded answers of the Python originals (`testdata/recorded/` in each crate); no Python original, no model and no
+audio device is needed:
+
+```bash
+(cd packaging/voice && $CAP nice -n 15 cargo test -j4 --locked --features testhook)   # 81 tests against 70 recordings
+(cd packaging/voiced && $CAP nice -n 15 cargo test -j4 --locked)                      # texts, numbers, WAV files
+(cd packaging/helpers && $CAP nice -n 15 cargo test -j4 --locked)                     # serve, memory-search, command line
+# in each: cargo fmt --check; cargo clippy --all-targets -- -D warnings (voice also with --features testhook)
+```
+
+The voice cases need `--features testhook` (the hook binary that reaches the port's functions), python3 and user
+namespaces: `tests/run.py` runs them in a made-up view of the system, as the core's differentials do. Without the
+feature `cargo test` runs the plain Rust tests and shows the recorded cases as ignored. The helpers' model runs need
+ONNX Runtime (`libonnxruntime.so` or `ORT_DYLIB_PATH`); without it they are counted as not run, and
+`SARINA_HELPERS_NEED_ORT=1` (set in CI) makes that a failure.
+
+A deliberate change to a recorded voice answer is made as in the core, from `packaging/voice`:
+
+```bash
+python3 -I tests/run.py --voice target/debug/sarina-voice --hook target/debug/sarina-voice-testhook \
+    --regen test_think_settings --why "SAR-1: what changed and why"
+python3 -I tests/run.py --list-changed                 # the deliberate departures from the Python
+```
+
+Recording again from the originals is only for a new case: `tests/run.py --record --originals DIR` (DIR: a Labyrinth_OS
+worktree from before the switch, `git worktree add --detach DIR 1c905fe`), `packaging/voiced/tests/record.py` and
+`packaging/helpers/tests/record.py` (their headers say which Python they need). Never edit a recording by hand.
 
 **The Go referee, recorded.** The Rust was proved against the Go core, whose last commit is the tag `go-final`: its
 parity tests wrote the fixtures in `testdata/parity/` and `rust/sarina/src/tools/defs.json`, and its answers to every

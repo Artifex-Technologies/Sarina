@@ -9,7 +9,7 @@ import stat
 import tempfile
 import unittest
 
-from parity import ParityCase, RustAsk, skip_without_originals
+from parity import ParityCase, RustAsk
 
 
 def side_by_side(cls):
@@ -19,7 +19,6 @@ def side_by_side(cls):
     return cls
 
 
-@skip_without_originals
 @side_by_side
 class Companion(ParityCase):
     SCRIPT, RUST = "labyrinth-ask-sarina", RustAsk
@@ -133,7 +132,7 @@ class Companion(ParityCase):
         self.m.log_talk("(Style hint, x: y.) my sister is visiting this weekend", "[gentle] That sounds nice. Are you cooking?", self.env)
         self.m.log_talk("thanks", "Any time.", self.env)
         self.m.log_talk("my wifi password is hunter2 by the way", "Noted.", self.env)
-        with open(os.path.join(self.vault, "Talks", datetime.date.today().strftime("%Y-%m") + ".md")) as f:
+        with open(os.path.join(self.vault, "Talks", self.at.date().strftime("%Y-%m") + ".md")) as f:
             t = f.read()
         self.assertIn("they said: my sister is visiting this weekend | I said: That sounds nice. Are you cooking?", t)
         self.assertNotIn("Style hint", t)
@@ -142,8 +141,8 @@ class Companion(ParityCase):
         off = dict(self.env, LABYRINTH_TALK_LOG="0")
         self.m.log_talk("my sister is back home now", "Good.", off)
         self.m.log_joke("tell me a joke about sisters", "[joking] Sibling rivalry.", off)
-        self.assertFalse(os.path.exists(os.path.join(self.vault, "Jokes", datetime.date.today().strftime("%Y-%m") + ".md")) and "Sibling" in open(os.path.join(self.vault, "Jokes", datetime.date.today().strftime("%Y-%m") + ".md")).read())
-        with open(os.path.join(self.vault, "Talks", datetime.date.today().strftime("%Y-%m") + ".md")) as f:
+        self.assertFalse(os.path.exists(os.path.join(self.vault, "Jokes", self.at.date().strftime("%Y-%m") + ".md")) and "Sibling" in open(os.path.join(self.vault, "Jokes", self.at.date().strftime("%Y-%m") + ".md")).read())
+        with open(os.path.join(self.vault, "Talks", self.at.date().strftime("%Y-%m") + ".md")) as f:
             self.assertNotIn("back home", f.read())
 
     def check_a_laugh_turns_the_line_before_into_an_inside_joke_once(self):

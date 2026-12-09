@@ -1,0 +1,290 @@
+{
+ "case": "test_checkup_programs.Checkup.test_no_answer_from_her_and_no_vault",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    0,
+    "/home is 93% full; /mnt/games is 100% full\n",
+    "",
+    {
+     "changed": [
+      [
+       "bin/calls.log",
+       "0o644",
+       {
+        "@jsonl": [
+         {
+          "prog": "nvidia-smi",
+          "args": [
+           "--query-gpu=utilization.gpu",
+           "--format=csv,noheader,nounits"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "coredumpctl",
+          "args": [
+           "list",
+           "--no-pager",
+           "--no-legend",
+           "--since={DAY-1} {HH:MM:SS}"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "systemctl",
+          "args": [
+           "--failed",
+           "--no-legend",
+           "--plain",
+           "--no-pager"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "systemctl",
+          "args": [
+           "--user",
+           "--failed",
+           "--no-legend",
+           "--plain",
+           "--no-pager"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "df",
+          "args": [
+           "--output=pcent,target",
+           "-x",
+           "tmpfs",
+           "-x",
+           "devtmpfs",
+           "-x",
+           "efivarfs"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "journalctl",
+          "args": [
+           "-k",
+           "-p",
+           "err",
+           "--since={DAY-1} {HH:MM:SS}",
+           "--no-pager",
+           "-q",
+           "-o",
+           "cat"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "labyrinth-ask-sarina",
+          "args": [
+           "--voice",
+           "--cwd",
+           "<D>/home",
+           "Daily check-up. The computer reported: /home is 93% full; /mnt/games is 100% full. Look into these with your tools (crash_detail for a crash, system_status for the rest) and tell me in at most three plain sentences what matters and what I could do; do not change anything."
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "notify-send",
+          "args": [
+           "-a",
+           "Sarina",
+           "-i",
+           "dialog-information",
+           "Daily check-up",
+           "/home is 93% full; /mnt/games is 100% full\n\n(no answer)"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "sarina",
+          "args": [
+           "skill",
+           "run",
+           "security-advisor",
+           "new since the last check-up: kernel k: 2 known holes"
+          ],
+          "cwd": "<D>/home",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_SYSTEM": "on",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         }
+        ]
+       }
+      ],
+      [
+       "bin/calls.log.coredumpctl.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.df.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.journalctl.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.labyrinth-ask-sarina.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.notify-send.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.nvidia-smi.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.sarina_skill.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.systemctl.n",
+       "0o644",
+       "2"
+      ],
+      [
+       "heimdall.log",
+       "0o644",
+       {
+        "@lines": [
+         "GET /v1/audit",
+         "GET /v1/quarantine",
+         ""
+        ]
+       }
+      ],
+      [
+       "state/sarina/checkup.json",
+       "0o644",
+       "{\"security_seen\": [\"kernel|k|2\"], \"last\": \"{DAY} {HH:MM:SS}\"}"
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  }
+ ]
+}
