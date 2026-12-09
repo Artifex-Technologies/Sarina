@@ -43,7 +43,9 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
 
 ## Ports
 
-- **What:** 8765 (the operator GUI) and 8899 (the integration service), loopback only.
+- **What:** 8765 (the operator GUI) and 8899 (the integration service), loopback only: `sarina service` and `sarina gui`
+  refuse a `--host` that is not a loopback address (127.0.0.1, ::1, `localhost`), with a token or without one, and
+  answer only a request whose `Host` is one.
 - **Who uses it:** every repository that picks a port (the registry avoids clashes); Heimdall (8899).
 - **Where:** `rust/sarina/src/gui/`, `rust/sarina/src/service.rs`. ECOSYSTEM.md section 6.
 

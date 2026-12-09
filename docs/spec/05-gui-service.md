@@ -76,7 +76,7 @@ Default **port 8899**, default host **127.0.0.1**.
 
 | Flag | Default | Notes |
 |---|---|---|
-| `--host` | `127.0.0.1` | Must stay loopback by default. |
+| `--host` | `127.0.0.1` | Loopback only (127.0.0.1, ::1, `localhost`): any other address is refused at start, with a token or without one. |
 | `--port` | `8899` | |
 | `--token` | env `SARINA_SERVICE_TOKEN`, else unset | Bearer token required on every endpoint except `/healthz`. Unset or empty = auth disabled. |
 | `--model` | env `OPENAI_MODEL`, else `Qwen/Qwen3-Coder-30B-A3B-Instruct` | Default model for sessions that omit one |
@@ -199,15 +199,16 @@ the state directory; `cwd` for a session must be readable by user `sarina`.
 
 ### 2.6 Security rules for the rewrite
 
-1. Loopback bind by default; warn loudly when binding non-loopback without a
-   token (the original only warns when there is no token).
+1. Loopback bind only: a `--host` that is not a loopback address is refused at
+   start, with a token or without one (the original only warns when there is
+   no token).
 2. The caller controls `allow_shell`, `allow_write`, `cwd`, `session_directory`,
    `scratchpad_root`, `base_url` and `api_key` per session. With auth off,
    **any local process gets shell+write on any directory the service user can
    reach**. Recommended hardening (compatible, opt-in or default-off):
    a server-side ceiling (e.g. flags to forbid `allow_shell`/`allow_write`
    entirely, or restrict `cwd`/`session_directory` to configured roots), and
-   refusing to start without a token when bound to a non-loopback address.
+   refusing to start when bound to a non-loopback address.
 3. Never log request prompts or API keys. Never echo `api_key` in any response.
 4. Callers treat model output as untrusted; the service must not execute
    anything on its own initiative.

@@ -1,9 +1,10 @@
 //! Go: `service/command.go`: `sarina service` (and the `sarina-service` name): the flags with the environment's
 //! defaults (the token and API key read after parsing, never shown in the usage), the refusal to listen beyond loopback
-//! without a token, the banner, then the service until SIGINT or SIGTERM (Go's `Shutdown`: 5 s for the busy
-//! connections).
+//! (not Go's, which allowed it with a token: the service answers only a loopback `Host`, so such a listener could
+//! answer no one, and docs/CONTRACTS.md says loopback only), the banner, then the service until SIGINT or SIGTERM
+//! (Go's `Shutdown`: 5 s for the busy connections).
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener};
 use std::sync::Arc;
 
 use super::tiercmd::{escalation_options, register_escalation};
@@ -25,26 +26,20 @@ fn resolve(fs: &FlagSet, name: &str, env: &str, def: bool) -> bool {
     }
 }
 
-/// Go's `net.Listen("tcp", JoinHostPort(host, port))` with its error texts: a port out of range, a name that does not
-/// resolve, the kernel's refusal to bind.
+/// Go's `net.Listen("tcp", JoinHostPort(host, port))` with its error texts, for the hosts the service and the console
+/// accept (a loopback address or `localhost`; both refuse any other before they listen): a port out of range, a host
+/// that is no address (a loopback address in brackets), the kernel's refusal to bind.
 pub(crate) fn listen(host: &str, port: i64) -> Result<TcpListener, String> {
     let ps = port.to_string();
     if !(0..=65535).contains(&port) {
         return Err(format!("listen tcp: address {ps}: invalid port"));
     }
-    let ip: IpAddr = if host.is_empty() {
-        IpAddr::V6(Ipv6Addr::UNSPECIFIED)
-    } else if let Some(ip) = parse_ip(host) {
+    let ip: IpAddr = if let Some(ip) = parse_ip(host) {
         ip
     } else if gotext::equal_fold(host, "localhost") {
         IpAddr::V4(Ipv4Addr::LOCALHOST)
     } else {
-        use std::net::ToSocketAddrs;
-        let addrs: Vec<SocketAddr> = (host, 0u16).to_socket_addrs().map(|a| a.collect()).unwrap_or_default();
-        match addrs.iter().find(|a| a.is_ipv4()).or(addrs.first()) {
-            Some(a) => a.ip(),
-            None => return Err(format!("listen tcp: lookup {host}: no such host")),
-        }
+        return Err(format!("listen tcp: lookup {host}: no such host"));
     };
     let addr = SocketAddr::new(ip, port as u16);
     TcpListener::bind(addr).map_err(|e| format!("listen tcp {addr}: bind: {}", crate::goerr::text(&e)))
@@ -85,7 +80,7 @@ pub fn service(env: &mut Env, args: &[String]) -> i32 {
     };
     let d = model_from_env(&*getenv);
     let mut fs = FlagSet::new("service");
-    fs.string("host", "127.0.0.1", "address to bind (must stay loopback unless a token is set)");
+    fs.string("host", "127.0.0.1", "address to bind (a loopback address: the service answers on no other)");
     fs.int("port", 8899, "port to listen on");
     fs.string("token", "", "bearer token required on every endpoint but /healthz (env SARINA_SERVICE_TOKEN); empty = no authentication");
     fs.string("model", &d.model, "default model (env OPENAI_MODEL)");
@@ -118,8 +113,10 @@ pub fn service(env: &mut Env, args: &[String]) -> i32 {
         }
     }
     let host = fs.str("host");
-    if !is_loopback_host(&host) && token.is_empty() {
-        env.eprintln(&format!("sarina service: refusing to listen on {host} without a token. Set --token (or SARINA_SERVICE_TOKEN)."));
+    if !is_loopback_host(&host) {
+        env.eprintln(&format!(
+            "sarina service: refusing to listen on {host}. The service answers only on a loopback address (127.0.0.1, ::1 or localhost)."
+        ));
         return EXIT_USAGE;
     }
     let trusted = !token.is_empty();
@@ -152,22 +149,18 @@ pub fn service(env: &mut Env, args: &[String]) -> i32 {
         }
     };
     let addr = ln.local_addr().map(|a| a.to_string()).unwrap_or_default();
-    banner(env, &cfg, &host, &addr);
+    banner(env, &cfg, &addr);
     serve(server, ln, stop_rx);
     EXIT_OK
 }
 
 /// Go's `banner`.
-fn banner(env: &mut Env, cfg: &Config, host: &str, addr: &str) {
+fn banner(env: &mut Env, cfg: &Config, addr: &str) {
     if cfg.token.is_empty() {
         env.eprintln("WARNING: no token is configured. Unauthenticated requests are accepted.");
         env.eprintln(
             "         Set SARINA_SERVICE_TOKEN or --token. Without a token callers cannot be granted shell, write or backend overrides.",
         );
-    } else if !is_loopback_host(host) {
-        env.eprintln(&format!(
-            "WARNING: listening on non-loopback address {host}. There is no TLS; put this behind something that provides it."
-        ));
     }
     let auth = if cfg.token.is_empty() { "OFF" } else { "on" };
     let yn = |b: bool| if b { "yes" } else { "no" };
@@ -185,4 +178,37 @@ fn banner(env: &mut Env, cfg: &Config, host: &str, addr: &str) {
     ));
     env.stderr.extend_from_slice(b.as_bytes());
     env.flush();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A host that is not a loopback address is refused before anything listens, with a token or without one; the
+    /// refusal does not print the token.
+    #[test]
+    fn a_host_beyond_loopback_is_refused() {
+        for host in ["0.0.0.0", "::", "192.0.2.7", "example.invalid", ""] {
+            for token in [&["--token", "made-up-token-123456"][..], &[][..]] {
+                let mut env = Env { home: "/nonexistent".into(), getenv: Some(Arc::new(|_: &str| String::new())), ..Env::default() };
+                let args: Vec<String> = ["--host", host, "--port", "0"].iter().chain(token).map(|s| s.to_string()).collect();
+                assert_eq!(service(&mut env, &args), EXIT_USAGE, "--host {host:?} {token:?}");
+                let err = String::from_utf8_lossy(&env.stderr).into_owned();
+                let want = format!(
+                    "sarina service: refusing to listen on {host}. The service answers only on a loopback address (127.0.0.1, ::1 or localhost).\n"
+                );
+                assert_eq!(err, want);
+            }
+        }
+    }
+
+    #[test]
+    fn listen_takes_loopback_hosts_only() {
+        for host in ["127.0.0.1", "localhost", "LOCALHOST", "127.0.0.2"] {
+            let ln = listen(host, 0).unwrap_or_else(|e| panic!("{host}: {e}"));
+            assert!(ln.local_addr().unwrap().ip().is_loopback(), "{host}");
+        }
+        assert_eq!(listen("[::1]", 0).err().as_deref(), Some("listen tcp: lookup [::1]: no such host"));
+        assert_eq!(listen("127.0.0.1", 70000).err().as_deref(), Some("listen tcp: address 70000: invalid port"));
+    }
 }
