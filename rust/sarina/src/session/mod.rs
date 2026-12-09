@@ -71,17 +71,57 @@ impl OrderedMap {
     }
 }
 
-/// Go's `fmt.Sprint` of a decoded value.
+/// Go's `fmt.Sprint` of a decoded value. Without recursion: a session file's context values go through it, and a file
+/// may nest them as deep as the JSON reader allows.
 pub fn sprint(v: &Any) -> String {
-    match v {
-        Any::Null => "<nil>".into(),
-        Any::Bool(b) => b.to_string(),
-        Any::Number(f) => gotext::float_v(*f),
-        Any::Int(i) => i.to_string(),
-        Any::Num(n) => n.clone(),
-        Any::String(s) => s.clone(),
-        Any::Array(items) => format!("[{}]", items.iter().map(sprint).collect::<Vec<_>>().join(" ")),
-        Any::Object(m) => format!("map[{}]", m.iter().map(|(k, x)| format!("{k}:{}", sprint(x))).collect::<Vec<_>>().join(" ")),
+    /// A list or a map being written: what is left of it, and whether nothing of it is written yet.
+    enum Writing<'a> {
+        Array(std::slice::Iter<'a, Any>, bool),
+        Object(std::collections::btree_map::Iter<'a, String, Any>, bool),
+    }
+    let mut out = String::new();
+    let mut stack: Vec<Writing> = Vec::new();
+    let mut next = Some(v);
+    loop {
+        if let Some(v) = next.take() {
+            match v {
+                Any::Null => out.push_str("<nil>"),
+                Any::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+                Any::Number(f) => out.push_str(&gotext::float_v(*f)),
+                Any::Int(i) => out.push_str(&i.to_string()),
+                Any::Num(n) => out.push_str(n),
+                Any::String(s) => out.push_str(s),
+                Any::Array(items) => {
+                    out.push('[');
+                    stack.push(Writing::Array(items.iter(), true));
+                }
+                Any::Object(m) => {
+                    out.push_str("map[");
+                    stack.push(Writing::Object(m.iter(), true));
+                }
+            }
+        }
+        let (item, first) = match stack.last_mut() {
+            None => return out,
+            Some(Writing::Array(rest, first)) => (rest.next().map(|x| (None, x)), first),
+            Some(Writing::Object(rest, first)) => (rest.next().map(|(k, x)| (Some(k), x)), first),
+        };
+        match item {
+            Some((key, x)) => {
+                if !std::mem::take(first) {
+                    out.push(' ');
+                }
+                if let Some(k) = key {
+                    out.push_str(k);
+                    out.push(':');
+                }
+                next = Some(x);
+            }
+            None => {
+                out.push(']');
+                stack.pop();
+            }
+        }
     }
 }
 
@@ -350,4 +390,60 @@ pub fn parse_raw(b: &[u8]) -> Result<Session, String> {
         s.scratchpad_directory.clone_from(sd);
     }
     Ok(s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::goany::tests::{depth, nested, on_a_small_stack};
+
+    #[test]
+    fn sprint_writes_as_go_does() {
+        let text = r#"{"a":[1,2.5,"x y",null,true,{"b":[]},{}],"c":{"d":{"e":[[],[[3]]]}},"f":""}"#;
+        let (v, err) = gojson::unmarshal_any(text.as_bytes());
+        assert!(err.is_none());
+        assert_eq!(sprint(&v), "map[a:[1 2.5 x y <nil> true map[b:[]] map[]] c:map[d:map[e:[[] [[3]]]]] f:]");
+        assert_eq!(sprint(&Any::Array(Vec::new())), "[]");
+        assert_eq!(sprint(&Any::Int(-4)), "-4");
+        assert_eq!(sprint(&Any::Num("1e400".into())), "1e400");
+    }
+
+    #[test]
+    fn sprint_of_a_deep_value_needs_no_stack() {
+        let (lists, maps) = on_a_small_stack(|| (sprint(&nested(9_990, false)), sprint(&nested(9_990, true))));
+        assert_eq!(lists, format!("{}deep{}", "[".repeat(9_990), "]".repeat(9_990)));
+        assert_eq!(maps, format!("{}deep{}", "map[a:".repeat(9_990), "]".repeat(9_990)));
+    }
+
+    /// A session file a repository could ship: values nested almost as deep as the JSON reader allows where the file
+    /// keeps free-form values. It is read on a thread with 1 MiB of stack (what a connection of the HTTP servers had
+    /// when a copy part by part ended the process there).
+    #[test]
+    fn a_deeply_nested_session_file_is_read() {
+        let deep = |open: &str, close: &str| format!("{}1{}", open.repeat(9_980), close.repeat(9_980));
+        let (maps, lists) = (deep(r#"{"a":"#, "}"), deep("[", "]"));
+        let file = format!(
+            r#"{{"session_id":"deep","model_config":{{"model":"m"}},"runtime_config":{{"cwd":"/tmp/x"}},"system_prompt_parts":[],
+            "user_context":{{"k":{maps},"l":{lists}}},"system_context":{{"k":{lists}}},
+            "messages":[{{"role":"user","content":"hi","metadata":{{"m":{maps},"n":{lists}}}}}],
+            "turns":1,"tool_calls":0,"file_history":[{{"e":{maps}}},{{"e":{lists}}}],"plugin_state":{{"p":{maps}}}}}"#
+        );
+        let levels = std::thread::Builder::new()
+            .stack_size(1 << 20)
+            .spawn(move || {
+                let s = parse(file.as_bytes()).unwrap();
+                let copy = s.clone();
+                let context = s.user_context.get("k").unwrap_or_default().len();
+                (
+                    depth(&copy.file_history[0]["e"]).0,
+                    depth(&copy.file_history[1]["e"]).0,
+                    depth(&copy.messages[0].metadata["m"]).0,
+                    context,
+                )
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        assert_eq!(levels, (9_980, 9_980, 9_980, "map[a:".len() * 9_980 + 1 + 9_980));
+    }
 }

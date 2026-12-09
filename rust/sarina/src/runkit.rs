@@ -54,18 +54,13 @@ pub fn scrubber(literals: &[&str]) -> Scrub {
     })
 }
 
-fn scrub_value(v: &Any, scrub: &dyn Fn(&str) -> String) -> Any {
-    match v {
-        Any::String(s) => Any::String(scrub(s)),
-        Any::Object(m) => Any::Object(m.iter().map(|(k, x)| (k.clone(), scrub_value(x, scrub))).collect()),
-        Any::Array(a) => Any::Array(a.iter().map(|x| scrub_value(x, scrub)).collect()),
-        other => other.clone(),
-    }
-}
-
-/// Go's `ScrubValue`: `scrub` applied to every string inside a JSON-like value.
+/// Go's `ScrubValue`: `scrub` applied to every string inside a JSON-like value (without recursion: the value may come
+/// from a file, as deep as the JSON reader allows).
 pub fn scrub_any(v: &Any, scrub: &dyn Fn(&str) -> String) -> Any {
-    scrub_value(v, scrub)
+    v.map_leaves(|x| match x {
+        Any::String(s) => Any::String(scrub(s)),
+        other => other.clone(),
+    })
 }
 
 static TOOL_BODY: Ty = Ty::Struct(
@@ -120,7 +115,7 @@ pub fn entry(m: &Message, scrub: Option<&dyn Fn(&str) -> String>) -> Any {
         }
     }
     if !md.is_empty() {
-        e.insert("metadata".into(), scrub_value(&Any::Object(md), scrub));
+        e.insert("metadata".into(), scrub_any(&Any::Object(md), scrub));
     }
     if !m.message_id.is_empty() {
         e.insert("message_id".into(), Any::String(m.message_id.clone()));
@@ -325,5 +320,28 @@ impl Completer for ArcCompleter {
         on: Option<&mut dyn FnMut(crate::llm::openai::StreamEvent)>,
     ) -> Result<crate::llm::types::Turn, crate::llm::client::Error> {
         self.0.complete(ctx, req, on)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::goany::tests::{depth, nested, on_a_small_stack};
+
+    #[test]
+    fn scrub_any_reaches_every_string_at_any_depth() {
+        let scrub = |s: &str| s.replace("secret-value", "[REDACTED]");
+        let (v, err) = crate::gojson::unmarshal_any(br#"{"a":["secret-value",1,{"b":"x secret-value"}],"secret-value":null,"n":2}"#);
+        assert!(err.is_none());
+        let want = r#"{"a":["[REDACTED]",1,{"b":"x [REDACTED]"}],"n":2,"secret-value":null}"#;
+        assert_eq!(crate::gojson::marshal_any(&scrub_any(&v, &scrub)).unwrap(), want);
+        for maps in [false, true] {
+            let (levels, leaf) = on_a_small_stack(move || {
+                let out = scrub_any(&nested(9_990, maps), &|s: &str| s.replace("deep", "scrubbed"));
+                let (n, leaf) = depth(&out);
+                (n, leaf.clone())
+            });
+            assert_eq!((levels, leaf), (9_990, Any::String("scrubbed".into())));
+        }
     }
 }
