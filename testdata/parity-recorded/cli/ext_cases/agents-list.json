@@ -1,0 +1,5 @@
+{
+ "case": "agents list",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:ca4d107d17cfaecb"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

@@ -1,0 +1,5 @@
+{
+ "case": "fleet-launch a prompt too long",
+ "from": "go",
+ "result": {"stdout": "fleet-launch: prompt is 8001 characters; the limit is 8000\n", "stderr": "", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

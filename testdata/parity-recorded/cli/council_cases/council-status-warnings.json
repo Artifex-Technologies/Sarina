@@ -1,0 +1,5 @@
+{
+ "case": "council status warnings",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:402604a60d0dc114"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

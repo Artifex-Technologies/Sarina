@@ -1,0 +1,5 @@
+{
+ "case": "trachtenberg command ['-h', '3']",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina trachtenberg: \"-h\" is not a whole number\n", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

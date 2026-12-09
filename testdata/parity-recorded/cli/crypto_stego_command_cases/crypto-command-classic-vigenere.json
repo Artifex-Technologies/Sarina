@@ -1,0 +1,5 @@
+{
+ "case": "crypto command ['classic', 'vigenere']",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina crypto: classic CIPHER [KEY|crack] TEXT\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

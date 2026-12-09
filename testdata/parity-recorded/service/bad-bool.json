@@ -1,0 +1,5 @@
+{
+ "case": "bad bool",
+ "from": "go",
+ "result": {"responses": [], "stderr": {"@shared": "text:784b6414026aeb9b"}, "stdout": "", "exit": 2, "requests": [], "limbo": [], "files": {"changed": {}, "removed": []}}
+}

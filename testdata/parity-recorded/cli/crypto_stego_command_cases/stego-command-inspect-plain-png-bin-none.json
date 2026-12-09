@@ -1,0 +1,5 @@
+{
+ "case": "stego command ['inspect', 'plain.png'] ['bin/'] None",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:fa1a17732a361c35"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

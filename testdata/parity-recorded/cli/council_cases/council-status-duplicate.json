@@ -1,0 +1,11 @@
+{
+ "case": "council status duplicate",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: /tmp/parity/w/home/.sarina/council.json: duplicate member name \"M1\"\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

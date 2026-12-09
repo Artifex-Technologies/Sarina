@@ -1,0 +1,5 @@
+{
+ "case": "trachtenberg command ['999999999999', '999999999999']",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:edbe5e81357f25c3"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

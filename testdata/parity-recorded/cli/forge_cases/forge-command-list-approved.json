@@ -1,0 +1,18 @@
+{
+ "case": "forge command list approved",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "longnames [python] approved=false: Counts words in the input <fast> & small.",
+    "slow [python] approved=false: Counts words in the input <fast> & small.",
+    "tally [python] approved=false: Counts words in the input <fast> & small.",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

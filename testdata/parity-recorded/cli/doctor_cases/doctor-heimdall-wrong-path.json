@@ -1,0 +1,59 @@
+{
+ "case": "doctor heimdall wrong path",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@json": [
+    {"id": "backend", "status": "PASS", "finding": "http://127.0.0.1:39001 reachable and lists model \"made-up-model\" (API key unset)", "remedy": ""},
+    {"id": "context_window", "status": "PASS", "finding": "context window is 16384 tokens (from ollama)", "remedy": ""},
+    {"id": "sessions", "status": "PASS", "finding": "/tmp/parity/w/ws/.port_sessions/agent is writable; 2 session files, 2 parse", "remedy": ""},
+    {"id": "session_retired_tools", "status": "PASS", "finding": "no retired tool names in saved sessions", "remedy": ""},
+    {"id": "session_contract", "status": "PASS", "finding": "2 session file(s) match what Heimdall reads and hold no api_key", "remedy": ""},
+    {"id": "tiers_config", "status": "PASS", "finding": "tiers.json absent: a single local tier (the OPENAI_* backend)", "remedy": ""},
+    {"id": "ext_skills", "status": "PASS", "finding": "0 skill(s) loaded from 0 existing director(ies)", "remedy": ""},
+    {"id": "ext_mcp", "status": "PASS", "finding": "mcp.json absent; 0 server(s) defined", "remedy": ""},
+    {"id": "ext_policy", "status": "PASS", "finding": "policy.json absent; 0 denial rule(s), trusted=true", "remedy": ""},
+    {"id": "limbo", "status": "SKIP", "finding": "SARINA_LIMBO_SOCKET is unset: Limbo validation tools are inactive", "remedy": ""},
+    {
+     "id": "heimdall",
+     "status": "WARN",
+     "finding": "Heimdall at http://127.0.0.1:39001 is healthy, but the URL path is not /v1/review, so consultations will fail open",
+     "remedy": "set HEIMDALL_REVIEW_URL to http://HOST:PORT/v1/review (Heimdall docs/INTEGRATION-FAILURES.md)"
+    },
+    {"id": "ports", "status": "PASS", "finding": "gui 8765 free; service 8899 free (informational: 'in use' is normal while that server runs)", "remedy": ""}
+   ],
+   "@style": "go-indent+newline"
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "GET",
+     "target": "/v1/models",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/api/ps",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {"method": "GET", "target": "/healthz", "version": "HTTP/1.1", "host": "127.0.0.1:39001", "content-type": null, "authorization": null, "x-api-key": null, "other headers": [], "body": ""}
+   ]
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

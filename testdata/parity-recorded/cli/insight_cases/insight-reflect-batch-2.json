@@ -1,0 +1,85 @@
+{
+ "case": "insight reflect batch 2",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:dd6fe8a217afbb18"},
+  "stderr": "sarina reflect: the model did not answer: backend returned HTTP 599: no answer scripted\n",
+  "exit": 1,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {"model": "made-up-model", "messages": [{"role": "user", "content": {"@shared": "text:48ac83b7a71c5709"}}], "temperature": 0, "stream": false, "max_tokens": 3000},
+      "@style": "go+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {"model": "made-up-model", "messages": [{"role": "user", "content": {"@shared": "text:7e8a15bf90e3eccb"}}], "temperature": 0, "stream": false, "max_tokens": 3000},
+      "@style": "go+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {"model": "made-up-model", "messages": [{"role": "user", "content": {"@shared": "text:5821a12a7af44faf"}}], "temperature": 0, "stream": false, "max_tokens": 3000},
+      "@style": "go+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {"model": "made-up-model", "messages": [{"role": "user", "content": {"@shared": "text:51d8e1a29630596b"}}], "temperature": 0, "stream": false, "max_tokens": 3000},
+      "@style": "go+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {"model": "made-up-model", "messages": [{"role": "user", "content": {"@shared": "text:51d8e1a29630596b"}}], "temperature": 0, "stream": false, "max_tokens": 3000},
+      "@style": "go+newline"
+     }
+    }
+   ]
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

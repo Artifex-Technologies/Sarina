@@ -1,0 +1,19 @@
+{
+ "case": "stego command ['lsb', 'note.png', ''] ['bin/'] {'TMPDIR': '{W}/tmp'}",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Extracted 450 bytes (order rgb, 1 low bit(s) per sample, most significant bit first) to /tmp/parity/w/tmp/sarina-stego-N/note-lsb-rgb.bin (a temporary folder; it is not kept).",
+    "It a 32-bit length (28) followed by that much text (28 bytes):",
+    "meet at the old mill at noon",
+    "",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"tmp/sarina-stego-N": "dir 700", "tmp/sarina-stego-N/note-lsb-rgb.bin": {"@pre": "file 600 2dbc8c35aa86b588 ", "@text": {"@shared": "text:0efc90f52d4fb6cf"}}}, "removed": []}
+ }
+}

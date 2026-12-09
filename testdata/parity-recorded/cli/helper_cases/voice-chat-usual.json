@@ -1,0 +1,14 @@
+{
+ "case": "voice-chat usual",
+ "from": "go",
+ "result": {
+  "stdout": {"@lines": ["voice-chat with: --sarina-bin SARINA_BIN --model-dir /tmp/parity/w/m where is the widget", "heard: one", "heard: two", ""]},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {"helper.log": {"@pre": "file 644 b8d3261965ba6f6f ", "@text": {"@lines": ["", "voice-chat --sarina-bin SARINA_BIN --model-dir /tmp/parity/w/m where is the widget", ""]}}},
+   "removed": []
+  }
+ }
+}

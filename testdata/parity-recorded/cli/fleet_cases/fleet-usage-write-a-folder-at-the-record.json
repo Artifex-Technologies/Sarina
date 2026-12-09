@@ -1,0 +1,11 @@
+{
+ "case": "fleet-usage --write a folder at the record",
+ "from": "go",
+ "result": {
+  "stdout": "fleet-usage: rename /tmp/parity/w/panel/.sarina.N /tmp/parity/w/panel/sarina.json: file exists\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

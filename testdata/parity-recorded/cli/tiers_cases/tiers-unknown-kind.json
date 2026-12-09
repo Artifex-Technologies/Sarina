@@ -1,0 +1,11 @@
+{
+ "case": "tiers unknown kind",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: /tmp/parity/w/home/.sarina/tiers.json: tier 2: unknown kind \"carrier-pigeon\" (use \"openai_compat\", \"claude\" or \"claude_cli\")\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,62 @@
+{
+ "case": "insight ingest long title",
+ "from": "go",
+ "result": {
+  "stdout": "Inbox/t.md -> Sources/TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT.md\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {"model": "made-up-model", "messages": [{"role": "user", "content": {"@shared": "text:790c39e4ce9f0a5d"}}], "temperature": 0, "stream": false, "max_tokens": 2500},
+      "@style": "go+newline"
+     }
+    }
+   ]
+  },
+  "files": {
+   "changed": {
+    "home/.local": "dir 700",
+    "home/.local/state": "dir 700",
+    "home/.local/state/sarina": "dir 700",
+    "home/.local/state/sarina/ingest.json": "file 600 9adf298f40d4ec90 {\"Inbox/t.md\":\"b9e68e1bea3e5b19\"}",
+    "vault/Sources/TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT.md": {
+     "@pre": "file 644 ee86de93c2a38dee ",
+     "@text": {
+      "@lines": [
+       "---",
+       "created: DATE",
+       "updated: DATE",
+       "source: sarina",
+       "---",
+       "",
+       "# TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+       "",
+       "From [[Inbox/t]] in the inbox (the original, unchanged).",
+       "",
+       "## Key points",
+       "",
+       "- p",
+       "",
+       "## Why it may matter",
+       "",
+       "It matters.",
+       ""
+      ]
+     }
+    }
+   },
+   "removed": []
+  }
+ }
+}

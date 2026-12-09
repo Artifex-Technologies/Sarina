@@ -1,0 +1,146 @@
+{
+ "case": "session directories",
+ "from": "go",
+ "result": {
+  "responses": [
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID0\",\"tools\":12}\n"}],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:634035a9609c906a"}}],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID2\",\"tools\":12}\n"}],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 404 Not Found\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 69\r", "\r", ""]},
+     "@text": "{\"detail\":\"session to resume not found in this session's directory\"}\n"
+    }
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:4d8741ce33f0be4f"}}]
+  ],
+  "stderr": {"@shared": "text:0228461c3ec9bf9f"},
+  "stdout": "",
+  "exit": 0,
+  "requests": [
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/api/ps"},
+   {
+    "authorization": "Bearer local-token",
+    "body": "{\"model\":\"made-up-model\",\"name\":\"made-up-model\"}",
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "probe",
+    "method": "POST",
+    "target": "/api/show"
+   },
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/props"},
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/v1/models"},
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [{"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}}, {"role": "user", "content": {"@shared": "text:1df01bbd31563690"}}, {"role": "user", "content": "hello"}],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:9d076136"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+       {"role": "user", "content": {"@shared": "text:1df01bbd31563690"}},
+       {"role": "user", "content": "hello"},
+       {"role": "assistant", "content": "hi"},
+       {"role": "user", "content": "resume own"}
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:9d076136"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   }
+  ],
+  "limbo": [],
+  "files": {
+   "changed": {
+    "srv": "dir 755",
+    "srv/scratch": "dir 755",
+    "srv/scratch/a": "dir 755",
+    "srv/scratch/a/ID1": "dir 755",
+    "srv/sessions": "dir 755",
+    "srv/sessions/a": "dir 755",
+    "srv/sessions/a/ID1.json": {
+     "@pre": "file 600 14219 ",
+     "@text": {
+      "@json": {
+       "session_id": "ID1",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@101a5cca"},
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@b9ddeb9a"},
+       "user_context": {"@shared": "json:user_context@ca08e426"},
+       "system_context": {},
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}, "blocks": [{"text": {"@shared": "text:ca6e6d9e53359ebe"}, "type": "text"}], "message_id": "system_0"},
+        {"role": "user", "content": {"@shared": "text:1df01bbd31563690"}, "blocks": [{"text": {"@shared": "text:1df01bbd31563690"}, "type": "text"}], "message_id": "user_context_0"},
+        {"role": "user", "content": "hello", "blocks": [{"text": "hello", "type": "text"}], "message_id": "user_2"},
+        {
+         "role": "assistant",
+         "content": "hi",
+         "blocks": [{"text": "hi", "type": "text"}],
+         "message_id": "assistant_3",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {"role": "user", "content": "resume own", "blocks": [{"text": "resume own", "type": "text"}], "message_id": "user_4"},
+        {
+         "role": "assistant",
+         "content": "again",
+         "blocks": [{"text": "again", "type": "text"}],
+         "message_id": "assistant_5",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        }
+       ],
+       "turns": 2,
+       "tool_calls": 0,
+       "usage": {"input_tokens": 24, "output_tokens": 10, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 34},
+       "total_cost_usd": 0,
+       "file_history": [],
+       "budget_state": {"model_calls": 2, "session_turns": 2, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {},
+       "scratchpad_directory": "/tmp/parity/w/srv/scratch/a/ID1"
+      },
+      "@style": "go-indent-plain"
+     }
+    }
+   },
+   "removed": []
+  }
+ }
+}

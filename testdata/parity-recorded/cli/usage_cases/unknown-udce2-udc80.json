@@ -1,0 +1,5 @@
+{
+ "case": "unknown '\\udce2\\udc80'",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:bbb1418931c85515"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

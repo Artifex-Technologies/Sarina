@@ -1,0 +1,29 @@
+{
+ "case": "insight reflect owner braces",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:c8e47209276cb06a"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {"model": "made-up-model", "messages": [{"role": "user", "content": {"@shared": "text:271e9f2dca0f2803"}}], "temperature": 0, "stream": false, "max_tokens": 3000},
+      "@style": "go+newline"
+     }
+    }
+   ]
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

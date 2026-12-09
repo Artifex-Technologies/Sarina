@@ -1,0 +1,5 @@
+{
+ "case": "daily command trends no vault",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina trends: no vault: give --path or set SARINA_VAULT\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

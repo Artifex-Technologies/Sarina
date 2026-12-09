@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-console extra data",
+ "from": "go",
+ "result": {
+  "stdout": "status: console sent malformed JSON (extra data after JSON value)\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"status\",\"id\":1}"]},
+  "files": {"changed": {}, "removed": []}
+ }
+}

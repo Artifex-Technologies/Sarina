@@ -1,27 +1,32 @@
 #!/usr/bin/env python3
-"""The Go console and sarina-rs's console (`sarina gui`), compared request by request (docs/RUST_PORT.md "The GUI
-differential").
+"""sarina-rs's console (`sarina gui`) against the Go console's recorded answers, request by request (docs/RUST_PORT.md
+"The recorded referee" and "The GUI differential").
 
-Each scenario starts `sarina gui` from the Go build and then from sarina-rs (which never hands anything to the Go build:
-the Go build is only the reference), each in a throwaway folder made afresh with the same
-made-up home and workspace, the same flags and environment, on a loopback port the kernel picks (--port 0) and with
---no-browser (a scenario that leaves it out finds only its own stand-in xdg-open on PATH: no window is ever opened). The
-console prints its launch link with a random token; the steps read it from there and send it as the page does
-(X-Sarina-Token, the ?t= query, the cookie). The steps: raw HTTP requests (the page, the static files with ranges and
-conditions, the browser guard, every API endpoint, bodies of every form), runs answered as JSON and as an event stream,
-the event stream re-attached, approvals of tool calls and of plans answered while a run waits, cancels, a client that
-hangs up, signals. Behind it stand the service differential's scripted servers: one loopback HTTP server for the model
-(the context-window probes get 404), Heimdall's review API and the backend probe, and Limbo's agent socket. Nothing
-leaves the machine and no real model, session, vault or memory is touched.
+Each scenario starts `sarina gui` from sarina-rs in a throwaway folder made afresh with the same made-up home and
+workspace, the same flags and environment, on a loopback port the kernel picks (--port 0) and with --no-browser (a
+scenario that leaves it out finds only its own stand-in xdg-open on PATH: no window is ever opened). The console prints
+its launch link with a random token; the steps read it from there and send it as the page does (X-Sarina-Token, the ?t=
+query, the cookie). The steps: raw HTTP requests (the page, the static files with ranges and conditions, the browser
+guard, every API endpoint, bodies of every form), runs answered as JSON and as an event stream, the event stream
+re-attached, approvals of tool calls and of plans answered while a run waits, cancels, a client that hangs up, signals.
+Behind it stand the service differential's scripted servers: one loopback HTTP server for the model (the context-window
+probes get 404), Heimdall's review API and the backend probe, and Limbo's agent socket. The whole run lives in a view of
+the machine of its own with a network of its own (recorded.py's `enter_view`): nothing leaves it, nothing in it reaches
+the real console on 8765, and no real model, session, vault or memory is touched.
 
-Compared: every response byte for byte (an event stream's chunk boundaries depend on timing, so its body is compared
-de-chunked; the Date header, the port, the launch token, times, run, approval and session ids and a multipart
-boundary normalised), the console's stderr and exit status, every request the scripted servers got, and every file left
-in the folder.
+Compared with the scenario's recording (testdata/parity-recorded/gui/, written once from the Go build of the tag
+go-final): every response byte for byte (an event stream's chunk boundaries depend on timing, so its body is compared
+de-chunked; the Date header, the port, the launch token, times, run, approval and session ids and a multipart boundary
+normalised), the console's stderr and exit status, every request the scripted servers got, and every file left in the
+folder.
 
-    python3 -I rust/parity/gui-differential.py --go GO_SARINA --rs SARINA_RS [--out DIR] [--only SUBSTRING] [--show]
+    python3 -I rust/parity/gui-differential.py --rs SARINA_RS [--only SUBSTRING] [--skip-slow] [--show]
+    python3 -I rust/parity/gui-differential.py --rs SARINA_RS --regen SCENARIO --why "ROW-1: what changed and why"
+    python3 -I rust/parity/gui-differential.py --list-changed
+    python3 -I rust/parity/gui-differential.py --go GO_SARINA --rs SARINA_RS     # by hand: both builds, live
+    python3 -I rust/parity/gui-differential.py --go GO_SARINA --record           # by hand: the recordings written again
 
-Exit status 0 when the two agree on every scenario.
+Exit status 0 when sarina-rs agrees with every recording (or, with --go, with the Go build on every scenario).
 """
 
 import argparse
@@ -34,7 +39,6 @@ import signal
 import socket
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 
@@ -50,6 +54,7 @@ def _load(name, fname):
 
 sd = _load("svcdiff", "service-differential.py")
 cd = sd.cd
+rec = cd.rec
 
 resp, completion, sse_completion, state, HANGUP = cd.resp, cd.completion, cd.sse_completion, cd.state, cd.HANGUP
 session, u, a, call, result = cd.session, cd.u, cd.a, cd.call, cd.result
@@ -781,8 +786,9 @@ def run_scenario(binary, sc, base, backend, limbo, busy_port):
         return s
 
     make_files(work, sc["files"], sub)
+    before = sd.snapshot(work)
     env = {"PATH": os.path.join(work, "bin"), "LANG": "C.UTF-8", "HOME": os.path.join(work, "home"), "USER": "tester",
-           "SARINA_CONTAINED_PATH": os.path.join(work, "no-lock")}
+           "TZ": "UTC", "SARINA_CONTAINED_PATH": os.path.join(work, "no-lock")}
     for k, v in sc["env"].items():
         env[k] = sub(v)
     backend.reset(sc["model"], [sub(x) if isinstance(x, str) else x for x in sc["heimdall"]], sc["probe"])
@@ -990,7 +996,7 @@ def run_scenario(binary, sc, base, backend, limbo, busy_port):
         lreqs = list(limbo.requests)
     res = {"responses": out, "stderr": b"".join(errbuf).decode("utf-8", "backslashreplace"),
            "stdout": stdout.decode("utf-8", "backslashreplace"), "exit": code, "requests": reqs, "limbo": lreqs,
-           "files": sd.snapshot(work)}
+           "files": sd.snapshot(work), "before": before}
     return normalize(res, port, token, work)
 
 
@@ -1036,7 +1042,7 @@ NORM = [(r"[0-9a-f]{60}", "BOUNDARY"), (r"mem_[0-9a-f]{12}", "mem_ID"),
         (r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})", "TIME"),
         (r"Date: [A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT", "Date: DATE"),
         (r"Today's date is [^.]*\.", "Today's date is DAY."),
-        (r'(\\?"modified_at\\?": ?)17[0-9]{8}', r"\g<1>MTIME"),
+        (r'(\\?"modified_at\\?": ?)1[0-9]{9}', r"\g<1>MTIME"),
         (r"(a\d+-)[0-9a-f]{8}", r"\g<1>APPROVAL")]
 
 
@@ -1064,7 +1070,7 @@ def normalize(res, port, token, work):
     for m in re.finditer(r"[0-9a-f]{32}", seq):
         order.setdefault(m.group(0), "ID%d" % len(order))
     text = re.sub(r"[0-9a-f]{32}", lambda m: order.get(m.group(0), "ID?"), text)
-    for pat, rep in NORM[1:]:
+    for pat, rep in NORM[1:] + cd.CLOCK.norm():
         text = re.sub(pat, rep, text)
     out = json.loads(text)
     out["files"] = dict(sorted(out["files"].items()))
@@ -1088,21 +1094,28 @@ def as_go_1_27_4(res):
     return res
 
 
+KEYS = ("responses", "stderr", "stdout", "exit", "requests", "limbo", "files")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--go", required=True)
-    ap.add_argument("--rs", required=True)
-    ap.add_argument("--out", help="scratch folder (short: a socket lives in it); default a new one in the temp folder")
+    rec.add_arguments(ap, "scenario")
+    ap.add_argument("--out", help="a folder to use as the scratch folder (to look at what the last scenario left); default one in memory")
     ap.add_argument("--only", default="", help="run only the scenarios whose name contains this")
     ap.add_argument("--skip-slow", action="store_true", help="leave out the scenarios that wait out a deadline")
-    ap.add_argument("--show", action="store_true", help="print each scenario's Go result (and sarina-rs's when they differ)")
+    ap.add_argument("--show", action="store_true", help="print each scenario's reference result (and sarina-rs's when they differ)")
     o = ap.parse_args()
-    go, rs = os.path.abspath(o.go), os.path.abspath(o.rs)
-    base = o.out or tempfile.mkdtemp(prefix="sgd")
-    os.makedirs(base, exist_ok=True)
-    if len(os.path.join(base, "agent.sock")) >= 100:
-        sys.exit(f"{base}: too long for a socket path")
+    mode = rec.mode(o, "gui-differential.py")
+    if mode == "list":
+        rec.list_changed("gui")
+        return
+    cd.CLOCK.settle(10)
+    gov = sd.go_minor_patch(os.path.abspath(o.go)) if o.go else None
+    old_go = gov is not None and gov < (27, 4)
     os.umask(0o022)
+    builds = rec.enter_view({k: os.path.abspath(v) for k, v in (("go", o.go), ("rs", o.rs)) if v}, out=o.out,
+                            recordings=o.recordings or rec.ROOT)
+    base = rec.VIEW
     us = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     sockp = os.path.join(base, "agent.sock")
     if os.path.exists(sockp):
@@ -1111,52 +1124,21 @@ def main():
     limbo = cd.Server(us)
     backend = Backend()
     busy = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    busy.bind(("127.0.0.1", 0))
+    busy.bind(("127.0.0.1", rec.BUSY_PORT))
     busy.listen(1)
-    busy_port = busy.getsockname()[1]
     slow = {s["name"] for s in slow_scenarios()}
-    scs = [s for s in scenarios() if o.only in s["name"] and not (o.skip_slow and s["name"] in slow)]
-    keys = ("responses", "stderr", "stdout", "exit", "requests", "limbo", "files")
-    bad = 0
-    gov = sd.go_minor_patch(go)
-    old_go = gov is not None and gov < (27, 4)
-    for s in scs:
-        g = run_scenario(go, s, base, backend, limbo, busy_port)
-        if old_go:
-            g = as_go_1_27_4(g)
-        r = run_scenario(rs, s, base, backend, limbo, busy_port)
-        diffs = [k for k in keys if g[k] != r[k]]
-        if o.show:
-            print(f"== {s['name']}: {json.dumps(g, indent=1, ensure_ascii=False)}")
-            if g != r:
-                print(f"== rs {s['name']}: {json.dumps(r, indent=1, ensure_ascii=False)}")
-        if diffs:
-            bad += 1
-            print(f"DIFF {s['name']}")
-            for k in diffs:
-                if k == "responses":
-                    for i, (x, y) in enumerate(zip(g[k], r[k])):
-                        if x != y:
-                            xs, ys = json.dumps(x, ensure_ascii=False), json.dumps(y, ensure_ascii=False)
-                            j = next((n for n in range(min(len(xs), len(ys))) if xs[n] != ys[n]), min(len(xs), len(ys)))
-                            lo = max(0, j - 400)
-                            print(f"  step {i} (at {j}):\n    go: ...{xs[lo:j + 700]}\n    rs: ...{ys[lo:j + 700]}")
-                    if len(g[k]) != len(r[k]):
-                        print(f"  {len(g[k])} steps against {len(r[k])}")
-                    continue
-                a_, b_ = json.dumps(g[k], ensure_ascii=False), json.dumps(r[k], ensure_ascii=False)
-                i = next((j for j in range(min(len(a_), len(b_))) if a_[j] != b_[j]), min(len(a_), len(b_)))
-                lo = max(0, i - 300)
-                print(f"  {k} (first difference at {i}):\n    go: ...{a_[lo:i + 600]}\n    rs: ...{b_[lo:i + 600]}")
-        sys.stdout.flush()
-    w = os.path.join(base, "w")
-    if os.path.exists(w):
-        shutil.rmtree(w)
-    os.unlink(sockp)
-    if not o.out:
-        shutil.rmtree(base, ignore_errors=True)
-    print(f"{len(scs)} scenarios, {sum(len(s['steps']) for s in scs)} steps, {len(scs) * len(keys)} comparisons "
-          "(responses, stderr, stdout, exit status, model/Heimdall/probe requests, Limbo requests, files): "
+    every = scenarios()
+    scs = [s for s in every if o.only in s["name"] and not (o.skip_slow and s["name"] in slow)]
+
+    def run(label, s):
+        res = run_scenario(builds[label], s, base, backend, limbo, rec.BUSY_PORT)
+        rec.sweep()
+        return as_go_1_27_4(res) if label == "go" and old_go else res
+
+    bad = rec.drive("gui", mode, o, every, scs, KEYS, run)
+    print(f"{len(scs)} scenarios, {sum(len(s['steps']) for s in scs)} steps, {len(scs) * len(KEYS)} comparisons "
+          "(responses, stderr, stdout, exit status, model/Heimdall/probe requests, Limbo requests, files) with "
+          + ("the Go build" if mode == "live" else "the recordings") + ": "
           + ("NO DIFFERENCE" if bad == 0 else f"{bad} scenarios differ"))
     sys.exit(1 if bad else 0)
 

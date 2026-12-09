@@ -1,0 +1,1 @@
+{"case": "validate blank command", "from": "go", "result": {"stdout": "command is empty\n", "stderr": "", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}}

@@ -1,0 +1,5 @@
+{
+ "case": "not utf-8: session-migrate changes nothing",
+ "from": "go",
+ "result": {"stdout": "session-migrate: 2 files scanned, 0 changed, 0 calls rewritten, 0 results renamed, 0 unreadable skipped, 0 failed\n", "stderr": "", "exit": 0}
+}

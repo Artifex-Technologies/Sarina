@@ -1,0 +1,5 @@
+{
+ "case": "fleet-launch -h",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:771165d50b92d7b0"}, "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

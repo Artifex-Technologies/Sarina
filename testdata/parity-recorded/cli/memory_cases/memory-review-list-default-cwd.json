@@ -1,0 +1,5 @@
+{
+ "case": "memory-review-list default cwd",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:3f244d4bd510cb2a"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

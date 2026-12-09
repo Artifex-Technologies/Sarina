@@ -1,0 +1,5 @@
+{
+ "case": "quantum command ['1', 'rz(banana) 0'] stdin None",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina quantum: \"rz(banana) 0\": angle \"banana\" not understood\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

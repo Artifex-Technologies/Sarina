@@ -1,0 +1,5 @@
+{
+ "case": "system-fix --list",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:4742a19395db3c3e"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

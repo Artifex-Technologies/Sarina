@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-console no captures",
+ "from": "go",
+ "result": {
+  "stdout": "# Argus App console\n\n\nNo captures recorded.\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"status\",\"id\":1}", "{\"cmd\":\"capture.list\",\"id\":2,\"limit\":10}"]},
+  "files": {"changed": {}, "removed": []}
+ }
+}

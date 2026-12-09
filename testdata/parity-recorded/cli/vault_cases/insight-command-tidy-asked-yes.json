@@ -1,0 +1,17 @@
+{
+ "case": "insight command tidy asked yes",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:8b3bed2a1090c3cc"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "vault/Talks/2020-01.md": {"@pre": "file 644 80b289d25315e127 ", "@text": {"@shared": "text:80b289d25315e127"}},
+    "vault/Talks/2099-01.md": {"@pre": "file 644 14fef27abaeea1e4 ", "@text": {"@shared": "text:14fef27abaeea1e4"}}
+   },
+   "removed": []
+  }
+ }
+}

@@ -1,0 +1,13 @@
+{
+ "case": "non-loopback without a token",
+ "from": "go",
+ "result": {
+  "responses": [],
+  "stderr": "sarina service: refusing to listen on 0.0.0.0 without a token. Set --token (or SARINA_SERVICE_TOKEN).\n",
+  "stdout": "",
+  "exit": 2,
+  "requests": [],
+  "limbo": [],
+  "files": {"changed": {}, "removed": []}
+ }
+}

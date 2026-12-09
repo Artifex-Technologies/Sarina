@@ -1,0 +1,14 @@
+{
+ "case": "system-fix restart_bluetooth",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:b85506ba8fcb00b0"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {"calls.log": {"@pre": "file 644 3832b0e5ab7d1050 ", "@text": {"@lines": ["bluetoothctl show", "bluetoothctl power off", "bluetoothctl power on", "bluetoothctl show", ""]}}},
+   "removed": []
+  }
+ }
+}

@@ -1,0 +1,1 @@
+{"case": "not utf-8: stdout closed", "from": "go", "result": {"stdout": "", "stderr": "", "exit": -13}}

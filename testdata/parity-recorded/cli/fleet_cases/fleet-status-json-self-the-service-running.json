@@ -1,0 +1,5 @@
+{
+ "case": "fleet-status --json self, the service running",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:764cdbc73ea445b0"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

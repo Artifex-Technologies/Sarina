@@ -1,0 +1,5 @@
+{
+ "case": "memory-show missing folder",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:affc7e1cf6e68d60"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

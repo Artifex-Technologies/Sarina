@@ -1,0 +1,5 @@
+{
+ "case": "forge command remove bad name",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "no such agent\n", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

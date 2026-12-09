@@ -1,0 +1,5 @@
+{
+ "case": "crash-detail refused 'naïve'",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "\"naïve\" is not a program name or path\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

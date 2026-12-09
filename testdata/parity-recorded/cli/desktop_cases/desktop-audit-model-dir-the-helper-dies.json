@@ -1,0 +1,17 @@
+{
+ "case": "desktop-audit --model-dir the helper dies",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:f8c35181b3d39160"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "calls.log": "file 644 7362824d82395425 pacman -Qi\npacman -Ql\n",
+    "helper.log": {"@pre": "file 644 aa68d2039c30477d ", "@text": {"@lines": ["serve --model-dir /tmp/parity/w/model", "{\"op\":\"ping\"}", "{\"op\":\"classify\",\"text\":\"Nothing Here\"}", ""]}}
+   },
+   "removed": []
+  }
+ }
+}

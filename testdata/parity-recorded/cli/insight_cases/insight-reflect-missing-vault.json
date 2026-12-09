@@ -1,0 +1,5 @@
+{
+ "case": "insight reflect missing vault",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina reflect: vault folder /tmp/parity/w/nowhere does not exist\n", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

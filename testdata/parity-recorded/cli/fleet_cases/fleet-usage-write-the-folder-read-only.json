@@ -1,0 +1,5 @@
+{
+ "case": "fleet-usage --write the folder read-only",
+ "from": "go",
+ "result": {"stdout": "fleet-usage: open /tmp/parity/w/panel/.sarina.N: permission denied\n", "stderr": "", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

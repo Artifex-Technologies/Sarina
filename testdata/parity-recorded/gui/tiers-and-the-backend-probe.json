@@ -1,0 +1,551 @@
+{
+ "case": "tiers and the backend probe",
+ "from": "go",
+ "result": {
+  "responses": [
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 305\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {
+      "@json": {
+       "config_path": "",
+       "configured": false,
+       "tiers": [
+        {
+         "allow_data": "all",
+         "api_key_env": "",
+         "api_key_set": false,
+         "auto": true,
+         "base_url": "http://127.0.0.1:39001/v1",
+         "current": true,
+         "enabled": true,
+         "healthy": true,
+         "kind": "openai_compat",
+         "max_context": 0,
+         "model": "made-up-model",
+         "name": "local",
+         "why": ""
+        }
+       ],
+       "warnings": null
+      },
+      "@style": "go+newline"
+     }
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 129\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"base_url\":\"http://127.0.0.1:39001/v1\",\"error\":\"the backend answered HTTP 404\",\"model\":\"made-up-model\",\"ok\":false,\"status\":404}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 953\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {
+      "@json": {
+       "active_session_id": null,
+       "additional_working_directories": [],
+       "allow_shell": false,
+       "allow_write": false,
+       "api_key_set": true,
+       "append_system_prompt": null,
+       "approval_mode": "ask",
+       "auto_compact_threshold_tokens": null,
+       "auto_snip_threshold_tokens": null,
+       "base_url": "http://127.0.0.1:39001/probe/v1",
+       "busy": false,
+       "compact_preserve_messages": 4,
+       "cwd": "/tmp/parity/w/ws",
+       "disable_claude_md_discovery": false,
+       "max_delegated_tasks": null,
+       "max_input_tokens": null,
+       "max_model_calls": null,
+       "max_output_tokens": null,
+       "max_reasoning_tokens": null,
+       "max_session_turns": null,
+       "max_tool_calls": null,
+       "max_total_cost_usd": null,
+       "max_total_tokens": null,
+       "max_turns": 12,
+       "model": "made-up-model",
+       "override_system_prompt": null,
+       "permission_mode": "read-only",
+       "response_schema": null,
+       "response_schema_name": "response",
+       "response_schema_strict": false,
+       "session_directory": "/tmp/parity/w/ws/.port_sessions/agent",
+       "stream_model_responses": false,
+       "system_prompt": null,
+       "temperature": 0,
+       "timeout_seconds": 120
+      },
+      "@style": "go+newline"
+     }
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 94\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"base_url\":\"http://127.0.0.1:39001/probe/v1\",\"model\":\"made-up-model\",\"ok\":true,\"status\":200}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 135\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"base_url\":\"http://127.0.0.1:39001/probe/v1\",\"error\":\"the backend answered HTTP 503\",\"model\":\"made-up-model\",\"ok\":false,\"status\":503}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 144\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"base_url\":\"http://127.0.0.1:39001/probe/v1\",\"error\":\"Get \\\"http://127.0.0.1:39001/probe/v1/models\\\": EOF\",\"model\":\"made-up-model\",\"ok\":false}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 94\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"base_url\":\"http://127.0.0.1:39001/probe/v1\",\"model\":\"made-up-model\",\"ok\":true,\"status\":204}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 943\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {
+      "@json": {
+       "active_session_id": null,
+       "additional_working_directories": [],
+       "allow_shell": false,
+       "allow_write": false,
+       "api_key_set": true,
+       "append_system_prompt": null,
+       "approval_mode": "ask",
+       "auto_compact_threshold_tokens": null,
+       "auto_snip_threshold_tokens": null,
+       "base_url": "http://127.0.0.1:1/v1",
+       "busy": false,
+       "compact_preserve_messages": 4,
+       "cwd": "/tmp/parity/w/ws",
+       "disable_claude_md_discovery": false,
+       "max_delegated_tasks": null,
+       "max_input_tokens": null,
+       "max_model_calls": null,
+       "max_output_tokens": null,
+       "max_reasoning_tokens": null,
+       "max_session_turns": null,
+       "max_tool_calls": null,
+       "max_total_cost_usd": null,
+       "max_total_tokens": null,
+       "max_turns": 12,
+       "model": "made-up-model",
+       "override_system_prompt": null,
+       "permission_mode": "read-only",
+       "response_schema": null,
+       "response_schema_name": "response",
+       "response_schema_strict": false,
+       "session_directory": "/tmp/parity/w/ws/.port_sessions/agent",
+       "stream_model_responses": false,
+       "system_prompt": null,
+       "temperature": 0,
+       "timeout_seconds": 120
+      },
+      "@style": "go+newline"
+     }
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 170\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"base_url\":\"http://127.0.0.1:1/v1\",\"error\":\"Get \\\"http://127.0.0.1:1/v1/models\\\": dial tcp 127.0.0.1:1: connect: connection refused\",\"model\":\"made-up-model\",\"ok\":false}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 940\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {
+      "@json": {
+       "active_session_id": null,
+       "additional_working_directories": [],
+       "allow_shell": false,
+       "allow_write": false,
+       "api_key_set": true,
+       "append_system_prompt": null,
+       "approval_mode": "ask",
+       "auto_compact_threshold_tokens": null,
+       "auto_snip_threshold_tokens": null,
+       "base_url": "ftp://127.0.0.1/v1",
+       "busy": false,
+       "compact_preserve_messages": 4,
+       "cwd": "/tmp/parity/w/ws",
+       "disable_claude_md_discovery": false,
+       "max_delegated_tasks": null,
+       "max_input_tokens": null,
+       "max_model_calls": null,
+       "max_output_tokens": null,
+       "max_reasoning_tokens": null,
+       "max_session_turns": null,
+       "max_tool_calls": null,
+       "max_total_cost_usd": null,
+       "max_total_tokens": null,
+       "max_turns": 12,
+       "model": "made-up-model",
+       "override_system_prompt": null,
+       "permission_mode": "read-only",
+       "response_schema": null,
+       "response_schema_name": "response",
+       "response_schema_strict": false,
+       "session_directory": "/tmp/parity/w/ws/.port_sessions/agent",
+       "stream_model_responses": false,
+       "system_prompt": null,
+       "temperature": 0,
+       "timeout_seconds": 120
+      },
+      "@style": "go+newline"
+     }
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 150\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"base_url\":\"ftp://127.0.0.1/v1\",\"error\":\"Get \\\"ftp://127.0.0.1/v1/models\\\": unsupported protocol scheme \\\"ftp\\\"\",\"model\":\"made-up-model\",\"ok\":false}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 933\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {
+      "@json": {
+       "active_session_id": null,
+       "additional_working_directories": [],
+       "allow_shell": false,
+       "allow_write": false,
+       "api_key_set": true,
+       "append_system_prompt": null,
+       "approval_mode": "ask",
+       "auto_compact_threshold_tokens": null,
+       "auto_snip_threshold_tokens": null,
+       "base_url": "http://[::1",
+       "busy": false,
+       "compact_preserve_messages": 4,
+       "cwd": "/tmp/parity/w/ws",
+       "disable_claude_md_discovery": false,
+       "max_delegated_tasks": null,
+       "max_input_tokens": null,
+       "max_model_calls": null,
+       "max_output_tokens": null,
+       "max_reasoning_tokens": null,
+       "max_session_turns": null,
+       "max_tool_calls": null,
+       "max_total_cost_usd": null,
+       "max_total_tokens": null,
+       "max_turns": 12,
+       "model": "made-up-model",
+       "override_system_prompt": null,
+       "permission_mode": "read-only",
+       "response_schema": null,
+       "response_schema_name": "response",
+       "response_schema_strict": false,
+       "session_directory": "/tmp/parity/w/ws/.port_sessions/agent",
+       "stream_model_responses": false,
+       "system_prompt": null,
+       "temperature": 0,
+       "timeout_seconds": 120
+      },
+      "@style": "go+newline"
+     }
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 98\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"base_url\":\"http://[::1\",\"error\":\"the base URL is not valid\",\"model\":\"made-up-model\",\"ok\":false}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 951\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {
+      "@json": {
+       "active_session_id": null,
+       "additional_working_directories": [],
+       "allow_shell": false,
+       "allow_write": false,
+       "api_key_set": true,
+       "append_system_prompt": null,
+       "approval_mode": "ask",
+       "auto_compact_threshold_tokens": null,
+       "auto_snip_threshold_tokens": null,
+       "base_url": "http://127.0.0.1:39001/probe/",
+       "busy": false,
+       "compact_preserve_messages": 4,
+       "cwd": "/tmp/parity/w/ws",
+       "disable_claude_md_discovery": false,
+       "max_delegated_tasks": null,
+       "max_input_tokens": null,
+       "max_model_calls": null,
+       "max_output_tokens": null,
+       "max_reasoning_tokens": null,
+       "max_session_turns": null,
+       "max_tool_calls": null,
+       "max_total_cost_usd": null,
+       "max_total_tokens": null,
+       "max_turns": 12,
+       "model": "made-up-model",
+       "override_system_prompt": null,
+       "permission_mode": "read-only",
+       "response_schema": null,
+       "response_schema_name": "response",
+       "response_schema_strict": false,
+       "session_directory": "/tmp/parity/w/ws/.port_sessions/agent",
+       "stream_model_responses": false,
+       "system_prompt": null,
+       "temperature": 0,
+       "timeout_seconds": 120
+      },
+      "@style": "go+newline"
+     }
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 92\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"base_url\":\"http://127.0.0.1:39001/probe/\",\"model\":\"made-up-model\",\"ok\":true,\"status\":200}\n"
+    }
+   ]
+  ],
+  "stderr": {
+   "@lines": [
+    "sarina gui: http://127.0.0.1:PORT/?t=TOKEN",
+    "  workspace=/tmp/parity/w/ws",
+    "  model=made-up-model base_url=http://127.0.0.1:39001/v1",
+    "  session_dir=/tmp/parity/w/ws/.port_sessions/agent",
+    "  permissions=read-only approval=ask",
+    "  The link carries a token for this launch; keep it to yourself.",
+    ""
+   ]
+  },
+  "stdout": "",
+  "exit": 0,
+  "requests": [
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/v1/models"},
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/v1/models"},
+   {"authorization": "Bearer sk-probe-key-7654321", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/probe/v1/models"},
+   {"authorization": "Bearer sk-probe-key-7654321", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/probe/v1/models"},
+   {"authorization": "Bearer sk-probe-key-7654321", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/probe/v1/models"},
+   {"authorization": "Bearer sk-probe-key-7654321", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/probe/v1/models"},
+   {"authorization": "Bearer sk-probe-key-7654321", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/probe/models"}
+  ],
+  "limbo": [],
+  "files": {"changed": {}, "removed": []}
+ }
+}

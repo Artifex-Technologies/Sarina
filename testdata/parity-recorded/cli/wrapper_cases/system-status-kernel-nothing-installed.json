@@ -1,0 +1,21 @@
+{
+ "case": "system-status kernel nothing installed",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Now: {DAY:weekday} {DAY} HH:MM",
+    "",
+    "## Kernel warnings and errors this boot",
+    "(not available here)",
+    "",
+    "[Evidence only: these are the numbers the computer gave just now. Say what they show, in plain words; if something looks fine, say it looks fine; if a part is not available, say you could not see it.]",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

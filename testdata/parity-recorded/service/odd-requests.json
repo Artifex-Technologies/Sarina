@@ -1,0 +1,308 @@
+{
+ "case": "odd requests",
+ "from": "go",
+ "result": {
+  "responses": [
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"}, "OPEN"],
+   [{"@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]}, "@text": "400 Bad Request"}, "CLOSED"],
+   [{"@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]}, "@text": "400 Bad Request"}, "CLOSED"],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 505 HTTP Version Not Supported: unsupported protocol version\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]},
+     "@text": "505 HTTP Version Not Supported: unsupported protocol version"
+    },
+    "CLOSED"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 505 HTTP Version Not Supported: unsupported protocol version\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]},
+     "@text": "505 HTTP Version Not Supported: unsupported protocol version"
+    },
+    "CLOSED"
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"}, "OPEN"],
+   [{"@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]}, "@text": "400 Bad Request"}, "CLOSED"],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.0 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 85\r", "\r", ""]},
+     "@text": "{\"detail\":\"unexpected Host header: this service only answers on a loopback address\"}\n"
+    },
+    "CLOSED"
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.0 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"}, "CLOSED"],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.0 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "Connection: keep-alive\r", "\r", ""]},
+     "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"
+    },
+    "OPEN"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "Connection: close\r", "\r", ""]},
+     "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"
+    },
+    "CLOSED"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "Connection: close\r", "\r", ""]},
+     "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"
+    },
+    "CLOSED"
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"}, "OPEN"],
+   [{"@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]}, "@text": "400 Bad Request"}, "CLOSED"],
+   [{"@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]}, "@text": "400 Bad Request"}, "CLOSED"],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"}, "OPEN"],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 400 Bad Request: invalid header name\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]},
+     "@text": "400 Bad Request: invalid header name"
+    },
+    "CLOSED"
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]}, "@text": "400 Bad Request"}, "CLOSED"],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"}, "OPEN"],
+   [{"@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]}, "@text": "400 Bad Request"}, "CLOSED"],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 431 Request Header Fields Too Large\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]},
+     "@text": "431 Request Header Fields Too Large"
+    },
+    "CLOSED"
+   ],
+   ["NO RESPONSE", "OPEN"],
+   ["NO RESPONSE", "OPEN"],
+   ["NO RESPONSE", "OPEN"],
+   ["NO RESPONSE", "OPEN"],
+   [{"@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]}, "@text": "400 Bad Request"}, "CLOSED"],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 307 Temporary Redirect\r", "Content-Type: text/html; charset=utf-8\r", "Location: /healthz\r", "Date: DATE\r", "Content-Length: 44\r", "\r", ""]},
+     "@text": "<a href=\"/healthz\">Temporary Redirect</a>.\n\n"
+    },
+    "OPEN"
+   ],
+   [{"@lines": ["HTTP/1.1 307 Temporary Redirect\r", "Content-Type: text/html; charset=utf-8\r", "Location: /healthz\r", "Date: DATE\r", "\r", ""]}, "OPEN"],
+   [{"@lines": ["HTTP/1.1 307 Temporary Redirect\r", "Location: /v1/sessions?x=1&y=%zz\r", "Date: DATE\r", "Content-Length: 0\r", "\r", ""]}, "OPEN"],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 307 Temporary Redirect\r", "Content-Type: text/html; charset=utf-8\r", "Location: /healthz\r", "Date: DATE\r", "Content-Length: 44\r", "\r", ""]},
+     "@text": "<a href=\"/healthz\">Temporary Redirect</a>.\n\n"
+    },
+    "OPEN"
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 404 Not Found\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 23\r", "\r", ""]}, "@text": "{\"detail\":\"not found\"}\n"}, "OPEN"],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"}, "OPEN"],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 307 Temporary Redirect\r", "Content-Type: text/html; charset=utf-8\r", "Location: /healthz?q\r", "Date: DATE\r", "Content-Length: 46\r", "\r", ""]},
+     "@text": "<a href=\"/healthz?q\">Temporary Redirect</a>.\n\n"
+    },
+    "OPEN"
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]}, "@text": "400 Bad Request"}, "CLOSED"],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 307 Temporary Redirect\r", "Content-Type: text/html; charset=utf-8\r", "Location: /x\r", "Date: DATE\r", "Content-Length: 38\r", "\r", ""]},
+     "@text": "<a href=\"/x\">Temporary Redirect</a>.\n\n"
+    },
+    "OPEN"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 307 Temporary Redirect\r", "Content-Type: text/html; charset=utf-8\r", "Location: /\r", "Date: DATE\r", "Content-Length: 37\r", "\r", ""]},
+     "@text": "<a href=\"/\">Temporary Redirect</a>.\n\n"
+    },
+    "OPEN"
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]}, "@text": "400 Bad Request"}, "CLOSED"],
+   [{"@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]}, "@text": "400 Bad Request"}, "CLOSED"],
+   ["HTTP/1.1 400 Bad Request\r\nConnection: close\r\nDate: DATE\r\nContent-Length: 0\r\n\r\n", "CLOSED"],
+   ["HTTP/1.1 400 Bad Request\r\nConnection: close\r\nDate: DATE\r\nContent-Length: 0\r\n\r\n", "CLOSED"],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 85\r", "\r", ""]},
+     "@text": "{\"detail\":\"unexpected Host header: this service only answers on a loopback address\"}\n"
+    },
+    "OPEN"
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 404 Not Found\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 23\r", "\r", ""]}, "@text": "{\"detail\":\"not found\"}\n"}, "OPEN"],
+   [
+    {
+     "@pre": {
+      "@lines": ["HTTP/1.1 404 Not Found\r", "Content-Type: text/plain; charset=utf-8\r", "X-Content-Type-Options: nosniff\r", "Date: DATE\r", "Content-Length: 19\r", "Connection: close\r", "\r", ""]
+     },
+     "@text": "404 page not found\n"
+    },
+    "CLOSED"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 404 Not Found\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 23\r", "Connection: close\r", "\r", ""]},
+     "@text": "{\"detail\":\"not found\"}\n"
+    },
+    "CLOSED"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 85\r", "Connection: close\r", "\r", ""]},
+     "@text": "{\"detail\":\"unexpected Host header: this service only answers on a loopback address\"}\n"
+    },
+    "CLOSED"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 307 Temporary Redirect\r", "Content-Type: text/html; charset=utf-8\r", "Location: /\r", "Date: DATE\r", "Content-Length: 37\r", "\r", ""]},
+     "@text": "<a href=\"/\">Temporary Redirect</a>.\n\n"
+    },
+    "OPEN"
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]}, "@text": "400 Bad Request"}, "CLOSED"],
+   [{"@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]}, "@text": "400 Bad Request"}, "CLOSED"],
+   [{"@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]}, "@text": "400 Bad Request"}, "CLOSED"],
+   [{"@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]}, "@text": "400 Bad Request"}, "CLOSED"],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 88\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"cwd\"],\"msg\":\"field required\",\"type\":\"value_error.missing\"}]}\n"
+    },
+    "OPEN"
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]}, "@text": "400 Bad Request"}, "CLOSED"],
+   [{"@pre": {"@lines": ["HTTP/1.1 501 Not Implemented\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]}, "@text": "Unsupported transfer encoding"}, "CLOSED"],
+   [{"@pre": {"@lines": ["HTTP/1.1 501 Not Implemented\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]}, "@text": "Unsupported transfer encoding"}, "CLOSED"],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.0 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 88\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"cwd\"],\"msg\":\"field required\",\"type\":\"value_error.missing\"}]}\n"
+    },
+    "CLOSED"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 88\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"cwd\"],\"msg\":\"field required\",\"type\":\"value_error.missing\"}]}\n"
+    },
+    "OPEN"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 94\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"\"],\"msg\":\"request body is not valid JSON\",\"type\":\"json_invalid\"}]}\n"
+    },
+    "OPEN"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Connection: close\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 44\r", "\r", ""]},
+     "@text": "{\"detail\":\"request body could not be read\"}\n"
+    },
+    "CLOSED"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Connection: close\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 44\r", "\r", ""]},
+     "@text": "{\"detail\":\"request body could not be read\"}\n"
+    },
+    "CLOSED"
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: text/plain; charset=utf-8\r", "Connection: close\r", "\r", ""]}, "@text": "400 Bad Request"}, "CLOSED"],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 100 Continue\r", "\r", ""]},
+     "@text": {
+      "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 88\r", "\r", ""]},
+      "@text": "{\"detail\":[{\"loc\":[\"body\",\"cwd\"],\"msg\":\"field required\",\"type\":\"value_error.missing\"}]}\n"
+     }
+    },
+    "OPEN"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 94\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"\"],\"msg\":\"request body is not valid JSON\",\"type\":\"json_invalid\"}]}\n"
+    },
+    "OPEN"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 404 Not Found\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 23\r", "Connection: close\r", "\r", ""]},
+     "@text": "{\"detail\":\"not found\"}\n"
+    },
+    "OPEN"
+   ],
+   [{"@lines": ["HTTP/1.1 417 Expectation Failed\r", "Connection: close\r", "Date: DATE\r", "Content-Length: 0\r", "\r", ""]}, "CLOSED"],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.0 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 88\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"cwd\"],\"msg\":\"field required\",\"type\":\"value_error.missing\"}]}\n"
+    },
+    "CLOSED"
+   ],
+   [
+    {"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"},
+    {"@pre": {"@lines": ["HTTP/1.1 404 Not Found\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 23\r", "\r", ""]}, "@text": "{\"detail\":\"not found\"}\n"},
+    {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]},
+    "OPEN"
+   ],
+   [
+    {"@pre": {"@lines": ["HTTP/1.1 404 Not Found\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 23\r", "\r", ""]}, "@text": "{\"detail\":\"not found\"}\n"},
+    {"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"},
+    "OPEN"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.0 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "Connection: keep-alive\r", "\r", ""]},
+     "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"
+    },
+    {
+     "@pre": {"@lines": ["HTTP/1.0 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "Connection: keep-alive\r", "\r", ""]},
+     "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"
+    },
+    "OPEN"
+   ],
+   [
+    {"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"},
+    {"@lines": ["AFTER: HTTP/1.1 404 Not Found\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 23\r", "\r", "{\"detail\":\"not found\"}", ""]}
+   ],
+   ["NO RESPONSE", "OPEN"],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Connection: close\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 44\r", "\r", ""]},
+     "@text": "{\"detail\":\"request body could not be read\"}\n"
+    },
+    "CLOSED"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 413 Request Entity Too Large\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "Connection: close\r", "\r", ""]},
+     "@text": "{\"detail\":\"request body too large\"}\n"
+    },
+    "CLOSED"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 54\r", "\r", ""]},
+     "@text": "{\"detail\":\"cwd does not exist or is not a directory\"}\n"
+    },
+    "OPEN"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 404 Not Found\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 23\r", "Connection: close\r", "\r", ""]},
+     "@text": "{\"detail\":\"not found\"}\n"
+    },
+    "CLOSED"
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"}]
+  ],
+  "stderr": {"@shared": "text:aa43e308d8e59bd7"},
+  "stdout": "",
+  "exit": 0,
+  "requests": [],
+  "limbo": [],
+  "files": {"changed": {}, "removed": []}
+ }
+}

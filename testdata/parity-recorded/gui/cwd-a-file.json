@@ -1,0 +1,13 @@
+{
+ "case": "cwd a file",
+ "from": "go",
+ "result": {
+  "responses": [],
+  "stderr": "sarina gui: --cwd: /tmp/parity/w/ws/notes.txt does not exist or is not a directory\n",
+  "stdout": "",
+  "exit": 2,
+  "requests": [],
+  "limbo": [],
+  "files": {"changed": {}, "removed": []}
+ }
+}

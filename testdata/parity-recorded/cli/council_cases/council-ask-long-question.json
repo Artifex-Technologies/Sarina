@@ -1,0 +1,183 @@
+{
+ "case": "council_ask long question",
+ "from": "go",
+ "result": {
+  "stdout": "backend returned HTTP 599: no answer scripted\n",
+  "stderr": "[tool] council_ask\n[stopped: backend_error]\n",
+  "exit": 1,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "GET",
+     "target": "/api/ps",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/props",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/v1/models",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
+        {"role": "user", "content": "x"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "council_ask", "arguments": {"@shared": "text:ec0e0ebddcf6bd33"}}}]},
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"council_ask\",\n  \"ok\": false,\n  \"content\": \"question is longer than 6000 characters; shorten it to the facts that matter\",\n  \"metadata\": {\n    \"error_kind\": \"tool_execution_error\"\n  }\n}",
+         "name": "council_ask",
+         "tool_call_id": "call_0"
+        },
+        {"role": "assistant", "content": "Asked."},
+        {"role": "user", "content": {"@shared": "text:bcde8f3100b8b7ae"}}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:61d54262"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
+        {"role": "user", "content": "x"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "council_ask", "arguments": {"@shared": "text:ec0e0ebddcf6bd33"}}}]},
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"council_ask\",\n  \"ok\": false,\n  \"content\": \"question is longer than 6000 characters; shorten it to the facts that matter\",\n  \"metadata\": {\n    \"error_kind\": \"tool_execution_error\"\n  }\n}",
+         "name": "council_ask",
+         "tool_call_id": "call_0"
+        },
+        {"role": "assistant", "content": "Asked."},
+        {"role": "user", "content": {"@shared": "text:bcde8f3100b8b7ae"}}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:61d54262"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
+        {"role": "user", "content": "x"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "council_ask", "arguments": {"@shared": "text:ec0e0ebddcf6bd33"}}}]},
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"council_ask\",\n  \"ok\": false,\n  \"content\": \"question is longer than 6000 characters; shorten it to the facts that matter\",\n  \"metadata\": {\n    \"error_kind\": \"tool_execution_error\"\n  }\n}",
+         "name": "council_ask",
+         "tool_call_id": "call_0"
+        }
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:61d54262"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [{"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}}, {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}}, {"role": "user", "content": "x"}],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:61d54262"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/api/show",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": "{\"model\":\"made-up-model\",\"name\":\"made-up-model\"}"
+    }
+   ]
+  },
+  "files": {
+   "changed": {"ws/.port_sessions/agent/SESSIONID.json": "file 600 b9561b80679d05ad", "ws/.port_sessions/scratchpad": "dir 755", "ws/.port_sessions/scratchpad/SESSIONID": "dir 755"},
+   "removed": []
+  }
+ }
+}

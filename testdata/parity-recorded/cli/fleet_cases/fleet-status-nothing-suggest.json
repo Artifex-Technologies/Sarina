@@ -1,0 +1,11 @@
+{
+ "case": "fleet-status nothing --suggest",
+ "from": "go",
+ "result": {
+  "stdout": {"@lines": ["No agent usage records found.", "", "No agent has a current, measured limit to compare.", ""]},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

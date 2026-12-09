@@ -1,0 +1,21 @@
+{
+ "case": "system-status performance",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:d8fdf3a415bc9e36"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "calls.log": {
+     "@pre": "file 644 17f44559943cb45a ",
+     "@text": {
+      "@lines": ["uptime ", "free -h", "ps -eo pid,comm,pcpu,pmem --sort=-pcpu", "ps -eo pid,comm,pcpu,pmem --sort=-pmem", "cat /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io", ""]
+     }
+    }
+   },
+   "removed": []
+  }
+ }
+}

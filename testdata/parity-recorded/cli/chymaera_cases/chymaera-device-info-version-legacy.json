@@ -1,0 +1,5 @@
+{
+ "case": "chymaera-device-info version legacy",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:c376c90a404b99ab"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

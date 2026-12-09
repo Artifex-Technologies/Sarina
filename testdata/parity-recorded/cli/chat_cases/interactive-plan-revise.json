@@ -1,0 +1,523 @@
+{
+ "case": "interactive plan revise",
+ "from": "go",
+ "result": {
+  "stdout": {"@lines": ["> ok", "> backend returned HTTP 599: no answer scripted", "> backend returned HTTP 599: no answer scripted", "> "]},
+  "stderr": "[tool] enter_plan_mode\n[stopped: backend_error]\n[stopped: backend_error]\n",
+  "exit": 1,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "GET",
+     "target": "/api/ps",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "POST",
+     "target": "/api/show",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": "{\"model\":\"made-up-model\",\"name\":\"made-up-model\"}"
+    },
+    {
+     "method": "GET",
+     "target": "/props",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/v1/models",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [{"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}}, {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}}, {"role": "user", "content": "plan it"}],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:a8a081c9"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
+        {"role": "user", "content": "plan it"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "enter_plan_mode", "arguments": "{}"}}]},
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"enter_plan_mode\",\n  \"ok\": true,\n  \"content\": \"Plan mode is on. Only read-only tools are available. Investigate, then call exit_plan_mode with your plan; the operator decides whether to approve it.\",\n  \"metadata\": {\n    \"plan_action\": \"enter\"\n  }\n}",
+         "name": "enter_plan_mode",
+         "tool_call_id": "call_0"
+        }
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:8acc5efb"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
+        {"role": "user", "content": "plan it"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "enter_plan_mode", "arguments": "{}"}}]},
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"enter_plan_mode\",\n  \"ok\": true,\n  \"content\": \"Plan mode is on. Only read-only tools are available. Investigate, then call exit_plan_mode with your plan; the operator decides whether to approve it.\",\n  \"metadata\": {\n    \"plan_action\": \"enter\"\n  }\n}",
+         "name": "enter_plan_mode",
+         "tool_call_id": "call_0"
+        },
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1. do it\"}"}}]},
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+         "name": "exit_plan_mode",
+         "tool_call_id": "call_0"
+        }
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:8acc5efb"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
+        {"role": "user", "content": "plan it"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "enter_plan_mode", "arguments": "{}"}}]},
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"enter_plan_mode\",\n  \"ok\": true,\n  \"content\": \"Plan mode is on. Only read-only tools are available. Investigate, then call exit_plan_mode with your plan; the operator decides whether to approve it.\",\n  \"metadata\": {\n    \"plan_action\": \"enter\"\n  }\n}",
+         "name": "enter_plan_mode",
+         "tool_call_id": "call_0"
+        },
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1. do it\"}"}}]},
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+         "name": "exit_plan_mode",
+         "tool_call_id": "call_0"
+        },
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1a. half\"}"}}]},
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+         "name": "exit_plan_mode",
+         "tool_call_id": "call_0"
+        }
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:8acc5efb"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
+        {"role": "user", "content": "plan it"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "enter_plan_mode", "arguments": "{}"}}]},
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"enter_plan_mode\",\n  \"ok\": true,\n  \"content\": \"Plan mode is on. Only read-only tools are available. Investigate, then call exit_plan_mode with your plan; the operator decides whether to approve it.\",\n  \"metadata\": {\n    \"plan_action\": \"enter\"\n  }\n}",
+         "name": "enter_plan_mode",
+         "tool_call_id": "call_0"
+        },
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1. do it\"}"}}]},
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+         "name": "exit_plan_mode",
+         "tool_call_id": "call_0"
+        },
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1a. half\"}"}}]},
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+         "name": "exit_plan_mode",
+         "tool_call_id": "call_0"
+        },
+        {"role": "assistant", "content": "ok"},
+        {"role": "user", "content": "r"}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:8acc5efb"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
+        {"role": "user", "content": "plan it"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "enter_plan_mode", "arguments": "{}"}}]},
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"enter_plan_mode\",\n  \"ok\": true,\n  \"content\": \"Plan mode is on. Only read-only tools are available. Investigate, then call exit_plan_mode with your plan; the operator decides whether to approve it.\",\n  \"metadata\": {\n    \"plan_action\": \"enter\"\n  }\n}",
+         "name": "enter_plan_mode",
+         "tool_call_id": "call_0"
+        },
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1. do it\"}"}}]},
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+         "name": "exit_plan_mode",
+         "tool_call_id": "call_0"
+        },
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1a. half\"}"}}]},
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+         "name": "exit_plan_mode",
+         "tool_call_id": "call_0"
+        },
+        {"role": "assistant", "content": "ok"},
+        {"role": "user", "content": "r"}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:8acc5efb"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
+        {"role": "user", "content": "plan it"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "enter_plan_mode", "arguments": "{}"}}]},
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"enter_plan_mode\",\n  \"ok\": true,\n  \"content\": \"Plan mode is on. Only read-only tools are available. Investigate, then call exit_plan_mode with your plan; the operator decides whether to approve it.\",\n  \"metadata\": {\n    \"plan_action\": \"enter\"\n  }\n}",
+         "name": "enter_plan_mode",
+         "tool_call_id": "call_0"
+        },
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1. do it\"}"}}]},
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+         "name": "exit_plan_mode",
+         "tool_call_id": "call_0"
+        },
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1a. half\"}"}}]},
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+         "name": "exit_plan_mode",
+         "tool_call_id": "call_0"
+        },
+        {"role": "assistant", "content": "ok"},
+        {"role": "user", "content": "r"},
+        {"role": "user", "content": "smaller steps"}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:8acc5efb"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
+        {"role": "user", "content": "plan it"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "enter_plan_mode", "arguments": "{}"}}]},
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"enter_plan_mode\",\n  \"ok\": true,\n  \"content\": \"Plan mode is on. Only read-only tools are available. Investigate, then call exit_plan_mode with your plan; the operator decides whether to approve it.\",\n  \"metadata\": {\n    \"plan_action\": \"enter\"\n  }\n}",
+         "name": "enter_plan_mode",
+         "tool_call_id": "call_0"
+        },
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1. do it\"}"}}]},
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+         "name": "exit_plan_mode",
+         "tool_call_id": "call_0"
+        },
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1a. half\"}"}}]},
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+         "name": "exit_plan_mode",
+         "tool_call_id": "call_0"
+        },
+        {"role": "assistant", "content": "ok"},
+        {"role": "user", "content": "r"},
+        {"role": "user", "content": "smaller steps"}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:8acc5efb"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    }
+   ]
+  },
+  "files": {
+   "changed": {
+    "ws/.port_sessions/agent/SESSIONID.json": {
+     "@pre": "file 600 549f049fc4b15a71 ",
+     "@text": {
+      "@json": {
+       "session_id": "SESSIONID",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@0817c3a3"},
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@b9ddeb9a"},
+       "user_context": {"@shared": "json:user_context@c93f3ec0"},
+       "system_context": {},
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}, "blocks": [{"text": {"@shared": "text:ca6e6d9e53359ebe"}, "type": "text"}], "message_id": "system_0"},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}, "blocks": [{"text": {"@shared": "text:55d8e3e997f37b62"}, "type": "text"}], "message_id": "user_context_0"},
+        {"role": "user", "content": "plan it", "blocks": [{"text": "plan it", "type": "text"}], "message_id": "user_2"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "enter_plan_mode", "arguments": "{}"}}],
+         "blocks": [{"arguments": "{}", "id": "call_0", "name": "enter_plan_mode", "type": "tool_call"}],
+         "message_id": "assistant_3",
+         "stop_reason": "tool_calls",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"enter_plan_mode\",\n  \"ok\": true,\n  \"content\": \"Plan mode is on. Only read-only tools are available. Investigate, then call exit_plan_mode with your plan; the operator decides whether to approve it.\",\n  \"metadata\": {\n    \"plan_action\": \"enter\"\n  }\n}",
+         "name": "enter_plan_mode",
+         "tool_call_id": "call_0",
+         "blocks": [
+          {
+           "name": "enter_plan_mode",
+           "text": "{\n  \"tool\": \"enter_plan_mode\",\n  \"ok\": true,\n  \"content\": \"Plan mode is on. Only read-only tools are available. Investigate, then call exit_plan_mode with your plan; the operator decides whether to approve it.\",\n  \"metadata\": {\n    \"plan_action\": \"enter\"\n  }\n}",
+           "tool_call_id": "call_0",
+           "type": "tool_result"
+          }
+         ],
+         "message_id": "tool_4",
+         "stop_reason": "tool_completed",
+         "metadata": {"phase": "completed", "plan_action": "enter", "tool_call_id": "call_0", "tool_name": "enter_plan_mode"}
+        },
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1. do it\"}"}}],
+         "blocks": [{"arguments": "{\"plan\":\"1. do it\"}", "id": "call_0", "name": "exit_plan_mode", "type": "tool_call"}],
+         "message_id": "assistant_5",
+         "stop_reason": "tool_calls",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+         "name": "exit_plan_mode",
+         "tool_call_id": "call_0",
+         "blocks": [
+          {
+           "name": "exit_plan_mode",
+           "text": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+           "tool_call_id": "call_0",
+           "type": "tool_result"
+          }
+         ],
+         "message_id": "tool_6",
+         "stop_reason": "tool_duplicate",
+         "metadata": {"phase": "completed", "tool_call_id": "call_0", "tool_name": "exit_plan_mode"}
+        },
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1a. half\"}"}}],
+         "blocks": [{"arguments": "{\"plan\":\"1a. half\"}", "id": "call_0", "name": "exit_plan_mode", "type": "tool_call"}],
+         "message_id": "assistant_7",
+         "stop_reason": "tool_calls",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+         "name": "exit_plan_mode",
+         "tool_call_id": "call_0",
+         "blocks": [
+          {
+           "name": "exit_plan_mode",
+           "text": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+           "tool_call_id": "call_0",
+           "type": "tool_result"
+          }
+         ],
+         "message_id": "tool_8",
+         "stop_reason": "tool_duplicate",
+         "metadata": {"phase": "completed", "tool_call_id": "call_0", "tool_name": "exit_plan_mode"}
+        },
+        {
+         "role": "assistant",
+         "content": "ok",
+         "blocks": [{"text": "ok", "type": "text"}],
+         "message_id": "assistant_9",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {"role": "user", "content": "r", "blocks": [{"text": "r", "type": "text"}], "message_id": "user_10"},
+        {"role": "user", "content": "smaller steps", "blocks": [{"text": "smaller steps", "type": "text"}], "message_id": "user_11"}
+       ],
+       "turns": 4,
+       "tool_calls": 1,
+       "usage": {"input_tokens": 48, "output_tokens": 20, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 68},
+       "total_cost_usd": 0,
+       "file_history": [],
+       "budget_state": {"model_calls": 4, "session_turns": 4, "tool_calls": 1, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {"plan_mode": {"mode": "plan"}},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/SESSIONID"
+      },
+      "@style": "go-indent-plain"
+     }
+    },
+    "ws/.port_sessions/scratchpad": "dir 755",
+    "ws/.port_sessions/scratchpad/SESSIONID": "dir 755"
+   },
+   "removed": []
+  }
+ }
+}

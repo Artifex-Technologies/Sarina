@@ -1,0 +1,11 @@
+{
+ "case": "council status help",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {"@lines": ["Usage of council status:", "  -probe", "    \tcheck that each enabled member answers (one models-list request each; no question is sent)", ""]},
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

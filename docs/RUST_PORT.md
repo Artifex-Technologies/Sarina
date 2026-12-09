@@ -708,9 +708,180 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
 - **Paths**: `realRoot` follows links with a port of Go's `EvalSymlinks` (not `std::fs::canonicalize`, which differs for
   relative paths and missing parts).
 
+## The recorded referee (`rust/parity/recorded.py`, `testdata/parity-recorded/`, 2026-12-09)
+
+The Go core cannot change any more, so its answers need not be asked again on every run. I recorded what the Go build of
+`go-final` answers to every case of the three differentials, once, and sarina-rs is compared with the recordings: 1,754
+CLI cases, 35 service scenarios and 59 console scenarios, with no Go toolchain and no Go build in CI. Until then every
+run built the referee and ran it beside sarina-rs (about four fifths of the core's CI time), and a deliberate change to
+an answer could only be written down when it was a refusal (`intended`): a change to what Sarina sends a model had no
+place to go.
+
+**A recording** is one JSON file for a case (`testdata/parity-recorded/cli/GROUP/NAME.json`, `service/NAME.json`,
+`gui/NAME.json`): the case's name, where the answer came from (`"from": "go"`, or `"sarina-rs"` with a `changed`
+reason) and the result the script compares, after the script's own normalising: stdout, stderr and the exit status (the
+service and console: every response), every request the scripted servers got, and what the run did to the made-up
+files (the entries it made or changed and those it removed; the files a case starts from are the case's own, made
+afresh for every run, and are not copied into every recording). Texts that repeat are kept once in `shared/` and named
+where they are used (`{"@shared": "text:..."}`): long texts (`text.json`: a system prompt, a page), each tool's
+definition (`tool.json`), each list of tools a request carried (`tools.json`) and a session file's configuration blocks
+(`json.json`). A long JSON text (a request's body, a session file) is kept as JSON (`@json`) when writing it again the
+way its writer does gives the same bytes, else as the text it is; a text of several lines is a list of lines. Reading a
+recording back gives exactly the strings that were compared: `save` reads back what it is about to write and stops if it
+differs, so the layout loses nothing. A case's name is its key: the second case of a name is that name with ` (2)`.
+
+**What makes a recording hold on another machine.** Side by side, anything of the machine cancelled out, because both
+builds saw it. A recording must not hold any of it, so every run now lives in a view of the machine of its own
+(`enter_view`: a user, mount, network, host-name and process namespace):
+
+| What | In the view |
+| --- | --- |
+| the scratch folder, the builds | always `/tmp/parity`, `/tmp/parity-bin/sarina-go` and `sarina-rs`, whatever their real paths |
+| the user, the group, the host | 1000, 1000, `parity`; `/etc/passwd`, `group`, `hosts`, `hostname`, `resolv.conf`, `nsswitch.conf` and `machine-id` are made up |
+| `/home`, `/tmp`, `/run`, `/var`, `/opt`, `/srv`, `/mnt`, `/media`, `/root`, `/usr/local` | empty folders of the run's own (for the CLI differential: of each case's own) |
+| what an installed Sarina or Heimdall has (`/usr/share/sarina`, `/usr/lib/sarina`, `/etc/sarina`, `/etc/heimdall`) | empty: on my PC they hold my skills and lessons, which a chat case would otherwise put into its prompt |
+| the network | loopback only; the scripted servers on fixed ports (39001 the model and Heimdall, 39002 the console stand-in, 39003 a port held), the kernel's own choices kept to five digits |
+| the processes | `/proc` lists only the run's own (for the CLI differential: each case's own, so cases run at the same time do not see each other's stand-ins); when the run's first process ends, the kernel ends everything the run started |
+| the zone | `TZ=UTC` for the harness and every case that sets none |
+
+So no path, account, host name, address or running program of the machine can reach a recording, and nothing a case
+runs can reach a real service, socket or home. What stays the machine's is `/usr`, the rest of `/etc`, `/sys`, `/dev`
+and the numbers in `/proc` (load, memory): a case must not depend on a program's version or on the hardware (the cases
+bring stand-ins on a `PATH` of their own).
+
+**What the cases are made of is the same on any machine too.** The first run on CI's runner (Ubuntu) differed in 26 CLI
+cases, none of them sarina-rs's doing; each was something of my PC in a case's input or in the Go build's answer:
+
+| What differed | Why | Now |
+| --- | --- | --- |
+| `"running": true` in `fleet-status --json` (7 cases) | the builds look in `/proc` for a running service, and on my PC found the real one | the process namespace above; only the case that starts a stand-in service reads `true` |
+| the size of a made-up PNG (13 cases) | the harness compressed the pixels with the machine's zlib, and zlib-ng writes other bytes than zlib | `stored`: the pixels in stored blocks, the same bytes anywhere |
+| a stand-in program's error text (5 cases) | `sh()` called `basename`, which is not on a case's `PATH`: the shell's own complaint went into the answer, in bash's words on my PC and in dash's on the runner; the log of calls never held a name | `${0##*/}`: no complaint, and `calls.log` now names the stand-in that was called (153 recordings gained the names) |
+| bytes that are not UTF-8 from a stand-in (1 case) | `printf "\xff"` is bash's; dash prints it as written | octal escapes, which every `printf` reads |
+
+`rust/parity/test_recorded.py` holds a test for each (the view entered by a child process, a pinned picture, a stand-in
+run with nothing on its `PATH`).
+
+**What makes it hold on another day.** A date or time that comes from the clock is written by name in what is compared
+(`Clock`): today's date as `{DAY}` (`{DAY-1}`, `{DAY+1}`; for a case in another zone, today there; a weekday before it
+as `{DAY:weekday}`, and only the right one), a time a case is built from as its distance from the run's start
+(`{T-600}`: ten minutes before), the version as `{VERSION}`. The cases build their times through `CLOCK.at(...)`, never
+from literals near today, and a case that shows other days for a reason of its own names them (`days`: `fleet-usage`
+lists the last seven days and the day of a session file 40 days old). Two cases had an answer that depended on the hour
+and were made independent of it: `fleet-status time layouts` (a date alone is its midnight: yesterday's, stale at any
+hour) and the forge audit log's time with an hour of one digit (always one digit). A certificate's validity told by the
+clock ("valid now, expires in 9 years") is one fixed word in the `crypto` cases; the words themselves are pinned with a
+fixed clock by the fixture `modernx509.json`. The console's rule for a file's modification time (`MTIME`) matched only
+the seconds before 2027-01-15 (`17` and eight digits) and now matches any ten digits. A run that could cross midnight
+UTC waits for it first. Every zone a case sets has its hours from UTC in `ZONE_HOURS` (the harness stops at a case
+whose zone is not there, and a test checks the hours against the zone files): `Asia/Kolkata` was read as UTC, so its
+case named tomorrow's date `{DAY+1}` from 18:30 UTC to midnight.
+
+**The modes**, the same for the three scripts:
+
+```bash
+RS=rust/target/debug/sarina-rs
+python3 -I rust/parity/cli-differential.py --rs $RS [--jobs N] [--only NAME] [--group GROUP] [--show]   # with the recordings
+python3 -I rust/parity/service-differential.py --rs $RS [--only NAME] [--show]
+python3 -I rust/parity/gui-differential.py --rs $RS [--only NAME] [--skip-slow] [--show]
+python3 -I rust/parity/cli-differential.py --rs $RS --regen "CASE NAME" --why "SAR-1: what changed and why"
+python3 -I rust/parity/cli-differential.py --list-changed
+```
+
+A difference prints the case, the key that differs and both texts around the first difference (`recorded:` and `rs:`;
+for the files: the paths only one side has and the first file that differs), and the recording's file. A case without a recording and a recording without a case both fail the run.
+
+**Changing an answer on purpose.** Change the code, run the differential, read the differences, and for each case whose
+new answer is the one I want: `--regen "CASE NAME" --why "ROW-1: what changed and why"` (repeatable; the name whole, as
+the report prints it; the reason starts with the backlog row). The case's recording is written again from sarina-rs
+with `"from": "sarina-rs"` and the reason under `changed`; the command prints which keys changed. A case that answers
+as its recording says is not regenerated ("NOT REGENERATED", exit status 1): marked `changed`, it would be listed as a
+departure from the Go build that is none. Nothing is written before the run ends, so a run that stops half way
+leaves the recordings as they were. The diff of
+`testdata/parity-recorded/` is reviewed with the code and shows exactly what the change does to every answer: a tool
+added to the list is one new entry in `shared/tool.json`, one new list in `shared/tools.json` and one changed line in
+each case that sends it. `--list-changed` lists every recording regenerated this way with its reason, and the cases
+whose answer is written in the script (`intended`: a refusal, checked against the written answer with no request made
+and no file changed; the Go build's recorded answer must differ from it). Together they are the deliberate departures
+from the Go build. `--record` leaves a regenerated recording alone; to go back to Go's answer, delete the file and
+record the case again. A recording is never edited by hand.
+
+**Re-deriving from Go by hand.** The Go build stays reproducible (`sh rust/parity/go-sarina.sh OUT`: "The Go side"):
+
+```bash
+sh rust/parity/go-sarina.sh /tmp/sarina-go
+python3 -I rust/parity/cli-differential.py --go /tmp/sarina-go --rs $RS      # both builds side by side, as before
+python3 -I rust/parity/cli-differential.py --go /tmp/sarina-go --record      # the recordings written again
+git status --short testdata/parity-recorded                                    # nothing: the recordings are Go's answers
+```
+
+Side by side, a case whose recording was regenerated is compared with its recording, and the Go build's answer must
+differ from it (else "NOT A DIFFERENCE"). Recording again changes nothing in the tree unless a case changed: after a
+change to a case's arguments, files or environment (not to sarina-rs's answer), record that case again with `--record
+--only NAME` and commit the recording with the case. `--recordings DIR` records into another folder, to compare two
+recordings (`diff -r`). The workflow's `referee` job does the same on CI's runner when started by hand (Actions, "Run
+workflow"): it builds the Go referee, records all three sets and fails if the tree differs.
+
+**The fixtures** (`testdata/parity/*.json`, read by `tests/parity_*.rs`) are the Go tests' own recordings and stay as
+they are. Their writer left with the Go code, so a deliberate change to an answer a fixture holds is a hand edit of
+that case's `out` in the fixture (a line a case; the failing test prints sarina-rs's value as `rust:` and the fixture's
+as `go:`), in the same commit as the code, with the row and the reason in the commit message; `git log go-final..
+-- testdata/parity` lists them. A Rust-side writer for 78 fixtures of different shapes would be a second copy of every
+test; the hand edit is reviewed line by line instead.
+
+**Proof** (2026-12-09, my PC; the Go build of `go-final` by `go-sarina.sh`):
+
+| | CLI | service | console |
+| --- | --- | --- | --- |
+| recorded from the Go build | 1,754 cases | 35 scenarios | 59 scenarios |
+| sarina-rs with the recordings | 8,770 comparisons, no difference | 283 steps, 245 comparisons, no difference | 531 steps, 413 comparisons, no difference |
+| both builds side by side (`--go`) | 8,770 comparisons, no difference | 283 steps, 245 comparisons, no difference | 531 steps, 413 comparisons, no difference |
+| the same on main before, side by side in CI | 1,754 cases, 8,770 comparisons | 35 scenarios, 283 steps, 245 comparisons | 59 scenarios, 531 steps, 413 comparisons |
+
+- Recorded twice into two folders, the two sets are the same byte for byte (`diff -r`), also with the CLI cases run one
+  at a time for one set and four or eight at a time for the other.
+- With the clock moved ahead (a preloaded shim over the clock's calls, for the harness and sarina-rs alike): the CLI
+  recordings hold 1, 40 and 400 days ahead, the service's and the console's 400 days ahead. The first tries found what
+  the paragraph above names: the weekday before a date, the day of `fleet-usage`'s 40-day-old session and the
+  console's `MTIME` rule. With the clock moved to other hours of the day (00:08, 19:00 and 22:30 UTC) the CLI
+  recordings hold too; the first try at 22:30 found the `Asia/Kolkata` case.
+- On CI's runner (Ubuntu: dash as `/bin/sh`, another zlib, no Sarina running): the same counts, no difference in the
+  three. Its first run found the four things of my PC named above.
+- One case regenerated as described (`chat backend 404`, with `read_file`'s description changed by a word in a build
+  made for it): before, the case fails with the request's text around the difference; after `--regen`, the
+  recording's diff is its `from` and `changed` lines and the name of its tool list, one new definition in
+  `shared/tool.json` and one new list in `shared/tools.json`, nothing else; `--list-changed` lists it; side by side
+  with the Go build it passes (the Go build's answer differs from it, as it must); regenerating it again, or with a
+  build that changed nothing, is refused. The recording was put back after.
+- A sarina-rs built as version 1.10.0 (a version of another length): no difference in the three.
+- The recordings hold no user name, host name, kernel or toolchain version of the machine they were made on (searched
+  for each); every `/home/` in them is under `/tmp/parity/w/` or a made-up path of a case, every address is loopback
+  or a documentation range.
+- A recording changed by hand (`"Printed.\n"` to `"Printed!\n"` in `math auto '12 times 3'`) fails the run with the
+  case, the key, both texts and the file; a recording taken away fails it with "NO RECORDING".
+- 1,849 recordings and shared files, 10.2 MB of text (about 0.7 MB compressed, as git keeps them): 5.7 MB the CLI
+  cases (mostly the chat cases' requests and session files), 3.7 MB the shared texts (867 of them: the system prompts
+  and a few made-up inputs of 200 to 400 KB that test the size limits).
+- CI's test job: 27 minutes before (the three differentials 21.6 of them, with the Go build), and it ran twice for a
+  pull request's push (`push` and `pull_request`); now 11.5 minutes (the three differentials 6.7 of them: 183, 99 and
+  118 seconds; `cargo test` 3.9), once.
+
+### Known limitations
+
+- The cases run in UTC: the zone a machine sets through `/etc/localtime` is no longer part of what is compared (the
+  cases that set `TZ` themselves still are).
+- `/usr`, `/sys` and the numbers in `/proc` are the machine's: a case that printed a system program's own words or a
+  hardware number would not hold on another machine. CI's runner is the check: a pull request's recordings are made
+  on one machine and compared on another.
+- A shared text is kept under a part of its hash: a prompt changed by one line shows in the diff as the whole text
+  taken out of `shared/text.json` and put in again at another place (`git diff --color-moved` shows the line). Tool
+  definitions are kept under their names and show line by line.
+- `fleet-status time layouts` holds the literal day 2028-02-29: on that day and the days beside it, it reads as today.
+
 ## The CLI differential (`rust/parity/cli-differential.py`)
 
-Both builds on the same command lines: each case is run by the Go build and then by sarina-rs, each time in a throwaway
+sarina-rs on every case's command line, compared with the Go build's recorded answer ("The recorded referee"; until
+2026-12-09 both builds ran side by side on every case, which `--go` still does by hand): each case runs in a throwaway
 folder made afresh with the same made-up home (`~/.sarina`: user memory, tiers.json) and workspace (`.port_sessions`:
 agent memory, the review queue, session files), the same environment (only what the case sets, `PATH` a folder of its
 own with stand-ins where a case needs them, Heimdall's lock path a file of the case's), stdin and working folder. Two
@@ -721,9 +892,9 @@ requests (method, target, Host, Content-Type, the key headers, the body; not Use
 Connection, see "Differences" for the HTTP client) and every file left (type, mode, contents). Normalised: only the
 machine's memory percentage in `tiers status` (it changes between the two runs).
 
-**Each case runs in a network namespace of its own** (since 2026-11-12, night): a child process of the harness makes a
-user and network namespace (the user mapped to itself, so files and permissions read as outside; only loopback, brought
-up), starts the scripted servers in it and runs both builds there. Nothing a case runs can reach a port of the machine's
+**Each case runs in a network namespace of its own** (since 2026-11-12, night; since 2026-12-09 inside the run's view,
+with the emptied folders and the scratch folder its own too): a child process of the harness makes it (only loopback,
+brought up), starts the scripted servers in it and runs the build there. `--jobs N` runs N cases at a time. Nothing a case runs can reach a port of the machine's
 own: `doctor` dials 127.0.0.1:8899 and :8765 (on my PC the real service and console) and the default model address
 (:8000), and inside the namespace they are free unless the case holds them itself (`listen`). Without user namespaces the
 harness stops (CI turns AppArmor's restriction of them off for the run). Files may also be named pipes (`|`) and stale
@@ -746,20 +917,21 @@ commands; standard output a closed pipe (SIGPIPE, also when the caller ignores i
 
 **Differences on purpose** (since 2026-11-18): a case may carry `intended`, sarina-rs's answer written out (stdout,
 stderr, exit status). The harness then checks sarina-rs against it, with no request made and every file as it was before
-the command (a snapshot taken before the run), and still runs the Go build as the reference, whose answer must not be
+the command (a snapshot taken before the run), and the Go build's answer (recorded, or run now with `--go`) must not be
 the written one (else the case shows no difference and fails: "NOT A DIFFERENCE"); the report prints the written answer
-as `intended:`. Group `not_utf8_cases` (15): a command with an argument that is not UTF-8 refused (the first argument,
+as `intended:`. Any other deliberate change is a recording regenerated from sarina-rs ("The recorded referee"). Group `not_utf8_cases` (15): a command with an argument that is not UTF-8 refused (the first argument,
 a flag's value, after text, several, a cut UTF-8 sequence, a surrogate's UTF-8, quotes and a newline in the quoted
 argument; `version`, `note` with a vault Go writes into, `vault-init`, `chat` with a model Go asks, a review approval,
 `session-migrate`, `trachtenberg` under SARINA_MATH=auto; standard output closed). The harness refuses `--go` and
 `--rs` naming the same file; sarina-rs has no way to reach a Go build, so the Go build is only ever the reference.
 
 ```bash
-sh rust/parity/go-sarina.sh /tmp/sarina-go && (cd rust && cargo build -j4 --offline --bin sarina-rs)
-python3 -I rust/parity/cli-differential.py --go /tmp/sarina-go --rs rust/target/debug/sarina-rs [--only NAME] [--show]
+(cd rust && cargo build -j4 --offline --bin sarina-rs)
+python3 -I rust/parity/cli-differential.py --rs rust/target/debug/sarina-rs [--jobs N] [--only NAME] [--show]
 ```
 
-The socket path must stay under 108 bytes: with a long temporary folder give `--out` a short one (or set `TMPDIR`).
+`--out DIR` uses a real folder as the scratch folder (it is still `/tmp/parity` to the case), to look at what the last
+case left.
 
 ### The doctor cases (2026-11-12, night)
 
@@ -1163,8 +1335,11 @@ hang-up's cancel, the chunking threshold, the guard's site rule, Connection: clo
 Bearer prefix, the permits' default, the resume id, an empty chunk size) caught 9 of 10 (the tenth, dropping the empty chunk-size check, is equivalent: the hex parse refuses an empty size too). CI runs it after the
 CLI differential (about five minutes: one case waits out the 30 s body deadline in each build).
 
+Since 2026-12-09 sarina-rs's service alone runs and is compared with the Go service's recorded answers ("The recorded
+referee"), in the run's own view and network (the model's stand-in on a fixed port there); `--go` runs both as before.
+
 ```bash
-python3 -I rust/parity/service-differential.py --go /tmp/sarina-go --rs rust/target/debug/sarina-rs [--only NAME] [--show]
+python3 -I rust/parity/service-differential.py --rs rust/target/debug/sarina-rs [--only NAME] [--show]
 ```
 
 ## The GUI differential (`rust/parity/gui-differential.py`)
@@ -1196,8 +1371,11 @@ servers got, every file left. Normalised: the port, the token, Date headers, tim
 first appearance), a multipart boundary, file times written during a run. Go against Go first: two scenarios read an
 event stream's end chunk before it came (the reader now waits half a second after the last event).
 
+Since 2026-12-09 sarina-rs's console alone runs and is compared with the Go console's recorded answers ("The recorded
+referee"); `--go` runs both as before.
+
 ```bash
-python3 -I rust/parity/gui-differential.py --go /tmp/sarina-go --rs rust/target/debug/sarina-rs [--only NAME] [--skip-slow] [--show]
+python3 -I rust/parity/gui-differential.py --rs rust/target/debug/sarina-rs [--only NAME] [--skip-slow] [--show]
 ```
 
 **The file history listed in a run's own order** (since 2026-11-13): the console sorts the history newest first by a time
@@ -1389,13 +1567,15 @@ there is no separate Go repository. That commit's Go also starts only `sarina-he
 commit), so the referee and sarina-rs agree there too.
 
 - **The referee:** `sh rust/parity/go-sarina.sh OUT` builds that commit's `go/cmd/sarina` with the current `VERSION` put over
-  the old one (`OUT sarina-tone` builds `go/cmd/sarina-tone`); nothing is installed. It needs Go 1.27 and the full history
-  (CI checks out with `fetch-depth: 0`). CI builds it for the CLI, service and GUI differentials; the sarina-tone
-  differential runs by hand.
+  the old one (`OUT sarina-tone` builds `go/cmd/sarina-tone`); nothing is installed. It needs Go 1.27 and the full history.
+  Its answers to the CLI, service and GUI differentials are recorded in `testdata/parity-recorded/` ("The recorded
+  referee"), so CI no longer builds it for the tests: the build is for re-deriving a recording by hand, for the
+  workflow's `referee` job (started by hand) and for the sarina-tone differential, which runs by hand with both builds.
 - **The fixtures** in `testdata/parity/` and `rust/sarina/src/tools/defs.json` were written by that commit's Go tests and are
-  read as they are by the Rust tests. To write one again after a deliberate change, check `go-final` out elsewhere and run
-  `SARINA_PARITY_UPDATE=1 go test ./... -run Parity` in its `go/`, then copy the file over; a change Go cannot make is a
-  Rust test of its own instead.
+  read as they are by the Rust tests. To write one again from Go (new inputs for the Go code), check `go-final` out
+  elsewhere and run `SARINA_PARITY_UPDATE=1 go test ./... -run Parity` in its `go/`, then copy the file over. A deliberate
+  change of sarina-rs's answer, which Go cannot write, is a reviewed hand edit of the case in the fixture ("The recorded
+  referee", the fixtures).
 - **On purpose:** the referee is built from an archive of that commit, so its `sarina version` names no commit (`unknown`,
   no time); the CLI differential's version cases compare everything else (the build stamp is the Rust unit tests').
 
@@ -1409,10 +1589,12 @@ CAP="systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 nice -n 19
 cd rust
 $CAP cargo test -j4 --offline                 # every fixture, the properties, the fuzz bodies
 $CAP cargo clippy -j4 --offline --all-targets -- -D warnings
-cd .. && sh rust/parity/go-sarina.sh /tmp/sarina-go       # the Go referee, from the pinned commit ("The Go side")
-$CAP python3 -I rust/parity/cli-differential.py --go /tmp/sarina-go --rs "${CARGO_TARGET_DIR:-rust/target}/debug/sarina-rs"
-$CAP python3 -I rust/parity/service-differential.py --go /tmp/sarina-go --rs "${CARGO_TARGET_DIR:-rust/target}/debug/sarina-rs"
-$CAP python3 -I rust/parity/gui-differential.py --go /tmp/sarina-go --rs "${CARGO_TARGET_DIR:-rust/target}/debug/sarina-rs"
+cd .. && RS="${CARGO_TARGET_DIR:-rust/target}/debug/sarina-rs"   # after: cargo build -j4 --offline --bin sarina-rs
+$CAP python3 -I rust/parity/cli-differential.py --rs "$RS" --jobs 4      # against the recordings ("The recorded referee")
+$CAP python3 -I rust/parity/service-differential.py --rs "$RS"
+$CAP python3 -I rust/parity/gui-differential.py --rs "$RS"
+sh rust/parity/go-sarina.sh /tmp/sarina-go                # by hand: the Go referee, from the pinned commit ("The Go side")
+$CAP python3 -I rust/parity/cli-differential.py --go /tmp/sarina-go --rs "$RS"       # both builds side by side
 sh rust/parity/go-sarina.sh /tmp/sarina-tone-go sarina-tone && (cd rust && cargo build --bin sarina-tone)
 $CAP python3 -I rust/parity/tone-differential.py --go /tmp/sarina-tone-go --rs "${CARGO_TARGET_DIR:-rust/target}/debug/sarina-tone"
 ```

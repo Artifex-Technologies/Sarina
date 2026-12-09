@@ -1,0 +1,19 @@
+{
+ "case": "insight reflect only echoes",
+ "from": "go",
+ "result": {
+  "stdout": {"@lines": ["skipped (my own voice heard back): \"feel free to ask me anything\"", "nothing new to reflect on", ""]},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "home/.local": "dir 700",
+    "home/.local/state": "dir 700",
+    "home/.local/state/sarina": "dir 700",
+    "home/.local/state/sarina/reflect.json": "file 600 6a00e3068fba9e27 {\"last\":\"DATET11:30:00Z\"}"
+   },
+   "removed": []
+  }
+ }
+}

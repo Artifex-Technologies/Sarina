@@ -1,0 +1,14 @@
+{
+ "case": "system-status services",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:75455a347cc226d8"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {"calls.log": {"@pre": "file 644 e5f7ef104a98ab24 ", "@text": {"@lines": ["systemctl --failed --no-pager --plain", "systemctl --user --failed --no-pager --plain", ""]}}},
+   "removed": []
+  }
+ }
+}

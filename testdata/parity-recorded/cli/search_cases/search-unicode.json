@@ -1,0 +1,11 @@
+{
+ "case": "search unicode",
+ "from": "go",
+ "result": {
+  "stdout": {"@lines": ["Found 2 matching message(s) in saved sessions:", "session=s3 turn=1 role=assistant", "  Voilà le café.", "session=s3 turn=0 role=user", "  un café au lait", ""]},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

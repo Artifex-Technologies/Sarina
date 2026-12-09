@@ -1,0 +1,11 @@
+{
+ "case": "chat schema not an object",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: schema file is not a JSON object: json: cannot unmarshal array into Go value of type map[string]interface {}\n",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

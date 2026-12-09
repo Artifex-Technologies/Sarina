@@ -1,0 +1,11 @@
+{
+ "case": "memory-show bogus flag",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {"@lines": ["flag provided but not defined: -bogus", "Usage of memory-show:", "  -cwd string", "    \tworkspace directory (default \".\")", ""]},
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

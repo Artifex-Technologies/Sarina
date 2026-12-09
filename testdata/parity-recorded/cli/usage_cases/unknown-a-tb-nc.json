@@ -1,0 +1,5 @@
+{
+ "case": "unknown 'a\\tb\\nc'",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:59a5ff5ea7b96507"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

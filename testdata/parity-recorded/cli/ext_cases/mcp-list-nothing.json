@@ -1,0 +1,11 @@
+{
+ "case": "mcp list nothing",
+ "from": "go",
+ "result": {
+  "stdout": "No MCP servers configured. Define them in ~/.sarina/mcp.json or a file named by SARINA_MCP_FILE.\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

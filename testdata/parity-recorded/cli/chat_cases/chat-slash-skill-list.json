@@ -1,0 +1,5 @@
+{
+ "case": "chat slash skill list",
+ "from": "go",
+ "result": {"stdout": "Skills (use /skill <name> [args]):\n- greet: Say hello to someone.\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

@@ -1,0 +1,5 @@
+{
+ "case": "council context file missing",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina: open nope.txt: no such file or directory\n", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

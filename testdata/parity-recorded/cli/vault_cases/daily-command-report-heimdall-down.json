@@ -1,0 +1,5 @@
+{
+ "case": "daily command report heimdall down",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:ac384c7fdb3e3721"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

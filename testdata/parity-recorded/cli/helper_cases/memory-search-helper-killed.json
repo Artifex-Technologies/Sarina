@@ -1,0 +1,11 @@
+{
+ "case": "memory-search helper killed",
+ "from": "go",
+ "result": {
+  "stdout": "memory-search for: --die\n",
+  "stderr": "a warning\n",
+  "exit": 255,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"helper.log": "file 644 356aee3e47742f3d \nmemory-search --die\n"}, "removed": []}
+ }
+}

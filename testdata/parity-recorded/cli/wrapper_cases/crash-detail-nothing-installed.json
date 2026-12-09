@@ -1,0 +1,5 @@
+{
+ "case": "crash-detail nothing installed",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:0e36a168da9c4f79"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

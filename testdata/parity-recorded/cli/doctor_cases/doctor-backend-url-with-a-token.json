@@ -1,0 +1,47 @@
+{
+ "case": "doctor backend url with a token",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@json": [
+    {"id": "backend", "status": "FAIL", "finding": "model server at http://127.0.0.1:39001 answered HTTP 404 on /models", "remedy": "check the server log; OPENAI_BASE_URL should end in /v1"},
+    {"id": "context_window", "status": "SKIP", "finding": "not checked: the backend did not answer /models normally", "remedy": ""},
+    {"id": "sessions", "status": "PASS", "finding": "/tmp/parity/w/ws/.port_sessions/agent is writable; 2 session files, 2 parse", "remedy": ""},
+    {"id": "session_retired_tools", "status": "PASS", "finding": "no retired tool names in saved sessions", "remedy": ""},
+    {"id": "session_contract", "status": "PASS", "finding": "2 session file(s) match what Heimdall reads and hold no api_key", "remedy": ""},
+    {"id": "tiers_config", "status": "PASS", "finding": "tiers.json absent: a single local tier (the OPENAI_* backend)", "remedy": ""},
+    {"id": "ext_skills", "status": "PASS", "finding": "0 skill(s) loaded from 0 existing director(ies)", "remedy": ""},
+    {"id": "ext_mcp", "status": "PASS", "finding": "mcp.json absent; 0 server(s) defined", "remedy": ""},
+    {"id": "ext_policy", "status": "PASS", "finding": "policy.json absent; 0 denial rule(s), trusted=true", "remedy": ""},
+    {"id": "limbo", "status": "SKIP", "finding": "SARINA_LIMBO_SOCKET is unset: Limbo validation tools are inactive", "remedy": ""},
+    {
+     "id": "heimdall",
+     "status": "SKIP",
+     "finding": "HEIMDALL_REVIEW_URL is unset: no external governance review; memory writes rely on Sarina's own in-process scan (fail-open by design)",
+     "remedy": ""
+    },
+    {"id": "ports", "status": "PASS", "finding": "gui 8765 free; service 8899 free (informational: 'in use' is normal while that server runs)", "remedy": ""}
+   ],
+   "@style": "go-indent+newline"
+  },
+  "stderr": "",
+  "exit": 1,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "GET",
+     "target": "/v1?key=sk-q/models",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    }
+   ]
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

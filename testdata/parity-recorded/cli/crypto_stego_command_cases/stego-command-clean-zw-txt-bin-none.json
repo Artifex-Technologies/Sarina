@@ -1,0 +1,17 @@
+{
+ "case": "stego command ['clean', 'zw.txt'] ['bin/'] None",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Removed: 1 line with trailing spaces or tabs, 1 zero-width space. Not changed: 1 word(s) with look-alike letters from another alphabet (they could be meant; fix them by hand), for example line 1: \"pаypal\".",
+    "Cleaned copy: zw.clean.txt (the original is unchanged)",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"ws/zw.clean.txt": "file 644 a0ba0ec7717c1d03 zerowidth and pаypal\ntrailing\n"}, "removed": []}
+ }
+}

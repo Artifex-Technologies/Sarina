@@ -1,0 +1,34 @@
+{
+ "case": "desktop-audit --model-dir SARINA_HELPERS_BIN elsewhere",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:ec50d080c853cb65"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "calls.log": "file 644 7362824d82395425 pacman -Qi\npacman -Ql\n",
+    "helper.log": {"@pre": "file 644 0384e53fe00a9ff9 ", "@text": {"@shared": "text:0384e53fe00a9ff9"}},
+    "home/.sarina/cache": "dir 755",
+    "home/.sarina/cache/desktop_classify.json": {
+     "@pre": "file 600 a20302e54ba57429 ",
+     "@text": {
+      "@json": {
+       "entries": {
+        "260f8d71fa73703502cc4855bd9d18483e138e04e272d52f1a0295d91888f97d": {"label": "Network;Security", "score": 0.2},
+        "372116eb612f8fc82e2775dfff374e4202e4c9b7ddf779955124187ca84241d8": {"label": "", "score": 0.05},
+        "646c723dca7a379a35baf787b77ce8b5c17f13edf6a25a3624ef1d5ca53f5994": {"label": "", "score": 0.05},
+        "6d26cbb1e0e6d008d797a369d699e7162c87bed048fa0fbdeda83f8720f5579c": {"label": "Science", "score": 0.81},
+        "cb18f5e02ad08bb18d8ac3da9c555c1d5452084c7c0ce145e3b4fe4536ec09c3": {"label": "Nonsense", "score": 0.9}
+       },
+       "namespace": "13e51a2830ecca5ed6192261cf131caa9a9bb7225a4d11306fa7157419cd4faf"
+      },
+      "@style": "go-indent"
+     }
+    }
+   },
+   "removed": []
+  }
+ }
+}

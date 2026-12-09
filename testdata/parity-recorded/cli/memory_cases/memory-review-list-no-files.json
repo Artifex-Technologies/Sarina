@@ -1,0 +1,5 @@
+{
+ "case": "memory-review-list no files",
+ "from": "go",
+ "result": {"stdout": "# Memory Review Queue\n\nNo review proposals are currently stored.\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

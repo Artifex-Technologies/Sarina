@@ -1,0 +1,20 @@
+{
+ "case": "chymaera-merge-report -h",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {
+   "@lines": [
+    "Usage of chymaera-merge-report:",
+    "  -cwd string",
+    "    \tfirmware checkout (default \".\")",
+    "  -upstream-ref string",
+    "    \tupstream ref to compare against (default \"upstream/dev\")",
+    ""
+   ]
+  },
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

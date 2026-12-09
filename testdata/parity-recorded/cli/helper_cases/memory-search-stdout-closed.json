@@ -1,0 +1,5 @@
+{
+ "case": "memory-search stdout closed",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "", "exit": 255, "requests": {"limbo": [], "http": []}, "files": {"changed": {"helper.log": "file 644 c307968231091168 \nmemory-search --big\n"}, "removed": []}}
+}

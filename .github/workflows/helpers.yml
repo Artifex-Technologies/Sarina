@@ -5,6 +5,7 @@
 name: helpers
 on:
   push:
+    branches: [main] # a pull request's branch is tested by pull_request alone, not twice
     paths: ["packaging/helpers/**", "packaging/voice/**", ".github/workflows/helpers.yml"]
   pull_request:
     paths: ["packaging/helpers/**", "packaging/voice/**", ".github/workflows/helpers.yml"]

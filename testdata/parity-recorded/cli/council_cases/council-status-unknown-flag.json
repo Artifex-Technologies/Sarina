@@ -1,0 +1,13 @@
+{
+ "case": "council status unknown flag",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {
+   "@lines": ["flag provided but not defined: -nope", "Usage of council status:", "  -probe", "    \tcheck that each enabled member answers (one models-list request each; no question is sent)", ""]
+  },
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

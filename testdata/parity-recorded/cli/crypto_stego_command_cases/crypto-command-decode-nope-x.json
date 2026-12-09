@@ -1,0 +1,11 @@
+{
+ "case": "crypto command ['decode', 'nope', 'x']",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina crypto: unknown encoding \"nope\" (one of hex, base64, base32, base58, ascii85, binary, decimal, url, rot13, morse)\n",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

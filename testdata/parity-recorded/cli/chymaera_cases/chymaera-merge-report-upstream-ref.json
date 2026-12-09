@@ -1,0 +1,27 @@
+{
+ "case": "chymaera-merge-report --upstream-ref",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:fa3885a8c34895e8"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "git.log": {
+     "@pre": "file 644 27bf57132749399d ",
+     "@text": {
+      "@lines": [
+       "merge-base HEAD origin/main|/tmp/parity/w/fw",
+       "diff --name-only abc123..origin/main|/tmp/parity/w/fw",
+       "diff --name-only abc123..HEAD|/tmp/parity/w/fw",
+       "ls-tree -r --name-only origin/main|/tmp/parity/w/fw",
+       ""
+      ]
+     }
+    }
+   },
+   "removed": []
+  }
+ }
+}

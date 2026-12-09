@@ -1,0 +1,26 @@
+{
+ "case": "validate bad run id",
+ "from": "go",
+ "result": {
+  "stdout": "Limbo did not return a valid run id\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {
+   "limbo": [
+    {
+     "method": "POST",
+     "target": "/v1/runs",
+     "version": "HTTP/1.1",
+     "host": "limbo",
+     "content-type": "application/json",
+     "authorization": null,
+     "x-api-key": null,
+     "other headers": [],
+     "body": "{\"profile\":\"lab\",\"command\":\"true\",\"timeout_seconds\":300}"
+    }
+   ],
+   "http": []
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

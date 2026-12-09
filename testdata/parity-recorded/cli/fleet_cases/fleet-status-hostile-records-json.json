@@ -1,0 +1,107 @@
+{
+ "case": "fleet-status hostile records --json",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@json": {
+    "agents": [
+     {
+      "id": "h",
+      "name": "Second H",
+      "ready": true,
+      "stale": true,
+      "updatedAt": "2026-11-18T10:00:00Z",
+      "todayTokens": 12000,
+      "weekTokens": 17000,
+      "totalSessions": 4,
+      "limits": [{"label": "5h", "percentUsed": 42.5, "resetsAt": "16:00"}, {"label": "week", "percentUsed": 10, "resetsAt": "Mon"}],
+      "statusText": ""
+     },
+     {
+      "id": "h",
+      "name": "H",
+      "ready": true,
+      "stale": true,
+      "updatedAt": "2026-11-18T10:00:00Z",
+      "todayTokens": 12000,
+      "weekTokens": 17000,
+      "totalSessions": 4,
+      "limits": [
+       {"label": "limit", "percentUsed": null, "resetsAt": ""},
+       {"label": "limit", "percentUsed": null, "resetsAt": ""},
+       {"label": "neg", "percentUsed": 0, "resetsAt": ""},
+       {"label": "big", "percentUsed": 100, "resetsAt": ""},
+       {"label": "w", "percentUsed": 99.5, "resetsAt": ""},
+       {"label": "l0", "percentUsed": 0, "resetsAt": ""},
+       {"label": "l1", "percentUsed": 1, "resetsAt": ""},
+       {"label": "l2", "percentUsed": 2, "resetsAt": ""},
+       {"label": "l3", "percentUsed": 3, "resetsAt": ""},
+       {"label": "l4", "percentUsed": 4, "resetsAt": ""},
+       {"label": "l5", "percentUsed": 5, "resetsAt": ""},
+       {"label": "l6", "percentUsed": 6, "resetsAt": ""},
+       {"label": "l7", "percentUsed": 7, "resetsAt": ""},
+       {"label": "l8", "percentUsed": 8, "resetsAt": ""},
+       {"label": "l9", "percentUsed": 9, "resetsAt": ""}
+      ],
+      "statusText": ""
+     },
+     {
+      "id": "i",
+      "name": "I",
+      "ready": true,
+      "stale": true,
+      "updatedAt": "2026-11-18T10:00:00Z",
+      "todayTokens": 9223372036854775807,
+      "weekTokens": -2,
+      "totalSessions": 0,
+      "limits": [{"label": "5h", "percentUsed": 42.5, "resetsAt": "16:00"}, {"label": "week", "percentUsed": 10, "resetsAt": "Mon"}],
+      "statusText": ""
+     },
+     {
+      "id": "j",
+      "name": "J",
+      "ready": true,
+      "stale": true,
+      "updatedAt": "2026-11-18T10:00:00Z",
+      "todayTokens": 999,
+      "weekTokens": 1000000,
+      "totalSessions": 2,
+      "limits": [{"label": "5h", "percentUsed": 42.5, "resetsAt": "16:00"}, {"label": "week", "percentUsed": 10, "resetsAt": "Mon"}],
+      "statusText": ""
+     },
+     {
+      "id": "k",
+      "name": "k",
+      "ready": false,
+      "stale": true,
+      "updatedAt": "2026-11-18T10:00:00Z",
+      "todayTokens": 12000,
+      "weekTokens": 17000,
+      "totalSessions": 4,
+      "limits": [{"label": "5h", "percentUsed": 42.5, "resetsAt": "16:00"}, {"label": "week", "percentUsed": 10, "resetsAt": "Mon"}],
+      "statusText": ""
+     },
+     {
+      "id": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+      "name": "Name with controls and a very long name that goes on and on past eighty characte",
+      "ready": true,
+      "stale": true,
+      "updatedAt": "2026-11-18T10:00:00Z",
+      "todayTokens": 12000,
+      "weekTokens": 17000,
+      "totalSessions": 4,
+      "limits": [{"label": "5h", "percentUsed": 42.5, "resetsAt": "16:00"}, {"label": "week", "percentUsed": 10, "resetsAt": "Mon"}],
+      "statusText": ""
+     }
+    ],
+    "self": {"id": "sarina", "name": "Sarina", "running": false, "lastActive": ""},
+    "mostHeadroom": ""
+   },
+   "@style": "go+newline"
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

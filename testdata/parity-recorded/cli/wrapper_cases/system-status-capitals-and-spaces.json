@@ -1,0 +1,11 @@
+{
+ "case": "system-status capitals and spaces",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:c616287aaef9e7df"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"calls.log": {"@pre": "file 644 6dbf4318b2b5e89c ", "@text": "df -h -x tmpfs -x devtmpfs -x squashfs\nlsblk -o NAME,SIZE,TYPE,MOUNTPOINTS\n"}}, "removed": []}
+ }
+}

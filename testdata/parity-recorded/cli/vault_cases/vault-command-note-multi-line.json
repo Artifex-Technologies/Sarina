@@ -1,0 +1,19 @@
+{
+ "case": "vault command note multi line",
+ "from": "go",
+ "result": {
+  "stdout": "noted in Inbox/Notes DATE.md\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "vault/Inbox/Notes DATE.md": {
+     "@pre": "file 644 6c2f07c6ce3be240 ",
+     "@text": {"@lines": ["---", "created: DATE", "updated: DATE", "source: sarina", "---", "", "# Notes DATE", "", "- HH:MM one", "  two", ""]}
+    }
+   },
+   "removed": []
+  }
+ }
+}

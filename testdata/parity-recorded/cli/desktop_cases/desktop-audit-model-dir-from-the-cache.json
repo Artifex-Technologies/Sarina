@@ -1,0 +1,45 @@
+{
+ "case": "desktop-audit --model-dir from the cache",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:3aa562a413c10299"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "calls.log": "file 644 7362824d82395425 pacman -Qi\npacman -Ql\n",
+    "helper.log": {
+     "@pre": "file 644 eb65bd74e97af003 ",
+     "@text": {
+      "@lines": [
+       "serve --model-dir /tmp/parity/w/model",
+       "{\"op\":\"ping\"}",
+       "{\"op\":\"classify\",\"text\":\"Some unknown helper\"}",
+       "{\"op\":\"classify\",\"text\":\"A broken helper\"}",
+       "{\"op\":\"classify\",\"text\":\"Does nothing in particular\"}",
+       ""
+      ]
+     }
+    },
+    "home/.sarina/cache/desktop_classify.json": {
+     "@pre": "file 600 af27c83d97038dc3 ",
+     "@text": {
+      "@json": {
+       "entries": {
+        "260f8d71fa73703502cc4855bd9d18483e138e04e272d52f1a0295d91888f97d": {"label": null, "score": 0.5},
+        "372116eb612f8fc82e2775dfff374e4202e4c9b7ddf779955124187ca84241d8": {"label": "", "score": 0.05},
+        "646c723dca7a379a35baf787b77ce8b5c17f13edf6a25a3624ef1d5ca53f5994": {"label": "Development", "score": 0.7},
+        "6d26cbb1e0e6d008d797a369d699e7162c87bed048fa0fbdeda83f8720f5579c": {"label": "Office", "score": 0.99},
+        "cb18f5e02ad08bb18d8ac3da9c555c1d5452084c7c0ce145e3b4fe4536ec09c3": {"label": "Nonsense", "score": 0.9}
+       },
+       "namespace": "13e51a2830ecca5ed6192261cf131caa9a9bb7225a4d11306fa7157419cd4faf"
+      },
+      "@style": "go-indent"
+     }
+    }
+   },
+   "removed": []
+  }
+ }
+}

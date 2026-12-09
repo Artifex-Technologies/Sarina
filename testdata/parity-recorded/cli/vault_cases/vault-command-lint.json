@@ -1,0 +1,5 @@
+{
+ "case": "vault command lint",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:b9e33a8a3168b081"}, "stderr": "", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

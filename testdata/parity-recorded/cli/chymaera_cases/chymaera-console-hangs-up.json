@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-console hangs up",
+ "from": "go",
+ "result": {
+  "stdout": "status: console closed the connection without replying\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"status\",\"id\":1}"]},
+  "files": {"changed": {}, "removed": []}
+ }
+}

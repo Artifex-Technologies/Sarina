@@ -1,0 +1,27 @@
+{
+ "case": "forge command approve state inside agents",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Agent tally [python]",
+    "Purpose: Counts words in the input <fast> & small.",
+    "Starts with: python3 main.py",
+    "",
+    "===== lib/util.py =====",
+    "X = 1",
+    "",
+    "===== main.py =====",
+    "print(open('input.txt').read().count(' '))",
+    "",
+    "",
+    "Version f2815a4be2c9",
+    "Approve exactly this version? Type yes: "
+   ]
+  },
+  "stderr": "the agents folder and the state folder must be separate, so an agent cannot reach its own approval\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

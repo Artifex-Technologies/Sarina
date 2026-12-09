@@ -1,0 +1,31 @@
+{
+ "case": "fleet-launch a prompt after --",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Proposed launch: claude",
+    "  command : claude -- <prompt>",
+    "  cwd     : /tmp/parity/w/ws",
+    "  prompt  : 16 characters",
+    "  approval: Sarina passes no auto-approve flag; the agent will ask before acting",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "agents.log": "file 644 f9fd03031679bf62 claude -- --rm -rf / $(id)|/tmp/parity/w/ws\n",
+    "state": "dir 755",
+    "state/sarina": "dir 755",
+    "state/sarina/agent-launch.jsonl": {
+     "@pre": "file 644 d2cf6e6f69cad452 ",
+     "@text": "{\"time\":\"NOW\",\"agent\":\"claude\",\"argv0\":\"claude\",\"cwd\":\"/tmp/parity/w/ws\",\"promptSha256\":\"166ef7543352747ed0a5a197ec5e537c2932ad7d9db68bffbed8da05c1576c60\",\"promptLength\":16,\"promptPreview\":\"--rm -rf / $(id)\",\"outcome\":\"launched\",\"detail\":\"\"}\n"
+    }
+   },
+   "removed": []
+  }
+ }
+}

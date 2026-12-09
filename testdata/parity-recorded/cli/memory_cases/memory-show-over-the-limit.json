@@ -1,0 +1,5 @@
+{
+ "case": "memory-show over the limit",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:aca934c622e6b8e1"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

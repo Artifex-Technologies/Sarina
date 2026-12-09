@@ -1,0 +1,5 @@
+{
+ "case": "cwd blank",
+ "from": "go",
+ "result": {"responses": [], "stderr": "sarina gui: --cwd: directory must not be empty\n", "stdout": "", "exit": 2, "requests": [], "limbo": [], "files": {"changed": {}, "removed": []}}
+}

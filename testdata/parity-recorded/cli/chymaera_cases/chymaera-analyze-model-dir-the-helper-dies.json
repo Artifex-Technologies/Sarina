@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-analyze --model-dir the helper dies",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:b37bb42923e40987"},
+  "stderr": "semantic grouping unavailable: semantic grouping needs the embedding helper (/usr/lib/sarina/sarina-helpers from the sarina package, with onnxruntime-cpu (or set SARINA_HELPERS_BIN)): helper exited: cannot load the model\n",
+  "exit": 0,
+  "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"capture.list\",\"id\":1,\"limit\":100}"]},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,11 @@
+{
+ "case": "desktop-audit --remove-generated default target",
+ "from": "go",
+ "result": {
+  "stdout": {"@lines": ["removed /tmp/parity/w/home/.local/share/applications/sarina-x.desktop", "1 generated entries removed.", ""]},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": ["home/.local/share/applications/sarina-x.desktop"]}
+ }
+}

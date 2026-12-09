@@ -1,0 +1,5 @@
+{
+ "case": "resume id in the file ../../planted",
+ "from": "go",
+ "result": {"stdout": "ok\n", "stderr": "sarina: saving session: session id \"../../planted\" cannot name a file: it holds a slash or a NUL byte\n", "exit": 1}
+}

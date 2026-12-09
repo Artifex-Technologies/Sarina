@@ -1,0 +1,97 @@
+{
+ "case": "insight ingest first with git",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "skipped bad\\xff.md: its name is not valid UTF-8 (rename it)",
+    "skipped big.md: too large (split it)",
+    "skipped c.pdf: only .md and .txt files are read",
+    "skipped link.pdf: only .md and .txt files are read",
+    "Inbox/a.md -> Sources/Cat trees how to build one x.md",
+    "Inbox/b.txt -> Sources/Proton Wine.md",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {"model": "made-up-model", "messages": [{"role": "user", "content": {"@shared": "text:fe7e02ed41fd2ef8"}}], "temperature": 0, "stream": false, "max_tokens": 2500},
+      "@style": "go+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {"model": "made-up-model", "messages": [{"role": "user", "content": {"@shared": "text:566cd08e65a3d920"}}], "temperature": 0, "stream": false, "max_tokens": 2500},
+      "@style": "go+newline"
+     }
+    }
+   ]
+  },
+  "files": {
+   "changed": {
+    "calls.log": {
+     "@pre": "file 644 5594a3133b737928 ",
+     "@text": {
+      "@lines": [
+       "git -C /tmp/parity/w/vault -c user.name=Sarina -c user.email=sarina@localhost add -A",
+       "git -C /tmp/parity/w/vault -c user.name=Sarina -c user.email=sarina@localhost commit -q -m Sarina: notes from 2 inbox file(s)",
+       ""
+      ]
+     }
+    },
+    "home/.local": "dir 700",
+    "home/.local/state": "dir 700",
+    "home/.local/state/sarina": "dir 700",
+    "home/.local/state/sarina/ingest.json": {"@pre": "file 600 54b9b3f2dc8e62b1 ", "@text": "{\"Inbox/a.md\":\"c67e0fa0b7e9dc37\",\"Inbox/b.txt\":\"c8699947926784e0\"}"},
+    "vault/Sources/Cat trees how to build one x.md": {"@pre": "file 644 1c3e8c85615e64da ", "@text": {"@shared": "text:1c3e8c85615e64da"}},
+    "vault/Sources/Proton Wine.md": {
+     "@pre": "file 644 ac017f7a76544d4e ",
+     "@text": {
+      "@lines": [
+       "---",
+       "created: DATE",
+       "updated: DATE",
+       "source: sarina",
+       "---",
+       "",
+       "# Proton Wine",
+       "",
+       "From [[Inbox/b.txt]] in the inbox (the original, unchanged).",
+       "",
+       "## Key points",
+       "",
+       "- Proton runs games.",
+       "",
+       "## Related",
+       "",
+       "- [[Entities/Proton]]",
+       ""
+      ]
+     }
+    }
+   },
+   "removed": []
+  }
+ }
+}

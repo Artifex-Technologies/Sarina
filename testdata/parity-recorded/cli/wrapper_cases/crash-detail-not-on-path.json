@@ -1,0 +1,11 @@
+{
+ "case": "crash-detail not on PATH",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:d1c830cd759f450b"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"calls.log": {"@pre": "file 644 97f9f1459a220b32 ", "@text": {"@shared": "text:97f9f1459a220b32"}}}, "removed": []}
+ }
+}

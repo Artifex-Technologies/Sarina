@@ -1,0 +1,11 @@
+{
+ "case": "fleet-status a link to a record",
+ "from": "go",
+ "result": {
+  "stdout": {"@lines": ["Agents", "", "Linked (linked): 12.0k today, 17.0k this week, 4 sessions  [stale]", "    5h: 42% used, resets 16:00", "    week: 10% used, resets Mon", ""]},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

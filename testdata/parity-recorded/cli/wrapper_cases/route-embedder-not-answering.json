@@ -1,0 +1,11 @@
+{
+ "case": "route embedder not answering",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "Post \"http://127.0.0.1:9/api/embed\": dial tcp 127.0.0.1:9: connect: connection refused\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

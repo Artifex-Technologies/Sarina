@@ -1,0 +1,5 @@
+{
+ "case": "unknown with arguments",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:73714d4dd34cef90"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

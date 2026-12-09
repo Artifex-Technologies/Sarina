@@ -1,0 +1,14 @@
+{
+ "case": "daily command report heimdall broken",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:cec12b4aa9a667a2"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [{"method": "GET", "target": "/v1/audit", "version": "HTTP/1.1", "host": "127.0.0.1:39001", "content-type": null, "authorization": null, "x-api-key": null, "other headers": [], "body": ""}]
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

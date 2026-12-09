@@ -1,0 +1,20 @@
+{
+ "case": "insight ingest state has both",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "skipped bad\\xff.md: its name is not valid UTF-8 (rename it)",
+    "skipped big.md: too large (split it)",
+    "skipped c.pdf: only .md and .txt files are read",
+    "skipped link.pdf: only .md and .txt files are read",
+    "nothing new in the inbox",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,27 @@
+{
+ "case": "validate negative timeout",
+ "from": "go",
+ "result": {
+  "stdout": "run r0123abcd did not finish in time\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {
+   "limbo": [
+    {
+     "method": "POST",
+     "target": "/v1/runs",
+     "version": "HTTP/1.1",
+     "host": "limbo",
+     "content-type": "application/json",
+     "authorization": null,
+     "x-api-key": null,
+     "other headers": [],
+     "body": "{\"profile\":\"lab\",\"command\":\"true\",\"timeout_seconds\":-400}"
+    },
+    {"method": "GET", "target": "/v1/runs/r0123abcd", "version": "HTTP/1.1", "host": "limbo", "content-type": null, "authorization": null, "x-api-key": null, "other headers": [], "body": ""}
+   ],
+   "http": []
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

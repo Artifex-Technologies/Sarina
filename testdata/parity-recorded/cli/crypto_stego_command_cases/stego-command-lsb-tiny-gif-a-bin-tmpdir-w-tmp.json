@@ -1,0 +1,18 @@
+{
+ "case": "stego command ['lsb', 'tiny.gif', 'a'] ['bin/'] {'TMPDIR': '{W}/tmp'}",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Extracted 0 bytes (order a, 1 low bit(s) per sample, most significant bit first) to /tmp/parity/w/tmp/sarina-stego-N/tiny-lsb-a.bin (a temporary folder; it is not kept).",
+    "It does not start like text or a known file. First bytes: ",
+    "",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"tmp/sarina-stego-N": "dir 700", "tmp/sarina-stego-N/tiny-lsb-a.bin": "file 600 e3b0c44298fc1c14 "}, "removed": []}
+ }
+}

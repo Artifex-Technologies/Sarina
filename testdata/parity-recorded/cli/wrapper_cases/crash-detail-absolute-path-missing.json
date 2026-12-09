@@ -1,0 +1,11 @@
+{
+ "case": "crash-detail absolute path missing",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:33e949dc1d59d153"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"calls.log": {"@pre": "file 644 3dc4718d455c640a ", "@text": {"@shared": "text:3dc4718d455c640a"}}}, "removed": []}
+ }
+}

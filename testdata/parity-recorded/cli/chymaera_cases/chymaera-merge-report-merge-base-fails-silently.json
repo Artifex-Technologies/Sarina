@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-merge-report merge-base fails silently",
+ "from": "go",
+ "result": {
+  "stdout": "git merge-base HEAD upstream/dev failed: exit status 128\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"git.log": "file 644 0ce066a36617b2fb merge-base HEAD upstream/dev|/tmp/parity/w/fw\n"}, "removed": []}
+ }
+}

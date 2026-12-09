@@ -1,0 +1,11 @@
+{
+ "case": "chat slash plan",
+ "from": "go",
+ "result": {
+  "stdout": "Plan mode is on: the model can only read and search until you approve a plan.\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

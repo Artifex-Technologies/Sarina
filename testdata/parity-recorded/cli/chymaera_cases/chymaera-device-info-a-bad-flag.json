@@ -1,0 +1,21 @@
+{
+ "case": "chymaera-device-info a bad flag",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {
+   "@lines": [
+    "flag provided but not defined: -nope",
+    "Usage of chymaera-device-info:",
+    "  -expected-commit string",
+    "    \tcommit the device is expected to run",
+    "  -file string",
+    "    \tfile holding captured device_info text (default stdin)",
+    ""
+   ]
+  },
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

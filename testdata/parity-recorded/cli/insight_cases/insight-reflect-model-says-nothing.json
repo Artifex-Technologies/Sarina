@@ -1,0 +1,37 @@
+{
+ "case": "insight reflect model says nothing",
+ "from": "go",
+ "result": {
+  "stdout": {"@lines": ["skipped (my own voice heard back): \"i'm here whenever you need me\"", "7 talk lines read: 0 new observations, 0 seen again", ""]},
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {"model": "made-up-model", "messages": [{"role": "user", "content": {"@shared": "text:408f5720580626eb"}}], "temperature": 0, "stream": false, "max_tokens": 3000},
+      "@style": "go+newline"
+     }
+    }
+   ]
+  },
+  "files": {
+   "changed": {
+    "home/.local": "dir 700",
+    "home/.local/state": "dir 700",
+    "home/.local/state/sarina": "dir 700",
+    "home/.local/state/sarina/reflect.json": "file 600 81567de21e8b5788 {\"last\":\"DATET12:00:00Z\"}"
+   },
+   "removed": []
+  }
+ }
+}

@@ -1,0 +1,11 @@
+{
+ "case": "memory-search no helper",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {"@lines": ["sarina: the helper does not run: no output", "  install: /usr/lib/sarina/sarina-helpers from the sarina package, with onnxruntime-cpu (or set SARINA_HELPERS_BIN)", ""]},
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

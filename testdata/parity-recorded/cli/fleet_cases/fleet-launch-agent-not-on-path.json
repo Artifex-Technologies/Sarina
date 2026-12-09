@@ -1,0 +1,32 @@
+{
+ "case": "fleet-launch agent not on PATH",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Proposed launch: codex",
+    "  command : codex -- <prompt>",
+    "  cwd     : /tmp/parity/w/ws",
+    "  prompt  : 1 characters",
+    "  approval: Sarina passes no auto-approve flag; the agent will ask before acting",
+    "  warning : `codex` was not found on PATH",
+    "fleet-launch: `codex` was not found on PATH",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "state": "dir 755",
+    "state/sarina": "dir 755",
+    "state/sarina/agent-launch.jsonl": {
+     "@pre": "file 644 c77a8c70cf94136b ",
+     "@text": "{\"time\":\"NOW\",\"agent\":\"codex\",\"argv0\":\"codex\",\"cwd\":\"/tmp/parity/w/ws\",\"promptSha256\":\"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\",\"promptLength\":1,\"promptPreview\":\"x\",\"outcome\":\"refused\",\"detail\":\"codex not on PATH\"}\n"
+    }
+   },
+   "removed": []
+  }
+ }
+}

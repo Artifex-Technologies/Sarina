@@ -1,0 +1,332 @@
+{
+ "case": "chat edit file",
+ "from": "go",
+ "result": {
+  "stdout": "Done: edit_file changed it.\n",
+  "stderr": "[tool] read_file\n[tool] edit_file\n",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "GET",
+     "target": "/api/ps",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "POST",
+     "target": "/api/show",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": "{\"model\":\"made-up-model\",\"name\":\"made-up-model\"}"
+    },
+    {
+     "method": "GET",
+     "target": "/props",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/v1/models",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [{"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}}, {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}}, {"role": "user", "content": "fix it"}],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:513406a2"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
+        {"role": "user", "content": "fix it"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "read_file", "arguments": "{\"path\":\"notes.txt\"}"}}]},
+        {"role": "tool", "content": "{\n  \"tool\": \"read_file\",\n  \"ok\": true,\n  \"content\": \"the widget is blue\\n\"\n}", "name": "read_file", "tool_call_id": "call_0"}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:513406a2"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
+        {"role": "user", "content": "fix it"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "read_file", "arguments": "{\"path\":\"notes.txt\"}"}}]},
+        {"role": "tool", "content": "{\n  \"tool\": \"read_file\",\n  \"ok\": true,\n  \"content\": \"the widget is blue\\n\"\n}", "name": "read_file", "tool_call_id": "call_0"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "edit_file", "arguments": "{\"new_text\":\"red\",\"old_text\":\"blue\",\"path\":\"notes.txt\"}"}}]
+        },
+        {"role": "tool", "content": {"@shared": "text:81d948fff6efcf18"}, "name": "edit_file", "tool_call_id": "call_1"}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:513406a2"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
+        {"role": "user", "content": "fix it"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "read_file", "arguments": "{\"path\":\"notes.txt\"}"}}]},
+        {"role": "tool", "content": "{\n  \"tool\": \"read_file\",\n  \"ok\": true,\n  \"content\": \"the widget is blue\\n\"\n}", "name": "read_file", "tool_call_id": "call_0"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "edit_file", "arguments": "{\"new_text\":\"red\",\"old_text\":\"blue\",\"path\":\"notes.txt\"}"}}]
+        },
+        {"role": "tool", "content": {"@shared": "text:81d948fff6efcf18"}, "name": "edit_file", "tool_call_id": "call_1"},
+        {"role": "assistant", "content": "Changed blue to red with edit_file."},
+        {
+         "role": "user",
+         "content": "Check before you finish: in this task you changed notes.txt, but your answer does not say so. Write your whole answer again, complete, and say plainly what you changed in notes.txt and what it holds now."
+        }
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:513406a2"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    }
+   ]
+  },
+  "files": {
+   "changed": {
+    "ws/.port_sessions/agent/SESSIONID.json": {
+     "@pre": "file 600 517d079db4ca0156 ",
+     "@text": {
+      "@json": {
+       "session_id": "SESSIONID",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@04658639"},
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@e4ed6702"},
+       "user_context": {"@shared": "json:user_context@c93f3ec0"},
+       "system_context": {},
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}, "blocks": [{"text": {"@shared": "text:68745a2a2d7705be"}, "type": "text"}], "message_id": "system_0"},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}, "blocks": [{"text": {"@shared": "text:55d8e3e997f37b62"}, "type": "text"}], "message_id": "user_context_0"},
+        {"role": "user", "content": "fix it", "blocks": [{"text": "fix it", "type": "text"}], "message_id": "user_2"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "read_file", "arguments": "{\"path\":\"notes.txt\"}"}}],
+         "blocks": [{"arguments": "{\"path\":\"notes.txt\"}", "id": "call_0", "name": "read_file", "type": "tool_call"}],
+         "message_id": "assistant_3",
+         "stop_reason": "tool_calls",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"read_file\",\n  \"ok\": true,\n  \"content\": \"the widget is blue\\n\"\n}",
+         "name": "read_file",
+         "tool_call_id": "call_0",
+         "blocks": [{"name": "read_file", "text": "{\n  \"tool\": \"read_file\",\n  \"ok\": true,\n  \"content\": \"the widget is blue\\n\"\n}", "tool_call_id": "call_0", "type": "tool_result"}],
+         "message_id": "tool_4",
+         "stop_reason": "tool_completed",
+         "metadata": {"phase": "completed", "tool_call_id": "call_0", "tool_name": "read_file"}
+        },
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "edit_file", "arguments": "{\"new_text\":\"red\",\"old_text\":\"blue\",\"path\":\"notes.txt\"}"}}],
+         "blocks": [{"arguments": "{\"new_text\":\"red\",\"old_text\":\"blue\",\"path\":\"notes.txt\"}", "id": "call_1", "name": "edit_file", "type": "tool_call"}],
+         "message_id": "assistant_5",
+         "stop_reason": "tool_calls",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "tool",
+         "content": {"@shared": "text:81d948fff6efcf18"},
+         "name": "edit_file",
+         "tool_call_id": "call_1",
+         "blocks": [{"name": "edit_file", "text": {"@shared": "text:81d948fff6efcf18"}, "tool_call_id": "call_1", "type": "tool_result"}],
+         "message_id": "tool_6",
+         "stop_reason": "tool_completed",
+         "metadata": {
+          "action": "edit_file",
+          "after_preview": "the widget is red",
+          "after_sha256": "SESSIONIDSESSIONID",
+          "after_size": 18,
+          "before_preview": "the widget is blue",
+          "before_sha256": "SESSIONIDSESSIONID",
+          "before_size": 19,
+          "new_text_preview": "red",
+          "old_text_preview": "blue",
+          "path": "notes.txt",
+          "phase": "completed",
+          "replaced_occurrences": 1,
+          "tool_call_id": "call_1",
+          "tool_name": "edit_file",
+          "verified_on_disk": true,
+          "verify": "skipped"
+         }
+        },
+        {
+         "role": "assistant",
+         "content": "Changed blue to red with edit_file.",
+         "blocks": [{"text": "Changed blue to red with edit_file.", "type": "text"}],
+         "message_id": "assistant_7",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "user",
+         "content": "Check before you finish: in this task you changed notes.txt, but your answer does not say so. Write your whole answer again, complete, and say plainly what you changed in notes.txt and what it holds now.",
+         "blocks": [
+          {
+           "text": "Check before you finish: in this task you changed notes.txt, but your answer does not say so. Write your whole answer again, complete, and say plainly what you changed in notes.txt and what it holds now.",
+           "type": "text"
+          }
+         ],
+         "message_id": "claim_check_3"
+        },
+        {
+         "role": "assistant",
+         "content": "Done: edit_file changed it.",
+         "blocks": [{"text": "Done: edit_file changed it.", "type": "text"}],
+         "message_id": "assistant_9",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        }
+       ],
+       "turns": 4,
+       "tool_calls": 2,
+       "usage": {"input_tokens": 48, "output_tokens": 20, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 68},
+       "total_cost_usd": 0,
+       "file_history": [
+        {
+         "action": "edit_file",
+         "after_preview": "the widget is red",
+         "after_sha256": "SESSIONIDSESSIONID",
+         "after_size": 18,
+         "after_snapshot_id": "notes.txt:9cc3623f15f7",
+         "before_preview": "the widget is blue",
+         "before_sha256": "SESSIONIDSESSIONID",
+         "before_size": 19,
+         "before_snapshot_id": "notes.txt:c7916ef3af44",
+         "changed_paths": ["notes.txt"],
+         "history_entry_id": "2:call_1:edit_file",
+         "history_kind": "file_change",
+         "new_text_preview": "red",
+         "ok": true,
+         "old_text_preview": "blue",
+         "path": "notes.txt",
+         "replaced_occurrences": 1,
+         "result_preview": "Edited notes.txt (1 replacement). Read back from disk: it matches.",
+         "timestamp": "TIME",
+         "tool_call_id": "call_1",
+         "tool_name": "edit_file",
+         "turn_index": 2,
+         "verified_on_disk": true,
+         "verify": "skipped"
+        }
+       ],
+       "budget_state": {"model_calls": 4, "session_turns": 4, "tool_calls": 2, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/SESSIONID"
+      },
+      "@style": "go-indent-plain"
+     }
+    },
+    "ws/.port_sessions/scratchpad": "dir 755",
+    "ws/.port_sessions/scratchpad/SESSIONID": "dir 755",
+    "ws/notes.txt": "file 644 9cc3623f15f7e3a5 the widget is red\n"
+   },
+   "removed": []
+  }
+ }
+}

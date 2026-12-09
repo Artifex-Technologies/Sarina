@@ -1,0 +1,15 @@
+{
+ "case": "chymaera-console --token",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:ed197b9ec026e625"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [],
+   "console": ["{\"cmd\":\"status\",\"id\":1,\"token\":\"s3cret\\u003c\\u0026\\u003e\"}", "{\"cmd\":\"capture.list\",\"id\":2,\"limit\":10,\"token\":\"s3cret\\u003c\\u0026\\u003e\"}"]
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-merge-report the folder a file",
+ "from": "go",
+ "result": {
+  "stdout": "git merge-base HEAD upstream/dev failed: fork/exec /tmp/parity/w/bin/git: not a directory\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,323 @@
+{
+ "case": "forge tool write command with a newline",
+ "from": "go",
+ "result": {
+  "stdout": "backend returned HTTP 599: no answer scripted\n",
+  "stderr": "[tool] forge_write\n[stopped: backend_error]\n",
+  "exit": 1,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "GET",
+     "target": "/api/ps",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "POST",
+     "target": "/api/show",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": "{\"model\":\"made-up-model\",\"name\":\"made-up-model\"}"
+    },
+    {
+     "method": "GET",
+     "target": "/props",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/v1/models",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:04a7664891cc50d9"}},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
+        {"role": "user", "content": "use the forge"}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:23d19ac2"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:04a7664891cc50d9"}},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
+        {"role": "user", "content": "use the forge"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [
+          {
+           "id": "call_0",
+           "type": "function",
+           "function": {
+            "name": "forge_write",
+            "arguments": "{\"command\":\"python3 main.py\\nrm -rf /\",\"files\":[{\"content\":\"import sys\\\\nprint(len(sys.stdin.read().split()))\\\\n\",\"path\":\"main.py\"},{\"content\":\"one line\",\"path\":\"README\"}],\"language\":\"python\",\"name\":\"words\",\"purpose\":\"Counts words.\"}"
+           }
+          }
+         ]
+        },
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"forge_write\",\n  \"ok\": false,\n  \"content\": \"the command must be one line that starts the agent from its folder\",\n  \"metadata\": {\n    \"error_kind\": \"tool_execution_error\"\n  }\n}",
+         "name": "forge_write",
+         "tool_call_id": "call_0"
+        }
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:23d19ac2"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:04a7664891cc50d9"}},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
+        {"role": "user", "content": "use the forge"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [
+          {
+           "id": "call_0",
+           "type": "function",
+           "function": {
+            "name": "forge_write",
+            "arguments": "{\"command\":\"python3 main.py\\nrm -rf /\",\"files\":[{\"content\":\"import sys\\\\nprint(len(sys.stdin.read().split()))\\\\n\",\"path\":\"main.py\"},{\"content\":\"one line\",\"path\":\"README\"}],\"language\":\"python\",\"name\":\"words\",\"purpose\":\"Counts words.\"}"
+           }
+          }
+         ]
+        },
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"forge_write\",\n  \"ok\": false,\n  \"content\": \"the command must be one line that starts the agent from its folder\",\n  \"metadata\": {\n    \"error_kind\": \"tool_execution_error\"\n  }\n}",
+         "name": "forge_write",
+         "tool_call_id": "call_0"
+        },
+        {"role": "assistant", "content": "Done."},
+        {"role": "user", "content": {"@shared": "text:bcde8f3100b8b7ae"}}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:23d19ac2"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:04a7664891cc50d9"}},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
+        {"role": "user", "content": "use the forge"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [
+          {
+           "id": "call_0",
+           "type": "function",
+           "function": {
+            "name": "forge_write",
+            "arguments": "{\"command\":\"python3 main.py\\nrm -rf /\",\"files\":[{\"content\":\"import sys\\\\nprint(len(sys.stdin.read().split()))\\\\n\",\"path\":\"main.py\"},{\"content\":\"one line\",\"path\":\"README\"}],\"language\":\"python\",\"name\":\"words\",\"purpose\":\"Counts words.\"}"
+           }
+          }
+         ]
+        },
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"forge_write\",\n  \"ok\": false,\n  \"content\": \"the command must be one line that starts the agent from its folder\",\n  \"metadata\": {\n    \"error_kind\": \"tool_execution_error\"\n  }\n}",
+         "name": "forge_write",
+         "tool_call_id": "call_0"
+        },
+        {"role": "assistant", "content": "Done."},
+        {"role": "user", "content": {"@shared": "text:bcde8f3100b8b7ae"}}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:23d19ac2"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    }
+   ]
+  },
+  "files": {
+   "changed": {
+    "fstate": "dir 700",
+    "fstate/forge-audit.jsonl": {
+     "@pre": "file 600 08b66b16d8bc1a7f ",
+     "@text": "{\"action\":\"create\",\"agent\":\"words\",\"detail\":\"the command must be one line that starts the agent from its folder\",\"hash\":\"\",\"outcome\":\"refused\",\"time\":\"TIME\"}\n"
+    },
+    "ws/.port_sessions/agent/SESSIONID.json": {
+     "@pre": "file 600 859d562fb4c11e37 ",
+     "@text": {
+      "@json": {
+       "session_id": "SESSIONID",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@bebcff35"},
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@170104f7"},
+       "user_context": {"@shared": "json:user_context@c93f3ec0"},
+       "system_context": {},
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:04a7664891cc50d9"}, "blocks": [{"text": {"@shared": "text:04a7664891cc50d9"}, "type": "text"}], "message_id": "system_0"},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}, "blocks": [{"text": {"@shared": "text:55d8e3e997f37b62"}, "type": "text"}], "message_id": "user_context_0"},
+        {"role": "user", "content": "use the forge", "blocks": [{"text": "use the forge", "type": "text"}], "message_id": "user_2"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [
+          {
+           "id": "call_0",
+           "type": "function",
+           "function": {
+            "name": "forge_write",
+            "arguments": "{\"command\":\"python3 main.py\\nrm -rf /\",\"files\":[{\"content\":\"import sys\\\\nprint(len(sys.stdin.read().split()))\\\\n\",\"path\":\"main.py\"},{\"content\":\"one line\",\"path\":\"README\"}],\"language\":\"python\",\"name\":\"words\",\"purpose\":\"Counts words.\"}"
+           }
+          }
+         ],
+         "blocks": [
+          {
+           "arguments": "{\"command\":\"python3 main.py\\nrm -rf /\",\"files\":[{\"content\":\"import sys\\\\nprint(len(sys.stdin.read().split()))\\\\n\",\"path\":\"main.py\"},{\"content\":\"one line\",\"path\":\"README\"}],\"language\":\"python\",\"name\":\"words\",\"purpose\":\"Counts words.\"}",
+           "id": "call_0",
+           "name": "forge_write",
+           "type": "tool_call"
+          }
+         ],
+         "message_id": "assistant_3",
+         "stop_reason": "tool_calls",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"forge_write\",\n  \"ok\": false,\n  \"content\": \"the command must be one line that starts the agent from its folder\",\n  \"metadata\": {\n    \"error_kind\": \"tool_execution_error\"\n  }\n}",
+         "name": "forge_write",
+         "tool_call_id": "call_0",
+         "blocks": [
+          {
+           "name": "forge_write",
+           "text": "{\n  \"tool\": \"forge_write\",\n  \"ok\": false,\n  \"content\": \"the command must be one line that starts the agent from its folder\",\n  \"metadata\": {\n    \"error_kind\": \"tool_execution_error\"\n  }\n}",
+           "tool_call_id": "call_0",
+           "type": "tool_result"
+          }
+         ],
+         "message_id": "tool_4",
+         "stop_reason": "tool_completed",
+         "metadata": {"error_kind": "tool_execution_error", "phase": "completed", "tool_call_id": "call_0", "tool_name": "forge_write"}
+        },
+        {
+         "role": "assistant",
+         "content": "Done.",
+         "blocks": [{"text": "Done.", "type": "text"}],
+         "message_id": "assistant_5",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {"role": "user", "content": {"@shared": "text:bcde8f3100b8b7ae"}, "blocks": [{"text": {"@shared": "text:bcde8f3100b8b7ae"}, "type": "text"}], "message_id": "claim_check_2"}
+       ],
+       "turns": 2,
+       "tool_calls": 1,
+       "usage": {"input_tokens": 24, "output_tokens": 10, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 34},
+       "total_cost_usd": 0,
+       "file_history": [],
+       "budget_state": {"model_calls": 2, "session_turns": 2, "tool_calls": 1, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/SESSIONID"
+      },
+      "@style": "go-indent-plain"
+     }
+    },
+    "ws/.port_sessions/scratchpad": "dir 755",
+    "ws/.port_sessions/scratchpad/SESSIONID": "dir 755"
+   },
+   "removed": []
+  }
+ }
+}

@@ -1,0 +1,5 @@
+{
+ "case": "mcp list policy untrusted",
+ "from": "go",
+ "result": {"stdout": "MCP servers are disabled: the operator policy sets trusted=false\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

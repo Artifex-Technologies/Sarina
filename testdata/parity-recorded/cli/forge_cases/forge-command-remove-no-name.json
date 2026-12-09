@@ -1,0 +1,5 @@
+{
+ "case": "forge command remove no name",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "usage: sarina forge-remove NAME\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

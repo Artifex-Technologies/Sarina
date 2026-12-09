@@ -1,0 +1,209 @@
+{
+ "case": "reverse_engineer inspect-go-binary None",
+ "from": "go",
+ "result": {
+  "stdout": "Read.\n",
+  "stderr": "[tool] reverse_engineer\n",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "GET",
+     "target": "/api/ps",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "POST",
+     "target": "/api/show",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": "{\"model\":\"made-up-model\",\"name\":\"made-up-model\"}"
+    },
+    {
+     "method": "GET",
+     "target": "/props",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/v1/models",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [{"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}}, {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}}, {"role": "user", "content": "read it"}],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:7f49f68c"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
+        {"role": "user", "content": "read it"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [
+          {"id": "call_0", "type": "function", "function": {"name": "reverse_engineer", "arguments": "{\"command\":\"inspect-go-binary\",\"path\":\"/tmp/parity/w/home/Documents/Samples/demo.bin\"}"}}
+         ]
+        },
+        {"role": "tool", "content": {"@shared": "text:5d96c8ea4158c663"}, "name": "reverse_engineer", "tool_call_id": "call_0"}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:7f49f68c"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    }
+   ]
+  },
+  "files": {
+   "changed": {
+    "calls.log": {"@pre": "file 644 2cb7380c85f74a30 ", "@text": "labyrinth-rea inspect-go-binary /samples/demo.bin --format md --token-limit 3000\n"},
+    "ws/.port_sessions/agent/SESSIONID.json": {
+     "@pre": "file 600 27b06ae78b4ea79f ",
+     "@text": {
+      "@json": {
+       "session_id": "SESSIONID",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@0817c3a3"},
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@b9ddeb9a"},
+       "user_context": {"@shared": "json:user_context@c93f3ec0"},
+       "system_context": {},
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}, "blocks": [{"text": {"@shared": "text:ca6e6d9e53359ebe"}, "type": "text"}], "message_id": "system_0"},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}, "blocks": [{"text": {"@shared": "text:55d8e3e997f37b62"}, "type": "text"}], "message_id": "user_context_0"},
+        {"role": "user", "content": "read it", "blocks": [{"text": "read it", "type": "text"}], "message_id": "user_2"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [
+          {"id": "call_0", "type": "function", "function": {"name": "reverse_engineer", "arguments": "{\"command\":\"inspect-go-binary\",\"path\":\"/tmp/parity/w/home/Documents/Samples/demo.bin\"}"}}
+         ],
+         "blocks": [{"arguments": "{\"command\":\"inspect-go-binary\",\"path\":\"/tmp/parity/w/home/Documents/Samples/demo.bin\"}", "id": "call_0", "name": "reverse_engineer", "type": "tool_call"}],
+         "message_id": "assistant_3",
+         "stop_reason": "tool_calls",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "tool",
+         "content": {"@shared": "text:5d96c8ea4158c663"},
+         "name": "reverse_engineer",
+         "tool_call_id": "call_0",
+         "blocks": [{"name": "reverse_engineer", "text": {"@shared": "text:5d96c8ea4158c663"}, "tool_call_id": "call_0", "type": "tool_result"}],
+         "message_id": "tool_4",
+         "stop_reason": "tool_completed",
+         "metadata": {
+          "action": "reverse_engineer",
+          "command": "inspect-go-binary",
+          "path": "/tmp/parity/w/home/Documents/Samples/demo.bin",
+          "phase": "completed",
+          "tool_call_id": "call_0",
+          "tool_name": "reverse_engineer"
+         }
+        },
+        {
+         "role": "assistant",
+         "content": "Read.",
+         "blocks": [{"text": "Read.", "type": "text"}],
+         "message_id": "assistant_5",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        }
+       ],
+       "turns": 2,
+       "tool_calls": 1,
+       "usage": {"input_tokens": 24, "output_tokens": 10, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 34},
+       "total_cost_usd": 0,
+       "file_history": [
+        {
+         "action": "reverse_engineer",
+         "changed_paths": ["/tmp/parity/w/home/Documents/Samples/demo.bin"],
+         "command": "inspect-go-binary",
+         "history_entry_id": "1:call_0:reverse_engineer",
+         "history_kind": "file_change",
+         "ok": true,
+         "path": "/tmp/parity/w/home/Documents/Samples/demo.bin",
+         "result_preview": "Größe 0: a long line of build information that goes on Größe 1: a long line of build information that goes on Größe 2: a long line of build information that goes on Größe 3: a long line of build information that goes on ...",
+         "timestamp": "TIME",
+         "tool_call_id": "call_0",
+         "tool_name": "reverse_engineer",
+         "turn_index": 1
+        }
+       ],
+       "budget_state": {"model_calls": 2, "session_turns": 2, "tool_calls": 1, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/SESSIONID"
+      },
+      "@style": "python-indent"
+     }
+    },
+    "ws/.port_sessions/scratchpad": "dir 755",
+    "ws/.port_sessions/scratchpad/SESSIONID": "dir 755"
+   },
+   "removed": []
+  }
+ }
+}

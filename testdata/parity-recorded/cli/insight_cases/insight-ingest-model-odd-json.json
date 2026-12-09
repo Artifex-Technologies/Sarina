@@ -1,0 +1,72 @@
+{
+ "case": "insight ingest model odd json",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:029425785e32e6d4"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {"model": "made-up-model", "messages": [{"role": "user", "content": {"@shared": "text:fe7e02ed41fd2ef8"}}], "temperature": 0, "stream": false, "max_tokens": 2500},
+      "@style": "go+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {"model": "made-up-model", "messages": [{"role": "user", "content": {"@shared": "text:566cd08e65a3d920"}}], "temperature": 0, "stream": false, "max_tokens": 2500},
+      "@style": "go+newline"
+     }
+    }
+   ]
+  },
+  "files": {
+   "changed": {
+    "home/.local": "dir 700",
+    "home/.local/state": "dir 700",
+    "home/.local/state/sarina": "dir 700",
+    "home/.local/state/sarina/ingest.json": "file 600 c2889e8bc7288efc {\"Inbox/b.txt\":\"c8699947926784e0\"}",
+    "vault/Sources/Case.md": {
+     "@pre": "file 644 0eadf1458e5f700a ",
+     "@text": {
+      "@lines": [
+       "---",
+       "created: DATE",
+       "updated: DATE",
+       "source: sarina",
+       "---",
+       "",
+       "# Case",
+       "",
+       "From [[Inbox/b.txt]] in the inbox (the original, unchanged).",
+       "",
+       "## Key points",
+       "",
+       "- one",
+       ""
+      ]
+     }
+    }
+   },
+   "removed": []
+  }
+ }
+}

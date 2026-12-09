@@ -1,0 +1,13 @@
+{
+ "case": "non-loopback name",
+ "from": "go",
+ "result": {
+  "responses": [],
+  "stderr": "sarina gui: refusing to listen on example.invalid. The console has no accounts and may hold shell access, so it only binds to a loopback address.\n",
+  "stdout": "",
+  "exit": 2,
+  "requests": [],
+  "limbo": [],
+  "files": {"changed": {}, "removed": []}
+ }
+}

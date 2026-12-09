@@ -1,0 +1,13 @@
+{
+ "case": "contained",
+ "from": "go",
+ "result": {
+  "responses": [],
+  "stderr": "sarina: Heimdall has contained me (a made-up lock). The owner releases me in Settings > Security, or: sudo heimdalld contain release\n",
+  "stdout": "",
+  "exit": 3,
+  "requests": [],
+  "limbo": [],
+  "files": {"changed": {}, "removed": []}
+ }
+}

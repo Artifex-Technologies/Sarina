@@ -1,0 +1,11 @@
+{
+ "case": "fleet-status nothing --json --suggest",
+ "from": "go",
+ "result": {
+  "stdout": "{\"agents\":[],\"self\":{\"id\":\"sarina\",\"name\":\"Sarina\",\"running\":false,\"lastActive\":\"\"},\"mostHeadroom\":\"\"}\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

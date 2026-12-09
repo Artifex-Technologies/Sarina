@@ -1,0 +1,1 @@
+{"case": "not utf-8: session-search, a word", "from": "go", "result": {"stdout": {"@shared": "text:6c829ba2027ddd75"}, "stderr": "", "exit": 0}}

@@ -1,0 +1,11 @@
+{
+ "case": "system-status boot",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:472e7a9d5e59ceae"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"calls.log": {"@pre": "file 644 555f89906c7e6e26 ", "@text": {"@shared": "text:555f89906c7e6e26"}}}, "removed": []}
+ }
+}

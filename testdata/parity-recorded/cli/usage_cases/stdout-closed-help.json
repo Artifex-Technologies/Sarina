@@ -1,0 +1,1 @@
+{"case": "stdout closed ['help']", "from": "go", "result": {"stdout": "", "stderr": "", "exit": -13, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}}

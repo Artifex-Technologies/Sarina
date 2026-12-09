@@ -1,0 +1,11 @@
+{
+ "case": "stego command ['diff', 'note.png', 'plain.png'] ['bin/'] None",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina stego: the images differ in size (40x30 and 16x9), so they are not the same picture with something hidden in it\n",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

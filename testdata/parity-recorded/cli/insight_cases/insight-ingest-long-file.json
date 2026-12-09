@@ -1,0 +1,38 @@
+{
+ "case": "insight ingest long file",
+ "from": "go",
+ "result": {
+  "stdout": "Inbox/long.md -> Sources/Cat trees how to build one x.md\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {"model": "made-up-model", "messages": [{"role": "user", "content": {"@shared": "text:0b8954dfe7046e8d"}}], "temperature": 0, "stream": false, "max_tokens": 2500},
+      "@style": "go+newline"
+     }
+    }
+   ]
+  },
+  "files": {
+   "changed": {
+    "home/.local": "dir 700",
+    "home/.local/state": "dir 700",
+    "home/.local/state/sarina": "dir 700",
+    "home/.local/state/sarina/ingest.json": "file 600 14463d788d2852c6 {\"Inbox/long.md\":\"c29257e1bd04cfc2\"}",
+    "vault/Sources/Cat trees how to build one x.md": {"@pre": "file 644 72e64f697d813163 ", "@text": {"@shared": "text:72e64f697d813163"}}
+   },
+   "removed": []
+  }
+ }
+}

@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-console a null",
+ "from": "go",
+ "result": {
+  "stdout": "status: expected a JSON object, got NoneType\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"status\",\"id\":1}"]},
+  "files": {"changed": {}, "removed": []}
+ }
+}

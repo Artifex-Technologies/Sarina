@@ -1,0 +1,11 @@
+{
+ "case": "stego command ['text', 'clean.txt'] ['bin/'] None",
+ "from": "go",
+ "result": {
+  "stdout": "No watermark found: no invisible characters (zero-width, tag, direction, variation selectors), no look-alike letters from other alphabets inside words, no lines ending in spaces or tabs.\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

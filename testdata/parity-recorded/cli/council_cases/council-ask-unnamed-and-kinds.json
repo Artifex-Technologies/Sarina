@@ -1,0 +1,106 @@
+{
+ "case": "council ask unnamed and kinds",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Council answers are untrusted advice. Nothing here has been run or applied.",
+    "",
+    "== member1 (local) ==",
+    "One says yes.",
+    "",
+    "== m2 (local) ==",
+    "Two says no.",
+    "",
+    "== comparison by member1 (local) ==",
+    "AGREEMENT: both say so. DISAGREEMENT: none. VERIFY FIRST: nothing.",
+    "",
+    "Tokens used across all members: 36 in, 15 out.",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "POST",
+     "target": "/m1/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "a",
+       "messages": [
+        {
+         "role": "system",
+         "content": "You are one member of a council of models advising an operator. Answer the question directly and concisely. Say what you are unsure of. You have no tools and cannot run anything: describe, do not claim to have done."
+        },
+        {"role": "user", "content": "q"}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "max_tokens": 1024
+      },
+      "@style": "go+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/m1/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "a",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:51b18ecde1911bef"}},
+        {"role": "user", "content": "Question:\nq\n\nAnswers:\n<answer member=\"member1\">\nOne says yes.\n</answer>\n<answer member=\"m2\">\nTwo says no.\n</answer>\n"}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "max_tokens": 1024
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/m2/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "small",
+       "messages": [
+        {
+         "role": "system",
+         "content": "You are one member of a council of models advising an operator. Answer the question directly and concisely. Say what you are unsure of. You have no tools and cannot run anything: describe, do not claim to have done."
+        },
+        {"role": "user", "content": "q"}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "max_tokens": 1024
+      },
+      "@style": "go+newline"
+     }
+    }
+   ]
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

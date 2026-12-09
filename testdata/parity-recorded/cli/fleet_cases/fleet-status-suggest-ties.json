@@ -1,0 +1,5 @@
+{
+ "case": "fleet-status --suggest ties",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:7f4e21b7c529d5bb"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

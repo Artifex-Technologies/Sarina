@@ -1,0 +1,44 @@
+{
+ "case": "token flag and permits",
+ "from": "go",
+ "result": {
+  "responses": [
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 74\r", "\r", ""]},
+     "@text": "{\"detail\":\"allow_shell is not permitted by this service's configuration\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 74\r", "\r", ""]},
+     "@text": "{\"detail\":\"allow_write is not permitted by this service's configuration\"}\n"
+    }
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID0\",\"tools\":12}\n"}],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 401 Unauthorized\r", "Content-Type: application/json\r", "Www-Authenticate: Bearer\r", "Date: DATE\r", "Content-Length: 45\r", "\r", ""]},
+     "@text": "{\"detail\":\"missing or invalid bearer token\"}\n"
+    }
+   ],
+   [
+    {"@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 42\r", "\r", ""]}, "@text": "{\"detail\":\"cross-origin request refused\"}\n"}
+   ]
+  ],
+  "stderr": {
+   "@lines": [
+    "sarina service listening on http://127.0.0.1:PORT  auth=on",
+    "  model=made-up-model base_url=http://127.0.0.1:39001/v1",
+    "  session_dir=/tmp/parity/w/ws/.port_sessions/agent pool=20",
+    "  callers may set: shell=no write=no backend=yes; cwd roots: anywhere",
+    ""
+   ]
+  },
+  "stdout": "",
+  "exit": 0,
+  "requests": [],
+  "limbo": [],
+  "files": {"changed": {}, "removed": []}
+ }
+}

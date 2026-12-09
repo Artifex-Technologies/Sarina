@@ -1,0 +1,11 @@
+{
+ "case": "chat damaged policy",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: policy file /tmp/parity/w/home/.sarina/policy.json is unusable (not a JSON object: unexpected end of JSON input); fix or remove it\n",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,26 @@
+{
+ "case": "route cached",
+ "from": "go",
+ "result": {
+  "stdout": "performance\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "POST",
+     "target": "/api/embed",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": null,
+     "x-api-key": null,
+     "other headers": [],
+     "body": "{\"input\":[\"search_query: laggy\"],\"keep_alive\":\"30m\",\"model\":\"nomic-embed-text\"}"
+    }
+   ]
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

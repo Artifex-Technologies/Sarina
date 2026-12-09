@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-console token from Argus App's file",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:ed197b9ec026e625"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"status\",\"id\":1,\"token\":\"file-token\"}", "{\"cmd\":\"capture.list\",\"id\":2,\"limit\":10,\"token\":\"file-token\"}"]},
+  "files": {"changed": {}, "removed": []}
+ }
+}

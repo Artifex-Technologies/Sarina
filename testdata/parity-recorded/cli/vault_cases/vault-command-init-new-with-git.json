@@ -1,0 +1,32 @@
+{
+ "case": "vault command init new with git",
+ "from": "go",
+ "result": {
+  "stdout": "made: Lessons/, Decisions/, Projects/, Entities/, Reflections/, Daily/, Inbox/, Guides/, Playbooks/, Study/, Talks/, Jokes/, Security/, Sources/, Home.md, .gitignore, .git (a repository)\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "calls.log": "file 644 74fe0a9120d2e4a2 git -C /tmp/parity/w/newvault init -q\n",
+    "newvault/.gitignore": "file 644 6bd0349d8913884a .obsidian/workspace*.json\n.obsidian/cache\n*.tmp\n",
+    "newvault/Daily": "dir 755",
+    "newvault/Decisions": "dir 755",
+    "newvault/Entities": "dir 755",
+    "newvault/Guides": "dir 755",
+    "newvault/Home.md": {"@pre": "file 644 80025208a0b01d81 ", "@text": {"@shared": "text:80025208a0b01d81"}},
+    "newvault/Inbox": "dir 755",
+    "newvault/Jokes": "dir 755",
+    "newvault/Lessons": "dir 755",
+    "newvault/Playbooks": "dir 755",
+    "newvault/Projects": "dir 755",
+    "newvault/Reflections": "dir 755",
+    "newvault/Security": "dir 755",
+    "newvault/Sources": "dir 755",
+    "newvault/Study": "dir 755",
+    "newvault/Talks": "dir 755"
+   },
+   "removed": []
+  }
+ }
+}

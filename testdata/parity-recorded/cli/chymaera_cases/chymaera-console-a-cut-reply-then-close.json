@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-console a cut reply then close",
+ "from": "go",
+ "result": {
+  "stdout": "status: console sent malformed JSON (unexpected EOF)\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"status\",\"id\":1}"]},
+  "files": {"changed": {}, "removed": []}
+ }
+}

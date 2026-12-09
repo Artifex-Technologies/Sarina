@@ -1,0 +1,14 @@
+{
+ "case": "desktop-audit --model-dir --no-cache",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:ec50d080c853cb65"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {"calls.log": "file 644 7362824d82395425 pacman -Qi\npacman -Ql\n", "helper.log": {"@pre": "file 644 0384e53fe00a9ff9 ", "@text": {"@shared": "text:0384e53fe00a9ff9"}}},
+   "removed": []
+  }
+ }
+}

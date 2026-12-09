@@ -1,0 +1,1 @@
+{"case": "chat slash plan show", "from": "go", "result": {"stdout": "Plan mode is off.\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}}

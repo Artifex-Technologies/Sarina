@@ -1,0 +1,5 @@
+{
+ "case": "fleet-status nothing",
+ "from": "go",
+ "result": {"stdout": "No agent usage records found.\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

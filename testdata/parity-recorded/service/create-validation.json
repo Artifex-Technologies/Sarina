@@ -1,0 +1,224 @@
+{
+ "case": "create validation",
+ "from": "go",
+ "result": {
+  "responses": [
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 88\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"cwd\"],\"msg\":\"field required\",\"type\":\"value_error.missing\"}]}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 52\r", "\r", ""]},
+     "@text": "{\"detail\":\"cwd must be a non-empty directory path\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 52\r", "\r", ""]},
+     "@text": "{\"detail\":\"cwd must be a non-empty directory path\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 54\r", "\r", ""]},
+     "@text": "{\"detail\":\"cwd does not exist or is not a directory\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 54\r", "\r", ""]},
+     "@text": "{\"detail\":\"cwd does not exist or is not a directory\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 92\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"cwd\"],\"msg\":\"wrong type: expected string\",\"type\":\"type_error\"}]}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 88\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"cwd\"],\"msg\":\"field required\",\"type\":\"value_error.missing\"}]}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 95\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"max_turns\"],\"msg\":\"wrong type: expected int\",\"type\":\"type_error\"}]}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 95\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"max_turns\"],\"msg\":\"wrong type: expected int\",\"type\":\"type_error\"}]}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 95\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"max_turns\"],\"msg\":\"wrong type: expected int\",\"type\":\"type_error\"}]}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 95\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"max_turns\"],\"msg\":\"wrong type: expected int\",\"type\":\"type_error\"}]}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 108\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"max_total_cost_usd\"],\"msg\":\"wrong type: expected float64\",\"type\":\"type_error\"}]}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 95\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"max_turns\"],\"msg\":\"wrong type: expected int\",\"type\":\"type_error\"}]}\n"
+    }
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 60\r", "\r", ""]}, "@text": "{\"session_id\":\"ID0\",\"tools\":1}\n"}],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 105\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"tool_allowlist.0\"],\"msg\":\"wrong type: expected string\",\"type\":\"type_error\"}]}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 105\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"tool_allowlist\"],\"msg\":\"wrong type: expected []string\",\"type\":\"type_error\"}]}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 101\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"temperature\"],\"msg\":\"wrong type: expected float64\",\"type\":\"type_error\"}]}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 98\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"allow_shell\"],\"msg\":\"wrong type: expected bool\",\"type\":\"type_error\"}]}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 94\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"\"],\"msg\":\"request body is not valid JSON\",\"type\":\"json_invalid\"}]}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 101\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"temperature\"],\"msg\":\"wrong type: expected float64\",\"type\":\"type_error\"}]}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 94\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"\"],\"msg\":\"request body is not valid JSON\",\"type\":\"json_invalid\"}]}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 94\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"\"],\"msg\":\"request body is not valid JSON\",\"type\":\"json_invalid\"}]}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 100\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"\"],\"msg\":\"wrong type: expected service.createReq\",\"type\":\"type_error\"}]}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 88\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"cwd\"],\"msg\":\"field required\",\"type\":\"value_error.missing\"}]}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 94\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"\"],\"msg\":\"request body is not valid JSON\",\"type\":\"json_invalid\"}]}\n"
+    }
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 60\r", "\r", ""]}, "@text": "{\"session_id\":\"ID1\",\"tools\":0}\n"}],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 92\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"cwd\"],\"msg\":\"wrong type: expected string\",\"type\":\"type_error\"}]}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 94\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"\"],\"msg\":\"request body is not valid JSON\",\"type\":\"json_invalid\"}]}\n"
+    }
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID2\",\"tools\":12}\n"}],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID3\",\"tools\":12}\n"}],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 74\r", "\r", ""]},
+     "@text": "{\"detail\":\"allow_shell is not permitted by this service's configuration\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 74\r", "\r", ""]},
+     "@text": "{\"detail\":\"allow_write is not permitted by this service's configuration\"}\n"
+    }
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID4\",\"tools\":12}\n"}],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 71\r", "\r", ""]},
+     "@text": "{\"detail\":\"base_url is not permitted by this service's configuration\"}\n"
+    }
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID5\",\"tools\":12}\n"}],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 70\r", "\r", ""]},
+     "@text": "{\"detail\":\"api_key is not permitted by this service's configuration\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 78\r", "\r", ""]},
+     "@text": "{\"detail\":\"session_directory must be inside the service's session directory\"}\n"
+    }
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID6\",\"tools\":12}\n"}],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 78\r", "\r", ""]},
+     "@text": "{\"detail\":\"session_directory must be inside the service's session directory\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 403 Forbidden\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 74\r", "\r", ""]},
+     "@text": "{\"detail\":\"scratchpad_root must be inside the service's scratchpad root\"}\n"
+    }
+   ],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID7\",\"tools\":12}\n"}],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 60\r", "\r", ""]}, "@text": "{\"session_id\":\"ID8\",\"tools\":0}\n"}],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 60\r", "\r", ""]}, "@text": "{\"session_id\":\"ID9\",\"tools\":1}\n"}],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID10\",\"tools\":12}\n"}],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 37\r", "\r", ""]}, "@text": "{\"active_sessions\":11,\"status\":\"ok\"}\n"}]
+  ],
+  "stderr": {"@shared": "text:aa43e308d8e59bd7"},
+  "stdout": "",
+  "exit": 0,
+  "requests": [],
+  "limbo": [],
+  "files": {"changed": {}, "removed": []}
+ }
+}

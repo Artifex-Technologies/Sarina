@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-console captures refused",
+ "from": "go",
+ "result": {
+  "stdout": "capture.list: busy\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"status\",\"id\":1}", "{\"cmd\":\"capture.list\",\"id\":2,\"limit\":10}"]},
+  "files": {"changed": {}, "removed": []}
+ }
+}

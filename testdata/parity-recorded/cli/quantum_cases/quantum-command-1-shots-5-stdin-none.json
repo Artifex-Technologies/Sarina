@@ -1,0 +1,11 @@
+{
+ "case": "quantum command ['1', '--shots', '5'] stdin None",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina quantum: unknown gate \"--shots\" (known: x y z h s sdg t tdg rx ry rz p cx cy cz ch cp swap ccx cswap)\n",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

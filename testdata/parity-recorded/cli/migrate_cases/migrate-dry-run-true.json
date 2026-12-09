@@ -1,0 +1,11 @@
+{
+ "case": "migrate dry run =true",
+ "from": "go",
+ "result": {
+  "stdout": {"@lines": ["would change: old1.json", "session-migrate: 3 files scanned, 1 would change, 7 calls rewritten, 7 results renamed, 0 unreadable skipped, 0 failed", ""]},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

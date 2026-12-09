@@ -1,0 +1,384 @@
+{
+ "case": "prefetch status by meaning stale cache",
+ "from": "go",
+ "result": {
+  "stdout": "Looked.\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "GET",
+     "target": "/api/ps",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/props",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/v1/models",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
+        {"role": "user", "content": {"@shared": "text:82a6ec6750674280"}}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:9a0eb06a"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/api/show",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": "{\"model\":\"made-up-model\",\"name\":\"made-up-model\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/api/embed",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": null,
+     "x-api-key": null,
+     "other headers": [],
+     "body": "{\"input\":[\"search_query: are there any errors on my system\",\"search_query: something is broken since the update\",\"search_query: is everything working properly\",\"search_query: any problems I should know about\"],\"keep_alive\":\"30m\",\"model\":\"nomic-embed-text\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/api/embed",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": null,
+     "x-api-key": null,
+     "other headers": [],
+     "body": "{\"input\":[\"search_query: did anything crash\",\"search_query: an app keeps closing by itself\",\"search_query: a program crashed when I opened it\",\"search_query: why did my game quit suddenly\",\"search_query: something froze and closed\"],\"keep_alive\":\"30m\",\"model\":\"nomic-embed-text\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/api/embed",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": null,
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "input": [
+        "search_query: how do I change the default app for pdf files",
+        "search_query: where is the setting for the wallpaper",
+        "search_query: how do I sign in to proton drive",
+        "search_query: what is the shortcut to talk to you",
+        "search_query: how do I lock the screen",
+        "search_query: where do I change the power mode",
+        "search_query: how do I install an app"
+       ],
+       "keep_alive": "30m",
+       "model": "nomic-embed-text"
+      }
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/api/embed",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": null,
+     "x-api-key": null,
+     "other headers": [],
+     "body": "{\"input\":[\"search_query: is my disk full\",\"search_query: how much storage space do I have left\",\"search_query: I am running out of space\",\"search_query: which drive is almost full\"],\"keep_alive\":\"30m\",\"model\":\"nomic-embed-text\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/api/embed",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": null,
+     "x-api-key": null,
+     "other headers": [],
+     "body": "{\"input\":[\"search_query: is my internet working\",\"search_query: the wifi keeps disconnecting\",\"search_query: I can't reach any websites\",\"search_query: my connection is slow\",\"search_query: am I online\"],\"keep_alive\":\"30m\",\"model\":\"nomic-embed-text\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/api/embed",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": null,
+     "x-api-key": null,
+     "other headers": [],
+     "body": "{\"input\":[\"search_query: laggy\"],\"keep_alive\":\"30m\",\"model\":\"nomic-embed-text\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/api/embed",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": null,
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "input": [
+        "search_query: my game keeps stuttering",
+        "search_query: steam won't start my game",
+        "search_query: which proton version should I use",
+        "search_query: is this computer ready for gaming",
+        "search_query: how do I show my frame rate in a game",
+        "search_query: where do I put mods for a steam game",
+        "search_query: does your model slow down my games",
+        "search_query: my controller is not working in the game",
+        "search_query: the game crashes on launch with proton"
+       ],
+       "keep_alive": "30m",
+       "model": "nomic-embed-text"
+      }
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/api/embed",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": null,
+     "x-api-key": null,
+     "other headers": [],
+     "body": "{\"input\":[\"search_query: tell me a joke\",\"search_query: how are you today\",\"search_query: what is the capital of france\",\"search_query: thank you\",\"search_query: good morning\",\"search_query: write me a short poem\"],\"keep_alive\":\"30m\",\"model\":\"nomic-embed-text\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/api/embed",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": null,
+     "x-api-key": null,
+     "other headers": [],
+     "body": "{\"input\":[\"search_query: there is no sound\",\"search_query: my microphone doesn't work\",\"search_query: the speakers are silent\",\"search_query: audio crackles\"],\"keep_alive\":\"30m\",\"model\":\"nomic-embed-text\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/api/embed",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": null,
+     "x-api-key": null,
+     "other headers": [],
+     "body": "{\"input\":[\"search_query: why does it take so long to start\",\"search_query: booting is slow\",\"search_query: what slows down startup\"],\"keep_alive\":\"30m\",\"model\":\"nomic-embed-text\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/api/embed",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": null,
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "input": [
+        "search_query: why is my computer so slow",
+        "search_query: the system feels laggy and sluggish",
+        "search_query: my games stutter and drop frames",
+        "search_query: something is using all the cpu",
+        "search_query: the fans are loud and it is hot",
+        "search_query: how much memory is free"
+       ],
+       "keep_alive": "30m",
+       "model": "nomic-embed-text"
+      }
+     }
+    }
+   ]
+  },
+  "files": {
+   "changed": {
+    "calls.log": {"@pre": "file 644 7a42eccf0bcf4560 ", "@text": {"@shared": "text:7a42eccf0bcf4560"}},
+    "home/.local/state/sarina/route-nomic-embed-text.json": {
+     "@pre": "file 600 3920cd53107b21d4 ",
+     "@text": {
+      "@json": {
+       "sig": "40731a7421e6b47f",
+       "vecs": {
+        "audio": [
+         [0.104077324, 0.05742491, 0.056029953, 0.11388542, 0.07338572, 0.96459156, 0.1270294, 0.061772097, 0.08485004, 0.08238305],
+         [0.07993774, 0.073379986, 0.10086161, 0.10660602, 0.11467501, 0.96137375, 0.11198195, 0.07440729, 0.07415089, 0.07564939],
+         [0.046232454, 0.080889806, 0.08715962, 0.09927106, 0.057876382, 0.96692336, 0.096954964, 0.10768086, 0.08931302, 0.0812724],
+         [0.061261278, 0.045587014, 0.047849026, 0.057404187, 0.04681562, 0.9911823, 0.024794055, 0.03374066, 0.024039572, 0.0402358]
+        ],
+        "boot": [
+         [0.046299778, 0.11568782, 0.095686086, 0.0987753, 0.9530143, 0.11302997, 0.10708375, 0.113896266, 0.06263893, 0.12722124],
+         [0.7015583, 0.056012392, 0.082658, 0.048130006, 0.6849674, 0.0751545, 0.08208169, 0.075426675, 0.08089649, 0.041599583],
+         [0.10660527, 0.098131895, 0.104659736, 0.08097356, 0.964729, 0.11601107, 0.05338198, 0.05600979, 0.048781738, 0.094699875]
+        ],
+        "chat": [
+         [0.07582875, 0.08193974, 0.123785295, 0.12687364, 0.10680246, 0.06061832, 0.09792028, 0.06419204, 0.07230498, 0.96025926],
+         [0.045575332, 0.08113548, 0.12088547, 0.09358194, 0.087925434, 0.0591768, 0.06436177, 0.050535772, 0.07519157, 0.9717953],
+         [0.051467206, 0.099438794, 0.0531144, 0.05611077, 0.09533609, 0.04812102, 0.08536377, 0.08827777, 0.05993158, 0.97540617],
+         [0.119402796, 0.09371584, 0.10458859, 0.10404612, 0.120324425, 0.07383773, 0.11688543, 0.079468265, 0.055689532, 0.9550849],
+         [0.06002995, 0.07995805, 0.087159224, 0.09038633, 0.115029976, 0.05534465, 0.070813835, 0.10498298, 0.05457293, 0.9689827],
+         [0.12283713, 0.12771212, 0.06533358, 0.06963077, 0.12121788, 0.06356218, 0.055166136, 0.13230273, 0.1219451, 0.9514893]
+        ],
+        "crashes": [
+         [0.13071837, 0.11304449, 0.13027826, 0.95525765, 0.05605122, 0.07943115, 0.04618888, 0.12899025, 0.07863252, 0.07898118],
+         [0.04823357, 0.06179221, 0.10346115, 0.96661556, 0.078956045, 0.051151946, 0.1105595, 0.09835655, 0.08294101, 0.105726905],
+         [0.12515372, 0.048475042, 0.04823357, 0.94846684, 0.12918067, 0.12928186, 0.12853082, 0.07523517, 0.11487776, 0.106263705],
+         [0.042069323, 0.03762524, 0.054599714, 0.70824134, 0.065522484, 0.04409685, 0.06058518, 0.6901351, 0.035768766, 0.068945415],
+         [0.071844675, 0.11466316, 0.064173095, 0.9597695, 0.11886767, 0.071115755, 0.11952746, 0.09602791, 0.093370855, 0.07072313]
+        ],
+        "disk": [
+         [0.025074126, 0.033410918, 0.9907031, 0.04308007, 0.039530642, 0.041476455, 0.065605946, 0.039161127, 0.028733306, 0.070428304],
+         [0.03511784, 0.049990695, 0.86977416, 0.040952697, 0.035535004, 0.05322643, 0.05389607, 0.053916965, 0.0331407, 0.47652653],
+         [0.090468474, 0.11420987, 0.9641463, 0.07196096, 0.10804014, 0.060393985, 0.091654435, 0.1139674, 0.06858259, 0.051012617],
+         [0.042736985, 0.068303525, 0.9866412, 0.069322385, 0.035182025, 0.06518738, 0.038307942, 0.061402686, 0.05320431, 0.041061204]
+        ],
+        "gaming": [
+         [0.09280279, 0.084410004, 0.04931622, 0.06420952, 0.0804902, 0.07174618, 0.11091781, 0.9655917, 0.1289415, 0.069176],
+         [0.044374008, 0.034842618, 0.038144737, 0.061652463, 0.47797668, 0.050421007, 0.033946287, 0.8683235, 0.05461153, 0.049359508],
+         [0.12343469, 0.117630064, 0.050346453, 0.122286566, 0.102186196, 0.110541224, 0.069809675, 0.9536267, 0.10918041, 0.067670226],
+         [0.10151521, 0.12974693, 0.1173498, 0.04941049, 0.07664978, 0.09363829, 0.095513746, 0.96190304, 0.065649696, 0.057572205],
+         [0.048500337, 0.052618172, 0.076152235, 0.07221382, 0.062261157, 0.0766273, 0.039916664, 0.68069553, 0.035907373, 0.7126625],
+         [0.03825707, 0.03628484, 0.03743238, 0.035307273, 0.019419774, 0.022476973, 0.03949943, 0.9948197, 0.043877363, 0.0231962],
+         [0.96165705, 0.06190522, 0.09342588, 0.07939432, 0.113156006, 0.081345715, 0.11559849, 0.054082338, 0.09974177, 0.10341112],
+         [0.05334735, 0.054521892, 0.037128173, 0.022601012, 0.02534719, 0.027732229, 0.46929607, 0.8756667, 0.055282213, 0.028169442],
+         [0.042016134, 0.052083425, 0.052957617, 0.046372492, 0.029321099, 0.04826061, 0.05345493, 0.9884531, 0.055275768, 0.06652731]
+        ],
+        "guides": [
+         [0.0428236, 0.085981525, 0.08862546, 0.07577988, 0.052063998, 0.065896906, 0.05455348, 0.08257771, 0.6957846, 0.690081],
+         [0.044459213, 0.06848372, 0.076981075, 0.053930428, 0.087441474, 0.05140131, 0.098990634, 0.108410776, 0.9683752, 0.12209832],
+         [0.022389423, 0.031808876, 0.5021494, 0.027853604, 0.041194003, 0.061977334, 0.03413755, 0.47060356, 0.51262486, 0.5045806],
+         [0.06627226, 0.053454563, 0.080550656, 0.079495564, 0.059432562, 0.07415251, 0.12754546, 0.06368887, 0.970017, 0.09825789],
+         [0.07785236, 0.042223863, 0.036106523, 0.094030134, 0.07626857, 0.07755616, 0.050843142, 0.040400423, 0.7037996, 0.6860233],
+         [0.107928514, 0.1214335, 0.10097846, 0.072353534, 0.0820715, 0.08029013, 0.07086604, 0.121703856, 0.956498, 0.10133654],
+         [0.07942399, 0.046022713, 0.08501781, 0.06594074, 0.08292486, 0.045925487, 0.06626652, 0.035195585, 0.69216406, 0.69734555]
+        ],
+        "network": [
+         [0.051602665, 0.6955944, 0.09571567, 0.064593695, 0.032231364, 0.055042546, 0.69016874, 0.09100397, 0.09082486, 0.056740656],
+         [0.07340823, 0.9578748, 0.11993945, 0.08147788, 0.1229835, 0.07113966, 0.07439438, 0.11920004, 0.058063723, 0.11297177],
+         [0.095570594, 0.9674754, 0.101219274, 0.0686064, 0.07037201, 0.10535891, 0.11362303, 0.06481241, 0.067965016, 0.046072252],
+         [0.69140327, 0.6937762, 0.04486151, 0.077348076, 0.09030804, 0.077428356, 0.03834352, 0.062030986, 0.08419568, 0.07799514],
+         [0.070009, 0.9721786, 0.05413794, 0.09316902, 0.09203248, 0.11951358, 0.052481785, 0.061240736, 0.05567224, 0.0774503]
+        ],
+        "performance": [
+         [0.9563249, 0.11954861, 0.10739356, 0.10205224, 0.04987655, 0.10957997, 0.04290738, 0.059548836, 0.12340899, 0.1187031],
+         [0.98777217, 0.05918148, 0.03644683, 0.054155897, 0.0634918, 0.058572408, 0.039390232, 0.053162288, 0.063336484, 0.02629181],
+         [0.31831247, 0.2200649, 0.18446532, 0.44855762, 0.30045557, 0.36227974, 0.26270318, 0.2673125, 0.23556152, 0.44445342],
+         [0.9568614, 0.07617357, 0.109985076, 0.0635778, 0.13051815, 0.084726796, 0.09117865, 0.05649491, 0.12759973, 0.10234502],
+         [0.9850117, 0.0699377, 0.025421074, 0.03846, 0.06823722, 0.06813727, 0.07046312, 0.025446774, 0.061123565, 0.0639339],
+         [0.7026792, 0.04074816, 0.055872686, 0.05576361, 0.045090467, 0.062310766, 0.08257669, 0.05823319, 0.07949369, 0.6898588]
+        ],
+        "services": [
+         [0.07357488, 0.11393674, 0.05944452, 0.048241686, 0.09471719, 0.056827452, 0.95938843, 0.09977685, 0.12725648, 0.13026007],
+         [0.10009295, 0.04820647, 0.11193049, 0.083150975, 0.055288315, 0.12456805, 0.9556349, 0.083502255, 0.12294697, 0.119642615],
+         [0.08326462, 0.047861584, 0.11258755, 0.083415054, 0.08050263, 0.10683368, 0.9696479, 0.07017051, 0.054429345, 0.07172561],
+         [0.053501036, 0.11862428, 0.11110131, 0.04739968, 0.085330926, 0.11041011, 0.96267253, 0.10653488, 0.08109659, 0.06587197]
+        ]
+       }
+      }
+     }
+    },
+    "ws/.port_sessions/agent/SESSIONID.json": {
+     "@pre": "file 600 3acf9b872b538ef2 ",
+     "@text": {
+      "@json": {
+       "session_id": "SESSIONID",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@0817c3a3"},
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@b9ddeb9a"},
+       "user_context": {"@shared": "json:user_context@c93f3ec0"},
+       "system_context": {},
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}, "blocks": [{"text": {"@shared": "text:ca6e6d9e53359ebe"}, "type": "text"}], "message_id": "system_0"},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}, "blocks": [{"text": {"@shared": "text:55d8e3e997f37b62"}, "type": "text"}], "message_id": "user_context_0"},
+        {"role": "user", "content": {"@shared": "text:82a6ec6750674280"}, "blocks": [{"text": {"@shared": "text:82a6ec6750674280"}, "type": "text"}], "message_id": "user_2"},
+        {
+         "role": "assistant",
+         "content": "Looked.",
+         "blocks": [{"text": "Looked.", "type": "text"}],
+         "message_id": "assistant_3",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        }
+       ],
+       "turns": 1,
+       "tool_calls": 0,
+       "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17},
+       "total_cost_usd": 0,
+       "file_history": [],
+       "budget_state": {"model_calls": 1, "session_turns": 1, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/SESSIONID"
+      },
+      "@style": "go-indent-plain"
+     }
+    },
+    "ws/.port_sessions/scratchpad": "dir 755",
+    "ws/.port_sessions/scratchpad/SESSIONID": "dir 755"
+   },
+   "removed": []
+  }
+ }
+}

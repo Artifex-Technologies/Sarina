@@ -1,0 +1,11 @@
+{
+ "case": "desktop-audit --apply --only-category nothing matches",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:d0a75b98f17d8f35"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"calls.log": "file 644 7362824d82395425 pacman -Qi\npacman -Ql\n", "out": "dir 755"}, "removed": []}
+ }
+}

@@ -1,0 +1,5 @@
+{
+ "case": "math auto 'tell me about cats' ['-x', '/23x45']",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:62a5ab945da8cba7"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

@@ -1,0 +1,22 @@
+{
+ "case": "daily command report help",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {
+   "@lines": [
+    "Usage of daily-report:",
+    "  -max-age int",
+    "    \tprint the note's status when it is at most this many minutes old; 0 probes every time",
+    "  -no-write",
+    "    \tprobe and print; change nothing in the vault",
+    "  -path string",
+    "    \tthe vault folder (default $SARINA_VAULT) (default \"/tmp/parity/w/vault\")",
+    ""
+   ]
+  },
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,17 @@
+{
+ "case": "forge command remove not approved",
+ "from": "go",
+ "result": {
+  "stdout": "Removed slow.\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "fstate": "dir 700",
+    "fstate/forge-audit.jsonl": {"@pre": "file 600 07013676e087afb3 ", "@text": "{\"action\":\"remove\",\"agent\":\"slow\",\"detail\":\"\",\"hash\":\"\",\"outcome\":\"ok\",\"time\":\"TIME\"}\n"}
+   },
+   "removed": ["agents/slow", "agents/slow/lib", "agents/slow/lib/util.py", "agents/slow/main.py", "agents/slow/manifest.json"]
+  }
+ }
+}

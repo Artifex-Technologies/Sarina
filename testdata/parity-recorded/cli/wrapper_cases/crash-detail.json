@@ -1,0 +1,11 @@
+{
+ "case": "crash-detail",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:e3032f6397ad87c4"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"calls.log": {"@pre": "file 644 1779c48784830bd1 ", "@text": {"@shared": "text:1779c48784830bd1"}}}, "removed": []}
+ }
+}

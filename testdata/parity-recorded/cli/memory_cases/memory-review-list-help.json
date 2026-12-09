@@ -1,0 +1,11 @@
+{
+ "case": "memory-review-list --help",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {"@lines": ["Usage of memory-review-list:", "  -cwd string", "    \tworkspace directory (default \".\")", ""]},
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

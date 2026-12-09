@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-console trailing spaces",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:237cfe8f591781b1"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"status\",\"id\":1}", "{\"cmd\":\"capture.list\",\"id\":2,\"limit\":10}"]},
+  "files": {"changed": {}, "removed": []}
+ }
+}

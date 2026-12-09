@@ -1,0 +1,108 @@
+{
+ "case": "resume context window small",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:59b24546667fb065"},
+  "stderr": "[stopped: prompt_too_long]\n",
+  "exit": 1,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [{"role": "system", "content": {"@shared": "text:35d308e25cffe72b"}}, {"role": "user", "content": {"@shared": "text:3f3eea213046b9f0"}}],
+       "temperature": 0,
+       "stream": false,
+       "max_tokens": 256
+      },
+      "@style": "go-plain+newline"
+     }
+    }
+   ]
+  },
+  "files": {
+   "changed": {
+    "ws/.port_sessions/agent/big.json": {
+     "@pre": "file 600 84ec8d3863efcede ",
+     "@text": {
+      "@json": {
+       "session_id": "big",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@0817c3a3"},
+       "system_prompt_parts": ["You are a test."],
+       "user_context": {},
+       "system_context": {},
+       "messages": [
+        {
+         "role": "user",
+         "content": "<system-reminder>\nEarlier conversation history (21 messages) was compacted to save context; the session continues from this.\nSummary of that history:\nSummary.\nTreat the messages after this note as the working set; rely on them over this summary.\n</system-reminder>",
+         "blocks": [
+          {
+           "text": "<system-reminder>\nEarlier conversation history (21 messages) was compacted to save context; the session continues from this.\nSummary of that history:\nSummary.\nTreat the messages after this note as the working set; rely on them over this summary.\n</system-reminder>",
+           "type": "text"
+          }
+         ],
+         "message_id": "compact_boundary_1_21",
+         "metadata": {
+          "compacted_kinds": {"assistant": 10, "user": 11},
+          "compacted_message_count": 21,
+          "compacted_message_ids": ["", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""],
+          "compaction_depth": 1,
+          "estimated_tokens_before": 1874,
+          "estimated_tokens_removed": 1572,
+          "kind": "compact_boundary",
+          "nested_compaction_count": 0,
+          "preserved_tail_count": 4,
+          "preserved_tail_ids": ["", "", "", "user_24"],
+          "ptl_retries": 0,
+          "summary_model_calls": 1,
+          "summary_source": "llm",
+          "summary_usage_tokens": 17,
+          "turn_index": 1
+         }
+        },
+        {"role": "assistant", "content": {"@shared": "text:625d4450c7c74300"}, "blocks": [{"text": {"@shared": "text:625d4450c7c74300"}, "type": "text"}]},
+        {"role": "user", "content": {"@shared": "text:5af73dbd32a447e6"}, "blocks": [{"text": {"@shared": "text:5af73dbd32a447e6"}, "type": "text"}]},
+        {"role": "assistant", "content": {"@shared": "text:91e690754e551fab"}, "blocks": [{"text": {"@shared": "text:91e690754e551fab"}, "type": "text"}]},
+        {"role": "user", "content": "go on", "blocks": [{"text": "go on", "type": "text"}], "message_id": "user_24"}
+       ],
+       "turns": 1,
+       "tool_calls": 0,
+       "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17},
+       "total_cost_usd": 0,
+       "file_history": [],
+       "budget_state": {"model_calls": 1, "session_turns": 1, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/big"
+      },
+      "@style": "go-indent-plain"
+     }
+    },
+    "ws/.port_sessions/scratchpad": "dir 755",
+    "ws/.port_sessions/scratchpad/big": "dir 755"
+   },
+   "removed": []
+  }
+ }
+}

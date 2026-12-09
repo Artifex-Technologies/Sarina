@@ -1,0 +1,11 @@
+{
+ "case": "memory-search usual",
+ "from": "go",
+ "result": {
+  "stdout": {"@lines": ["memory-search for: --model-dir /tmp/parity/w/m where is the widget", "stdin: one", "stdin: two", ""]},
+  "stderr": "a warning\n",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"helper.log": {"@pre": "file 644 5baf5b033a1a3f56 ", "@text": "\nmemory-search --model-dir /tmp/parity/w/m where is the widget\n"}}, "removed": []}
+ }
+}

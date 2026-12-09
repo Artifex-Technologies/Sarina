@@ -1,0 +1,31 @@
+{
+ "case": "fleet-launch hermes --yes",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Proposed launch: hermes",
+    "  command : hermes chat --tui --query=<prompt>",
+    "  cwd     : /tmp/parity/w/proj",
+    "  prompt  : 13 characters",
+    "  approval: Sarina passes no auto-approve flag; the agent will ask before acting",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "agents.log": {"@pre": "file 644 457ad163652f3c86 ", "@text": "hermes chat --tui --query=fix the build|/tmp/parity/w/proj\n"},
+    "state": "dir 755",
+    "state/sarina": "dir 755",
+    "state/sarina/agent-launch.jsonl": {
+     "@pre": "file 644 dd4943241e468672 ",
+     "@text": "{\"time\":\"NOW\",\"agent\":\"hermes\",\"argv0\":\"hermes\",\"cwd\":\"/tmp/parity/w/proj\",\"promptSha256\":\"7897f0894282f5d6c35a6d185af7aaa5992c8dd0bfe88e2cba02645a8fe70ef1\",\"promptLength\":13,\"promptPreview\":\"fix the build\",\"outcome\":\"launched\",\"detail\":\"\"}\n"
+    }
+   },
+   "removed": []
+  }
+ }
+}

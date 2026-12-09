@@ -1,0 +1,5 @@
+{
+ "case": "system-status network nothing installed",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:a1a3f305a5ee02db"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

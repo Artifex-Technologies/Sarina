@@ -1,0 +1,11 @@
+{
+ "case": "migrate dir is a file",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "session-migrate: open /tmp/parity/w/ws/.port_sessions/agent/s1.json: not a directory\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

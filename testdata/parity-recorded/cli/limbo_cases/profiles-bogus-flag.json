@@ -1,0 +1,5 @@
+{
+ "case": "profiles bogus flag",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "flag provided but not defined: -x\nUsage of limbo-profiles:\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

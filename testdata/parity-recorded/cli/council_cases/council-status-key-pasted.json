@@ -1,0 +1,11 @@
+{
+ "case": "council status key pasted",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: /tmp/parity/w/home/.sarina/council.json: member \"m1\": api_key_env must be the NAME of an environment variable, not a key\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

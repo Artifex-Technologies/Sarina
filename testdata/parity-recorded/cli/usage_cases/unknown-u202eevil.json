@@ -1,0 +1,5 @@
+{
+ "case": "unknown '\\u202eevil'",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:874e49437cdfae53"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

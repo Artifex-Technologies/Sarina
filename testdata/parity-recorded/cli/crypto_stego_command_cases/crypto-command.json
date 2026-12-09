@@ -1,0 +1,11 @@
+{
+ "case": "crypto command []",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "usage: sarina crypto identify TEXT | decode [ENC] TEXT | classic CIPHER [KEY|crack] TEXT | hash [ALGO] TEXT | modern TEXT\n",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,11 @@
+{
+ "case": "quantum command ['2', ']'] stdin None",
+ "from": "go",
+ "result": {
+  "stdout": {"@lines": ["2 qubit(s); qubit 0 is the rightmost bit. Final state, exact:", "  |00>  amplitude 1.0000  probability 1.0000", "Chance each qubit reads 1: q0=0.0000 q1=0.0000", ""]},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,11 @@
+{
+ "case": "approve -h",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {"@lines": ["Usage of memory-review-approve:", "  -cwd string", "    \tworkspace directory (default \".\")", ""]},
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

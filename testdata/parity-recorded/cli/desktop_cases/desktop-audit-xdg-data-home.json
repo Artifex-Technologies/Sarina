@@ -1,0 +1,11 @@
+{
+ "case": "desktop-audit XDG_DATA_HOME",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:8360a19af03c3a61"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"calls.log": "file 644 7362824d82395425 pacman -Qi\npacman -Ql\n"}, "removed": []}
+ }
+}

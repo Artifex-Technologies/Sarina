@@ -1,0 +1,5 @@
+{
+ "case": "crypto command ['hash', 'md5', 'hello', 'world']",
+ "from": "go",
+ "result": {"stdout": "MD5 of the text (11 bytes): 5eb63bbbe01eeed093cb22bb8f5acdc3\n\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

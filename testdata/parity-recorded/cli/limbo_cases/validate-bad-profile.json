@@ -1,0 +1,5 @@
+{
+ "case": "validate bad profile",
+ "from": "go",
+ "result": {"stdout": "profile name must be lowercase letters, digits and hyphens\n", "stderr": "", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

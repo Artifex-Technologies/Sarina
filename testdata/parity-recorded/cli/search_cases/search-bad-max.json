@@ -1,0 +1,23 @@
+{
+ "case": "search bad max",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {
+   "@lines": [
+    "invalid value \"x\" for flag -max: parse error",
+    "Usage of session-search:",
+    "  -cwd string",
+    "    \tworkspace directory (default \".\")",
+    "  -max int",
+    "    \tmaximum number of hits (default 10)",
+    "  -session-dir string",
+    "    \tsession directory (default <cwd>/.port_sessions/agent)",
+    ""
+   ]
+  },
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

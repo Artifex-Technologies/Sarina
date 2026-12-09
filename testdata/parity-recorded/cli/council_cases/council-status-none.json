@@ -1,0 +1,11 @@
+{
+ "case": "council status none",
+ "from": "go",
+ "result": {
+  "stdout": "Config: none (/tmp/parity/w/home/.sarina/council.json)\nNo council members.\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

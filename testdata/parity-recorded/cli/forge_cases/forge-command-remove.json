@@ -1,0 +1,17 @@
+{
+ "case": "forge command remove",
+ "from": "go",
+ "result": {
+  "stdout": "Removed tally.\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "fstate/approvals.json": "file 600 eb19efb9ed1272be {\n  \"slow\": \"y\"\n}",
+    "fstate/forge-audit.jsonl": {"@pre": "file 600 c80ee0b637403795 ", "@text": "{\"action\":\"remove\",\"agent\":\"tally\",\"detail\":\"\",\"hash\":\"\",\"outcome\":\"ok\",\"time\":\"TIME\"}\n"}
+   },
+   "removed": ["agents/tally", "agents/tally/lib", "agents/tally/lib/util.py", "agents/tally/main.py", "agents/tally/manifest.json"]
+  }
+ }
+}

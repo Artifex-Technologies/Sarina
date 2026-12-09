@@ -1,0 +1,23 @@
+{
+ "case": "forge command approve keeps others",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:46ca6dab2949fb61"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "fstate/approvals.json": {
+     "@pre": "file 600 8b8771c90ffbd5a4 ",
+     "@text": {"@lines": ["{", "  \"slow\": \"ab\",", "  \"tally\": \"SESSIONIDSESSIONID\",", "  \"zz\": \"\\u003c\\u0026\\u003e\"", "}"]}
+    },
+    "fstate/forge-audit.jsonl": {
+     "@pre": "file 600 b96c33edf10c19b9 ",
+     "@text": "{\"action\":\"approve\",\"agent\":\"tally\",\"detail\":\"\",\"hash\":\"SESSIONIDSESSIONID\",\"outcome\":\"ok\",\"time\":\"TIME\"}\n"
+    }
+   },
+   "removed": []
+  }
+ }
+}

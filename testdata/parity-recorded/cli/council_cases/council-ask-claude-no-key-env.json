@@ -1,0 +1,11 @@
+{
+ "case": "council ask claude no key env",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: /tmp/parity/w/home/.sarina/council.json: member \"member1\": a claude member needs model and api_key_env (the NAME of the variable holding the key)\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,9 @@
+{
+ "case": "resume old server",
+ "from": "go",
+ "result": {
+  "stdout": "cannot reach backend at http://127.0.0.1:9/v1: Post \"http://127.0.0.1:9/v1/chat/completions\": dial tcp 127.0.0.1:9: connect: connection refused\n",
+  "stderr": {"@lines": ["sarina: saving session: mkdir /nowhere: permission denied", "[stopped: backend_error]", ""]},
+  "exit": 1
+ }
+}

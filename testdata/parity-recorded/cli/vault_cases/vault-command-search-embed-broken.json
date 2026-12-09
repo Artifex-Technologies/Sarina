@@ -1,0 +1,65 @@
+{
+ "case": "vault command search embed broken",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:77a4c1e0fd242239"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "POST",
+     "target": "/api/embed",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": null,
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "input": [
+        "search_document: Lists: item filler 0",
+        "search_document: Lists: item filler 1",
+        "search_document: Lists: item filler 2",
+        "search_document: Lists: item filler 3",
+        "search_document: Lists: item filler 4",
+        "search_document: Lists: item filler 5",
+        "search_document: Lists: item filler 6",
+        "search_document: Lists: item filler 7",
+        "search_document: Lists: item filler 8",
+        "search_document: Lists: item filler 9",
+        "search_document: Lists: item filler 10",
+        "search_document: Lists: item filler 11",
+        "search_document: Lists: item filler 12",
+        "search_document: Lists: item filler 13",
+        "search_document: Lists: item filler 14",
+        "search_document: Lists: item filler 15",
+        "search_document: Lists: item filler 16",
+        "search_document: Lists: item filler 17",
+        "search_document: Lists: item filler 18",
+        "search_document: Lists: item filler 19",
+        "search_document: Lists: item filler 20",
+        "search_document: Lists: item filler 21",
+        "search_document: Lists: item filler 22",
+        "search_document: Lists: item filler 23",
+        "search_document: Lists: item filler 24",
+        "search_document: Lists: item filler 25",
+        "search_document: Lists: item filler 26",
+        "search_document: Lists: item filler 27",
+        "search_document: Lists: item filler 28",
+        "search_document: Lists: item filler 29",
+        "search_document: Lists: item filler 30",
+        "search_document: Lists: item filler 31"
+       ],
+       "keep_alive": "30m",
+       "model": "nomic-embed-text"
+      }
+     }
+    }
+   ]
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

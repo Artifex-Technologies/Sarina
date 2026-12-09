@@ -1,0 +1,5 @@
+{
+ "case": "skill bogus",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina skill: unknown subcommand \"frob\" (want list or run)\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

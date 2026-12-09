@@ -1,0 +1,5 @@
+{
+ "case": "fleet-launch --cwd empty",
+ "from": "go",
+ "result": {"stdout": "fleet-launch: --cwd \"\" is not a directory\n", "stderr": "", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

@@ -1,0 +1,5 @@
+{
+ "case": "system-status gaming nothing installed",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:80513eb8309d21e6"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

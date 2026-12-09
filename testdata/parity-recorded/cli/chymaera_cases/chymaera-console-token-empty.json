@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-console --token empty",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:ed197b9ec026e625"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"status\",\"id\":1}", "{\"cmd\":\"capture.list\",\"id\":2,\"limit\":10}"]},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,1 @@
+{"case": "not utf-8: chat asks no model", "from": "go", "result": {"stdout": "backend returned HTTP 599: no answer scripted\n", "stderr": "[stopped: backend_error]\n", "exit": 1}}

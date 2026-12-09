@@ -1,0 +1,11 @@
+{
+ "case": "memory-search long answer",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:82a0d967059a3987"},
+  "stderr": "a warning\n",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"helper.log": "file 644 c307968231091168 \nmemory-search --big\n"}, "removed": []}
+ }
+}

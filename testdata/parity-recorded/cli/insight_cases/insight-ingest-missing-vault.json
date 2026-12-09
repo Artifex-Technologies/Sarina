@@ -1,0 +1,11 @@
+{
+ "case": "insight ingest missing vault",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina vault-ingest: vault folder /tmp/parity/w/nowhere does not exist\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

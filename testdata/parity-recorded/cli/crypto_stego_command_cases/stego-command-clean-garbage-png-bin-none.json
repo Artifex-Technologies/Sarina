@@ -1,0 +1,11 @@
+{
+ "case": "stego command ['clean', 'garbage.png'] ['bin/'] None",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina stego: not a picture I can clean (PNG, JPEG or GIF): image: unknown format\n",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

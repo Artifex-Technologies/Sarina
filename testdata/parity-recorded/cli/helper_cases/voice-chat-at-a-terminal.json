@@ -1,0 +1,11 @@
+{
+ "case": "voice-chat at a terminal",
+ "from": "go",
+ "result": {
+  "stdout": {"@lines": ["standard input is a terminal", "voice-chat with: --sarina-bin SARINA_BIN q", "heard: spoken", ""]},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"helper.log": "file 644 88dbd441427efd21 \nvoice-chat --sarina-bin SARINA_BIN q\n"}, "removed": []}
+ }
+}

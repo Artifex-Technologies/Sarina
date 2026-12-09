@@ -1,0 +1,11 @@
+{
+ "case": "council status negative",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: /tmp/parity/w/home/.sarina/council.json: max_tokens, timeout_seconds, local_concurrency and max_remote_members must not be negative\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

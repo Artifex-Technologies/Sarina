@@ -1,0 +1,1 @@
+{"case": "chat -h", "from": "go", "result": {"stdout": "", "stderr": {"@shared": "text:93cd65fada0e4a07"}, "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}}

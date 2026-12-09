@@ -1,0 +1,5 @@
+{
+ "case": "bad flag",
+ "from": "go",
+ "result": {"responses": [], "stderr": {"@shared": "text:148c0e1157a83330"}, "stdout": "", "exit": 2, "requests": [], "limbo": [], "files": {"changed": {}, "removed": []}}
+}

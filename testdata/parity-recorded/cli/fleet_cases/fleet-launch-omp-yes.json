@@ -1,0 +1,31 @@
+{
+ "case": "fleet-launch omp --yes",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Proposed launch: omp",
+    "  command : omp -- <prompt>",
+    "  cwd     : /tmp/parity/w/proj",
+    "  prompt  : 13 characters",
+    "  approval: Sarina passes no auto-approve flag; the agent will ask before acting",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "agents.log": "file 644 771eb6be9409d079 omp -- fix the build|/tmp/parity/w/proj\n",
+    "state": "dir 755",
+    "state/sarina": "dir 755",
+    "state/sarina/agent-launch.jsonl": {
+     "@pre": "file 644 262836edf7dec482 ",
+     "@text": "{\"time\":\"NOW\",\"agent\":\"omp\",\"argv0\":\"omp\",\"cwd\":\"/tmp/parity/w/proj\",\"promptSha256\":\"7897f0894282f5d6c35a6d185af7aaa5992c8dd0bfe88e2cba02645a8fe70ef1\",\"promptLength\":13,\"promptPreview\":\"fix the build\",\"outcome\":\"launched\",\"detail\":\"\"}\n"
+    }
+   },
+   "removed": []
+  }
+ }
+}

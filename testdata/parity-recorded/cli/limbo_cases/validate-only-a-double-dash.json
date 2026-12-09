@@ -1,0 +1,11 @@
+{
+ "case": "validate only a double dash",
+ "from": "go",
+ "result": {
+  "stdout": "limbo-validate needs a command to run, e.g.: sarina limbo-validate PROFILE uname -r\n",
+  "stderr": "",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

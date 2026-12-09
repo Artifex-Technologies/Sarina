@@ -1,0 +1,5 @@
+{
+ "case": "skill run hidden",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina: skill \"hidden\" is not user-invocable\n", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

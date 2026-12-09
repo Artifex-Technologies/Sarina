@@ -1,0 +1,5 @@
+{
+ "case": "stego command ['clean', 'linked.txt'] ['bin/'] None",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina stego: linked.clean.txt already exists: I do not overwrite it\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

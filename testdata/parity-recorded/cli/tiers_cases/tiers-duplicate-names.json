@@ -1,0 +1,11 @@
+{
+ "case": "tiers duplicate names",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: /tmp/parity/w/home/.sarina/tiers.json: duplicate tier name \"local\"\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,5 @@
+{
+ "case": "contained ['version', '--json']",
+ "from": "go",
+ "result": {"stdout": "{\"version\":\"{VERSION}\",\"commit\":STAMP,\"go\":\"TOOLCHAIN\"}\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

@@ -1,0 +1,11 @@
+{
+ "case": "daily command trends empty",
+ "from": "go",
+ "result": {
+  "stdout": "No daily numbers yet: they are kept from the first `sarina daily-report` or check-up on.",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

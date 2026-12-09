@@ -1,0 +1,5 @@
+{
+ "case": "chymaera-analyze --limit=x",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:fa09a6db2ec84142"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

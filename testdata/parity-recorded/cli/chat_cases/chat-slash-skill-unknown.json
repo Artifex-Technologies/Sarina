@@ -1,0 +1,5 @@
+{
+ "case": "chat slash skill unknown",
+ "from": "go",
+ "result": {"stdout": "Unknown skill \"nope\" (run 'sarina skill list' to see what exists)\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

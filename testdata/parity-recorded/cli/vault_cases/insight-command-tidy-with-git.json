@@ -1,0 +1,27 @@
+{
+ "case": "insight command tidy with git",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:1efa1eae3aa871f7"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "calls.log": {
+     "@pre": "file 644 94d952510442c8ef ",
+     "@text": {
+      "@lines": [
+       "git -C /tmp/parity/w/vault -c user.name=Sarina -c user.email=sarina@localhost add -A",
+       "git -C /tmp/parity/w/vault -c user.name=Sarina -c user.email=sarina@localhost commit -q -m Sarina: talk log tidied: 27 line(s) of small talk or my own voice removed",
+       ""
+      ]
+     }
+    },
+    "vault/Talks/2020-01.md": {"@pre": "file 644 80b289d25315e127 ", "@text": {"@shared": "text:80b289d25315e127"}},
+    "vault/Talks/2099-01.md": {"@pre": "file 644 14fef27abaeea1e4 ", "@text": {"@shared": "text:14fef27abaeea1e4"}}
+   },
+   "removed": []
+  }
+ }
+}

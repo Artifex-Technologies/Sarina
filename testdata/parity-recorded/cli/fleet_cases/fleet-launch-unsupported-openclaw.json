@@ -1,0 +1,11 @@
+{
+ "case": "fleet-launch unsupported openclaw",
+ "from": "go",
+ "result": {
+  "stdout": "fleet-launch: openclaw is not supported: it needs Omarchy's own launcher to attach to its gateway.\n",
+  "stderr": "",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

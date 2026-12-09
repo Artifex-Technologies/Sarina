@@ -1,0 +1,14 @@
+{
+ "case": "profiles not json",
+ "from": "go",
+ "result": {
+  "stdout": "Limbo returned something that is not JSON\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {
+   "limbo": [{"method": "GET", "target": "/v1/profiles", "version": "HTTP/1.1", "host": "limbo", "content-type": null, "authorization": null, "x-api-key": null, "other headers": [], "body": ""}],
+   "http": []
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,5 @@
+{
+ "case": "chymaera-device-info --file a folder",
+ "from": "go",
+ "result": {"stdout": "read /tmp/parity/w/empty: is a directory\n", "stderr": "", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

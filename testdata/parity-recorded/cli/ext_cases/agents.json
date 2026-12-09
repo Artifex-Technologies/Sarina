@@ -1,0 +1,5 @@
+{
+ "case": "agents ''",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "usage: sarina agents list [--cwd DIR]\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

@@ -1,0 +1,804 @@
+{
+ "case": "a plan approved, revised, rejected",
+ "from": "go",
+ "result": {
+  "responses": [
+   {
+    "@pre": {
+     "@lines": [
+      "HTTP/1.1 200 OK\r",
+      "Cache-Control: no-store\r",
+      "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+      "Content-Type: application/json\r",
+      "Referrer-Policy: no-referrer\r",
+      "X-Content-Type-Options: nosniff\r",
+      "X-Frame-Options: DENY\r",
+      "Date: DATE\r",
+      "Content-Length: 271\r",
+      "\r",
+      ""
+     ]
+    },
+    "@text": "[{\"approval_id\":\"a1-APPROVAL\",\"created_at\":\"TIME\",\"kind\":\"plan\",\"plan\":\"1. read\\n2. write\",\"risk\":\"none: nothing changes until you approve\",\"run_id\":\"RUN0\",\"session_id\":\"\",\"summary\":\"The agent submitted a plan and is waiting for your decision.\"}]\n"
+   },
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 102\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"approval_id\":\"a1-APPROVAL\",\"mode\":\"plan\",\"note\":\"\",\"pending\":\"1. read\\n2. write\",\"session_id\":null}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 271\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "[{\"approval_id\":\"a1-APPROVAL\",\"created_at\":\"TIME\",\"kind\":\"plan\",\"plan\":\"1. read\\n2. write\",\"risk\":\"none: nothing changes until you approve\",\"run_id\":\"RUN0\",\"session_id\":\"\",\"summary\":\"The agent submitted a plan and is waiting for your decision.\"}]\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 400 Bad Request\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 55\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"detail\":\"decision is not valid for a plan approval\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 400 Bad Request\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 54\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"detail\":\"revising a plan needs feedback in reason\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 400 Bad Request\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 54\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"detail\":\"revising a plan needs feedback in reason\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 50\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"approval_id\":\"a1-APPROVAL\",\"decision\":\"revise\"}\n"
+    }
+   ],
+   {
+    "@pre": {
+     "@lines": [
+      "HTTP/1.1 200 OK\r",
+      "Cache-Control: no-store\r",
+      "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+      "Content-Type: application/json\r",
+      "Referrer-Policy: no-referrer\r",
+      "X-Content-Type-Options: nosniff\r",
+      "X-Frame-Options: DENY\r",
+      "Date: DATE\r",
+      "Content-Length: 267\r",
+      "\r",
+      ""
+     ]
+    },
+    "@text": "[{\"approval_id\":\"a2-APPROVAL\",\"created_at\":\"TIME\",\"kind\":\"plan\",\"plan\":\"1a. read half\",\"risk\":\"none: nothing changes until you approve\",\"run_id\":\"RUN0\",\"session_id\":\"\",\"summary\":\"The agent submitted a plan and is waiting for your decision.\"}]\n"
+   },
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 51\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"approval_id\":\"a2-APPROVAL\",\"decision\":\"approve\"}\n"
+    }
+   ],
+   [
+    [
+     {
+      "@pre": {
+       "@lines": [
+        "HTTP/1.1 200 OK\r",
+        "Cache-Control: no-store\r",
+        "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+        "Content-Type: application/json\r",
+        "Referrer-Policy: no-referrer\r",
+        "X-Content-Type-Options: nosniff\r",
+        "X-Frame-Options: DENY\r",
+        "Date: DATE\r",
+        "Transfer-Encoding: chunked\r",
+        "\r",
+        ""
+       ]
+      },
+      "@text": {"@shared": "text:37e87796e1ef7c44"}
+     }
+    ]
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 102\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"mode\":\"normal\",\"note\":\"1a. read half\",\"pending\":\"\",\"session_id\":\"ID0\"}\n"
+    }
+   ],
+   {
+    "@pre": {
+     "@lines": [
+      "HTTP/1.1 200 OK\r",
+      "Cache-Control: no-store\r",
+      "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+      "Content-Type: application/json\r",
+      "Referrer-Policy: no-referrer\r",
+      "X-Content-Type-Options: nosniff\r",
+      "X-Frame-Options: DENY\r",
+      "Date: DATE\r",
+      "Content-Length: 262\r",
+      "\r",
+      ""
+     ]
+    },
+    "@text": "[{\"approval_id\":\"a3-APPROVAL\",\"created_at\":\"TIME\",\"kind\":\"plan\",\"plan\":\"1. again\",\"risk\":\"none: nothing changes until you approve\",\"run_id\":\"RUN1\",\"session_id\":\"\",\"summary\":\"The agent submitted a plan and is waiting for your decision.\"}]\n"
+   },
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 50\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"approval_id\":\"a3-APPROVAL\",\"decision\":\"reject\"}\n"
+    }
+   ],
+   [
+    [
+     {
+      "@pre": {
+       "@lines": [
+        "HTTP/1.1 200 OK\r",
+        "Cache-Control: no-store\r",
+        "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+        "Content-Type: application/json\r",
+        "Referrer-Policy: no-referrer\r",
+        "X-Content-Type-Options: nosniff\r",
+        "X-Frame-Options: DENY\r",
+        "Date: DATE\r",
+        "Transfer-Encoding: chunked\r",
+        "\r",
+        ""
+       ]
+      },
+      "@text": {"@shared": "text:2bcea7cff1ec9ccf"}
+     }
+    ]
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 89\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"mode\":\"normal\",\"note\":\"\",\"pending\":\"\",\"session_id\":\"ID1\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Transfer-Encoding: chunked\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {"@shared": "text:98084a2de6f743fc"}
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 200 OK\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: text/event-stream\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Accel-Buffering: no\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Transfer-Encoding: chunked\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": {"@shared": "text:3f4f92979bd9ad62"}
+    }
+   ]
+  ],
+  "stderr": {
+   "@lines": [
+    "sarina gui: http://127.0.0.1:PORT/?t=TOKEN",
+    "  workspace=/tmp/parity/w/ws",
+    "  model=made-up-model base_url=http://127.0.0.1:39001/v1",
+    "  session_dir=/tmp/parity/w/ws/.port_sessions/agent",
+    "  permissions=read-only approval=ask",
+    "  The link carries a token for this launch; keep it to yourself.",
+    ""
+   ]
+  },
+  "stdout": "",
+  "exit": 0,
+  "requests": [
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/api/ps"},
+   {
+    "authorization": "Bearer local-token",
+    "body": "{\"model\":\"made-up-model\",\"name\":\"made-up-model\"}",
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "probe",
+    "method": "POST",
+    "target": "/api/show"
+   },
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/props"},
+   {"authorization": "Bearer local-token", "body": "", "content-type": null, "host": "127.0.0.1:39001", "kind": "probe", "method": "GET", "target": "/v1/models"},
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [{"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}}, {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}}, {"role": "user", "content": "plan it"}],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:a8a081c9"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+       {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}},
+       {"role": "user", "content": "plan it"},
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "enter_plan_mode", "arguments": "{}"}}]},
+       {
+        "role": "tool",
+        "content": "{\n  \"tool\": \"enter_plan_mode\",\n  \"ok\": true,\n  \"content\": \"Plan mode is on. Only read-only tools are available. Investigate, then call exit_plan_mode with your plan; the operator decides whether to approve it.\",\n  \"metadata\": {\n    \"plan_action\": \"enter\"\n  }\n}",
+        "name": "enter_plan_mode",
+        "tool_call_id": "call_0"
+       }
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:8acc5efb"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+       {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}},
+       {"role": "user", "content": "plan it"},
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "enter_plan_mode", "arguments": "{}"}}]},
+       {
+        "role": "tool",
+        "content": "{\n  \"tool\": \"enter_plan_mode\",\n  \"ok\": true,\n  \"content\": \"Plan mode is on. Only read-only tools are available. Investigate, then call exit_plan_mode with your plan; the operator decides whether to approve it.\",\n  \"metadata\": {\n    \"plan_action\": \"enter\"\n  }\n}",
+        "name": "enter_plan_mode",
+        "tool_call_id": "call_0"
+       },
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1. read\\n2. write\"}"}}]},
+       {"role": "tool", "content": {"@shared": "text:138a18a68f38a3ef"}, "name": "exit_plan_mode", "tool_call_id": "call_1"}
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:8acc5efb"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+       {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}},
+       {"role": "user", "content": "plan it"},
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "enter_plan_mode", "arguments": "{}"}}]},
+       {
+        "role": "tool",
+        "content": "{\n  \"tool\": \"enter_plan_mode\",\n  \"ok\": true,\n  \"content\": \"Plan mode is on. Only read-only tools are available. Investigate, then call exit_plan_mode with your plan; the operator decides whether to approve it.\",\n  \"metadata\": {\n    \"plan_action\": \"enter\"\n  }\n}",
+        "name": "enter_plan_mode",
+        "tool_call_id": "call_0"
+       },
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1. read\\n2. write\"}"}}]},
+       {"role": "tool", "content": {"@shared": "text:138a18a68f38a3ef"}, "name": "exit_plan_mode", "tool_call_id": "call_1"},
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_2", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1a. read half\"}"}}]},
+       {
+        "role": "tool",
+        "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": true,\n  \"content\": \"The operator approved the plan. Plan mode is off and your normal tools are available again. Approved plan:\\n1a. read half\",\n  \"metadata\": {\n    \"plan_action\": \"exit\",\n    \"plan_chars\": 13,\n    \"plan_decision\": \"approve\"\n  }\n}",
+        "name": "exit_plan_mode",
+        "tool_call_id": "call_2"
+       }
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:a8a081c9"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [{"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}}, {"role": "user", "content": {"@shared": "text:8e6831f0b4bc8383"}}, {"role": "user", "content": "plan again"}],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:a8a081c9"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+       {"role": "user", "content": {"@shared": "text:8e6831f0b4bc8383"}},
+       {"role": "user", "content": "plan again"},
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "enter_plan_mode", "arguments": "{}"}}]},
+       {
+        "role": "tool",
+        "content": "{\n  \"tool\": \"enter_plan_mode\",\n  \"ok\": true,\n  \"content\": \"Plan mode is on. Only read-only tools are available. Investigate, then call exit_plan_mode with your plan; the operator decides whether to approve it.\",\n  \"metadata\": {\n    \"plan_action\": \"enter\"\n  }\n}",
+        "name": "enter_plan_mode",
+        "tool_call_id": "call_0"
+       }
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:8acc5efb"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   },
+   {
+    "authorization": "Bearer local-token",
+    "body": {
+     "@json": {
+      "model": "made-up-model",
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+       {"role": "user", "content": {"@shared": "text:8e6831f0b4bc8383"}},
+       {"role": "user", "content": "plan again"},
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "enter_plan_mode", "arguments": "{}"}}]},
+       {
+        "role": "tool",
+        "content": "{\n  \"tool\": \"enter_plan_mode\",\n  \"ok\": true,\n  \"content\": \"Plan mode is on. Only read-only tools are available. Investigate, then call exit_plan_mode with your plan; the operator decides whether to approve it.\",\n  \"metadata\": {\n    \"plan_action\": \"enter\"\n  }\n}",
+        "name": "enter_plan_mode",
+        "tool_call_id": "call_0"
+       },
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1. again\"}"}}]},
+       {
+        "role": "tool",
+        "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": true,\n  \"content\": \"The operator rejected the plan. Plan mode is off and the plan is discarded; do not carry it out.\",\n  \"metadata\": {\n    \"plan_action\": \"exit\",\n    \"plan_chars\": 8,\n    \"plan_decision\": \"reject\"\n  }\n}",
+        "name": "exit_plan_mode",
+        "tool_call_id": "call_1"
+       }
+      ],
+      "temperature": 0,
+      "stream": false,
+      "tools": {"@shared": "tools:a8a081c9"},
+      "tool_choice": "auto"
+     },
+     "@style": "go-plain+newline"
+    },
+    "content-type": "application/json",
+    "host": "127.0.0.1:39001",
+    "kind": "model",
+    "method": "POST",
+    "target": "/v1/chat/completions"
+   }
+  ],
+  "limbo": [],
+  "files": {
+   "changed": {
+    "ws/.port_sessions/agent/ID0.json": {
+     "@pre": "file 600 19653 ",
+     "@text": {
+      "@json": {
+       "session_id": "ID0",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@0817c3a3"},
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@b9ddeb9a"},
+       "user_context": {"@shared": "json:user_context@d9213d0e"},
+       "system_context": {},
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}, "blocks": [{"text": {"@shared": "text:ca6e6d9e53359ebe"}, "type": "text"}], "message_id": "system_0"},
+        {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}, "blocks": [{"text": {"@shared": "text:915ca40ff3d337bc"}, "type": "text"}], "message_id": "user_context_0"},
+        {"role": "user", "content": "plan it", "blocks": [{"text": "plan it", "type": "text"}], "message_id": "user_2"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "enter_plan_mode", "arguments": "{}"}}],
+         "blocks": [{"arguments": "{}", "id": "call_0", "name": "enter_plan_mode", "type": "tool_call"}],
+         "message_id": "assistant_3",
+         "stop_reason": "tool_calls",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"enter_plan_mode\",\n  \"ok\": true,\n  \"content\": \"Plan mode is on. Only read-only tools are available. Investigate, then call exit_plan_mode with your plan; the operator decides whether to approve it.\",\n  \"metadata\": {\n    \"plan_action\": \"enter\"\n  }\n}",
+         "name": "enter_plan_mode",
+         "tool_call_id": "call_0",
+         "blocks": [
+          {
+           "name": "enter_plan_mode",
+           "text": "{\n  \"tool\": \"enter_plan_mode\",\n  \"ok\": true,\n  \"content\": \"Plan mode is on. Only read-only tools are available. Investigate, then call exit_plan_mode with your plan; the operator decides whether to approve it.\",\n  \"metadata\": {\n    \"plan_action\": \"enter\"\n  }\n}",
+           "tool_call_id": "call_0",
+           "type": "tool_result"
+          }
+         ],
+         "message_id": "tool_4",
+         "stop_reason": "tool_completed",
+         "metadata": {"phase": "completed", "plan_action": "enter", "tool_call_id": "call_0", "tool_name": "enter_plan_mode"}
+        },
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1. read\\n2. write\"}"}}],
+         "blocks": [{"arguments": "{\"plan\":\"1. read\\n2. write\"}", "id": "call_1", "name": "exit_plan_mode", "type": "tool_call"}],
+         "message_id": "assistant_5",
+         "stop_reason": "tool_calls",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "tool",
+         "content": {"@shared": "text:138a18a68f38a3ef"},
+         "name": "exit_plan_mode",
+         "tool_call_id": "call_1",
+         "blocks": [{"name": "exit_plan_mode", "text": {"@shared": "text:138a18a68f38a3ef"}, "tool_call_id": "call_1", "type": "tool_result"}],
+         "message_id": "tool_6",
+         "stop_reason": "tool_completed",
+         "metadata": {"phase": "completed", "plan_action": "exit", "plan_chars": 16, "plan_decision": "revise", "tool_call_id": "call_1", "tool_name": "exit_plan_mode"}
+        },
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_2", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1a. read half\"}"}}],
+         "blocks": [{"arguments": "{\"plan\":\"1a. read half\"}", "id": "call_2", "name": "exit_plan_mode", "type": "tool_call"}],
+         "message_id": "assistant_7",
+         "stop_reason": "tool_calls",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": true,\n  \"content\": \"The operator approved the plan. Plan mode is off and your normal tools are available again. Approved plan:\\n1a. read half\",\n  \"metadata\": {\n    \"plan_action\": \"exit\",\n    \"plan_chars\": 13,\n    \"plan_decision\": \"approve\"\n  }\n}",
+         "name": "exit_plan_mode",
+         "tool_call_id": "call_2",
+         "blocks": [
+          {
+           "name": "exit_plan_mode",
+           "text": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": true,\n  \"content\": \"The operator approved the plan. Plan mode is off and your normal tools are available again. Approved plan:\\n1a. read half\",\n  \"metadata\": {\n    \"plan_action\": \"exit\",\n    \"plan_chars\": 13,\n    \"plan_decision\": \"approve\"\n  }\n}",
+           "tool_call_id": "call_2",
+           "type": "tool_result"
+          }
+         ],
+         "message_id": "tool_8",
+         "stop_reason": "tool_completed",
+         "metadata": {"phase": "completed", "plan_action": "exit", "plan_chars": 13, "plan_decision": "approve", "tool_call_id": "call_2", "tool_name": "exit_plan_mode"}
+        },
+        {
+         "role": "assistant",
+         "content": "Proceeding.",
+         "blocks": [{"text": "Proceeding.", "type": "text"}],
+         "message_id": "assistant_9",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        }
+       ],
+       "turns": 4,
+       "tool_calls": 3,
+       "usage": {"input_tokens": 48, "output_tokens": 20, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 68},
+       "total_cost_usd": 0,
+       "file_history": [],
+       "budget_state": {"model_calls": 4, "session_turns": 4, "tool_calls": 3, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {"plan_mode": {"mode": "normal", "note": "1a. read half"}},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/ID0"
+      },
+      "@style": "go-indent-plain"
+     }
+    },
+    "ws/.port_sessions/agent/ID1.json": {
+     "@pre": "file 600 17452 ",
+     "@text": {
+      "@json": {
+       "session_id": "ID1",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@0817c3a3"},
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@b9ddeb9a"},
+       "user_context": {"@shared": "json:user_context@a7726605"},
+       "system_context": {},
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}, "blocks": [{"text": {"@shared": "text:ca6e6d9e53359ebe"}, "type": "text"}], "message_id": "system_0"},
+        {"role": "user", "content": {"@shared": "text:8e6831f0b4bc8383"}, "blocks": [{"text": {"@shared": "text:8e6831f0b4bc8383"}, "type": "text"}], "message_id": "user_context_0"},
+        {"role": "user", "content": "plan again", "blocks": [{"text": "plan again", "type": "text"}], "message_id": "user_2"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "enter_plan_mode", "arguments": "{}"}}],
+         "blocks": [{"arguments": "{}", "id": "call_0", "name": "enter_plan_mode", "type": "tool_call"}],
+         "message_id": "assistant_3",
+         "stop_reason": "tool_calls",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"enter_plan_mode\",\n  \"ok\": true,\n  \"content\": \"Plan mode is on. Only read-only tools are available. Investigate, then call exit_plan_mode with your plan; the operator decides whether to approve it.\",\n  \"metadata\": {\n    \"plan_action\": \"enter\"\n  }\n}",
+         "name": "enter_plan_mode",
+         "tool_call_id": "call_0",
+         "blocks": [
+          {
+           "name": "enter_plan_mode",
+           "text": "{\n  \"tool\": \"enter_plan_mode\",\n  \"ok\": true,\n  \"content\": \"Plan mode is on. Only read-only tools are available. Investigate, then call exit_plan_mode with your plan; the operator decides whether to approve it.\",\n  \"metadata\": {\n    \"plan_action\": \"enter\"\n  }\n}",
+           "tool_call_id": "call_0",
+           "type": "tool_result"
+          }
+         ],
+         "message_id": "tool_4",
+         "stop_reason": "tool_completed",
+         "metadata": {"phase": "completed", "plan_action": "enter", "tool_call_id": "call_0", "tool_name": "enter_plan_mode"}
+        },
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1. again\"}"}}],
+         "blocks": [{"arguments": "{\"plan\":\"1. again\"}", "id": "call_1", "name": "exit_plan_mode", "type": "tool_call"}],
+         "message_id": "assistant_5",
+         "stop_reason": "tool_calls",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": true,\n  \"content\": \"The operator rejected the plan. Plan mode is off and the plan is discarded; do not carry it out.\",\n  \"metadata\": {\n    \"plan_action\": \"exit\",\n    \"plan_chars\": 8,\n    \"plan_decision\": \"reject\"\n  }\n}",
+         "name": "exit_plan_mode",
+         "tool_call_id": "call_1",
+         "blocks": [
+          {
+           "name": "exit_plan_mode",
+           "text": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": true,\n  \"content\": \"The operator rejected the plan. Plan mode is off and the plan is discarded; do not carry it out.\",\n  \"metadata\": {\n    \"plan_action\": \"exit\",\n    \"plan_chars\": 8,\n    \"plan_decision\": \"reject\"\n  }\n}",
+           "tool_call_id": "call_1",
+           "type": "tool_result"
+          }
+         ],
+         "message_id": "tool_6",
+         "stop_reason": "tool_completed",
+         "metadata": {"phase": "completed", "plan_action": "exit", "plan_chars": 8, "plan_decision": "reject", "tool_call_id": "call_1", "tool_name": "exit_plan_mode"}
+        },
+        {
+         "role": "assistant",
+         "content": "Rejected, stopping.",
+         "blocks": [{"text": "Rejected, stopping.", "type": "text"}],
+         "message_id": "assistant_7",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        }
+       ],
+       "turns": 3,
+       "tool_calls": 2,
+       "usage": {"input_tokens": 36, "output_tokens": 15, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 51},
+       "total_cost_usd": 0,
+       "file_history": [],
+       "budget_state": {"model_calls": 3, "session_turns": 3, "tool_calls": 2, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/ID1"
+      },
+      "@style": "go-indent-plain"
+     }
+    },
+    "ws/.port_sessions/scratchpad": "dir 755",
+    "ws/.port_sessions/scratchpad/ID0": "dir 755",
+    "ws/.port_sessions/scratchpad/ID1": "dir 755"
+   },
+   "removed": []
+  }
+ }
+}

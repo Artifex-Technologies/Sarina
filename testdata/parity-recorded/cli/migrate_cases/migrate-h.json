@@ -1,0 +1,22 @@
+{
+ "case": "migrate -h",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": {
+   "@lines": [
+    "Usage of session-migrate:",
+    "  -cwd string",
+    "    \tworkspace directory (default \".\")",
+    "  -dry-run",
+    "    \treport what would change without writing anything",
+    "  -session-dir string",
+    "    \tsession directory (default <cwd>/.port_sessions/agent)",
+    ""
+   ]
+  },
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

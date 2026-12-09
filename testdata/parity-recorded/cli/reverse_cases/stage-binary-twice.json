@@ -1,0 +1,285 @@
+{
+ "case": "stage_binary twice",
+ "from": "go",
+ "result": {
+  "stdout": "Twice.\n",
+  "stderr": "[tool] stage_binary\n[tool] stage_binary\n",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "GET",
+     "target": "/api/ps",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "POST",
+     "target": "/api/show",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": "{\"model\":\"made-up-model\",\"name\":\"made-up-model\"}"
+    },
+    {
+     "method": "GET",
+     "target": "/props",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/v1/models",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [{"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}}, {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}}, {"role": "user", "content": "copy it"}],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:2635a2e8"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
+        {"role": "user", "content": "copy it"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "stage_binary", "arguments": "{\"path\":\"/tmp/parity/w/home/.local/bin/tool\"}"}}]
+        },
+        {"role": "tool", "content": {"@shared": "text:2dea11e5d5bd804c"}, "name": "stage_binary", "tool_call_id": "call_0"}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:2635a2e8"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
+        {"role": "user", "content": "copy it"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "stage_binary", "arguments": "{\"path\":\"/tmp/parity/w/home/.local/bin/tool\"}"}}]
+        },
+        {"role": "tool", "content": {"@shared": "text:2dea11e5d5bd804c"}, "name": "stage_binary", "tool_call_id": "call_0"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "stage_binary", "arguments": "{\"path\":\"/tmp/parity/w/home/.local/bin/tool\"}"}}]
+        },
+        {"role": "tool", "content": {"@shared": "text:2dea11e5d5bd804c"}, "name": "stage_binary", "tool_call_id": "call_1"}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:2635a2e8"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    }
+   ]
+  },
+  "files": {
+   "changed": {
+    "home/Documents": "dir 700",
+    "home/Documents/Samples": "dir 700",
+    "home/Documents/Samples/staged": "dir 700",
+    "home/Documents/Samples/staged/tool-bf664cf8": "file 400 bf664cf84f00f6ed #!/bin/sh\necho tool\n",
+    "ws/.port_sessions/agent/SESSIONID.json": {
+     "@pre": "file 600 1be370b103aa856d ",
+     "@text": {
+      "@json": {
+       "session_id": "SESSIONID",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@04658639"},
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@e4ed6702"},
+       "user_context": {"@shared": "json:user_context@c93f3ec0"},
+       "system_context": {},
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}, "blocks": [{"text": {"@shared": "text:68745a2a2d7705be"}, "type": "text"}], "message_id": "system_0"},
+        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}, "blocks": [{"text": {"@shared": "text:55d8e3e997f37b62"}, "type": "text"}], "message_id": "user_context_0"},
+        {"role": "user", "content": "copy it", "blocks": [{"text": "copy it", "type": "text"}], "message_id": "user_2"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "stage_binary", "arguments": "{\"path\":\"/tmp/parity/w/home/.local/bin/tool\"}"}}],
+         "blocks": [{"arguments": "{\"path\":\"/tmp/parity/w/home/.local/bin/tool\"}", "id": "call_0", "name": "stage_binary", "type": "tool_call"}],
+         "message_id": "assistant_3",
+         "stop_reason": "tool_calls",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "tool",
+         "content": {"@shared": "text:2dea11e5d5bd804c"},
+         "name": "stage_binary",
+         "tool_call_id": "call_0",
+         "blocks": [{"name": "stage_binary", "text": {"@shared": "text:2dea11e5d5bd804c"}, "tool_call_id": "call_0", "type": "tool_result"}],
+         "message_id": "tool_4",
+         "stop_reason": "tool_completed",
+         "metadata": {
+          "action": "stage_binary",
+          "copy": "/tmp/parity/w/home/Documents/Samples/staged/tool-bf664cf8",
+          "path": "/tmp/parity/w/home/.local/bin/tool",
+          "phase": "completed",
+          "tool_call_id": "call_0",
+          "tool_name": "stage_binary"
+         }
+        },
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "stage_binary", "arguments": "{\"path\":\"/tmp/parity/w/home/.local/bin/tool\"}"}}],
+         "blocks": [{"arguments": "{\"path\":\"/tmp/parity/w/home/.local/bin/tool\"}", "id": "call_1", "name": "stage_binary", "type": "tool_call"}],
+         "message_id": "assistant_5",
+         "stop_reason": "tool_calls",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        },
+        {
+         "role": "tool",
+         "content": {"@shared": "text:2dea11e5d5bd804c"},
+         "name": "stage_binary",
+         "tool_call_id": "call_1",
+         "blocks": [{"name": "stage_binary", "text": {"@shared": "text:2dea11e5d5bd804c"}, "tool_call_id": "call_1", "type": "tool_result"}],
+         "message_id": "tool_6",
+         "stop_reason": "tool_completed",
+         "metadata": {
+          "action": "stage_binary",
+          "copy": "/tmp/parity/w/home/Documents/Samples/staged/tool-bf664cf8",
+          "path": "/tmp/parity/w/home/.local/bin/tool",
+          "phase": "completed",
+          "tool_call_id": "call_1",
+          "tool_name": "stage_binary"
+         }
+        },
+        {
+         "role": "assistant",
+         "content": "Twice.",
+         "blocks": [{"text": "Twice.", "type": "text"}],
+         "message_id": "assistant_7",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        }
+       ],
+       "turns": 3,
+       "tool_calls": 2,
+       "usage": {"input_tokens": 36, "output_tokens": 15, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 51},
+       "total_cost_usd": 0,
+       "file_history": [
+        {
+         "action": "stage_binary",
+         "changed_paths": ["/tmp/parity/w/home/.local/bin/tool"],
+         "copy": "/tmp/parity/w/home/Documents/Samples/staged/tool-bf664cf8",
+         "history_entry_id": "1:call_0:stage_binary",
+         "history_kind": "file_change",
+         "ok": true,
+         "path": "/tmp/parity/w/home/.local/bin/tool",
+         "result_preview": "Copied to /tmp/parity/w/home/Documents/Samples/staged/tool-bf664cf8 (read-only). Now use reverse_engineer on that path.",
+         "timestamp": "TIME",
+         "tool_call_id": "call_0",
+         "tool_name": "stage_binary",
+         "turn_index": 1
+        },
+        {
+         "action": "stage_binary",
+         "changed_paths": ["/tmp/parity/w/home/.local/bin/tool"],
+         "copy": "/tmp/parity/w/home/Documents/Samples/staged/tool-bf664cf8",
+         "history_entry_id": "2:call_1:stage_binary",
+         "history_kind": "file_change",
+         "ok": true,
+         "path": "/tmp/parity/w/home/.local/bin/tool",
+         "result_preview": "Copied to /tmp/parity/w/home/Documents/Samples/staged/tool-bf664cf8 (read-only). Now use reverse_engineer on that path.",
+         "timestamp": "TIME",
+         "tool_call_id": "call_1",
+         "tool_name": "stage_binary",
+         "turn_index": 2
+        }
+       ],
+       "budget_state": {"model_calls": 3, "session_turns": 3, "tool_calls": 2, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/SESSIONID"
+      },
+      "@style": "go-indent-plain"
+     }
+    },
+    "ws/.port_sessions/scratchpad": "dir 755",
+    "ws/.port_sessions/scratchpad/SESSIONID": "dir 755"
+   },
+   "removed": []
+  }
+ }
+}

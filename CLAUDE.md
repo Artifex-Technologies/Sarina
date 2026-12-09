@@ -33,13 +33,25 @@ bash evals/install-dev.sh                               # the build the evals me
 Put `CARGO_TARGET_DIR` outside the tree for throwaway builds and delete it afterwards. Never set `RUST_MIN_STACK` around
 cargo (rustc reads it too). The other Rust crates build the same way from their folders (`packaging/helpers`,
 `packaging/voice`, `packaging/voiced`). CI (`.github/workflows/rust.yml`, `helpers.yml`) runs fmt, clippy, the tests and
-the differentials; docs changes do not start it.
+the differentials, once for a pull request and once on main; docs changes do not start it.
 
-**The Go referee.** The Rust was proved against the Go core, whose last commit is the tag `go-final`: its parity tests
-wrote the fixtures in `testdata/parity/` and `rust/sarina/src/tools/defs.json`, and `rust/parity/*.py` run the Go build
-of that commit beside the Rust one (`sh rust/parity/go-sarina.sh OUT` builds it; Go 1.27 and the full history needed;
-docs/RUST_PORT.md "The Go side"). A deliberate change to an answer the differentials compare becomes a case marked
-`intended` there.
+**The Go referee, recorded.** The Rust was proved against the Go core, whose last commit is the tag `go-final`: its
+parity tests wrote the fixtures in `testdata/parity/` and `rust/sarina/src/tools/defs.json`, and its answers to every
+case of the three differentials are recorded in `testdata/parity-recorded/` (docs/RUST_PORT.md "The recorded referee").
+The differentials compare sarina-rs with the recordings; no Go is needed:
+
+```bash
+RS=rust/target/debug/sarina-rs                          # after: nicecargo.sh build -j4 --locked --bin sarina-rs
+$CAP python3 -I rust/parity/cli-differential.py --rs $RS --jobs 4       # also service-differential.py, gui-differential.py
+python3 -I rust/parity/cli-differential.py --rs $RS --regen "CASE NAME" --why "SAR-1: what changed and why"
+python3 -I rust/parity/cli-differential.py --list-changed               # the deliberate departures from Go
+```
+
+A deliberate change to an answer the differentials compare is made with `--regen` (the case's recording written again
+from sarina-rs, with the reason in it; the recording's diff is reviewed with the code); a refusal that sends nothing can
+also be a case marked `intended`. Never edit a recording by hand and never delete a case to get green. The Go build
+itself is only for re-deriving by hand (`sh rust/parity/go-sarina.sh OUT`, then `--go OUT`; Go 1.27 and the full
+history needed).
 
 Chatting needs an OpenAI-compatible backend (`OPENAI_BASE_URL`, `OPENAI_API_KEY`,
 `OPENAI_MODEL`); the tests do not. Ollama's default 4096-token context is too small
@@ -166,8 +178,9 @@ rust/
   sarina/tests/      parity_*.rs against testdata/parity/, sarina_rs.rs (the binary), fleet_invariant.rs, checks.rs (the
                      checks after a change: hostile output, timeouts, cargo in the real sandbox), lazy_start.rs (the
                      binary with stand-ins: what a conversation does not start or read)
-  parity/            cli-, service-, gui- and tone-differential.py: the Go referee and Rust side by side; go-sarina.sh
-                     builds the referee from the pinned commit (go-final)
+  parity/            cli-, service- and gui-differential.py: sarina-rs against the Go referee's recorded answers
+                     (testdata/parity-recorded/; recorded.py: the recordings and the view the cases run in);
+                     tone-differential.py and go-sarina.sh (the referee built from go-final) are for runs by hand
   fuzz/              cargo-fuzz targets (nightly, not part of the normal build)
   tarot/             sarina-tarot, the Tarot add-on's program (a crate of its own): the MCP server and its tools, the
                      voice prefetch, the window's view file (VIEW.md); modules named after the Go files they came from
@@ -201,8 +214,13 @@ from the Go tools (go-final); a new tool's definition is added to it by hand.
   expected string); build such strings from parts or check them with grep.
 - A mutation script that restores a file with `cp` or `mv` leaves it older than the last build, so cargo does not rebuild:
   touch the file after restoring it.
-- The service and GUI differentials do not run in a network namespace of their own (their servers take ports from the
-  kernel, so nothing reaches 8899 or 8765); a scenario that dials a fixed port needs the CLI differential's `run_case`
+- The differentials run in a view of the machine of their own (`recorded.py`, `enter_view`): the scratch folder is
+  /tmp/parity, /home, /tmp, /run and /var are empty, only loopback exists, /proc lists only the run's own processes, the
+  zone is UTC. A case must not depend on anything else of the machine (a program's version, the hour of the day): its
+  recording has to hold on CI's runner too, where `/bin/sh` is dash and zlib is not zlib-ng (a stand-in script uses
+  only what every shell has; a case that sets `TZ` gets its hours in `ZONE_HOURS`).
+  The service and GUI differentials share one network namespace for the whole run; a scenario that must hold a port of
+  its own needs the CLI differential's `run_case`
   wrapper first.
 - Sarina's eval reports and `ladder.json` are written to `Labyrinth_OS/docs/plans/records/evals/` (the owner's private
   plans; `SARINA_EVAL_REPORTS` names another folder).

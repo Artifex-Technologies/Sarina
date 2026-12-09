@@ -1,0 +1,11 @@
+{
+ "case": "memory-search helper fails",
+ "from": "go",
+ "result": {
+  "stdout": "memory-search for: --fail\n",
+  "stderr": "a warning\nhelper failed\n",
+  "exit": 3,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"helper.log": "file 644 e7e7192ff8afac88 \nmemory-search --fail\n"}, "removed": []}
+ }
+}

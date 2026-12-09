@@ -1,0 +1,31 @@
+{
+ "case": "fleet-launch agent killed",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Proposed launch: claude",
+    "  command : claude -- <prompt>",
+    "  cwd     : /tmp/parity/w/ws",
+    "  prompt  : 3 characters",
+    "  approval: Sarina passes no auto-approve flag; the agent will ask before acting",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 255,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "agents.log": "file 644 19893adb943dee93 claude -- die|/tmp/parity/w/ws\n",
+    "state": "dir 755",
+    "state/sarina": "dir 755",
+    "state/sarina/agent-launch.jsonl": {
+     "@pre": "file 644 cbf734cf1ff44cf9 ",
+     "@text": "{\"time\":\"NOW\",\"agent\":\"claude\",\"argv0\":\"claude\",\"cwd\":\"/tmp/parity/w/ws\",\"promptSha256\":\"a8d79f40ddb79de569d778f1c0b832f9cc266b32274b702cff4ba2b8a0dd1549\",\"promptLength\":3,\"promptPreview\":\"die\",\"outcome\":\"launched\",\"detail\":\"\"}\n"
+    }
+   },
+   "removed": []
+  }
+ }
+}

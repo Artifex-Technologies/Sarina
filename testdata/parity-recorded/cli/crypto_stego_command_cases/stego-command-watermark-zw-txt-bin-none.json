@@ -1,0 +1,5 @@
+{
+ "case": "stego command ['watermark', 'zw.txt'] ['bin/'] None",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:38ef06b648f9cf8b"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

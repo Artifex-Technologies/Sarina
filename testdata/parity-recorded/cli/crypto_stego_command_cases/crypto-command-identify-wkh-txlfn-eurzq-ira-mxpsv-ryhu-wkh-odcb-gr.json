@@ -1,0 +1,5 @@
+{
+ "case": "crypto command ['identify', 'Wkh', 'txlfn', 'eurzq', 'ira', 'mxpsv', 'ryhu', 'wkh', 'odcb', 'gr",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:097e97d97105d677"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

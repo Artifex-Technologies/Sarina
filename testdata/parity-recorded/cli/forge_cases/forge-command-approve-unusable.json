@@ -1,0 +1,5 @@
+{
+ "case": "forge command approve unusable",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "/tmp/parity/w/agents/linked/main.py is not a plain file\n", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

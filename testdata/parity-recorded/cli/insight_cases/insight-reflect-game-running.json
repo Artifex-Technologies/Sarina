@@ -1,0 +1,11 @@
+{
+ "case": "insight reflect game running",
+ "from": "go",
+ "result": {
+  "stdout": "sarina reflect: a game is running (gamescope is running); not now, so the game keeps the graphics card (--force overrides)\n",
+  "stderr": "",
+  "exit": 75,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,25 @@
+{
+ "case": "vault command init again",
+ "from": "go",
+ "result": {
+  "stdout": "made: Decisions/, Reflections/, Daily/, Guides/, Study/, Talks/, Jokes/, Security/, Sources/, .gitignore\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "vault/.gitignore": "file 644 6bd0349d8913884a .obsidian/workspace*.json\n.obsidian/cache\n*.tmp\n",
+    "vault/Daily": "dir 755",
+    "vault/Decisions": "dir 755",
+    "vault/Guides": "dir 755",
+    "vault/Jokes": "dir 755",
+    "vault/Reflections": "dir 755",
+    "vault/Security": "dir 755",
+    "vault/Sources": "dir 755",
+    "vault/Study": "dir 755",
+    "vault/Talks": "dir 755"
+   },
+   "removed": []
+  }
+ }
+}

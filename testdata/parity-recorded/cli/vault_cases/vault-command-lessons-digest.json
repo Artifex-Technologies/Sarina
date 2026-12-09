@@ -1,0 +1,11 @@
+{
+ "case": "vault command lessons digest",
+ "from": "go",
+ "result": {
+  "stdout": {"@lines": ["# Sarina's lessons (made by `sarina lessons digest` from the vault's active lessons; edit the notes, not this file)", "", "- Read a file back after writing it.", ""]},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

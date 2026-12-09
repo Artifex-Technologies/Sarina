@@ -1,0 +1,1 @@
+{"case": "not utf-8: session-search, a surrogate's UTF-8", "from": "go", "result": {"stdout": "No matching messages were found in the saved sessions.\n", "stderr": "", "exit": 0}}

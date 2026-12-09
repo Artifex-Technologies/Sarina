@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-console not JSON",
+ "from": "go",
+ "result": {
+  "stdout": "status: console sent malformed JSON (invalid character 'h' in literal true (expecting 'r'))\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"status\",\"id\":1}"]},
+  "files": {"changed": {}, "removed": []}
+ }
+}

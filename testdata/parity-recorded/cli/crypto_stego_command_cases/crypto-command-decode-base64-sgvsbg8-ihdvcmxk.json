@@ -1,0 +1,5 @@
+{
+ "case": "crypto command ['decode', 'base64', 'SGVsbG8=', 'IHdvcmxk']",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina crypto: illegal base64 data at input byte 7\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

@@ -1,0 +1,5 @@
+{
+ "case": "search no words",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "usage: sarina session-search [flags] <query...>\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

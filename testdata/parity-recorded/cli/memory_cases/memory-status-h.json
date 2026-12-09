@@ -1,0 +1,11 @@
+{
+ "case": "memory-status -h",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "Usage of memory-status:\n  -cwd string\n    \tworkspace directory (default \".\")\n",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

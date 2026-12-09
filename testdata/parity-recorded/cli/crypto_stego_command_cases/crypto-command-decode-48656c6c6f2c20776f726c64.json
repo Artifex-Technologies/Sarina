@@ -1,0 +1,11 @@
+{
+ "case": "crypto command ['decode', '48656c6c6f2c20776f726c64']",
+ "from": "go",
+ "result": {
+  "stdout": "Decoded to text (1 layer(s): hex).\nResult (12 characters):\nHello, world\n\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

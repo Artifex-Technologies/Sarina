@@ -1,0 +1,11 @@
+{
+ "case": "crypto command ['modern', '-----BEGIN PRIVATE KEY-----\\nMIIB\\n-----END PRIVATE KEY-----']",
+ "from": "go",
+ "result": {
+  "stdout": "This is a PRIVATE key (PRIVATE KEY). I do not parse, print or load private keys: keep it out of the conversation, and if it was pasted somewhere it should not have been, treat it as exposed and make a new one.\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,1 @@
+{"case": "ctrl-c at the prompt", "from": "go", "result": {"stdout": "> \n", "stderr": "", "exit": 130, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}}

@@ -1,0 +1,11 @@
+{
+ "case": "tiers damaged config",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: /tmp/parity/w/home/.sarina/tiers.json: invalid JSON: unexpected end of JSON input\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

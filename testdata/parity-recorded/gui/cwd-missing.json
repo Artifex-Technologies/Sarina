@@ -1,0 +1,13 @@
+{
+ "case": "cwd missing",
+ "from": "go",
+ "result": {
+  "responses": [],
+  "stderr": "sarina gui: --cwd: /tmp/parity/w/nowhere does not exist or is not a directory\n",
+  "stdout": "",
+  "exit": 2,
+  "requests": [],
+  "limbo": [],
+  "files": {"changed": {}, "removed": []}
+ }
+}

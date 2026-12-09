@@ -1,0 +1,5 @@
+{
+ "case": "stego command ['lsb', 'note.png', 'bad'] ['bin/'] {'TMPDIR': '{W}/tmp'}",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina stego: unknown order \"bad\" (rgb, r, g, b, rgba, bgr, a)\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

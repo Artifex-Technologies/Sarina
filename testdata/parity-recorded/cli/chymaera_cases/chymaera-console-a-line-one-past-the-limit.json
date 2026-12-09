@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-console a line one past the limit",
+ "from": "go",
+ "result": {
+  "stdout": "status: console sent a reply longer than 16777216 bytes\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"status\",\"id\":1}"]},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,5 @@
+{
+ "case": "daily command trends days",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:e155a4abfcc948cb"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

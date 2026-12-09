@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-console port 65536",
+ "from": "go",
+ "result": {
+  "stdout": "no Argus App console at 127.0.0.1:65536 (dial tcp: address 65536: invalid port) - the app must be running with its Sarina server started\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

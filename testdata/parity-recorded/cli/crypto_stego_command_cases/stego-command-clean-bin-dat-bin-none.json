@@ -1,0 +1,11 @@
+{
+ "case": "stego command ['clean', 'bin.dat'] ['bin/'] None",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina stego: bin.dat is binary and not a picture: there is no safe way to clean it here\n",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

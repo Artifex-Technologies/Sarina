@@ -1,0 +1,1 @@
+{"case": "not utf-8: memory-review-approve changes nothing", "from": "go", "result": {"stdout": "", "stderr": "sarina: no pending review entry with id mem_\\xff\n", "exit": 1}}

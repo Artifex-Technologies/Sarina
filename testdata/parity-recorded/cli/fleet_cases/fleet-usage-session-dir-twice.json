@@ -1,0 +1,5 @@
+{
+ "case": "fleet-usage --session-dir twice",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:a593d83e626ae422"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

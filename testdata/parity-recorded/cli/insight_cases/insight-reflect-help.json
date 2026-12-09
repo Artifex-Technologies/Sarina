@@ -1,0 +1,5 @@
+{
+ "case": "insight reflect help",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:889d929e72f0219c"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

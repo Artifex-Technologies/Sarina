@@ -1,0 +1,19 @@
+{
+ "case": "system-fix restart_audio in capitals",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:eb307dd76c1293ee"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "calls.log": {
+     "@pre": "file 644 4614b9825b24792b ",
+     "@text": {"@lines": ["systemctl --user restart pipewire pipewire-pulse wireplumber", "systemctl --user is-active pipewire pipewire-pulse wireplumber", ""]}
+    }
+   },
+   "removed": []
+  }
+ }
+}

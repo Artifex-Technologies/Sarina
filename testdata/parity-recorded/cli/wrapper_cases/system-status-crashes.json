@@ -1,0 +1,26 @@
+{
+ "case": "system-status crashes",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:025304b0ad34c9a9"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "calls.log": {
+     "@pre": "file 644 86215824807b12b7 ",
+     "@text": {
+      "@lines": [
+       "coredumpctl list --no-pager --reverse --since=-7d -n 12",
+       "coredumpctl list --no-pager --reverse --since=-7d -n 12",
+       "journalctl -b --no-pager -n 25 -g segfault|core dumped|dumped core|out of memory|oom-kill|Killed process|general protection -o short",
+       ""
+      ]
+     }
+    }
+   },
+   "removed": []
+  }
+ }
+}

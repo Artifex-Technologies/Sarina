@@ -1,0 +1,25 @@
+{
+ "case": "chymaera-device-info version missing",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "# Argus device (Flipper Zero)",
+    "",
+    "firmware_origin_fork: Argus",
+    "firmware_commit: 1a2b3c4d",
+    "firmware_origin_git: https://example.org/argus.git",
+    "hardware_model: Flipper Zero",
+    "enclave_valid: true",
+    "radio_alive: true",
+    "",
+    "No warnings.",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

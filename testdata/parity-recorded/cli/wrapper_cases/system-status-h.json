@@ -1,0 +1,11 @@
+{
+ "case": "system-status -h",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "no such topic \"-h\": use one of audio, boot, crashes, disk, gaming, hardware, kernel, logs, network, performance, security, services\n",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

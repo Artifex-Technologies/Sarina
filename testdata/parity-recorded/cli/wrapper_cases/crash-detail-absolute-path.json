@@ -1,0 +1,11 @@
+{
+ "case": "crash-detail absolute path",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:e3032f6397ad87c4"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {"calls.log": {"@pre": "file 644 bd4bd6b23b32630b ", "@text": {"@shared": "text:bd4bd6b23b32630b"}}}, "removed": []}
+ }
+}

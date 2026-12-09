@@ -1,0 +1,5 @@
+{
+ "case": "reject no id",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "usage: sarina memory-review-reject [--cwd D] <entry_id>\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

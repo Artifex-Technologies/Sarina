@@ -1,0 +1,5 @@
+{
+ "case": "daily command report bad flag",
+ "from": "go",
+ "result": {"stdout": "", "stderr": {"@shared": "text:dcf9d79b3318bd59"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

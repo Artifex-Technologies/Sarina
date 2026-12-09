@@ -1,0 +1,5 @@
+{
+ "case": "council status probe claude without key",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:a78bbf9c4b8b0e62"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

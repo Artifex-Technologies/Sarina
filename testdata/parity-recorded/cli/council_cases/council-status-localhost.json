@@ -1,0 +1,5 @@
+{
+ "case": "council status localhost",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:57526ae454c053ef"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

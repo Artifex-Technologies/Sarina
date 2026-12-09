@@ -1,0 +1,11 @@
+{
+ "case": "insight reflect note link",
+ "from": "go",
+ "result": {
+  "stdout": "skipped (my own voice heard back): \"i'm here whenever you need me\"\n",
+  "stderr": "sarina reflect: Entities/About the owner.md is not a regular file; not read\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

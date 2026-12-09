@@ -1,0 +1,5 @@
+{
+ "case": "crypto command ['frob', 'x']",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina crypto: unknown subcommand \"frob\"\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

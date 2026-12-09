@@ -1,0 +1,5 @@
+{
+ "case": "memory-show not utf-8",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:242eef6b7cd165d7"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

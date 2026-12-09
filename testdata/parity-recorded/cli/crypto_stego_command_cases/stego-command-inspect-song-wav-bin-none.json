@@ -1,0 +1,5 @@
+{
+ "case": "stego command ['inspect', 'song.wav'] ['bin/'] None",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:3d1878966b348121"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

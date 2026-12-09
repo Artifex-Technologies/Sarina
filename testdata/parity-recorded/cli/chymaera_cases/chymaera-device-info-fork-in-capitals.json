@@ -1,0 +1,5 @@
+{
+ "case": "chymaera-device-info fork in capitals",
+ "from": "go",
+ "result": {"stdout": {"@shared": "text:07fec818a0f37aa4"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

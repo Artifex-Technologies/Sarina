@@ -1,0 +1,31 @@
+{
+ "case": "fleet-launch a prompt with lines",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Proposed launch: hermes",
+    "  command : hermes chat --tui --query=<prompt>",
+    "  cwd     : /tmp/parity/w/ws",
+    "  prompt  : 88 characters",
+    "  approval: Sarina passes no auto-approve flag; the agent will ask before acting",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "agents.log": {
+     "@pre": "file 644 131415d57c6889ab ",
+     "@text": {"@lines": ["hermes chat --tui --query=line one", "line two", "üüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüü|/tmp/parity/w/ws", ""]}
+    },
+    "state": "dir 755",
+    "state/sarina": "dir 755",
+    "state/sarina/agent-launch.jsonl": {"@pre": "file 644 9af6fadced727e0a ", "@text": {"@shared": "text:9af6fadced727e0a"}}
+   },
+   "removed": []
+  }
+ }
+}

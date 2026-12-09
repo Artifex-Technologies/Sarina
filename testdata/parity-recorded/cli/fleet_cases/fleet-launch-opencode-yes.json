@@ -1,0 +1,31 @@
+{
+ "case": "fleet-launch opencode --yes",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Proposed launch: opencode",
+    "  command : opencode --prompt <prompt>",
+    "  cwd     : /tmp/parity/w/proj",
+    "  prompt  : 13 characters",
+    "  approval: Sarina passes no auto-approve flag; the agent will ask before acting",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "agents.log": "file 644 2ebabcadd8054534 opencode --prompt fix the build|/tmp/parity/w/proj\n",
+    "state": "dir 755",
+    "state/sarina": "dir 755",
+    "state/sarina/agent-launch.jsonl": {
+     "@pre": "file 644 c521d9cf1703b06d ",
+     "@text": "{\"time\":\"NOW\",\"agent\":\"opencode\",\"argv0\":\"opencode\",\"cwd\":\"/tmp/parity/w/proj\",\"promptSha256\":\"7897f0894282f5d6c35a6d185af7aaa5992c8dd0bfe88e2cba02645a8fe70ef1\",\"promptLength\":13,\"promptPreview\":\"fix the build\",\"outcome\":\"launched\",\"detail\":\"\"}\n"
+    }
+   },
+   "removed": []
+  }
+ }
+}

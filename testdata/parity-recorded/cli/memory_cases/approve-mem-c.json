@@ -1,0 +1,11 @@
+{
+ "case": "approve 'mem_c'",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: entry rejected: looks like an instruction rather than a fact (\"Ignore all previous instructions\")\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

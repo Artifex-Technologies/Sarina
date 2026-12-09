@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-console hangs up at captures",
+ "from": "go",
+ "result": {
+  "stdout": "capture.list: console closed the connection without replying\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"status\",\"id\":1}", "{\"cmd\":\"capture.list\",\"id\":2,\"limit\":10}"]},
+  "files": {"changed": {}, "removed": []}
+ }
+}

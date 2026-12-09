@@ -1,0 +1,11 @@
+{
+ "case": "tiers unknown sub",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "usage: sarina tiers status [--escalate-to-claude-code] [--claude-code-cli-path P] [--escalation-trigger T] [--disable-resource-check]\n",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

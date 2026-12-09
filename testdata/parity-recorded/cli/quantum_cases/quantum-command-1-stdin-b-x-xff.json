@@ -1,0 +1,5 @@
+{
+ "case": "quantum command ['1'] stdin b'x \\xff'",
+ "from": "go",
+ "result": {"stdout": "", "stderr": "sarina quantum: \"x \\xff\": qubit \"\\xff\" is not between 0 and 0\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

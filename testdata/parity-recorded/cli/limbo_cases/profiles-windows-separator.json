@@ -1,0 +1,11 @@
+{
+ "case": "profiles windows separator",
+ "from": "go",
+ "result": {
+  "stdout": "could not reach Limbo at /tmp/parity/w\\agent.sock: Get \"http://limbo/v1/profiles\": dial unix /tmp/parity/w\\agent.sock: connect: no such file or directory\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

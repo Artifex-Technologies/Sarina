@@ -1,0 +1,1 @@
+{"case": "not utf-8: version", "from": "go", "result": {"stdout": "sarina {VERSION} (commit STAMP, TOOLCHAIN)\n", "stderr": "", "exit": 0}}

@@ -1,0 +1,11 @@
+{
+ "case": "stego command ['diff', 'zw.txt', 'note.png'] ['bin/'] None",
+ "from": "go",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina stego: first image: not an image I can decode: image: unknown format\n",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

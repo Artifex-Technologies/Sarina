@@ -1,0 +1,5 @@
+{
+ "case": "crypto command ['classic', 'vigenere', 'KEY', 'Rijvs uyvjn']",
+ "from": "go",
+ "result": {"stdout": "Vigenère with key KEY (decoded):\nHello world\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

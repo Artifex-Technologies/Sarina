@@ -1,0 +1,5 @@
+{
+ "case": "vault command search nothing",
+ "from": "go",
+ "result": {"stdout": "no notes matched\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

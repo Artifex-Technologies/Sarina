@@ -1,0 +1,27 @@
+{
+ "case": "validate hang up",
+ "from": "go",
+ "result": {
+  "stdout": "could not reach Limbo at /tmp/parity/agent.sock: Get \"http://limbo/v1/runs/r0123abcd\": EOF\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {
+   "limbo": [
+    {
+     "method": "POST",
+     "target": "/v1/runs",
+     "version": "HTTP/1.1",
+     "host": "limbo",
+     "content-type": "application/json",
+     "authorization": null,
+     "x-api-key": null,
+     "other headers": [],
+     "body": "{\"profile\":\"lab\",\"command\":\"true\",\"timeout_seconds\":300}"
+    },
+    {"method": "GET", "target": "/v1/runs/r0123abcd", "version": "HTTP/1.1", "host": "limbo", "content-type": null, "authorization": null, "x-api-key": null, "other headers": [], "body": ""}
+   ],
+   "http": []
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

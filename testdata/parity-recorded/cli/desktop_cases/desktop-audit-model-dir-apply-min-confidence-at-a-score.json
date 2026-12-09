@@ -1,0 +1,162 @@
+{
+ "case": "desktop-audit --model-dir --apply --min-confidence at a score",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:871a00600f7a8985"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {
+   "changed": {
+    "calls.log": "file 644 7362824d82395425 pacman -Qi\npacman -Ql\n",
+    "helper.log": {"@pre": "file 644 0384e53fe00a9ff9 ", "@text": {"@shared": "text:0384e53fe00a9ff9"}},
+    "home/.sarina/cache": "dir 755",
+    "home/.sarina/cache/desktop_classify.json": {
+     "@pre": "file 600 a20302e54ba57429 ",
+     "@text": {
+      "@json": {
+       "entries": {
+        "260f8d71fa73703502cc4855bd9d18483e138e04e272d52f1a0295d91888f97d": {"label": "Network;Security", "score": 0.2},
+        "372116eb612f8fc82e2775dfff374e4202e4c9b7ddf779955124187ca84241d8": {"label": "", "score": 0.05},
+        "646c723dca7a379a35baf787b77ce8b5c17f13edf6a25a3624ef1d5ca53f5994": {"label": "", "score": 0.05},
+        "6d26cbb1e0e6d008d797a369d699e7162c87bed048fa0fbdeda83f8720f5579c": {"label": "Science", "score": 0.81},
+        "cb18f5e02ad08bb18d8ac3da9c555c1d5452084c7c0ce145e3b4fe4536ec09c3": {"label": "Nonsense", "score": 0.9}
+       },
+       "namespace": "13e51a2830ecca5ed6192261cf131caa9a9bb7225a4d11306fa7157419cd4faf"
+      },
+      "@style": "go-indent"
+     }
+    },
+    "out": "dir 755",
+    "out/.dot.desktop": {
+     "@pre": "file 644 5e87b76d36b1c10c ",
+     "@text": {"@lines": ["[Desktop Entry]", "Name=Dot calculator", "Exec=dot", "Categories=Utility;Calculator;", "X-Sarina-Generated=sarina", ""]}
+    },
+    "out/badutf.desktop": {
+     "@pre": "file 644 bd08faba3dc9bbf6 ",
+     "@text": {"@lines": ["[Desktop Entry]", "Name=Bad �� bytes video player", "Exec=bad", "Categories=AudioVideo;Video;", "X-Sarina-Generated=sarina", ""]}
+    },
+    "out/crlf.desktop": {
+     "@pre": "file 644 17459cad4fa19ec2 ",
+     "@text": {"@lines": ["[Desktop Entry]", "Name=Crlf Packet sniffer", "Exec=crlf", "Type=Application", "Categories=Network;Security;", "X-Sarina-Generated=sarina", ""]}
+    },
+    "out/nmap-zenmap.desktop": {
+     "@pre": "file 644 195d10892819a1b0 ",
+     "@text": {"@lines": ["[Desktop Entry]", "Name=Zenmap", "Exec=env LANG=C GTK=1 zenmap %F", "Categories=Network;Security;", "Icon=zenmap", "Terminal=TRUE", "X-Sarina-Generated=sarina", ""]}
+    },
+    "out/sarina-ghidra.desktop": {
+     "@pre": "file 644 180c762d1c764c46 ",
+     "@text": {
+      "@lines": [
+       "[Desktop Entry]",
+       "Type=Application",
+       "Name=ghidra",
+       "Comment=Software reverse engineering framework with a decompiler",
+       "Exec=ghidra",
+       "Terminal=true",
+       "Categories=Development;Security;",
+       "X-Sarina-Generated=sarina",
+       ""
+      ]
+     }
+    },
+    "out/sarina-nmap.desktop": {
+     "@pre": "file 644 542556a05b58a9d2 ",
+     "@text": {
+      "@lines": [
+       "[Desktop Entry]",
+       "Type=Application",
+       "Name=nmap",
+       "Comment=Utility for network discovery and security auditing",
+       "Exec=nmap",
+       "Terminal=true",
+       "Categories=Network;Security;",
+       "X-Sarina-Generated=sarina",
+       ""
+      ]
+     }
+    },
+    "out/sarina-quantumsim.desktop": {
+     "@pre": "file 644 2daa83c19bc4e037 ",
+     "@text": {
+      "@lines": ["[Desktop Entry]", "Type=Application", "Name=quantumsim", "Comment=A quantum circuit simulator", "Exec=qsim", "Terminal=true", "Categories=Science;", "X-Sarina-Generated=sarina", ""]
+     }
+    },
+    "out/sarina-sqlmap.desktop": {
+     "@pre": "file 644 d66af62d2e5aa0a0 ",
+     "@text": {
+      "@lines": [
+       "[Desktop Entry]",
+       "Type=Application",
+       "Name=sqlmap",
+       "Comment=Automatic SQL injection and database takeover tool",
+       "Exec=sqlmap",
+       "Terminal=true",
+       "Categories=Network;Security;",
+       "X-Sarina-Generated=sarina",
+       ""
+      ]
+     }
+    },
+    "out/sarina-tietool.desktop": {
+     "@pre": "file 644 79da215e17f369d1 ",
+     "@text": {
+      "@lines": [
+       "[Desktop Entry]",
+       "Type=Application",
+       "Name=tietool",
+       "Comment=A packet tool with two commands",
+       "Exec=aaa",
+       "Terminal=true",
+       "Categories=Network;Security;",
+       "X-Sarina-Generated=sarina",
+       ""
+      ]
+     }
+    },
+    "out/sarina-ünïcode-tool.desktop": {
+     "@pre": "file 644 e811978ebbaaa5f7 ",
+     "@text": {
+      "@lines": [
+       "[Desktop Entry]",
+       "Type=Application",
+       "Name=ünïcode-tool",
+       "Comment=Ein Werkzeug für Netzwerk dns Abfragen",
+       "Exec=uni",
+       "Terminal=true",
+       "Categories=Network;",
+       "X-Sarina-Generated=sarina",
+       ""
+      ]
+     }
+    },
+    "out/shadowed.desktop": {
+     "@pre": "file 644 7af0247457385873 ",
+     "@text": {"@lines": ["[Desktop Entry]", "Name=User copy disk partition tool", "Exec=sh2", "Categories=System;FileTools;", "X-Sarina-Generated=sarina", ""]}
+    },
+    "out/stranded.desktop": {
+     "@pre": "file 644 bea19bca8a821341 ",
+     "@text": {
+      "@lines": [
+       "# a comment",
+       "[Desktop Entry]",
+       "Name[de]=Gestrandet",
+       "Name=Strand\\sed \\\\ text editor\\n",
+       "Exec=stranded",
+       "Categories=Utility;TextEditor;",
+       "MimeType=text/plain;",
+       "X-Sarina-Generated=sarina",
+       " ",
+       "\t",
+       "[Desktop Action new]",
+       "Name=New",
+       "Categories=Office;",
+       ""
+      ]
+     }
+    }
+   },
+   "removed": []
+  }
+ }
+}

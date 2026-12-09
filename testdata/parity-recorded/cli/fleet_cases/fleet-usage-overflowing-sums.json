@@ -1,0 +1,39 @@
+{
+ "case": "fleet-usage overflowing sums",
+ "from": "go",
+ "result": {
+  "stdout": {
+   "@json": {
+    "schemaVersion": 1,
+    "id": "sarina",
+    "name": "Sarina",
+    "updatedAt": "NOW",
+    "ready": true,
+    "hasLocalStats": true,
+    "todayPrompts": 9223372036854775805,
+    "todaySessions": 3,
+    "todayTotalTokens": -6,
+    "todayTokensByModel": {"local-model": -6},
+    "recentDays": [
+     {"date": "{DAY-6}", "messageCount": 0},
+     {"date": "{DAY-5}", "messageCount": 0},
+     {"date": "{DAY-4}", "messageCount": 0},
+     {"date": "{DAY-3}", "messageCount": 0},
+     {"date": "{DAY-2}", "messageCount": 0},
+     {"date": "{DAY-1}", "messageCount": 0},
+     {"date": "{DAY}", "messageCount": -6}
+    ],
+    "totalPrompts": 9223372036854775805,
+    "totalSessions": 3,
+    "activeDays": 1,
+    "activeDates": ["{DAY}"],
+    "modelUsage": {"local-model": {"inputTokens": 9223372036854775805, "outputTokens": 9223372036854775805, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0}}
+   },
+   "@style": "go+newline"
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

@@ -1,0 +1,11 @@
+{
+ "case": "chymaera-analyze --limit",
+ "from": "go",
+ "result": {
+  "stdout": {"@shared": "text:ad6fd0594af793f3"},
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"capture.list\",\"id\":1,\"limit\":2}"]},
+  "files": {"changed": {}, "removed": []}
+ }
+}

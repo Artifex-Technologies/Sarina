@@ -1,0 +1,5 @@
+{
+ "case": "profiles not configured",
+ "from": "go",
+ "result": {"stdout": "Limbo is not configured: set SARINA_LIMBO_SOCKET to its agent socket\n", "stderr": "", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}
