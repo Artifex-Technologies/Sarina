@@ -22,7 +22,8 @@ filter the recordings no test reads are named.
 The whole run lives in the view of the machine the core's recorded referee makes (rust/parity/recorded.py): its own
 user, mount, network and process namespace, the builds at /tmp/parity-bin, every folder a test makes under /tmp. The
 installed voice rules (/usr/share/labyrinth) are replaced by an empty folder, in which two tests put made-up rules.
-Exit status 0 when every test agrees with its recording.
+Exit status 0 when every test agrees with its recording. A test that cannot run here (no network namespace of its own, no
+layer over /usr/share) is skipped and named, and the last line counts those; with --no-skips (CI) a skipped test fails the run.
 """
 import argparse
 import importlib.util
@@ -78,10 +79,16 @@ class Result(unittest.TextTestResult):
 
     def startTest(self, test):
         parity.Run.current = parity.Recording(test.id())
+        self.skipped_now = False
         super().startTest(test)
 
+    def addSkip(self, test, reason):
+        self.skipped_now = True
+        super().addSkip(test, reason)
+
     def stopTest(self, test):
-        problem = parity.Run.current.finish()
+        # a skipped test asked for nothing: its recording is neither wrong nor left over (--no-skips makes the skip a failure)
+        problem = None if self.skipped_now else parity.Run.current.finish()
         parity.Run.current = None
         if problem:
             try:
@@ -188,9 +195,10 @@ def main():
         ok = ok and not stale
     written = parity.flush() if R.mode != "recorded" else 0
     recordings = len([n for n in os.listdir(R.folder) if n.endswith(".json")])
-    print("%d tests against %d recordings of the Python originals: %s%s" % (
+    print("%d tests against %d recordings of the Python originals: %s%s%s" % (
         result.testsRun, recordings, "all as recorded" if ok else "NOT as recorded",
-        (", %d recordings written" % written) if R.mode != "recorded" else ""))
+        (", %d recordings written" % written) if R.mode != "recorded" else "",
+        (" (%d tests skipped, not compared)" % len(result.skipped)) if result.skipped else ""))
     sys.stdout.flush()
     sys.exit(0 if ok else 1)
 
