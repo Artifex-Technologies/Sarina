@@ -964,6 +964,19 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   global `~/.claude/CLAUDE.md` may still be a link anywhere (it is mine; a dotfile manager keeps it so). A file in a
   folder above the workspace is read only when its owner is the user or root and not everyone can write it: `/tmp` and
   shared mounts are anyone's. The bounds stay (the first MiB, 40,000 characters). `tests/guidance_links.rs`.
+- **A tool server's input schema is bounded and scanned (2026-12-09).** Go cleaned and scanned a tool's description
+  and handed the server's input schema to the model as it came, with every request: an instruction in a property's
+  description never met the scan gate, and a schema of megabytes or thousands of tools filled the context so that
+  every turn ended as too long. Now a listing is bounded once, when the server is connected (`mcp/manager.rs`,
+  `bound_tools`): at most 64 tools a server; in a schema, each `description` and `title` cleaned like a tool's
+  description (scanned, 600 characters); every other text and every key (property names, `enum`, `const`, `default`,
+  `examples`, `pattern`, unknown keywords) scanned and checked for control characters, and a schema that fails, nests
+  deeper than 32 levels or is larger than 16 KiB is replaced by the empty object schema (a value is never rewritten:
+  that would change what the tool accepts); the tool stays callable and its description says the schema was
+  withheld. A tool whose own name fails the scan or is longer than 256 bytes is left out. One server's tools take at
+  most 64 KiB, all servers' together 128 KiB; the tools past a bound are left out. Each of these is a line under
+  `[mcp]` when a chat starts. The fixture's listings are small and plain and come out as before
+  (`testdata/parity/mcpmanager.json`); `tests/mcp_schema.rs`.
 - **Paths**: `realRoot` follows links with a port of Go's `EvalSymlinks` (not `std::fs::canonicalize`, which differs for
   relative paths and missing parts).
 

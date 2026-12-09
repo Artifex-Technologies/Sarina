@@ -86,7 +86,15 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   of its tools, `mcp__<server>__<tool>` (the server's name with every character outside `A-Za-z0-9_-` written as `_`), or
   a resource tool (`mcp_list_resources`, `mcp_read_resource`: then all start). Names the operator's policy denies do not
   count. The choice is made once, before anything starts; a server left out is not started later in that conversation.
-- **Where:** `rust/sarina/src/mcp/config.rs` (`load`, `parse_server`), `mcp/manager.rs`.
+  What a server lists is bounded (since 2026-12-09): at most 64 tools a server, a tool's name at most 256 bytes, an
+  input schema at most 16 KiB as JSON and 32 levels deep, a server's tools at most 64 KiB and all servers' together
+  128 KiB (names, descriptions and schemas). Descriptions and titles, in a schema too, are cut to 600 characters and
+  withheld when they read like instructions; a schema with such text anywhere else, with control characters or past
+  a bound is replaced by `{"type":"object","properties":{}}` (the tool stays callable), and tools past a bound are
+  not offered. A chat names each case when it starts (a line beginning `[mcp]`).
+- **Who uses it:** Icarus (`icarus mcp`, opt-in through a file named in `SARINA_MCP_FILE`); Heimdall's trust list watches
+  `~/.sarina/mcp.json` (`heimdalld trust`).
+- **Where:** `rust/sarina/src/mcp/config.rs` (`load`, `parse_server`), `mcp/manager.rs` (`bound_tools`).
 
 ## Menu categorisation (`sarina desktop-audit`)
 
