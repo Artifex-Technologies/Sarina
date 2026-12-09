@@ -1,33 +1,42 @@
 #!/usr/bin/env python3
-"""The Go build and sarina-rs, compared command by command (docs/RUST_PORT.md "The plan for `sarina-rs`", item 5).
+"""sarina-rs against the Go build's recorded answers, command by command (docs/RUST_PORT.md "The recorded referee" and
+"The CLI differential").
 
-Each case runs the Go build and then sarina-rs with the same arguments, environment, standard input and working folder,
-in a throwaway folder made afresh with the same made-up files each time (a home with ~/.sarina, a workspace with
-.port_sessions: made-up memory, review queue and sessions; never the real ones). Compared are stdout, stderr, the exit
-status, every request the scripted servers got, and every file the command left (type, mode, contents). The scripted
-servers: Limbo's agent socket (a unix socket named agent.sock) and one loopback HTTP server that stands in for model
-endpoints (the tiers' health probes) and Heimdall's review API. Every model address a case can reach is that loopback
-server: OPENAI_BASE_URL and each tier's base_url point at it, so nothing leaves the machine and no real model is asked.
+Each case runs sarina-rs with the case's arguments, environment, standard input and working folder, in a throwaway
+folder made afresh with the same made-up files each time (a home with ~/.sarina, a workspace with .port_sessions:
+made-up memory, review queue and sessions; never the real ones). Compared with the case's recording
+(testdata/parity-recorded/cli/, written once from the Go build of the tag go-final: rust/parity/recorded.py) are
+stdout, stderr, the exit status, every request the scripted servers got, and every file the command left (type, mode,
+contents). The scripted servers: Limbo's agent socket (a unix socket named agent.sock) and one loopback HTTP server that
+stands in for model endpoints (the tiers' health probes) and Heimdall's review API. Every model address a case can reach
+is that loopback server: OPENAI_BASE_URL and each tier's base_url point at it, so nothing leaves the machine and no real
+model is asked.
 
-Each case runs in a network namespace of its own (a user and network namespace made for it, only loopback, brought
-up): the scripted servers and both builds live in it, so nothing a case runs can reach the machine's own services (the
-real service on 127.0.0.1:8899 and console on 8765, which `doctor` dials, or a model server on 11434), and a case may
-hold a port of its own (`listen`) without meeting a real one. Without namespaces the harness stops.
+The whole run lives in a view of the machine of its own (recorded.py's `enter_view`: the scratch folder at one fixed
+path, an empty /home, /tmp, /run and /var, made-up accounts and host name), and each case in a network namespace of its
+own inside it (only loopback, brought up): the scripted servers and the build live in it, so nothing a case runs can
+reach the machine's own services (the real service on 127.0.0.1:8899 and console on 8765, which `doctor` dials, or a
+model server on 11434), and a case may hold a port of its own (`listen`) without meeting a real one. Without namespaces
+the harness stops.
 
-The Go build is only the reference: sarina-rs hands nothing to it (since 2026-11-18 every command, the usage and `version`
-are Rust, and a command with an argument that is not UTF-8 is refused), so no case can pass by running Go twice. The
-differences on purpose are cases with `intended`: sarina-rs's answer (stdout, stderr, exit status) is checked against
-the one written in the case, with no request made and every file left as it was, and Go's answer, still run, must differ
-from it (else the case documents no difference). docs/RUST_PORT.md "Differences" lists them.
+The differences on purpose are of two kinds. A case with `intended` is a refusal: sarina-rs's answer (stdout, stderr,
+exit status) is checked against the one written in the case, with no request made and every file left as it was, and
+the Go build's recorded answer must differ from it (else the case documents no difference). A recording regenerated
+from sarina-rs (`--regen`) carries its reason (`changed`). `--list-changed` lists both; docs/RUST_PORT.md
+"Differences" describes them.
 
-    python3 -I rust/parity/cli-differential.py --go GO_SARINA --rs SARINA_RS [--out DIR] [--only SUBSTRING] [--show]
+    python3 -I rust/parity/cli-differential.py --rs SARINA_RS [--only SUBSTRING] [--group NAME] [--jobs N] [--show]
+    python3 -I rust/parity/cli-differential.py --rs SARINA_RS --regen CASE --why "ROW-1: what changed and why"
+    python3 -I rust/parity/cli-differential.py --list-changed
+    python3 -I rust/parity/cli-differential.py --go GO_SARINA --rs SARINA_RS     # by hand: both builds, live
+    python3 -I rust/parity/cli-differential.py --go GO_SARINA --record           # by hand: the recordings written again
 
-Exit status 0 when the two agree on every case.
+Exit status 0 when sarina-rs agrees with every recording (or, with --go, with the Go build on every case).
 """
 
 import argparse
-import fcntl
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -36,14 +45,19 @@ import socket
 import stat
 import subprocess
 import sys
-import tempfile
 import signal
 import struct
 import threading
 import time
 import traceback
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+_spec = importlib.util.spec_from_file_location("recorded", os.path.join(HERE, "recorded.py"))
+rec = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(rec)
+
 HANGUP = "hangup"
+CLOCK = rec.Clock()
 
 
 def resp(body=b"", status="200 OK", headers=(), ctype="application/json"):
@@ -150,17 +164,18 @@ class Server:
 
 
 class LineServer:
-    """A scripted stand-in for Argus App's console (newline-delimited JSON over loopback TCP, in the case's own network:
-    never the real console on 44700): records each request line and answers from the case's list in order, one answer
+    """A scripted stand-in for Argus App's console (newline-delimited JSON over loopback TCP, in the case's own network
+    and on a fixed port of the harness's: never the real console on 44700): records each request line and answers from the case's list in order, one answer
     per request. An answer is a line to send (a newline added), raw bytes sent as they are (and the connection
     closed after them), HANGUP (the connection closed), "SILENT" (no answer: the client's deadline ends it) or a callable given the request. At the end of the
     list the connection is closed."""
 
     def __init__(self):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.sock.bind(("127.0.0.1", 0))
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.sock.bind(("127.0.0.1", rec.CONSOLE_PORT))
         self.sock.listen(16)
-        self.port = self.sock.getsockname()[1]
+        self.port = rec.CONSOLE_PORT
         self.answers, self.requests = [], []
         self.lock = threading.Lock()
         threading.Thread(target=self.loop, daemon=True).start()
@@ -953,8 +968,9 @@ def not_utf8_cases():
     refused("session-search, a word", ["session-search", "widget", "caf\u00e9", "w\udce2\udc80"], 3, '"w\\xe2\\x80"')
     refused("session-search, quotes and a newline", ["session-search", 'say "hi"\n\udcff'], 1, '"say \\"hi\\"\\n\\xff"')
     refused("session-search, a surrogate's UTF-8", ["session-search", "\udced\udca0\udc80"], 1, '"\\xed\\xa0\\x80"')
-    refused("version", ["version", "\udcff"], 1, '"\\xff"')
-    refused("version --json", ["version", "--json", "\udcff"], 2, '"\\xff"')
+    # the Go build answers these two with its version: its toolchain's own name stays out of the recording
+    refused("version", ["version", "\udcff"], 1, '"\\xff"', norm=TOOLCHAIN_NORM)
+    refused("version --json", ["version", "--json", "\udcff"], 2, '"\\xff"', norm=TOOLCHAIN_NORM)
     vault = dict(state(), **{"vault/Inbox/old.md": "kept\n"})
     refused("note writes nothing", ["note", "caf\udce9 at noon"], 1, '"caf\\xe9 at noon"', env={"SARINA_VAULT": "{W}/vault"}, files=vault)
     refused("vault-init", ["vault-init", "--path", "v\udcff"], 2, '"v\\xff"')
@@ -1612,11 +1628,8 @@ def fleet_cases():
     tool). Every case runs with an empty tmpfs over /var/lib (the service's sessions at /var/lib/sarina/sessions are a
     default folder: never the machine's own), stand-in agents on the case's PATH, made-up records in the case's folders.
     The record's updatedAt, the audit log's time and Sarina's lastActive are the clock's and are normalised."""
-    import datetime
     cs = []
-    utc = datetime.timezone.utc
-    now = datetime.datetime.now(utc)
-    recent = (now - datetime.timedelta(minutes=10))
+    recent = CLOCK.at(minutes=-10)
     norm = [(r'"time":"\d{4}-\d{2}-\d{2}T[0-9:.]+\+00:00"', '"time":"NOW"'),
             (r'"lastActive":"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"', '"lastActive":"T"'),
             (r"\.sarina\.\d+", ".sarina.N")]
@@ -1629,6 +1642,8 @@ def fleet_cases():
         n = norm + ([(r'"updatedAt":"\d{4}-\d{2}-\d{2}T[0-9:.]+[+-]\d{2}:\d{2}"', '"updatedAt":"NOW"')] if args[0] == "fleet-usage" else [])
         c = C(name, args, files=files, env=e, norm=n)
         c["tmpfs"] = {"/var/lib": var_lib or {}}
+        if args[0] == "fleet-usage":
+            c["days"] = (-40, *range(-6, 2))  # its record lists the last seven days and the days its made-up sessions are from
         c.update(k)
         cs.append(c)
     # ---- fleet-usage
@@ -1739,12 +1754,14 @@ def fleet_cases():
     layouts = [ts(recent) + "Z", ts(recent) + ".5+00:00", ts(recent) + "+0000", ts(recent) + ".123Z",
                ts(recent).replace("T", " ") + "+00:00", ts(recent).replace("T", " ") + "Z", ts(recent).replace("T", " ") + "+0000",
                ts(recent).replace("T", " ") + ".25-0130", ts(recent), ts(recent).replace("T", " "), ts(recent).replace("T", "   "),
-               recent.strftime("%Y-%m-%d"), (now + datetime.timedelta(days=400)).strftime("%Y-%m-%d"),
+               # a date alone is its midnight: yesterday's, so that it is stale at any hour (today's is not, in the
+               # hour after midnight UTC, and a recording must not depend on the hour it is compared at)
+               CLOCK.at(days=-1).strftime("%Y-%m-%d"), CLOCK.at(days=400).strftime("%Y-%m-%d"),
                ts(recent) + ",5Z", ts(recent) + ".1234567890123Z", ts(recent) + "Z junk", "2026-02-29T00:00:00Z",
                "2028-02-29T10:00:00", "2026-13-01T00:00:00Z", "2026-11-18T24:00:00Z", "2026-11-18T9:00:00Z", "2026-11-18T10:60:00Z",
                "26-11-18", "", "yesterday", "9999-12-31T23:59:59Z", "0001-01-01T00:00:00Z", "2026-11-18T10:00:00+25:00",
                "2026-11-18T10:00:00+05:61", "2026-11-18T10:00:00x05:00", ts(recent) + "+05", ts(recent).replace("T", " ") + "+05:30",
-               ts(now + datetime.timedelta(hours=3)) + "+05:00"]
+               ts(CLOCK.at(hours=3)) + "+05:00"]
     lrecs = {rel + f"a{i:02d}.json": agent_record(f"a{i:02d}", updatedAt=v) for i, v in enumerate(layouts)}
     lrecs[rel + "num.json"] = agent_record("num", updatedAt=1700000000)
     add("fleet-status time layouts", ["fleet-status", "--json"], files=state(**lrecs))
@@ -2794,8 +2811,7 @@ def vault_cases():
                             ("trends empty", ["trends", "--path", "{W}/empty"], None), ("trends days zero", ["trends", "--days=0"], on)]:
         cs.append(C(f"daily command {name}", args, files=state(**daily), env=env))
     # daily-report: the probe's own numbers (load, memory, disks, the time) are the machine's and move between the two runs
-    import datetime
-    today = datetime.date.today().strftime("%Y-%m-%d")
+    today = CLOCK.at().strftime("%Y-%m-%d")
     probe_norm = VAULT_NORM + [(r"Load: [\d.]+ on \d+ cores \([^)]*\)", "Load: L"), (r"Memory: [^\n]*", "Memory: M"), (r"Disks: [^\n]*", "Disks: D"),
                                (r"\| disk [^|]*\|", "| disk D |"), (r"memory \d+% \| load [\d.]+", "memory M | load L"), (r"\d{2}:\d{2}", "HH:MM")]
     probes = {
@@ -2827,8 +2843,7 @@ def vault_cases():
         c["routes"] = routes
         cs.append(c)
     # vault-tidy: the talk log's small talk and her own voice heard back
-    import datetime as _dt
-    now_ = _dt.datetime.now().strftime("%Y-%m-%d %H:%M")
+    now_ = CLOCK.at().strftime("%Y-%m-%d %H:%M")
     said = ["hi", "Hey Sarina!", "thanks so much", "ok", "good morning sarina", "yeah, how's the system looking?", "I love my cat", "haha that was funny",
             "my name is Sam", "Sam's laptop is slow", "what time is it", "testing", "is everything ok?", "so um alright then",
             "remember that the backup runs at night", "bye", "how are things looking today?", "yes please", "nope", "cool cool",
@@ -3029,10 +3044,10 @@ def forge_cases():
     forge_run against the scripted Limbo agent socket, so the tar each run sends is compared byte for byte: names past
     100 bytes (PAX records), folders, input.txt, the per-hour limit from the audit log, the audit log and the approvals
     planted as links and named pipes, agents broken in every way Load refuses."""
-    import datetime
     cs = []
     fe = {"SARINA_FORGE": "on", "SARINA_FORGE_DIR": "{W}/agents", "SARINA_FORGE_STATE": "{W}/fstate"}
-    fnorm = CHAT_NORM + [(r"\.new-\d+", ".new-N")]  # Create's temporary folder (random)
+    # Create's temporary folder (random); the audit log's planted time with an hour of one digit (CHAT_NORM names the others)
+    fnorm = CHAT_NORM + [(r"\.new-\d+", ".new-N"), (r"\d{4}-\d{2}-\d{2}T\d:\d{2}:\d{2}Z", "TIME-WITH-A-ONE-DIGIT-HOUR")]
 
     def manifest(name, command="python3 main.py", timeout=None, **more):
         m = {"name": name, "purpose": "Counts words in the input <fast> & small.", "language": "python", "command": command}
@@ -3167,13 +3182,13 @@ def forge_cases():
       limbo=[resp({"id": RUN_ID}), run_done(status="failed", exit_code=None, code="boot_failed", error="boot failed", remedy="look at the image")])
     T("run agent fails", [[("forge_run", {"name": "tally"})]], limbo=[resp({"id": RUN_ID}), run_done(exit_code=1, stdout="", stderr="Traceback\n")])
     T("run no limbo", [[("forge_run", {"name": "tally"})]], env={"SARINA_LIMBO_SOCKET": ""})
-    now = datetime.datetime.now(datetime.timezone.utc)
-    stamp = lambda m: (now - datetime.timedelta(minutes=m)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    stamp = lambda m: CLOCK.at(minutes=-m).strftime("%Y-%m-%dT%H:%M:%SZ")
     line = lambda m, **k: json.dumps(dict({"time": stamp(m), "action": "run", "agent": "tally", "hash": "h", "outcome": "ok", "detail": ""}, **k))
     full = "\n".join([line(5)] * 20) + "\n"
     T("run limit", [[("forge_run", {"name": "tally"})]], f=dict(agents, **{st + "forge-audit.jsonl": full}))
     nearly = "\n".join([line(5)] * 18 + [line(90), line(5, outcome="refused"), line(5, action="create"), "not json", line(5, time="yesterday"),
-                        line(5, time=stamp(5).replace("T0", "T")), json.dumps({"time": stamp(5), "action": "run", "n": 5}),
+                        # an hour of one digit, at any hour of the day (a recording must not depend on the hour)
+                        line(5, time=stamp(5)[:11] + stamp(5)[12:]), json.dumps({"time": stamp(5), "action": "run", "n": 5}),
                         line(5)[:-1] + ', "x": 1}\r']) + "\n"
     T("run nearly at the limit", [[("forge_run", {"name": "tally"})]], f=dict(agents, **{st + "forge-audit.jsonl": nearly}), limbo=ok_run)
     T("run audit long line", [[("forge_run", {"name": "tally"})]],
@@ -3575,58 +3590,31 @@ def snapshot(work, norm=(), vary=()):
     return out
 
 
-def enter_netns(tmpfs=None):
-    """A user and network namespace of this process's own (the user mapped to itself, so files and permissions read as
-    outside), with loopback up: nothing in it can reach a port of the machine's own. With `tmpfs` (a case's: folder ->
-    files), also a mount namespace with an empty tmpfs over each folder that exists, holding only the case's made-up
-    files: a command whose defaults name a folder of the machine's (/var/lib/sarina's sessions, /usr/share/applications)
-    never reads the machine's own."""
-    uid, gid = os.getuid(), os.getgid()
-    os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNET | (os.CLONE_NEWNS if tmpfs else 0))
-    with open("/proc/self/setgroups", "w") as f:
-        f.write("deny")
-    with open("/proc/self/uid_map", "w") as f:
-        f.write("%d %d 1\n" % (uid, uid))
-    with open("/proc/self/gid_map", "w") as f:
-        f.write("%d %d 1\n" % (gid, gid))
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    flags = struct.unpack_from("16sH", fcntl.ioctl(s, 0x8913, struct.pack("16sH22x", b"lo", 0)))[1]  # SIOCGIFFLAGS
-    fcntl.ioctl(s, 0x8914, struct.pack("16sH22x", b"lo", flags | 1))  # SIOCSIFFLAGS: lo up
-    s.close()
-    if tmpfs:
-        import ctypes
-        libc = ctypes.CDLL(None, use_errno=True)
-        MS_REC, MS_PRIVATE = 0x4000, 1 << 18
-        if libc.mount(b"none", b"/", None, MS_REC | MS_PRIVATE, None) != 0:
-            raise OSError(ctypes.get_errno(), "cannot make the mounts private")
-        for mnt, files in tmpfs.items():
-            if not os.path.isdir(mnt):
-                continue
-            if libc.mount(b"tmpfs", mnt.encode(), b"tmpfs", 0, b"mode=755") != 0:
-                raise OSError(ctypes.get_errno(), f"cannot put a tmpfs over {mnt}")
-            make_files(mnt, files, lambda x: x)
-
-
 def start_servers(base):
-    """The scripted servers, in the case's namespace: Limbo's agent socket and the loopback HTTP stand-in."""
+    """The scripted servers, in the case's namespace: Limbo's agent socket and the loopback HTTP stand-in (on a fixed
+    port: its number is in what the builds are sent and write)."""
     us = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     sockp = os.path.join(base, "agent.sock")
     if os.path.exists(sockp):
         os.unlink(sockp)
     us.bind(sockp)
     ts = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    ts.bind(("127.0.0.1", 0))
-    return Server(us), Server(ts), "http://127.0.0.1:%d" % ts.getsockname()[1]
+    ts.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    ts.bind(("127.0.0.1", rec.MODEL_PORT))
+    return Server(us), Server(ts), "http://127.0.0.1:%d" % rec.MODEL_PORT
 
 
-def run_case(case, go, rs, base):
-    """Both builds on one case, in a child process in a network namespace of its own (made afresh for each case)."""
+def run_case(case, builds):
+    """The builds (label -> path in the view), one after the other, on one case, in a child process with a network
+    namespace, emptied folders and a scratch folder of its own (made afresh for each case): label -> result."""
     r, w = os.pipe()
     pid = os.fork()
     if pid == 0:
         os.close(r)
         try:
-            enter_netns(case.get("tmpfs"))
+            for mnt in rec.case_namespace(case.get("tmpfs")):
+                make_files(mnt, case["tmpfs"][mnt], lambda x: x)
+            base = rec.VIEW
             limbo, http, hurl = start_servers(base)
             global CURRENT_CONSOLE
             CURRENT_CONSOLE = LineServer() if "console" in case else None
@@ -3638,7 +3626,7 @@ def run_case(case, go, rs, base):
                 ls.bind(("127.0.0.1", port))
                 ls.listen(4)
                 held.append(ls)
-            out = json.dumps([run_one(go, case, base, limbo, http, hurl), run_one(rs, case, base, limbo, http, hurl)])
+            out = json.dumps({label: run_one(path, case, base, limbo, http, hurl) for label, path in builds.items()})
             for p in spawned:
                 p.kill()
                 p.wait()
@@ -3652,7 +3640,7 @@ def run_case(case, go, rs, base):
         data = f.read()
     os.waitpid(pid, 0)
     res = json.loads(data) if data else {"error": "the case's process ended without a result"}
-    if isinstance(res, dict):
+    if "error" in res:
         sys.exit(f"{case['name']}: {res['error']}")
     return res
 
@@ -3684,9 +3672,13 @@ def run_one(binary, case, base, limbo, http, hurl):
         # a file's time this many seconds before now (a session written on another day; the same for the same `ago`)
         os.utime(os.path.join(work, path), (t0 - ago, t0 - ago), follow_symlinks=False)
     env = {"PATH": os.path.join(work, "bin"), "LANG": "C.UTF-8", "HOME": os.path.join(work, "home"), "USER": "tester",
+           # one zone on every machine (a case that is about zones sets its own)
+           "TZ": "UTC",
            "SARINA_CONTAINED_PATH": os.path.join(work, "no-lock"),
            # the case's stand-in helper for both builds, never one installed on this computer
            "SARINA_HELPERS_BIN": os.path.join(work, "bin", "sarina-helpers")}
+    # what the case normalises, then the clock's dates and times and the version by name (recorded.py)
+    norm = list(case["norm"]) + CLOCK.norm(ZONE_HOURS.get(case["env"].get("TZ"), 0), case.get("days", (-1, 0, 1)))
     chmods = []
     for k, v in case["env"].items():
         if k == "__chmod":
@@ -3697,8 +3689,9 @@ def run_one(binary, case, base, limbo, http, hurl):
         path, mode = c.split("=")
         os.chmod(os.path.join(work, path), int(mode, 8))
     os.chmod(sockp, case.get("sockmode", 0o755))
-    # a difference on purpose (`intended`): the files as they were before the command, which must leave them so
-    before = snapshot(work, case["norm"], case.get("vary", ())) if case.get("intended") else None
+    # the files as they are before the command: a recording keeps what the command did to them, and a difference on
+    # purpose (`intended`) must leave them so
+    before = snapshot(work, norm, case.get("vary", ()))
     limbo.reset(case["limbo"])
     if CURRENT_CONSOLE:
         CURRENT_CONSOLE.reset([sub(x) if isinstance(x, str) and x not in (HANGUP, "SILENT") else x for x in case["console"]])
@@ -3749,7 +3742,6 @@ def run_one(binary, case, base, limbo, http, hurl):
             p.stdout = b""
         else:
             p = subprocess.run(argv, cwd=cwd, env=env, input=case["stdin"] or b"", capture_output=True, timeout=30)
-        norm = case["norm"]
         res = {"stdout": normalize(p.stdout, norm).decode("utf-8", "backslashreplace"),
                "stderr": normalize(p.stderr, norm).decode("utf-8", "backslashreplace"),
                "exit": p.returncode}
@@ -3763,10 +3755,9 @@ def run_one(binary, case, base, limbo, http, hurl):
     if case.get("unordered"):
         # requests whose order Go leaves to its map iteration (the route's examples, embedded topic by topic)
         reqs["http"].sort(key=lambda r: json.dumps(r, sort_keys=True))
-    res["requests"] = json.loads(normalize(json.dumps(reqs).encode(), case["norm"]).decode())
-    res["files"] = snapshot(work, case["norm"], case.get("vary", ()))
-    if before is not None:
-        res["before"] = before
+    res["requests"] = json.loads(normalize(json.dumps(reqs).encode(), norm).decode())
+    res["files"] = snapshot(work, norm, case.get("vary", ()))
+    res["before"] = before
     return res
 
 
@@ -3776,72 +3767,185 @@ CASE_GROUPS = ["usage_cases", "not_utf8_cases", "memory_cases", "search_cases", 
 
 
 def cases(groups=()):
-    """Every case, or only those of the named groups (the functions above, `--group`)."""
-    out = []
+    """Every case, or only those of the named groups (the functions above, `--group`); each knows its group. A recording
+    is kept by its case's name: the second case of a name is that name with " (2)"."""
+    out, seen = [], {}
     for g in CASE_GROUPS:
-        if not groups or g in groups:
-            out.extend(globals()[g]())
+        for c in globals()[g]():
+            seen[c["name"]] = seen.get(c["name"], 0) + 1
+            if seen[c["name"]] > 1:
+                c["name"] += " (%d)" % seen[c["name"]]
+            c["group"] = g
+            if g.startswith("crypto_stego"):
+                c["norm"] = list(c["norm"]) + CERT_NORM
+            if not groups or g in groups:
+                out.append(c)
     return out
+
+
+KEYS = ("stdout", "stderr", "exit", "requests", "files")
+# how long the made-up certificate is still valid is the clock's: the words are the fixtures' to check (modernx509.json)
+CERT_NORM = [(r"\((?:NOT YET valid|EXPIRED [^)\n]*? ago|valid now, expires in [^)\n]*?)\)", "(VALIDITY BY THE CLOCK)")]
+# the zones the cases set, in hours from UTC: today's date there is written as {DAY} (the other zones read as UTC)
+ZONE_HOURS = {"Pacific/Kiritimati": 14, ":/usr/share/zoneinfo/Pacific/Kiritimati": 14, "Etc/GMT+12": -12, ":Etc/GMT+12": -12,
+              "{W}/zone": -12}
+
+
+def run_all(cs, builds, jobs):
+    """Every case's results, in the cases' order (a generator): one after the other, or `jobs` at a time (each case has a
+    namespace and a scratch folder of its own, so they do not meet; one whose answer depends on timing may)."""
+    if jobs <= 1:
+        for c in cs:
+            yield c, run_case(c, builds)
+        return
+    pipes = []
+    for j in range(jobs):
+        r, w = os.pipe()
+        pid = os.fork()
+        if pid == 0:
+            try:
+                os.close(r)
+                for rr, _ in pipes:
+                    rr.close()
+                with os.fdopen(w, "w") as f:
+                    for i in range(j, len(cs), jobs):
+                        try:
+                            res = run_case(cs[i], builds)
+                        except SystemExit as e:
+                            res = {"error": str(e)}
+                        f.write(json.dumps(res) + "\n")
+                        f.flush()
+            finally:
+                os._exit(0)
+        os.close(w)
+        pipes.append((os.fdopen(r), pid))
+    for i, c in enumerate(cs):
+        line = pipes[i % jobs][0].readline()
+        res = json.loads(line) if line else {"error": f"{c['name']}: the worker ended without a result"}
+        if "error" in res:
+            sys.exit(res["error"])
+        yield c, res
+    for f, pid in pipes:
+        f.close()
+        os.waitpid(pid, 0)
+
+
+def show_text(s):
+    # an argument that is not UTF-8 is a lone surrogate here: printed as \udcff, not a crash of the report
+    return s.encode("utf-8", "backslashreplace").decode()
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--go", required=True)
-    ap.add_argument("--rs", required=True)
-    ap.add_argument("--out", help="scratch folder (short: a socket lives in it); default a new one in the temp folder")
+    rec.add_arguments(ap)
+    ap.add_argument("--out", help="a folder to use as the scratch folder of a run with --jobs 1 (to look at what the last case left); default one in memory")
     ap.add_argument("--only", default="", help="run only the cases whose name contains this")
     ap.add_argument("--group", action="append", default=[], help="run only this group of cases (a *_cases function; repeatable)")
-    ap.add_argument("--show", action="store_true", help="print each case's Go result (and sarina-rs's when they differ)")
+    ap.add_argument("--jobs", type=int, default=1, help="cases run at a time (default 1)")
+    ap.add_argument("--show", action="store_true", help="print each case's reference result (and sarina-rs's when they differ)")
     o = ap.parse_args()
-    go, rs = os.path.abspath(o.go), os.path.abspath(o.rs)
-    if os.path.samefile(go, rs):
+    mode = rec.mode(o, "cli-differential.py")
+    if mode != "list":
+        CLOCK.settle(25)
+    every = cases()
+    if mode == "list":
+        rec.list_changed("cli", [c["name"] for c in every if c.get("intended")])
+        return
+    if o.go and o.rs and os.path.samefile(o.go, o.rs):
         sys.exit("--go and --rs are the same file: the Go build is the reference, sarina-rs what is checked")
-    base = o.out or tempfile.mkdtemp(prefix="scd")
-    os.makedirs(base, exist_ok=True)
-    if len(os.path.join(base, "agent.sock")) >= 100:
-        sys.exit(f"{base}: too long for a socket path")
     os.umask(0o022)
-    sockp = os.path.join(base, "agent.sock")
-    cs = [c for c in cases(o.group) if o.only in c["name"]]
-    bad = 0
-    for c in cs:
-        g, r = run_case(c, go, rs, base)
-        keys = ("stdout", "stderr", "exit", "requests", "files")
+    builds = rec.enter_view({k: os.path.abspath(v) for k, v in (("go", o.go), ("rs", o.rs)) if v}, out=o.out,
+                            recordings=o.recordings or rec.ROOT)
+    store = rec.Store("cli")
+    paths = store.paths([(c["group"], c["name"]) for c in every])
+    if mode == "regen":
+        unknown = [n for n in o.regen if n not in paths]
+        if unknown:
+            sys.exit(f"--regen: no case named {unknown[0]!r} (the whole name, as --show prints it)")
+        cs = [c for c in every if c["name"] in o.regen]
+        refused = [c["name"] for c in cs if c.get("intended")]
+        if refused:
+            sys.exit(f"--regen: {refused[0]!r} has its answer written in the case (`intended`): change it there")
+    else:
+        cs = [c for c in every if (not o.group or c["group"] in o.group) and o.only in c["name"]]
+    run = {"record": ["go"], "regen": ["rs"], "recorded": ["rs"], "live": ["go", "rs"]}[mode]
+    bad = kept = 0
+    for c, res in run_all(cs, {k: builds[k] for k in run}, 1 if o.out else o.jobs):
+        name, path = c["name"], paths[c["name"]]
+        old = store.load(path)
+        if mode == "record":
+            if old and old.get("changed"):
+                kept += 1  # a deliberate change stays until its file is deleted
+                continue
+            g = res["go"]
+            if c.get("intended"):
+                # a difference on purpose: of the Go build's answer only what shows that it differs is kept (what it
+                # asked and wrote is its own, and the case does not normalise it)
+                store.save(path, name, {k: g[k] for k in ("stdout", "stderr", "exit")}, "go")
+            else:
+                store.save(path, name, dict({k: g[k] for k in KEYS}, files=rec.files_delta(g["before"], g["files"])), "go")
+            continue
+        r = res["rs"]
+        if old and "files" in old["result"]:
+            old["result"]["files"] = rec.files_apply(r["before"], old["result"]["files"])
+        if mode == "regen":
+            was = [k for k in KEYS if not old or old["result"].get(k) != r[k]]
+            store.save(path, name, dict({k: r[k] for k in KEYS}, files=rec.files_delta(r["before"], r["files"])), "sarina-rs", o.why)
+            print(show_text(f"regenerated {name}: {', '.join(was) if was else 'nothing'} changed ({store.shown(path)})"))
+            continue
+        # the reference: the recording (the Go build's answer, or sarina-rs's after a deliberate change), or the Go build
+        # run now (--go), which a regenerated recording must differ from
+        changed = bool(old and old.get("changed"))
+        if mode == "live" and not changed:
+            g, ref = res["go"], "go"
+        elif old is None:
+            bad += 1
+            print(show_text(f"NO RECORDING {name}: {store.shown(path)} is missing (--record with the Go build, or --regen for a deliberate change)"))
+            continue
+        else:
+            g, ref = dict(old["result"]), "recorded"
         if c.get("intended"):
             # a difference on purpose: sarina-rs against the answer written in the case (no request, the files as they
-            # were), and Go's own answer, run as the reference, must not be that answer
-            want = dict(c["intended"], requests={k: [] for k in r["requests"]}, files=r.pop("before"))
-            g.pop("before", None)
+            # were), and the Go build's own answer (recorded, or run now) must not be that answer
+            want = dict(c["intended"], requests={k: [] for k in r["requests"]}, files=r["before"])
             if all(g[k] == want[k] for k in ("stdout", "stderr", "exit")):
-                print(f"NOT A DIFFERENCE {c['name']}: Go gives the answer written as sarina-rs's".encode("utf-8", "backslashreplace").decode())
+                print(show_text(f"NOT A DIFFERENCE {name}: Go gives the answer written as sarina-rs's"))
                 bad += 1
-            g = want
-        diffs = [k for k in keys if g[k] != r[k]]
+            g, ref = want, "intended"
+        elif mode == "live" and changed and all(res["go"][k] == g[k] for k in KEYS):
+            print(show_text(f"NOT A DIFFERENCE {name}: Go gives the answer its recording was regenerated to ({old['changed']})"))
+            bad += 1
+        diffs = [k for k in KEYS if g[k] != r[k]]
         if o.show:
-            print(f"== {c['name']}{' (intended)' if c.get('intended') else ''}: {json.dumps(g, indent=1, ensure_ascii=False)}")
-            if g != r:
-                print(f"== rs {c['name']}: {json.dumps(r, indent=1, ensure_ascii=False)}")
+            print(show_text(f"== {name} ({ref}): {json.dumps({k: g[k] for k in KEYS}, indent=1, ensure_ascii=False)}"))
+            if diffs:
+                print(show_text(f"== rs {name}: {json.dumps({k: r[k] for k in KEYS}, indent=1, ensure_ascii=False)}"))
         if diffs:
             bad += 1
-            # an argument that is not UTF-8 is a lone surrogate here: printed as \udcff, not a crash of the report
-            print(f"DIFF {c['name']}: {' '.join(c['args'])}".encode("utf-8", "backslashreplace").decode())
+            print(show_text(f"DIFF {name}: {' '.join(c['args'])}"))
             for k in diffs:
-                a_, b_ = json.dumps(g[k], ensure_ascii=False), json.dumps(r[k], ensure_ascii=False)
-                i = next((j for j in range(min(len(a_), len(b_))) if a_[j] != b_[j]), min(len(a_), len(b_)))
-                lo = max(0, i - 300)
-                ref = "intended" if c.get("intended") else "go"
-                print(f"  {k} (first difference at {i}):\n    {ref}: ...{a_[lo:i + 600]}\n    rs: ...{b_[lo:i + 600]}")
-    w = os.path.join(base, "w")
-    if os.path.exists(w):
-        for root, dirs, _ in os.walk(w):
-            for d in dirs:
-                os.chmod(os.path.join(root, d), 0o755)
-        shutil.rmtree(w)
-    if os.path.exists(sockp):
-        os.unlink(sockp)
-    if not o.out:
-        shutil.rmtree(base, ignore_errors=True)
-    print(f"{len(cs)} cases, {len(cs) * 5} comparisons (stdout, stderr, exit status, requests, files): "
+                print(show_text(f"  {k} {rec.first_difference(g[k], r[k], ref)}"))
+            if ref == "recorded":
+                print(f"  the recording: {store.shown(path)}" + (f" (regenerated: {old['changed']})" if changed else ""))
+        sys.stdout.flush()
+    if mode in ("record", "regen"):
+        if mode == "record" and not o.group and not o.only:
+            mine = set(paths.values())
+            for p in store.existing():
+                if p not in mine:
+                    os.unlink(p)  # a case that is no more
+        store.flush()
+        if mode == "record":
+            print(f"{len(cs) - kept} cases recorded from the Go build" + (f"; {kept} regenerated from sarina-rs left as they are" if kept else ""))
+        return
+    if mode == "recorded" and not o.group and not o.only:
+        mine = set(paths.values())
+        for p in store.existing():
+            if p not in mine:
+                bad += 1
+                print(f"STRAY RECORDING {store.shown(p)}: no case has this name any more (delete it)")
+    print(f"{len(cs)} cases, {len(cs) * 5} comparisons (stdout, stderr, exit status, requests, files) with "
+          + ("the Go build" if mode == "live" else "the recordings") + ": "
           + ("NO DIFFERENCE" if bad == 0 else f"{bad} cases differ"))
     sys.exit(1 if bad else 0)
 

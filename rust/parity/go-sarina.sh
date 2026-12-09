@@ -1,16 +1,19 @@
 #!/bin/sh
-# The Go sarina the differential runs compare sarina-rs with. Its sources left this repository on 2026-11-26; they are read
-# from the last commit that had them (GO_REV below, tagged go-final), so every proof stays reproducible. The current
-# VERSION is put over the old one, so both builds report the same version (`sarina version`, the MCP handshake). Nothing
-# is installed. Needs Go 1.27 and the full history (a shallow clone: git fetch --depth=1 origin GO_REV first).
+# The Go sarina whose answers the differentials' recordings hold (testdata/parity-recorded, docs/RUST_PORT.md "The
+# recorded referee"): built by hand to re-derive a recording or to run both builds side by side; the tests do not need
+# it. Its sources left this repository on 2026-11-26; they are read from the last commit that had them (GO_REV below,
+# tagged go-final), so every proof stays reproducible. The current VERSION is put over the old one, so both builds
+# report the same version (`sarina version`, the MCP handshake). Nothing is installed. Needs Go 1.27 and the full
+# history (a shallow clone: git fetch --depth=1 origin GO_REV first).
 #
-#   sh rust/parity/go-sarina.sh /tmp/sarina-go                    # the core (cli-, service- and gui-differential.py;
-#                                                                 # name it sarina-go: voice-chat's cases normalise that name)
+#   sh rust/parity/go-sarina.sh /tmp/sarina-go                    # the core, then:
+#   python3 -I rust/parity/cli-differential.py --go /tmp/sarina-go --rs SARINA_RS    # side by side (also service-, gui-)
+#   python3 -I rust/parity/cli-differential.py --go /tmp/sarina-go --record          # the recordings written again
 #   sh rust/parity/go-sarina.sh /tmp/sarina-tone-go sarina-tone   # sarina-tone (tone-differential.py, run by hand)
 #
 # The fixtures in testdata/parity and rust/sarina/src/tools/defs.json were written by that commit's Go tests; to write
-# them again after a deliberate change, check that commit out elsewhere and run SARINA_PARITY_UPDATE=1 go test ./... -run
-# Parity in its go/ (docs/RUST_PORT.md "The Go side").
+# them again from Go, check that commit out elsewhere and run SARINA_PARITY_UPDATE=1 go test ./... -run Parity in its
+# go/ (docs/RUST_PORT.md "The Go side").
 set -eu
 GO_REV=e10a51f9cd05b5a5055aada4247bc625947e27df
 [ $# -ge 1 ] && [ $# -le 2 ] || { echo "usage: sh rust/parity/go-sarina.sh OUT [sarina|sarina-tone]"; exit 2; }
