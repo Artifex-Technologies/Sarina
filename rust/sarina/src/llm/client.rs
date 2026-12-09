@@ -3,11 +3,12 @@
 //! `retry_delay`), the fallback models for a model that still fails that way, is missing (404) or timed out, the timer
 //! (the whole call when not streamed, longer by a second per 40 tokens allowed; reset by every streamed line), and the
 //! caller's context (a cancel ends the call at once, also during the retry's wait). The answer's bounds are
-//! `openai.rs`'s.
+//! `openai.rs`'s. The fallback models are whatever the configuration given to `Client::new` lists: the tier router
+//! gives them to the first tier only.
 
 use super::normalize::normalize;
 use super::openai::{build_body, parse_response, read_stream, BackendError, Request, StreamError, StreamEvent};
-use super::openai::{MAX_RESPONSE_BYTES, MAX_STREAM_LINE};
+use super::openai::{MAX_ANSWER_BYTES, MAX_RESPONSE_BYTES, MAX_STREAM_LINE};
 use super::types::Turn;
 use crate::config::{go_int, ModelConfig, DEFAULT_TIMEOUT_SECONDS};
 use crate::goctx::{Ctx, CANCELED};
@@ -111,14 +112,23 @@ pub struct Client {
     pub retry_delay: Duration,
     /// the authorities for https; None = the system's (Go's `HTTPClient` nil)
     pub tls: Option<Arc<rustls::ClientConfig>>,
-    /// the answer's bounds (tests set them low, as Go's tests set its variables)
+    /// the answer's bounds (tests set them low, as Go's tests set its variables): a streamed answer in all, one line
+    /// of it, and an answer that is not streamed
     pub max_response: usize,
     pub max_line: usize,
+    pub max_answer: usize,
 }
 
 impl Client {
     pub fn new(config: ModelConfig) -> Client {
-        Client { config, retry_delay: Duration::ZERO, tls: None, max_response: MAX_RESPONSE_BYTES, max_line: MAX_STREAM_LINE }
+        Client {
+            config,
+            retry_delay: Duration::ZERO,
+            tls: None,
+            max_response: MAX_RESPONSE_BYTES,
+            max_line: MAX_STREAM_LINE,
+            max_answer: MAX_ANSWER_BYTES,
+        }
     }
 
     pub fn endpoint(&self) -> String {
@@ -242,7 +252,7 @@ impl Client {
                 Err(StreamError::Read(s)) => fail(Failure::Transport(s), false),
             };
         }
-        let b = match read_bounded(&mut resp.body, self.max_response) {
+        let b = match read_bounded(&mut resp.body, self.max_answer) {
             Ok(b) => b,
             Err(f) => return fail(f, false),
         };

@@ -1,11 +1,17 @@
 //! Go: `llm/anthropic.go`: the Anthropic Messages API client. The OpenAI-shaped request is translated to Messages blocks
 //! (`build_body`) and the answer back (`parse_anthropic`); `complete` makes the call with Go's one retry for a failed
-//! connection, 429 and 5xx, the timer over the whole call, the caller's context, and replays a finished answer as events
-//! when a stream was asked for (the wire is not streamed). The API key is sent only as `x-api-key` and scrubbed from
-//! every error text, the server's own included (in Go and Rust since 2026-11-12: an error in a 200 answer kept it).
+//! connection, 429 and 5xx, and the caller's context. A request that asks for a stream is streamed on the wire (Go's was
+//! not): the events go to the caller as they come and the timer starts again with every line, the server's pings
+//! included, so a long answer lasts as long as it keeps coming and a silent server is given up after the timeout. A
+//! server that answers such a request with one JSON document is read as before and the answer replayed as events. A
+//! request that is not streamed gets nothing until the answer is whole, so its timer is longer by a second per 40
+//! tokens the answer may have (`per_40_tokens`, as the OpenAI client's). The API key is sent only as `x-api-key` and
+//! scrubbed from every error text, the server's own included.
 
 use super::client::{bad_header, deadline_after, error_body, read_bounded, timeout_nanos, Error, Failure, DEFAULT_RETRY_DELAY};
-use super::openai::{BackendError, Request, StreamEvent, MAX_RESPONSE_BYTES};
+use super::openai::{args_too_long, read_events, BackendError, Request, StreamError, StreamEvent};
+use super::openai::{MAX_ANSWER_BYTES, MAX_RESPONSE_BYTES, MAX_STREAM_LINE};
+use super::repair::parse_arguments;
 use super::types::{compact_ascii, usage_from_provider, ToolCall, Turn};
 use crate::config::ModelConfig;
 use crate::goany::Any;
@@ -14,6 +20,7 @@ use crate::gohttp::{self, Dial, Fail, Opts};
 use crate::gojson;
 use std::cell::Cell;
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -94,6 +101,12 @@ pub fn parse_anthropic(b: &[u8]) -> Result<Turn, BackendError> {
     }
     t.content = text;
     t.reasoning = thinking;
+    finish(&mut t, root);
+    Ok(t)
+}
+
+/// The end of an answer, streamed or not: why it stopped (in the OpenAI words the loop knows), its usage, the message.
+fn finish(t: &mut Turn, root: BTreeMap<String, Any>) {
     if let Some(Any::String(sr)) = root.get("stop_reason") {
         if !sr.is_empty() {
             t.has_finish_reason = true;
@@ -109,7 +122,231 @@ pub fn parse_anthropic(b: &[u8]) -> Result<Turn, BackendError> {
     t.usage = usage_from_provider(root.get("usage"));
     t.usage_reported = !t.usage.is_zero();
     t.raw = Some(root);
-    Ok(t)
+}
+
+/// One content block of a streamed answer: the block as it started, and what its deltas added.
+#[derive(Default)]
+struct Block {
+    start: BTreeMap<String, Any>,
+    text: String,
+    thinking: String,
+    json: String,
+    /// a tool call's place among the answer's tool calls
+    call: i64,
+}
+
+/// A streamed answer being read (the Messages API's server-sent events).
+#[derive(Default)]
+struct Streamed {
+    /// the message as `message_start` gave it, completed by `message_delta`
+    message: BTreeMap<String, Any>,
+    blocks: Vec<Block>,
+    /// the place in `blocks` of each index the server names
+    by_index: BTreeMap<i64, usize>,
+    calls: i64,
+    events: usize,
+    started: bool,
+    stopped: bool,
+    /// the bytes of tool-call input so far, all calls together, and their bound
+    args: usize,
+    max_args: usize,
+}
+
+fn text_of(v: Option<&Any>) -> &str {
+    match v {
+        Some(Any::String(s)) => s,
+        _ => "",
+    }
+}
+
+impl Streamed {
+    fn block(&mut self, m: &BTreeMap<String, Any>) -> Option<&mut Block> {
+        let index = crate::config::as_int(m.get("index")).unwrap_or(0);
+        self.by_index.get(&index).map(|&p| &mut self.blocks[p])
+    }
+
+    /// One event's data. Ok(true): the message is complete.
+    fn event(&mut self, payload: &str, on: &mut dyn FnMut(StreamEvent)) -> Result<bool, BackendError> {
+        let bad = |m: &str| BackendError { message: m.into(), status: 0 };
+        let mut m = match gojson::unmarshal_any(payload.as_bytes()) {
+            (v, None) => v.into_object().map_err(|_| bad("invalid JSON in streaming response (not an object)"))?,
+            _ => return Err(bad("invalid JSON in streaming response")),
+        };
+        self.events += 1;
+        let kind = text_of(m.get("type")).to_string();
+        match kind.as_str() {
+            "error" => return Err(bad(&format!("backend error: {}", error_text(m.get("error").unwrap_or(&Any::Null))))),
+            "message_start" => {
+                if let Some(msg) = m.remove("message").and_then(|v| v.into_object().ok()) {
+                    self.message = msg;
+                }
+                if !std::mem::replace(&mut self.started, true) {
+                    on(StreamEvent { kind: "message_start".into(), ..StreamEvent::default() });
+                }
+            }
+            "content_block_start" => {
+                let index = crate::config::as_int(m.get("index")).unwrap_or(0);
+                let start = m.remove("content_block").and_then(|v| v.into_object().ok()).unwrap_or_default();
+                let mut b = Block { start, ..Block::default() };
+                if text_of(b.start.get("type")) == "tool_use" {
+                    b.call = self.calls;
+                    self.calls += 1;
+                    on(StreamEvent {
+                        kind: "tool_call_delta".into(),
+                        tool_call_index: b.call,
+                        tool_call_id: text_of(b.start.get("id")).into(),
+                        tool_name: text_of(b.start.get("name")).into(),
+                        ..StreamEvent::default()
+                    });
+                }
+                self.blocks.push(b);
+                self.by_index.insert(index, self.blocks.len() - 1);
+            }
+            "content_block_delta" => {
+                let Some(Any::Object(d)) = m.get("delta") else { return Ok(false) };
+                match text_of(d.get("type")) {
+                    "text_delta" => {
+                        let s = text_of(d.get("text"));
+                        if let (false, Some(b)) = (s.is_empty(), self.block(&m)) {
+                            b.text.push_str(s);
+                            on(StreamEvent { kind: "content_delta".into(), delta: s.into(), ..StreamEvent::default() });
+                        }
+                    }
+                    "thinking_delta" => {
+                        let s = text_of(d.get("thinking"));
+                        if let Some(b) = self.block(&m) {
+                            b.thinking.push_str(s);
+                        }
+                    }
+                    "input_json_delta" => {
+                        let s = text_of(d.get("partial_json"));
+                        self.args = self.args.saturating_add(s.len());
+                        if self.args > self.max_args {
+                            return Err(args_too_long(self.max_args));
+                        }
+                        if let Some(b) = self.block(&m) {
+                            b.json.push_str(s);
+                            on(StreamEvent {
+                                kind: "tool_call_delta".into(),
+                                tool_call_index: b.call,
+                                arguments_delta: s.into(),
+                                ..StreamEvent::default()
+                            });
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            "message_delta" => {
+                if let Some(Any::Object(d)) = m.get("delta") {
+                    for key in ["stop_reason", "stop_sequence"] {
+                        if let Some(v) = d.get(key) {
+                            self.message.insert(key.into(), v.clone());
+                        }
+                    }
+                }
+                // the counts so far, in all: a later one replaces the earlier, key by key
+                if let Some(u) = m.remove("usage").and_then(|v| v.into_object().ok()) {
+                    match self.message.get_mut("usage") {
+                        Some(Any::Object(have)) => have.extend(u),
+                        _ => {
+                            self.message.insert("usage".into(), Any::Object(u));
+                        }
+                    }
+                }
+            }
+            "message_stop" => {
+                self.stopped = true;
+                return Ok(true);
+            }
+            // ping, content_block_stop and whatever the API adds later
+            _ => {}
+        }
+        Ok(false)
+    }
+
+    /// The turn the events made, as `parse_anthropic` reads the same answer when it is not streamed.
+    fn turn(mut self, on: &mut dyn FnMut(StreamEvent)) -> Result<Turn, StreamError> {
+        let bad = |m: &str| StreamError::Backend(BackendError { message: m.into(), status: 0 });
+        if self.events == 0 {
+            return Err(bad("backend returned an empty stream"));
+        }
+        let ended = self.stopped || !text_of(self.message.get("stop_reason")).is_empty();
+        if !ended {
+            // the connection closed in the middle of the answer: part of an answer is not an answer
+            return Err(StreamError::Read("unexpected EOF".into()));
+        }
+        let mut t = Turn::default();
+        let mut content = Vec::new();
+        for mut b in std::mem::take(&mut self.blocks) {
+            match text_of(b.start.get("type")) {
+                "text" => {
+                    let text = format!("{}{}", text_of(b.start.get("text")), b.text);
+                    t.content.push_str(&text);
+                    b.start.insert("text".into(), Any::String(text));
+                }
+                "thinking" => {
+                    let text = format!("{}{}", text_of(b.start.get("thinking")), b.thinking);
+                    t.reasoning.push_str(&text);
+                    b.start.insert("thinking".into(), Any::String(text));
+                }
+                "tool_use" => {
+                    let name = text_of(b.start.get("name")).to_string();
+                    if name.is_empty() {
+                        return Err(bad("tool call missing function name"));
+                    }
+                    let mut call = ToolCall { id: text_of(b.start.get("id")).into(), name, ..ToolCall::default() };
+                    if crate::gotext::trim_space(&b.json).is_empty() {
+                        // no input came in pieces: the block's own (an empty object, by the API's rule)
+                        let input = b.start.remove("input").and_then(|v| v.into_object().ok()).unwrap_or_default();
+                        call.raw_arguments = compact_ascii(&Any::Object(input.clone()));
+                        call.arguments = Some(input);
+                    } else {
+                        // cut short by max_tokens, the pieces may not make a whole document: read as the OpenAI
+                        // client reads a streamed call's arguments
+                        let (parsed, truncated, err) = parse_arguments(&b.json);
+                        call.raw_arguments = std::mem::take(&mut b.json);
+                        if err.is_empty() {
+                            call.arguments = parsed;
+                            call.truncated = truncated;
+                        } else {
+                            call.arguments = Some(BTreeMap::new());
+                            call.parse_error = err.into();
+                        }
+                    }
+                    b.start.insert("input".into(), Any::Object(call.arguments.clone().unwrap_or_default()));
+                    t.tool_calls.push(call);
+                }
+                _ => {}
+            }
+            content.push(Any::Object(b.start));
+        }
+        self.message.insert("content".into(), Any::Array(content));
+        finish(&mut t, self.message);
+        if t.usage_reported {
+            on(StreamEvent { kind: "usage".into(), usage: Some(t.usage), ..StreamEvent::default() });
+        }
+        on(StreamEvent { kind: "message_stop".into(), finish_reason: t.finish_reason.clone(), ..StreamEvent::default() });
+        Ok(t)
+    }
+}
+
+/// The bytes read ahead of a body to see what it is, then the rest of it.
+struct Ahead<'a, R: Read> {
+    head: &'a [u8],
+    rest: &'a mut R,
+}
+
+impl<R: Read> Read for Ahead<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.head.is_empty() {
+            return self.rest.read(buf);
+        }
+        let n = self.head.len().min(buf.len());
+        buf[..n].copy_from_slice(&self.head[..n]);
+        self.head = &self.head[n..];
+        Ok(n)
+    }
 }
 
 /// Go's `errorText`.
@@ -124,7 +361,7 @@ fn error_text(v: &Any) -> String {
     }
 }
 
-/// Go's `replay`: a finished answer as the events a stream would have given.
+/// Go's `replay`: a finished answer as the events a stream would have given (for a server that did not stream).
 fn replay(t: &Turn, on: &mut dyn FnMut(StreamEvent)) {
     on(StreamEvent { kind: "message_start".into(), ..StreamEvent::default() });
     if !t.content.is_empty() {
@@ -143,13 +380,27 @@ pub struct AnthropicClient {
     pub retry_delay: Duration,
     /// the authorities for https; None = the system's
     pub tls: Option<Arc<rustls::ClientConfig>>,
-    /// the answer's bound (tests set it low)
+    /// the answer's bounds (tests set them low), as the OpenAI client's: a streamed answer in all, one line of it, and
+    /// an answer that is not streamed
     pub max_response: usize,
+    pub max_line: usize,
+    pub max_answer: usize,
+    /// what a request that is not streamed may take longer for every 40 tokens its answer may have (a second; zero
+    /// is Go's flat timeout, which its fixtures hold)
+    pub per_40_tokens: Duration,
 }
 
 impl AnthropicClient {
     pub fn new(config: ModelConfig) -> AnthropicClient {
-        AnthropicClient { config, retry_delay: Duration::ZERO, tls: None, max_response: MAX_RESPONSE_BYTES }
+        AnthropicClient {
+            config,
+            retry_delay: Duration::ZERO,
+            tls: None,
+            max_response: MAX_RESPONSE_BYTES,
+            max_line: MAX_STREAM_LINE,
+            max_answer: MAX_ANSWER_BYTES,
+            per_40_tokens: Duration::from_secs(1),
+        }
     }
 
     fn base(&self) -> String {
@@ -193,7 +444,8 @@ impl AnthropicClient {
         }
     }
 
-    /// Go's `BuildBody`: the Messages API body (an Encoder without HTML escaping, its newline kept).
+    /// Go's `BuildBody`: the Messages API body (an Encoder without HTML escaping, its newline kept), with `"stream":true`
+    /// at its end for a request that asks for a stream.
     pub fn build_body(&self, req: &Request) -> Result<String, String> {
         let mut system: Vec<String> = Vec::new();
         let mut msgs: Vec<(String, Vec<Any>)> = Vec::new();
@@ -313,26 +565,27 @@ impl AnthropicClient {
             out.push_str(&gojson::any_json(&Any::Array(tools), false).map_err(e)?);
             out.push_str(",\"tool_choice\":{\"type\":\"auto\"}");
         }
+        if req.stream {
+            out.push_str(",\"stream\":true");
+        }
         out.push_str("}\n");
         Ok(out)
     }
 
-    /// Go's `Complete`: one model call; with `req.stream` the finished answer is replayed to `on` as events.
-    pub fn complete(&self, ctx: &Ctx, req: &Request, on: Option<&mut dyn FnMut(StreamEvent)>) -> Result<Turn, Error> {
+    /// Go's `Complete`: one model call; with `req.stream` the answer's events go to `on` as they come.
+    pub fn complete(&self, ctx: &Ctx, req: &Request, mut on: Option<&mut dyn FnMut(StreamEvent)>) -> Result<Turn, Error> {
         let body =
             self.build_body(req).map_err(|e| Error::Backend(BackendError { message: format!("cannot encode request: {e}"), status: 0 }))?;
+        let mut none = |_: StreamEvent| {};
+        let on: &mut dyn FnMut(StreamEvent) = match on.as_mut() {
+            Some(f) => *f,
+            None => &mut none,
+        };
         let mut last = None;
         for _attempt in 0..2 {
-            let (r, retryable) = self.once(ctx, body.as_bytes());
+            let (r, retryable) = self.once(ctx, body.as_bytes(), req, on);
             match r {
-                Ok(t) => {
-                    if req.stream {
-                        if let Some(on) = on {
-                            replay(&t, on);
-                        }
-                    }
-                    return Ok(t);
-                }
+                Ok(t) => return Ok(t),
                 Err(e) => last = Some(e),
             }
             if !retryable || ctx.err().is_some() {
@@ -346,8 +599,14 @@ impl AnthropicClient {
         Err(last.unwrap_or(Error::Ctx(CANCELED)))
     }
 
-    fn once(&self, ctx: &Ctx, body: &[u8]) -> (Result<Turn, Error>, bool) {
-        let timeout = timeout_nanos(self.config.timeout_seconds);
+    fn once(&self, ctx: &Ctx, body: &[u8], req: &Request, on: &mut dyn FnMut(StreamEvent)) -> (Result<Turn, Error>, bool) {
+        let mut timeout = timeout_nanos(self.config.timeout_seconds);
+        if !req.stream {
+            // nothing comes before the answer is whole: longer by the allowance for every 40 tokens it may have
+            let max_tokens = if req.max_tokens <= 0 { DEFAULT_MAX_TOKENS } else { req.max_tokens };
+            let per = i64::try_from(self.per_40_tokens.as_nanos()).unwrap_or(i64::MAX);
+            timeout = timeout.saturating_add(max_tokens.saturating_mul(per) / 40);
+        }
         let deadline: gohttp::Deadline = Rc::new(Cell::new(deadline_after(timeout)));
         let endpoint = self.endpoint();
         let base = self.base();
@@ -390,13 +649,48 @@ impl AnthropicClient {
         if resp.encoded {
             return fail(Failure::Transport("the answer is compressed (Content-Encoding), which this client does not read".into()), false);
         }
-        let b = match read_bounded(&mut resp.body, self.max_response) {
-            Ok(b) => b,
-            Err(f) => return fail(f, false),
-        };
-        match parse_anthropic(&b) {
+        let scrubbed = |e: BackendError| Error::Backend(BackendError { message: self.scrub(&e.message), status: e.status });
+        if !req.stream {
+            let b = match read_bounded(&mut resp.body, self.max_answer) {
+                Ok(b) => b,
+                Err(f) => return fail(f, false),
+            };
+            return (parse_anthropic(&b).map_err(scrubbed), false);
+        }
+        // what the answer starts with says what it is: a stream of events, or (a server that does not stream) one JSON
+        // document, which is read as an answer that was not streamed and replayed
+        let mut head = Vec::new();
+        let mut one = [0u8; 1];
+        while head.len() < 64 && head.iter().all(u8::is_ascii_whitespace) {
+            match resp.body.read(&mut one) {
+                Ok(0) => break,
+                Ok(_) => head.push(one[0]),
+                Err(e) => return fail(Failure::Transport(e.to_string()), false),
+            }
+        }
+        let mut whole = Ahead { head: &head, rest: &mut resp.body };
+        if head.last() == Some(&b'{') {
+            let b = match read_bounded(&mut whole, self.max_answer) {
+                Ok(b) => b,
+                Err(f) => return fail(f, false),
+            };
+            return match parse_anthropic(&b) {
+                Ok(t) => {
+                    replay(&t, on);
+                    (Ok(t), false)
+                }
+                Err(e) => (Err(scrubbed(e)), false),
+            };
+        }
+        let mut touch = || deadline.set(deadline_after(timeout));
+        let mut st = Streamed { max_args: self.max_line, ..Streamed::default() };
+        let read = read_events(&mut whole, self.max_response, self.max_line, &mut touch, &mut |payload| st.event(payload, on));
+        match read.and_then(|()| st.turn(on)) {
             Ok(t) => (Ok(t), false),
-            Err(e) => (Err(Error::Backend(BackendError { message: self.scrub(&e.message), status: e.status })), false),
+            Err(StreamError::Backend(b)) => {
+                fail(Failure::Backend(BackendError { message: self.scrub(&b.message), status: b.status }), false)
+            }
+            Err(StreamError::Read(s)) => fail(Failure::Transport(s), false),
         }
     }
 }
