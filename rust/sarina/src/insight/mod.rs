@@ -279,6 +279,10 @@ pub fn tidy_apply(file: &[u8], snapshot: &[u8], kept: &[u8]) -> Result<bool, Str
     use std::os::unix::fs::PermissionsExt;
     crate::testguard::allow(file)?;
     let dir = gopath::dir(file);
+    // the folder was one of its own when the file was listed; a link put in its place since is not written into
+    if !own_dir(&dir) {
+        return Ok(false);
+    }
     let _held = crate::dirlock::exclusive(&dir).ok();
     let Ok(st) = std::fs::symlink_metadata(gopath::os_path(file)) else { return Ok(false) };
     if !st.file_type().is_file() {

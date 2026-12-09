@@ -224,6 +224,15 @@ fn tidy_keeps_what_was_said_while_it_asked() {
     want.extend_from_slice(b"a note in between \xff\xfe kept as it is\n");
     assert_eq!(std::fs::read(&file).unwrap(), want);
     assert_eq!(names(&top.0.join("vault/Talks")), ["2020-01.md"], "no copy is left behind");
+
+    // the folder itself was put aside and a link to another folder stands in its place: nothing is written into that
+    let away = top.dir("away");
+    std::fs::write(away.join("2020-01.md"), TALKS).unwrap();
+    std::fs::rename(top.0.join("vault/Talks"), top.0.join("vault/Talks-before")).unwrap();
+    std::os::unix::fs::symlink(&away, top.0.join("vault/Talks")).unwrap();
+    assert_eq!(tidy_apply(path, TALKS.as_bytes(), &kept), Ok(false));
+    assert_eq!(std::fs::read_to_string(away.join("2020-01.md")).unwrap(), TALKS);
+    assert_eq!(names(&away), ["2020-01.md"]);
 }
 
 #[test]
