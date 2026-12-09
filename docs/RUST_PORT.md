@@ -361,9 +361,20 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   and `tests/resume_now.rs` (the binary against a stand-in model), and by the recorded cases "resume stored wide at
   tier 0" (a file with everything granted is offered neither `write_file` nor `bash`) and "... at tier 3".
 
-- **A session file names only itself, its limits only lower, and the model does not write it** (2026-12-09): four
+- **A session file names only itself, its limits only lower, and the model does not write it** (2026-12-09): five
   things a file placed in a session folder (by a cloned repository, or by Sarina's own file tools) could still decide
   in Go and in the port.
+  - *The rules.* Go's `Resume` sent the file's messages as they were, the system message first, so a planted or
+    changed file wrote the rules the model works under (the security rules, the tool rules, who it is), and a message
+    in a role such as `developer` could add more. `Agent::resume` writes the system message as a new session's is
+    written, from this run's prompt options, workspace, model, tools and permissions (`own_system_message`): it
+    replaces the file's first message when that is a system message and is put first otherwise, `system_prompt_parts`
+    and `system_context` are this run's, and a message in any role but `user`, `assistant` and `tool` is left out
+    (Sarina writes no other). A conversation continued on the same command line is sent the same text as before; one
+    whose flags, tools, tier or lessons changed is told the rules as they are now, and a caller that gave
+    `--append-system-prompt` on the first turn gives it on every turn, as the spoken-question programs do. The other
+    messages of a file stay the file writer's text: what a planted file says in the user's or the assistant's voice is
+    still read by the model as the conversation so far, and only what the run may do is decided here.
   - *Which session it is.* Go's `LoadByID` read `<dir>/<id>.json` for any id and never compared the `session_id`
     inside with the name, and the id inside then named the notes file read into the conversation, the scratchpad
     folder and the file the session was saved to: a planted `demo.json` saying it is `other` was continued with
@@ -408,6 +419,17 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   `agent::run::resume_id_tests` (the id of a session handed to the loop),
   `service::tests::a_session_file_that_holds_another_id_is_not_resumed` and
   `gui::run::tests::a_session_file_that_holds_another_id_is_not_resumed_or_listed`.
+
+  The system message: `tests/resume_now.rs` (a planted file's rules, parts, context and messages in other roles
+  against the message a new chat on the same command line sends; a conversation of two hundred turns still resumed).
+  Nineteen recordings hold the message a resumed run now sends, each written again from sarina-rs with its reason
+  (`--list-changed`): the CLI differential's "resume", "resume flags override", "resume retired tools", "resume old
+  server", the two "resume stored wide ..." cases, the five "resume plan ..." cases, "resume interactive", "resume
+  compaction", "resume compaction heuristic", "resume snip", "resume context window small" and "math auto in resume",
+  the service's "chat validation and slash" and the console's "chat checks". Their session files hold no system
+  message (Go sent none), so each shows the one a new chat sends put first (the same shared text as the chat cases
+  hold), the ids of the messages after it one further, and in the compaction cases the token counts with that message
+  in them; nothing else in them changed.
 
 - **A session whose file names another model server goes on with the configured one** (2026-12-09): from 2026-12-08
   `resume` refused such a file unless `--base-url` was given, so that a planted file could not choose where the

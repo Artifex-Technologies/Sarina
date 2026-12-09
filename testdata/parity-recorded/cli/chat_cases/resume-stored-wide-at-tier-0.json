@@ -1,7 +1,7 @@
 {
  "case": "resume stored wide at tier 0",
  "from": "sarina-rs",
- "changed": "SAR-132: new case, recorded from sarina-rs: a session saved with every permission, another server and workspace and a million turns is offered neither write_file nor bash at tier 0 and runs with this run's limits (Go kept all of it from the file)",
+ "changed": "SAR-132: new case, recorded from sarina-rs: a session saved with every permission, another server and workspace and a million turns is offered neither write_file nor bash at tier 0 and runs with this run's limits (Go kept all of it from the file) | SAR-132: the system message of a resumed session is this run's: the one a new chat on this command line sends is put first (the file has none), and system_prompt_parts are this run's, not the file's",
  "result": {
   "stdout": "ok\n",
   "stderr": {"@shared": "text:3aacfab61eb669e9"},
@@ -65,13 +65,18 @@
      "body": {
       "@json": {
        "model": "made-up-model",
-       "messages": [{"role": "user", "content": "first question"}, {"role": "assistant", "content": "first answer"}, {"role": "user", "content": "go on"}],
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+        {"role": "user", "content": "first question"},
+        {"role": "assistant", "content": "first answer"},
+        {"role": "user", "content": "go on"}
+       ],
        "temperature": 0,
        "stream": false,
        "tools": {"@shared": "tools:a8a081c9"},
        "tool_choice": "auto"
       },
-      "@style": "go+newline"
+      "@style": "go-plain+newline"
      }
     }
    ]
@@ -79,7 +84,7 @@
   "files": {
    "changed": {
     "ws/.port_sessions/agent/wide.json": {
-     "@pre": "file 600 f5f885e937213313 ",
+     "@pre": "file 600 d7a4303c1a3ae9cd ",
      "@text": {
       "@json": {
        "session_id": "wide",
@@ -96,18 +101,19 @@
         }
        },
        "runtime_config": {"@shared": "json:runtime_config@0817c3a3"},
-       "system_prompt_parts": ["You are a test."],
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@b9ddeb9a"},
        "user_context": {},
        "system_context": {},
        "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}, "blocks": [{"text": {"@shared": "text:ca6e6d9e53359ebe"}, "type": "text"}], "message_id": "system_0"},
         {"role": "user", "content": "first question", "blocks": [{"text": "first question", "type": "text"}]},
         {"role": "assistant", "content": "first answer", "blocks": [{"text": "first answer", "type": "text"}]},
-        {"role": "user", "content": "go on", "blocks": [{"text": "go on", "type": "text"}], "message_id": "user_2"},
+        {"role": "user", "content": "go on", "blocks": [{"text": "go on", "type": "text"}], "message_id": "user_3"},
         {
          "role": "assistant",
          "content": "ok",
          "blocks": [{"text": "ok", "type": "text"}],
-         "message_id": "assistant_3",
+         "message_id": "assistant_4",
          "stop_reason": "stop",
          "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
         }
@@ -121,7 +127,7 @@
        "plugin_state": {},
        "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/wide"
       },
-      "@style": "go-indent"
+      "@style": "go-indent-plain"
      }
     },
     "ws/.port_sessions/scratchpad": "dir 755",

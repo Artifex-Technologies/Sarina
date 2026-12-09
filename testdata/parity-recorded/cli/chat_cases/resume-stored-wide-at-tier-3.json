@@ -1,7 +1,7 @@
 {
  "case": "resume stored wide at tier 3",
  "from": "sarina-rs",
- "changed": "SAR-132: new case, recorded from sarina-rs: the same file at tier 3 gets what the tier grants a new chat, in this run's workspace and with this run's limits, not what the file names",
+ "changed": "SAR-132: new case, recorded from sarina-rs: the same file at tier 3 gets what the tier grants a new chat, in this run's workspace and with this run's limits, not what the file names | SAR-132: the system message of a resumed session is this run's: the one a new chat on this command line sends is put first (the file has none), and system_prompt_parts are this run's, not the file's",
  "result": {
   "stdout": "ok\n",
   "stderr": {"@shared": "text:083baba152fc817c"},
@@ -65,13 +65,18 @@
      "body": {
       "@json": {
        "model": "made-up-model",
-       "messages": [{"role": "user", "content": "first question"}, {"role": "assistant", "content": "first answer"}, {"role": "user", "content": "go on"}],
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:04a7664891cc50d9"}},
+        {"role": "user", "content": "first question"},
+        {"role": "assistant", "content": "first answer"},
+        {"role": "user", "content": "go on"}
+       ],
        "temperature": 0,
        "stream": false,
        "tools": {"@shared": "tools:e4c16323"},
        "tool_choice": "auto"
       },
-      "@style": "go+newline"
+      "@style": "go-plain+newline"
      }
     }
    ]
@@ -79,7 +84,7 @@
   "files": {
    "changed": {
     "ws/.port_sessions/agent/wide.json": {
-     "@pre": "file 600 41b4841c2c58a642 ",
+     "@pre": "file 600 1013516bb4edc590 ",
      "@text": {
       "@json": {
        "session_id": "wide",
@@ -96,18 +101,19 @@
         }
        },
        "runtime_config": {"@shared": "json:runtime_config@bebcff35"},
-       "system_prompt_parts": ["You are a test."],
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@170104f7"},
        "user_context": {},
        "system_context": {},
        "messages": [
+        {"role": "system", "content": {"@shared": "text:04a7664891cc50d9"}, "blocks": [{"text": {"@shared": "text:04a7664891cc50d9"}, "type": "text"}], "message_id": "system_0"},
         {"role": "user", "content": "first question", "blocks": [{"text": "first question", "type": "text"}]},
         {"role": "assistant", "content": "first answer", "blocks": [{"text": "first answer", "type": "text"}]},
-        {"role": "user", "content": "go on", "blocks": [{"text": "go on", "type": "text"}], "message_id": "user_2"},
+        {"role": "user", "content": "go on", "blocks": [{"text": "go on", "type": "text"}], "message_id": "user_3"},
         {
          "role": "assistant",
          "content": "ok",
          "blocks": [{"text": "ok", "type": "text"}],
-         "message_id": "assistant_3",
+         "message_id": "assistant_4",
          "stop_reason": "stop",
          "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
         }
@@ -121,7 +127,7 @@
        "plugin_state": {},
        "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/wide"
       },
-      "@style": "go-indent"
+      "@style": "go-indent-plain"
      }
     },
     "ws/.port_sessions/scratchpad": "dir 755",

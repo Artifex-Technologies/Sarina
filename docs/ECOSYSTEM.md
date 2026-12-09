@@ -437,7 +437,9 @@ folders, server and model in it record the run that wrote it; `sarina resume`
 runs with what a new `sarina chat` on the same command line gets now, goes on
 with this run's server when the file names another (since 2026-12-09: the
 file's server is never dialled, and a notice on standard error says so), and
-takes a limit from the file only where it is lower than its own. Since
+takes a limit from the file only where it is lower than its own. The system
+message is this run's too (since 2026-12-09): the one a new chat on the same
+command line sends, never the one in the file. Since
 2026-12-09 a file names only itself: it is loaded by its name, an id of
 letters, digits, `_` or `-`, and only when the `session_id` inside is that
 name; and the model's own file tools do not write into the session folder. A

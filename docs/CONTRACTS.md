@@ -35,6 +35,12 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   2026-12-09 a file that names another model server is not refused, the conversation continues on this run's server,
   the file's is never dialled, and one `[notice]` line on standard error says so (standard output is the answer alone,
   as ever), so a caller needs no `--base-url` after the address in `sarina.env` changes.
+- **The rules are this run's (since 2026-12-09):** `system_prompt_parts`, `system_context` and the first message (the
+  system message) record what the run that wrote the file was told. A resumed run sends the system message a new
+  `sarina chat` on the same command line sends (so a caller passes `--system-prompt`, `--append-system-prompt` and
+  `--tools` on every turn, as the spoken-question programs do) and saves it in place of the file's; a stored message
+  in any role but `user`, `assistant` and `tool` is not sent and not saved again. The service's and the console's
+  answers to a resumed chat begin their `transcript` with that message, as a new session's do.
 - **Limits only ever lower (since 2026-12-09):** `runtime_config`'s `max_turns`, `command_timeout_seconds` and
   `max_output_chars` and `model_config`'s `timeout_seconds` are read back only where they are above nothing and at most
   what this run has without a flag (12 turns, 30 s, 12,000 characters, 120 s); any other value is this run's. A caller
@@ -62,7 +68,8 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   in `changed_paths`: forge_write, whose result's metadata carries the same list). A reader must accept a kind or a
   key it does not know.
 - **Where:** `rust/sarina/src/session/` (`check_stored_id`, `readfile::load_by_id`), `rust/sarina/src/cli/chatopts.rs`
-  (`build`), `rust/sarina/src/tools/fsutil.rs` (`session_store`), `rust/sarina/src/agent/run.rs` (`record_history`).
+  (`build`), `rust/sarina/src/tools/fsutil.rs` (`session_store`), `rust/sarina/src/agent/run.rs` (`own_system_message`,
+  `record_history`).
   ECOSYSTEM.md section 4a.
 
 ## The integration service (port 8899)

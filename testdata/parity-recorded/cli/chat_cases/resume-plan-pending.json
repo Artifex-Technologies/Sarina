@@ -1,6 +1,7 @@
 {
  "case": "resume plan pending",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-132: the system message of a resumed session is this run's: the one a new chat on this command line sends is put first (the file has none), and system_prompt_parts are this run's, not the file's",
  "result": {
   "stdout": "1. new\n",
   "stderr": {"@lines": ["[tool] exit_plan_mode", "[plan pending approval] decide with: sarina resume --approve-plan|--reject-plan|--revise-plan \"feedback\" p1", ""]},
@@ -64,13 +65,18 @@
      "body": {
       "@json": {
        "model": "made-up-model",
-       "messages": [{"role": "user", "content": "plan it"}, {"role": "assistant", "content": "Here is the plan."}, {"role": "user", "content": "show me"}],
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+        {"role": "user", "content": "plan it"},
+        {"role": "assistant", "content": "Here is the plan."},
+        {"role": "user", "content": "show me"}
+       ],
        "temperature": 0,
        "stream": false,
        "tools": {"@shared": "tools:8acc5efb"},
        "tool_choice": "auto"
       },
-      "@style": "go+newline"
+      "@style": "go-plain+newline"
      }
     }
    ]
@@ -78,7 +84,7 @@
   "files": {
    "changed": {
     "ws/.port_sessions/agent/p1.json": {
-     "@pre": "file 600 a095035b640c240b ",
+     "@pre": "file 600 69c61aa15fac92b3 ",
      "@text": {
       "@json": {
        "session_id": "p1",
@@ -95,19 +101,20 @@
         }
        },
        "runtime_config": {"@shared": "json:runtime_config@0817c3a3"},
-       "system_prompt_parts": ["You are a test."],
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@b9ddeb9a"},
        "user_context": {},
        "system_context": {},
        "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}, "blocks": [{"text": {"@shared": "text:ca6e6d9e53359ebe"}, "type": "text"}], "message_id": "system_0"},
         {"role": "user", "content": "plan it", "blocks": [{"text": "plan it", "type": "text"}]},
         {"role": "assistant", "content": "Here is the plan.", "blocks": [{"text": "Here is the plan.", "type": "text"}]},
-        {"role": "user", "content": "show me", "blocks": [{"text": "show me", "type": "text"}], "message_id": "user_2"},
+        {"role": "user", "content": "show me", "blocks": [{"text": "show me", "type": "text"}], "message_id": "user_3"},
         {
          "role": "assistant",
          "content": "",
          "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1. new\"}"}}],
          "blocks": [{"arguments": "{\"plan\":\"1. new\"}", "id": "call_0", "name": "exit_plan_mode", "type": "tool_call"}],
-         "message_id": "assistant_3",
+         "message_id": "assistant_4",
          "stop_reason": "tool_calls",
          "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
         },
@@ -124,7 +131,7 @@
            "type": "tool_result"
           }
          ],
-         "message_id": "tool_4",
+         "message_id": "tool_5",
          "stop_reason": "tool_completed",
          "metadata": {"phase": "completed", "plan_action": "exit", "plan_chars": 6, "tool_call_id": "call_0", "tool_name": "exit_plan_mode"}
         }
@@ -138,7 +145,7 @@
        "plugin_state": {"plan_mode": {"mode": "plan", "pending": "1. new"}},
        "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/p1"
       },
-      "@style": "go-indent"
+      "@style": "go-indent-plain"
      }
     },
     "ws/.port_sessions/scratchpad": "dir 755",
