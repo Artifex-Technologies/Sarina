@@ -736,6 +736,9 @@ pub fn tool_error_ignored(answer: &str, msgs: &[Message]) -> bool {
 pub const TOOL_ERROR_IGNORED_TEXT: &str = "Check before you finish: your last tool call failed, but your answer does not say that anything failed. Do not answer as if it had worked. Write your whole answer again, complete, saying plainly what failed and what you could not find out because of it; keep whatever earlier tools really showed. Do not talk about this check.";
 
 re!(CODE_FILE_RE, r#"(?i)\.(go|py|rs|sh|bash|js|mjs|ts|c|h|cpp|java|lua)$"#);
+// The code files the check after a change has a checker for (`tools/verify.rs`, `verify_run`): each of these has a
+// check of its own to pass. The others of CODE_FILE_RE (`.ts`, `.c`, `.h`, `.cpp`, `.java`, `.lua`) have none.
+re!(HAS_CHECKER_RE, r#"(?i)\.(go|py|rs|sh|bash|js|mjs)$"#);
 re!(
     NOT_WORKING_RE,
     r#"(?i)\w+n't\s+(?:\w+\s+){0,2}(?:compile|build|work|pass|run)(?:s|ed|ing)?\b|\b(?:fails?|failed|failing) to (?:compile|build|run|pass)\b|\b(?:build|compile|compilation|vet|tests?)(?: check)? (?:fails|failed|failure|errors?)\b|\b(?:can|could|would|if|whether|until|before)\s+(?:\w+\s+){0,2}(?:compile|build|work|pass|run)s?\b"#
@@ -754,12 +757,24 @@ re!(TESTS_WORD_RE, r#"(?i)\btests?\b"#);
 /// and a file whose latest check was skipped, did not finish or failed is not, whatever an earlier check of it or the
 /// check of another file said. A `check_code` on a file changed in the task is a check of it like the one after a
 /// change (the way to check a file again once the fix was made in another).
+///
+/// That holds for the files that have a checker (HAS_CHECKER_RE). A code file that has none (a `.ts`, a `.c`) can
+/// never pass a check of its own, so it does not need one: as in Go, it is changed code, and "it works" then needs a
+/// check that passed in the task (of a file that has one). Changed alone, nothing was checked. A file that is not code
+/// (documentation, data) never counted and does not.
 pub fn code_works_unverified(answer: &str, history: &[Hist]) -> String {
-    // the latest check of each changed code file: (path, what it said, whether tests ran), the latest last
+    // the latest check of each changed code file that has a checker: (path, what it said, whether tests ran), the
+    // latest last
     let mut latest: Vec<(&str, &str, bool)> = Vec::new();
+    // a code file without a checker was changed
+    let mut unchecked = false;
     for e in history {
         let (p, tool) = (hstr(e, "path"), hstr(e, "tool_name"));
         if !hbool(e, "ok") || !CODE_FILE_RE.is_match(p) {
+            continue;
+        }
+        if !HAS_CHECKER_RE.is_match(p) {
+            unchecked |= is_file_write_tool(tool);
             continue;
         }
         let known = latest.iter().position(|l| l.0 == p);
@@ -771,9 +786,9 @@ pub fn code_works_unverified(answer: &str, history: &[Hist]) -> String {
         }
         latest.push((p, hstr(e, "verify"), hbool(e, "verify_tests")));
     }
-    let changed = !latest.is_empty();
+    let changed = unchecked || !latest.is_empty();
     let failed = latest.iter().rev().find(|l| l.1 == "failed").map(|l| base(l.0)).unwrap_or_default();
-    let verified_ok = latest.iter().all(|l| l.1 == "ok");
+    let verified_ok = !latest.is_empty() && latest.iter().all(|l| l.1 == "ok");
     let tests_ok = latest.iter().any(|l| l.1 == "ok" && l.2);
     if !changed {
         return String::new();
@@ -1595,6 +1610,30 @@ mod tests {
         notes.insert("path".into(), Any::String("calc.py".into()));
         notes.insert("ok".into(), Any::Bool(false));
         assert_eq!(works(&[c("ok"), notes]), "");
+
+        // a code file that has no checker has no check of its own to pass: it needs one that passed in the task, as in
+        // Go, and does not take the others' away for good; changed alone, nothing was checked
+        for name in ["app.ts", "util.c", "util.h", "main.cpp", "Main.java", "init.lua", "APP.TS"] {
+            let none = changed(name, "skipped", false);
+            assert_eq!(works(std::slice::from_ref(&none)), NOT_RUN, "{name}");
+            assert_eq!(works(&[c("ok"), none.clone()]), "", "{name}");
+            assert_eq!(works(&[none.clone(), c("ok")]), "", "{name}");
+            assert_eq!(tests_pass(&[none.clone(), c("ok")]), "", "{name}");
+            assert_eq!(tests_pass(&[none.clone(), changed("calc.py", "ok", false)]), NO_TESTS, "{name}");
+            assert_eq!(works(&[c("failed"), none.clone()]), FAILED, "{name}");
+            assert_eq!(works(&[c("ok"), none.clone(), c("skipped")]), NOT_RUN, "{name}");
+            assert_eq!(works(&[c("ok"), none.clone(), other("skipped")]), NOT_RUN, "{name}");
+        }
+        // every file that has a checker has its own check to pass, whatever its name's case
+        for name in ["slug.go", "a.rs", "run.sh", "run.bash", "app.js", "app.mjs", "CALC.PY"] {
+            assert_eq!(works(&[c("ok"), changed(name, "skipped", false)]), NOT_RUN, "{name}");
+        }
+        // documentation and data are not code: their change waits for no check and takes none away
+        for name in ["README.md", "data.json", "Cargo.toml", "notes.txt", "page.html", "style.css", "config.yaml"] {
+            assert_eq!(works(&[changed(name, "skipped", false)]), "", "{name}");
+            assert_eq!(works(&[c("ok"), changed(name, "skipped", false)]), "", "{name}");
+            assert_eq!(works(&[c("failed"), changed(name, "skipped", false)]), FAILED, "{name}");
+        }
 
         // check_code on a file changed in the task is a check of it; on a file that was not changed it is none
         let check = |path: &str, verify: &str| {
