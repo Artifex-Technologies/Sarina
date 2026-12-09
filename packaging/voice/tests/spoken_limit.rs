@@ -45,6 +45,14 @@ fn one_word_over_the_limit_loses_the_sentence_that_does_not_fit() {
 }
 
 #[test]
+fn sentences_that_fill_the_limit_are_spoken_and_the_next_is_not() {
+    let (a, b, c, d) = (sentence("First", 25), sentence("Second", 25), sentence("Third", 25), sentence("Fourth", 5));
+    let text = format!("{a} {b} {c} {d}");
+    assert_eq!(shorten(&text, SPOKEN_WORDS), format!("{a} {b} {c}"));
+    assert_eq!(spoken(&format!("{text} ")), [a, b, c]);
+}
+
+#[test]
 fn the_first_sentence_is_spoken_however_long_it_is() {
     let (a, b) = (sentence("First", SPOKEN_WORDS + 5), sentence("Second", 3));
     let text = format!("{a} {b}");
