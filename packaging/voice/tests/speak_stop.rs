@@ -119,12 +119,56 @@ fn a_stop_ends_the_player_and_what_it_started_and_removes_the_files() {
         std::thread::sleep(Duration::from_millis(10));
     };
     assert_eq!(status.code(), Some(143), "128 + SIGTERM, after cleaning up ({status:?})");
+    // asked to end, the player ended: well before the two seconds after which one that does not is killed
+    assert!(t0.elapsed() < Duration::from_millis(1500), "the player was not asked to end: {:?}", t0.elapsed());
     until("the player to end", || ended(player));
     until("the program the player started to end", || ended(its_child));
     assert_eq!(left_in_run(&w), Vec::<String>::new(), "the sentence being played, those waiting and speech.env are gone");
     assert_eq!(w.calls().len(), 1, "the sentences after the stop were not played: {:?}", w.calls());
     // the caller is gone: the service's next sentence is refused, so the service removes that file itself
     until("the service's next line to be refused", || (&conn).write_all(b"{\"wav\": \"x\"}\n").is_err());
+}
+
+#[test]
+fn a_player_that_ignores_the_stop_is_killed() {
+    let w = World::new("stop-ignored");
+    // the player and the program it starts both ignore SIGTERM (an ignored signal stays ignored in what a shell starts)
+    w.stand_in(
+        "player",
+        &format!("trap '' TERM\necho $$ > {0}/player.pid\n{1} 300 &\necho $! > {0}/child.pid\nwait", w.root.display(), sleep_program()),
+    );
+    let run = w.path("run/labyrinth-sarina");
+    let listener = UnixListener::bind(format!("{run}/voiced.sock")).unwrap();
+    let mut client = speak(&w);
+    let (conn, _) = listener.accept().unwrap();
+    let path = format!("{run}/voiced-1-1.wav");
+    wav(&path);
+    (&conn).write_all(format!("{{\"wav\": \"{path}\"}}\n").as_bytes()).unwrap();
+    until("the player and its own program", || pid_in(&w, "player.pid").is_some() && pid_in(&w, "child.pid").is_some());
+    let (player, its_child) = (pid_in(&w, "player.pid").unwrap(), pid_in(&w, "child.pid").unwrap());
+
+    let t0 = Instant::now();
+    signal(&client, libc::SIGTERM);
+    std::thread::sleep(Duration::from_millis(1200));
+    assert!(!ended(player) && client.try_wait().unwrap().is_none(), "the player ignored the stop and still has its two seconds");
+    signal(&client, libc::SIGTERM); // a second stop does not start the two seconds again
+    let status = loop {
+        if let Some(status) = client.try_wait().unwrap() {
+            break status;
+        }
+        if t0.elapsed() > Duration::from_secs(10) {
+            for pid in [its_child, player, client.id() as i32] {
+                unsafe { libc::kill(pid, libc::SIGKILL) };
+            }
+            panic!("a player that ignores SIGTERM kept the stopped program waiting");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(status.code(), Some(143), "{status:?}");
+    assert!(t0.elapsed() < Duration::from_millis(3000), "killed two seconds after the first stop, not the second: {:?}", t0.elapsed());
+    until("the player to end", || ended(player));
+    until("the program the player started to end", || ended(its_child));
+    assert_eq!(left_in_run(&w), Vec::<String>::new());
 }
 
 #[test]

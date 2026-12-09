@@ -6,9 +6,10 @@
 //! 2 without TEXT. A port of the Python script of the same name in Labyrinth_OS.
 //!
 //! Stopping (not in the Python, which left the player playing and its files behind): on SIGTERM, SIGINT or SIGHUP the player
-//! and everything it started end (it runs in a process group of its own), the sentence files already received and
-//! speech.env are removed, and the exit status is 128 + the signal. The player also ends when this program dies any other way
-//! (the parent-death signal), and the service removes what a caller that died left behind.
+//! and everything it started end (it runs in a process group of its own; what has not ended two seconds after being asked
+//! is killed), the sentence files already received and speech.env are removed, and the exit status is 128 + the signal. The
+//! player also ends when this program dies any other way (the parent-death signal), and the service removes what a caller
+//! that died left behind.
 
 use crate::json::{self, Value};
 use crate::proc;
@@ -28,14 +29,30 @@ static PLAYER: AtomicI32 = AtomicI32::new(0);
 /// next sentence is refused (the service then removes that file itself).
 static SOCK: AtomicI32 = AtomicI32::new(-1);
 
-/// The handler of a stop: only what may be called from a signal handler (atomics, kill, shutdown). The files are removed by
-/// the main loop, which sees STOP after whatever it was waiting for has ended. A second stop does the same again, harmlessly.
+/// How long a player that was asked to end may take, in seconds: after that its process group is killed.
+const PLAYER_GRACE: libc::c_uint = 2;
+
+/// The handler of a stop: only what may be called from a signal handler (atomics, kill, alarm, shutdown). The files are
+/// removed by the main loop, which sees STOP after whatever it was waiting for has ended. A second stop does the same
+/// again, harmlessly; the time a player is given runs from the first.
 extern "C" fn on_stop(sig: libc::c_int) {
-    STOP.store(sig, Ordering::SeqCst);
+    let first = STOP.swap(sig, Ordering::SeqCst) == 0;
     end_player();
+    if first {
+        unsafe { libc::alarm(PLAYER_GRACE) };
+    }
     let fd = SOCK.load(Ordering::SeqCst);
     if fd >= 0 {
         unsafe { libc::shutdown(fd, libc::SHUT_RD) };
+    }
+}
+
+/// The time a stopped player was given is over (SIGALRM): a player that ignores SIGTERM, or a program of its own that
+/// does, is killed, so the stop never waits for the sentence to play to its end.
+extern "C" fn on_grace_over(_: libc::c_int) {
+    let group = PLAYER.load(Ordering::SeqCst);
+    if group > 0 {
+        unsafe { libc::kill(-group, libc::SIGKILL) };
     }
 }
 
@@ -51,10 +68,12 @@ fn stopped() -> bool {
 }
 
 fn watch_for_stop() {
-    for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+    let handlers: [(libc::c_int, extern "C" fn(libc::c_int)); 4] =
+        [(libc::SIGALRM, on_grace_over), (libc::SIGTERM, on_stop), (libc::SIGINT, on_stop), (libc::SIGHUP, on_stop)];
+    for (sig, handler) in handlers {
         unsafe {
             let mut sa: libc::sigaction = std::mem::zeroed();
-            sa.sa_sigaction = on_stop as extern "C" fn(libc::c_int) as usize;
+            sa.sa_sigaction = handler as usize;
             libc::sigemptyset(&mut sa.sa_mask);
             libc::sigaction(sig, &sa, std::ptr::null_mut());
         }

@@ -111,7 +111,9 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   (idle time, dtype, reference voice, venv, pipeline) keep their names and meaning. A sentence's file is the caller's to
   play and remove for as long as it keeps the connection open: after `{"done":true}` the service waits for the caller to
   close the connection and then removes the files of that request that are still there (a caller that was stopped or
-  died). A caller closes the connection when it has played the last file, not before.
+  died). A caller closes the connection when it has played the last file, not before, and within ten minutes of
+  `{"done":true}`: after that its files count as left behind. A caller sends its request line within ten seconds of
+  connecting, or the connection is closed.
 - **Who uses it:** Labyrinth_OS's `labyrinth-voiced.service` starts it; Yggdrasil's panel sends `warm` when the talk key goes
   down; `sarina-voice` (`labyrinth-sarina-speak-voiced`) speaks through it.
 - **Where:** `packaging/voiced/src/server.rs`, `packaging/voiced/src/main.rs`; `packaging/voiced/README.md`.
@@ -126,8 +128,9 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   up, the same text it gives `sarina route`. No other program it starts gets the variable, and a typed question sets
   none. The core reads it to decide `SARINA_CRYPTO=auto` and `SARINA_MATH=auto` (the settings file, below).
   Stopping speech (since 2026-12-09): `labyrinth-sarina-speak-voiced` is stopped with SIGTERM (SIGINT and SIGHUP do the
-  same). It ends the player, which runs in a process group of its own, removes the sentence files it was sent and
-  `speech.env`, and exits with 128 + the signal (143); the Python died of the signal and left player and files.
+  same). It ends the player, which runs in a process group of its own (what has not ended after two seconds is
+  killed), removes the sentence files it was sent and `speech.env`, and exits with 128 + the signal (143); the Python
+  died of the signal and left player and files.
 - **Who uses it:** Labyrinth_OS's image (its `/usr/local/bin` names link to `/usr/bin/sarina-voice`), Yggdrasil's talk key
   (through the panel and `labyrinth-sarina-ask`); the core (`SARINA_SAID`).
 - **Where:** `packaging/voice/src/` (`ask.rs`: `SAID`); `rust/sarina/src/trachtenberg.rs` (`auto_decisions`);
