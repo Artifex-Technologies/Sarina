@@ -843,11 +843,59 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   files forge_write reports count too: its result carries `changed_paths`, and the session's history keeps them in an
   entry of kind `files_written`. `taskInsteadOfFile` asked for a planning tool named `plan_write`, which no tool is called; the port
   asks for `update_plan`.
-- **grep_search's patterns are read by `goregexp`.** Go's regexp syntax is translated to the regex crate's with Go's
-  meaning, and constructs it does not translate (named groups, POSIX classes, `\pL`, `\Q...\E`) are refused; Go
-  accepts them. A pattern Go refuses is refused here too, but the error after "invalid pattern: " is the regex crate's,
-  not Go's ("error parsing regexp: missing closing ): `(`"); the fixture checks only that it is refused. A repeat count
-  over 1,000 is accepted here (Go refuses it). Only what grep finds could differ, never what it may read.
+- **grep_search's patterns are read by `goregexp`** (the whole of Go's syntax since 2026-12-09). Go's regexp syntax is
+  translated to the regex crate's with Go's meaning (matching stays linear in the text; no other engine and no new
+  crate, only the regex crate's script tables turned on). Until 2026-12-09 `goregexp` translated what the Go code's own
+  patterns use and refused the rest by name, so `grep_search` answered "invalid pattern" to patterns the Go build ran:
+  `^[[:space:]]*fn main`, `\x1b\[`, `fn main\(\) {`. A small model then gives up or reaches for `bash`, which a low
+  access tier does not have. `goregexp::translate` now reads a pattern the way Go's parser does and writes out what the
+  regex crate would read differently:
+
+  | In the pattern | Read as |
+  | --- | --- |
+  | `[[:alpha:]]`, `[[:^alpha:]]` (the fourteen POSIX classes) | Go's ASCII sets; `[[:space:]]` has the vertical tab, `\s` has not |
+  | `\d \w \s` and `\D \W \S`, also in a class (`[\S\d]`, `[\w-.]`) | ASCII, as before; `\b` and `\B` the ASCII word boundary |
+  | `(?P<name>...)`, `(?<name>...)` | a capturing group, counted as in Go; the name is not kept (Go takes a name with a digit first, and a name twice) |
+  | `\x41`, `\x{10FFFF}`, octal `\101` (`\0` to `\777`) | the character |
+  | `\Q...\E` | its text, to `\E` or the pattern's end |
+  | `\pL`, `\p{Greek}`, `\PN`, `\p{^Lu}`, `\p{Letter}`, `\p{Any}` | a general category or a script, names compared as Go 1.25 and later compare them (case, spaces, `_` and `-` do not count) |
+  | `(?i)`, `(?s)`, `(?m)`, `(?U)`, `(?i-s:...)`, `(?i-i)` | the same four flags; a flag's last word wins |
+  | `\A`, `\z`, `^`, `$`, `.` | the same in both: `$` without `(?m)` is the text's end only, `.` stops at a line feed without `(?s)` |
+  | a `{` that opens no repetition (`a{,3}`, `a{02}`, `fn main() {`) | the character |
+  | a class's content (`[a&&b]`, `[[a]]`, `[]a]`, `[a-]`) | Go's reading: every character written as its code point, so the regex crate's set operations and nested classes are never met |
+
+  Refused, each with one line that says why (`invalid pattern: \1 is a backreference, which RE2 does not have (the
+  character is \x01)`), because Go refuses it or because the regex crate would read it with another meaning: `\C` (one
+  byte: Go 1.27's parser refuses it too, and a line is matched as text), backreferences, lookahead and lookbehind,
+  `(?x)` and any flag but Go's four, `\Z \G \K \h \R \X \e \cA \N \u0041`, a POSIX class that is none (`[[:foo:]]`,
+  which the regex crate reads as a class of the characters `:fo`), a Perl or Unicode class as an end of a range, a range
+  written backwards, and a Unicode property that is neither a category nor a script (`\p{Alphabetic}`, `\p{gc=L}`,
+  which the regex crate has and Go has not).
+
+  What still differs from Go, on purpose:
+  - Go refuses a repetition of a repetition (`a**`, `a{2}{3}`) and a count over 1,000; both are read as the regex crate
+    reads them, within the bound on the compiled size (4 MiB, as before; the translation is one pass and at most a few
+    times the pattern's length).
+  - Go reads flags that stand before a repetition (`a(?i)*`) as nothing; the regex crate refuses them.
+  - The regex crate carries Unicode 16 and Go 1.27 Unicode 17, so a code point assigned since is `Cn` here and a script
+    new in Unicode 17 is refused by name; a script's four-letter code (`\p{Grek}`) is accepted here and not by Go.
+  - Go 1.27 finds U+FFFD with a surrogate in a class behind `^` (`^[\x{D800}]`) and nothing with `\x{D800}` alone;
+    here a surrogate never matches.
+  - The error after "invalid pattern: " is this module's or the regex crate's (its reason alone, on one line), not
+    Go's ("error parsing regexp: missing closing ): `(`"); the fixture checks only that such a pattern is refused.
+
+  Every fixed pattern of the port goes through the same translation, so nothing a recording or a fixture depends on
+  may change with it. The proof is Go itself: Go 1.27.4's `regexp` (the referee's version) was asked for
+  `FindAllStringIndex` of each pattern on each text, and `goregexp::compile` compared with it: 308 raw strings taken
+  from the port's sources (every fixed pattern written as one) on 133 texts, no difference; 42,000 patterns made at
+  random from every construct above (about 24,800 that Go accepts) on 117 texts each, one difference (the
+  surrogate above); apart from it every pattern only one side accepts is one of the two kinds listed (a repetition of a
+  repetition; flags before a repetition). `goregexp::tests` keeps 156 patterns on 177 texts with Go's answers
+  (`each_construct_finds_what_go_finds`), 78 refusals with their reasons, the differences above, the group numbering,
+  what the translation looks like and its bounds; `tests/tool_checks.rs` runs `grep_search` with such patterns on a
+  file (`[[:space:]]+fn` finds a tab-indented line). To take Go's answers again: a program of a few lines that reads
+  patterns and texts, calls `regexp.Compile` and `FindAllStringIndex`, and prints the error or the indexes. Only what
+  grep finds could ever differ, never what it may read.
 
 - **Map order.** Go walks the pipelines of a command line (`CheckDestructive`) and an object's properties
   (`ValidateArgs`) in map order, which is random: when two pipelines are refused for different reasons, or two properties

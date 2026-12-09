@@ -1,6 +1,8 @@
 //! The file tools' guards where they differ from Go on purpose (docs/RUST_PORT.md): a read that failed lets no
 //! `write_file` replace the file, the edit-loop guard counts failures in a row and not changes that worked, and
-//! `grep_search` says which files it did not search to their end.
+//! `grep_search` says which files it did not search to their end. And `grep_search` with the patterns Go's regexp
+//! accepted (POSIX classes, `\x1b`, a brace that opens no repetition, named groups, `\Q...\E`, Unicode classes), which the
+//! port refused until 2026-12-09.
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -212,5 +214,63 @@ fn grep_search_says_what_it_did_not_search() {
     // stopping at the match limit is not a file cut short
     let (ok, text) = call(&reg, &tc, "grep_search", r#"{"pattern":"needle","path":"small.txt","max_matches":1}"#);
     assert!(ok && text == "small.txt:1: a needle here\n[stopped at 1 matches; narrow the pattern or path]", "{text}");
+    let _ = std::fs::remove_dir_all(&ws);
+}
+
+/// The patterns a model writes for grep, as Go's regexp read them: each finds its line, and a pattern that stays
+/// refused says why in one line.
+#[test]
+fn grep_search_reads_the_patterns_go_accepted() {
+    let ws = workspace("grep-go-syntax");
+    let reg = Registry::new(file_tools());
+    let tc = context(&ws);
+    std::fs::write(
+        format!("{ws}/main.rs"),
+        "mod a;\n\tfn main() {\n\t\tlet red = \"\u{1b}[31m\";\n    let n\u{e4}me = 3; // 2026-12-09 [x].*\n}\nfn\u{a0}other() {}\n",
+    )
+    .unwrap();
+    let grep = |pattern: &str| {
+        let mut a = BTreeMap::new();
+        a.insert("pattern".to_owned(), Any::String(pattern.to_owned()));
+        let r = reg.execute("grep_search", Some(a), &tc);
+        (r.ok, r.content)
+    };
+    for (pattern, line) in [
+        // a tab-indented line: the POSIX class, and Go's \s
+        (r"[[:space:]]+fn", "main.rs:2: \tfn main() {"),
+        (r"^[[:space:]]*fn main", "main.rs:2: \tfn main() {"),
+        (r"^\s+fn", "main.rs:2: \tfn main() {"),
+        // a brace that opens no repetition
+        (r"fn main\(\) {", "main.rs:2: \tfn main() {"),
+        // the escape character by its number, hexadecimal and octal
+        (r"\x1b\[", "main.rs:3: \t\tlet red = \"\u{1b}[31m\";"),
+        (r"\x{1B}\[[[:digit:]]+m", "main.rs:3: \t\tlet red = \"\u{1b}[31m\";"),
+        (r"\033\[", "main.rs:3: \t\tlet red = \"\u{1b}[31m\";"),
+        // named groups, a quoted text, Unicode classes, a negated Perl class in a class
+        (r"(?P<year>\d{4})-(?<month>\d{2})", "main.rs:4:     let n\u{e4}me = 3; // 2026-12-09 [x].*"),
+        (r"\Q[x].*\E$", "main.rs:4:     let n\u{e4}me = 3; // 2026-12-09 [x].*"),
+        (r"let n\p{Ll}me", "main.rs:4:     let n\u{e4}me = 3; // 2026-12-09 [x].*"),
+        (r"\p{Latin}[^\p{ASCII}\pZ]\pL", "main.rs:4:     let n\u{e4}me = 3; // 2026-12-09 [x].*"),
+        (r"n[\S\d]me\b", "main.rs:4:     let n\u{e4}me = 3; // 2026-12-09 [x].*"),
+        (r"(?i)^FN[[:^ascii:]]", "main.rs:6: fn\u{a0}other() {}"),
+    ] {
+        let (ok, text) = grep(pattern);
+        assert!(ok, "{pattern}: {text}");
+        assert_eq!(text, line, "{pattern}");
+    }
+    // Go's meaning, where the regex crate's own would differ: \w and \s are ASCII, a no-break space is no space
+    for pattern in [r"n\wme", r"fn\sother", r"fn[[:space:]]other"] {
+        assert_eq!(grep(pattern), (true, "(no matches)".to_owned()), "{pattern}");
+    }
+    // what stays refused says why, in one line the model can act on
+    for (pattern, why) in [
+        (r"(?<=let )red", "invalid pattern: lookbehind is not supported (RE2 has no lookaround)"),
+        (r"(fn) \1", r"invalid pattern: \1 is a backreference, which RE2 does not have (the character is \x01)"),
+        (r"[[:spcae:]]fn", "invalid pattern: [:spcae:] is no POSIX class (alnum, alpha, ascii, blank, cntrl, digit, graph, lower, print, punct, space, upper, word, xdigit)"),
+        (r"\p{Alphabetic}", r"invalid pattern: \p{Alphabetic} is no Unicode general category (L, Lu, Nd, Letter, ...) or script (Greek, Han, ...) the tables here have"),
+        (r"fn main(", "invalid pattern: does not compile: unclosed group"),
+    ] {
+        assert_eq!(grep(pattern), (false, why.to_owned()), "{pattern}");
+    }
     let _ = std::fs::remove_dir_all(&ws);
 }
