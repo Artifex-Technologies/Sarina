@@ -2,9 +2,10 @@
 //! child's environment without secret-looking names, its own process group killed on a timeout or a cancel, output kept
 //! to the last 2 MiB), background processes and the TaskOutput and TaskStop tools (testdata/parity/bash.json).
 //!
-//! Every read from the child is bounded: its output goes through a buffer that keeps the last 2 MiB, and after the shell
-//! exits its pipes are read for at most 2 s more (Go's WaitDelay), so a process that escaped the group and holds them
-//! open cannot hold the call.
+//! Every read from the child is bounded: its output goes through a buffer that keeps the last 2 MiB, one look at its
+//! pipes takes at most 256 KiB from each (so the timeout, a cancel and the wait for its end are seen however fast it
+//! writes), and after the shell exits its pipes are read for at most 2 s more (Go's WaitDelay), so a process that escaped
+//! the group and holds them open cannot hold the call.
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
@@ -33,6 +34,13 @@ pub const DEFAULT_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 const BUFFER_CAP: usize = 2 << 20;
 const WAIT_DELAY: Duration = Duration::from_secs(2);
 const MAX_BACKGROUND_PROCS: usize = 16;
+
+/// What one look at a child's pipes reads from each at most. The timeout, a cancel and the wait for the child's end are
+/// checked between looks, so a child that writes faster than it is read (`yes`) cannot keep them from being seen.
+const STEP_BUDGET: usize = 256 * 1024;
+/// The longest piece a streamed line is emitted in: output with no line break is handed on in pieces of this size
+/// instead of being gathered without a bound.
+const MAX_EMIT_LINE: usize = 64 * 1024;
 
 /// Go's `strings.ToUpper` as far as the markers can tell: each character's single uppercase form (Go's simple mapping
 /// gives the same ASCII letters).
@@ -136,7 +144,8 @@ impl CapBuffer {
     }
 }
 
-/// Go's `lineEmitter`: a byte stream to one emit call per line.
+/// Go's `lineEmitter`: a byte stream to one emit call per line. A line longer than MAX_EMIT_LINE comes in pieces of
+/// about that size (cut between characters), so what waits for a line break is bounded.
 struct LineEmitter<'a> {
     stream: &'static str,
     emit: &'a Emit,
@@ -146,9 +155,20 @@ struct LineEmitter<'a> {
 impl LineEmitter<'_> {
     fn write(&mut self, p: &[u8]) {
         self.part.extend_from_slice(p);
-        while let Some(i) = self.part.iter().position(|&c| c == b'\n') {
-            let line: Vec<u8> = self.part.drain(..=i).collect();
-            (self.emit)(self.stream, &to_valid_utf8(&line));
+        let mut from = 0;
+        while let Some(i) = self.part[from..].iter().position(|&c| c == b'\n') {
+            (self.emit)(self.stream, &to_valid_utf8(&self.part[from..=from + i]));
+            from += i + 1;
+        }
+        self.part.drain(..from);
+        if self.part.len() >= MAX_EMIT_LINE {
+            // a character cut in two by the end of the read stays for the next piece
+            let cut = match std::str::from_utf8(&self.part) {
+                Err(e) if e.error_len().is_none() && e.valid_up_to() > 0 => e.valid_up_to(),
+                _ => self.part.len(),
+            };
+            (self.emit)(self.stream, &to_valid_utf8(&self.part[..cut]));
+            self.part.drain(..cut);
         }
     }
 
@@ -207,7 +227,7 @@ fn set_nonblocking(fd: i32) {
 }
 
 /// The child's pipes, read with poll(2) so that the wait for the process, the timer and a cancel are all seen within
-/// 50 ms, and nothing is read without a bound.
+/// 50 ms, and nothing is read without a bound: one step takes at most STEP_BUDGET from each pipe.
 struct Pump<'a> {
     pipes: Vec<(Option<std::fs::File>, &'static str)>,
     sink: &'a mut dyn FnMut(&'static str, &[u8]),
@@ -228,7 +248,8 @@ impl Pump<'_> {
         self.pipes.iter().any(|(p, _)| p.is_some())
     }
 
-    /// Waits at most `wait` for output and reads what there is.
+    /// Waits at most `wait` for output and reads what there is, up to STEP_BUDGET from each pipe (what is left makes the
+    /// next step's poll return at once).
     fn step(&mut self, wait: Duration) {
         let mut fds: Vec<libc::pollfd> = self
             .pipes
@@ -254,13 +275,17 @@ impl Pump<'_> {
         let mut buf = [0u8; 32 * 1024];
         for (slot, stream) in self.pipes.iter_mut() {
             let Some(f) = slot.as_mut() else { continue };
-            loop {
+            let mut left = STEP_BUDGET;
+            while left > 0 {
                 match f.read(&mut buf) {
                     Ok(0) => {
                         *slot = None;
                         break;
                     }
-                    Ok(n) => (self.sink)(stream, &buf[..n]),
+                    Ok(n) => {
+                        (self.sink)(stream, &buf[..n]);
+                        left = left.saturating_sub(n);
+                    }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
                     Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                     Err(_) => {
@@ -1107,6 +1132,140 @@ mod tests {
         assert_eq!(bash_timeout(&tc, &args), Duration::from_secs(2));
         let tc = Context { command_timeout: Duration::from_secs(5), ..Context::default() };
         assert_eq!(bash_timeout(&tc, &BTreeMap::new()), Duration::from_secs(5));
+    }
+
+    /// A made-up workspace and a context whose children start from an empty environment but the PATH.
+    fn test_ctx(name: &str) -> (std::path::PathBuf, Context) {
+        let dir = std::env::temp_dir().join(format!("sarina-exec-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = format!("PATH={}", std::env::var("PATH").unwrap_or_default()).into_bytes();
+        let tc =
+            Context { root: dir.to_str().unwrap().to_owned(), environ: Some(Arc::new(move || vec![path.clone()])), ..Context::default() };
+        (dir, tc)
+    }
+
+    fn group_gone(pid: i32) -> bool {
+        // SAFETY: kill(2) with signal 0 only asks whether the group still has a process.
+        unsafe { libc::kill(-pid, 0) != 0 }
+    }
+
+    /// `run_foreground` on a thread of its own, so a call that never returns fails the test instead of hanging it: after
+    /// 30 s the command's group (its shell wrote its pid to `pid` in the workspace) is killed and the test panics.
+    fn foreground(command: &'static str, tc: &Context, timeout: Duration, emit: Option<Emit>) -> ShellResult {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let tc2 = tc.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(run_foreground(command, &tc2, timeout, emit.as_ref()));
+        });
+        match rx.recv_timeout(Duration::from_secs(30)) {
+            Ok(r) => r.unwrap(),
+            Err(_) => {
+                let pid = std::fs::read_to_string(format!("{}/pid", tc.root)).ok().and_then(|p| p.trim().parse().ok()).unwrap_or(0);
+                hard_kill(pid);
+                panic!("{command:?} was still running 30 s after it was started");
+            }
+        }
+    }
+
+    /// A counting emit and its count.
+    fn counter() -> (Emit, Arc<std::sync::atomic::AtomicUsize>) {
+        let n = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let n2 = n.clone();
+        let emit: Emit = Arc::new(move |_, _| {
+            n2.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        });
+        (emit, n)
+    }
+
+    /// `yes` writes faster than it can be read: the call still ends at its time limit, streamed or not, with what was
+    /// read so far, and nothing of the command is left running.
+    #[test]
+    fn a_command_that_writes_for_ever_ends_at_its_timeout() {
+        if look_path("bash").is_none() || look_path("yes").is_none() {
+            return;
+        }
+        let (dir, tc) = test_ctx("yes-timeout");
+        for streamed in [true, false] {
+            let (emit, lines) = counter();
+            let start = Instant::now();
+            let r = foreground("echo $$ > pid; exec yes", &tc, Duration::from_secs(2), streamed.then_some(emit));
+            let took = start.elapsed();
+            assert!(r.timed_out && !r.interrupted, "streamed {streamed}: {took:?}");
+            assert!(took >= Duration::from_secs(2) && took < Duration::from_secs(6), "streamed {streamed}: {took:?}");
+            assert!(r.stdout.ends_with("y\ny\n"), "the output so far is returned");
+            assert_eq!(streamed, lines.load(std::sync::atomic::Ordering::Relaxed) > 0);
+            let pid: i32 = std::fs::read_to_string(dir.join("pid")).unwrap().trim().parse().unwrap();
+            assert!(pid > 1 && group_gone(pid), "streamed {streamed}: the group of {pid} is still there");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The same under a cancel: seen while the output keeps coming.
+    #[test]
+    fn a_command_that_writes_for_ever_ends_on_a_cancel() {
+        if look_path("bash").is_none() || look_path("yes").is_none() {
+            return;
+        }
+        let (dir, mut tc) = test_ctx("yes-cancel");
+        for streamed in [true, false] {
+            tc.ctx = crate::goctx::Ctx::background();
+            let ctx = tc.ctx.clone();
+            let cancel = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(500));
+                ctx.cancel();
+            });
+            let (emit, _) = counter();
+            let start = Instant::now();
+            let r = foreground("echo $$ > pid; exec yes", &tc, Duration::from_secs(60), streamed.then_some(emit));
+            let took = start.elapsed();
+            cancel.join().unwrap();
+            assert!(r.interrupted && !r.timed_out, "streamed {streamed}: {took:?}");
+            assert!(took < Duration::from_secs(5), "streamed {streamed}: {took:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A job that keeps writing after the shell has gone: the call ends 2 s after the shell, streamed or not.
+    #[test]
+    fn a_job_that_keeps_writing_does_not_hold_the_call() {
+        if look_path("bash").is_none() || look_path("yes").is_none() {
+            return;
+        }
+        let (dir, tc) = test_ctx("yes-job");
+        for streamed in [true, false] {
+            let (emit, _) = counter();
+            let start = Instant::now();
+            let r = foreground("echo $$ > pid; yes &", &tc, Duration::from_secs(60), streamed.then_some(emit));
+            let took = start.elapsed();
+            assert_eq!((r.exit_code, r.timed_out), (0, false));
+            assert!(took >= WAIT_DELAY && took < Duration::from_secs(6), "streamed {streamed}: {took:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Output with no line break is handed on in pieces instead of gathered whole, a character never cut in two, and
+    /// every byte arrives; many lines in one write cost one pass.
+    #[test]
+    fn the_line_emitter_is_bounded() {
+        let got: Arc<Mutex<Vec<String>>> = Arc::default();
+        let g2 = got.clone();
+        let emit: Emit = Arc::new(move |_, t| g2.lock().unwrap().push(t.to_owned()));
+        let mut e = LineEmitter { stream: "stdout", emit: &emit, part: Vec::new() };
+        let long = "é".repeat(MAX_EMIT_LINE); // two bytes each
+        for chunk in long.as_bytes().chunks(32 * 1024 - 1) {
+            e.write(chunk);
+            assert!(e.part.len() < MAX_EMIT_LINE + 32 * 1024);
+        }
+        e.write(b"\nlast");
+        e.flush();
+        let pieces = got.lock().unwrap().clone();
+        assert!(pieces.len() >= 3, "{}", pieces.len());
+        assert!(pieces.iter().all(|p| !p.contains('\u{fffd}')), "a character was cut in two");
+        assert_eq!(pieces.concat(), format!("{long}\nlast"));
+        got.lock().unwrap().clear();
+        e.write(b"a\nb\n\nc");
+        assert_eq!(*got.lock().unwrap(), ["a\n", "b\n", "\n"]);
+        assert_eq!(e.part, b"c");
     }
 
     /// A job left running in the command's group keeps its output pipe open: the call ends 2 s after the shell (Go's

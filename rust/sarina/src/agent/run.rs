@@ -157,6 +157,44 @@ pub struct Agent {
 /// each rebuilt registry's tools and what they need.
 pub type RegistryWatch = Arc<Mutex<BTreeMap<String, crate::tools::registry::Permission>>>;
 
+/// How many pieces of live output one tool call may leave in the run's events, and how many bytes of text.
+const MAX_TOOL_DELTAS: usize = 4096;
+const MAX_TOOL_DELTA_BYTES: usize = 1 << 20;
+/// The last piece of a tool call whose live output went past the limits.
+const TOOL_DELTAS_CUT: &str = "[more output followed; it is not shown live. The tool's result holds the end of it.]\n";
+
+/// The live output of one streaming tool call as `tool_delta` events, held until the call returns. A command that writes
+/// without end until its timeout leaves at most MAX_TOOL_DELTAS pieces and MAX_TOOL_DELTA_BYTES here, then one note; the
+/// tool's own result is not touched.
+#[derive(Default)]
+struct ToolDeltas {
+    events: Vec<Event>,
+    bytes: usize,
+    cut: bool,
+}
+
+impl ToolDeltas {
+    fn push(&mut self, turn: i64, name: &str, id: &str, stream: &str, text: &str) {
+        if self.cut {
+            return;
+        }
+        let mut text = text;
+        if self.events.len() >= MAX_TOOL_DELTAS || self.bytes + text.len() > MAX_TOOL_DELTA_BYTES {
+            self.cut = true;
+            text = TOOL_DELTAS_CUT;
+        }
+        self.bytes += text.len();
+        self.events.push(ev(vec![
+            ("type", s("tool_delta")),
+            ("turn_index", i(turn)),
+            ("tool_name", s(name)),
+            ("tool_call_id", s(id)),
+            ("stream", s(stream)),
+            ("delta", s(text)),
+        ]));
+    }
+}
+
 /// Go's `run`: one Run or Resume in progress.
 struct Run {
     sess: Session,
@@ -1576,21 +1614,14 @@ impl Agent {
                     metadata: meta,
                 }
             } else if stream {
-                let deltas: Arc<Mutex<Vec<Event>>> = Arc::new(Mutex::new(Vec::new()));
+                let deltas = Arc::new(Mutex::new(ToolDeltas::default()));
                 let d2 = deltas.clone();
                 let (name, id) = (call.name.clone(), call.id.clone());
                 let emit: crate::tools::registry::Emit = Arc::new(move |stream: &str, text: &str| {
-                    d2.lock().unwrap_or_else(|p| p.into_inner()).push(ev(vec![
-                        ("type", s("tool_delta")),
-                        ("turn_index", i(turn)),
-                        ("tool_name", s(&name)),
-                        ("tool_call_id", s(&id)),
-                        ("stream", s(stream)),
-                        ("delta", s(text)),
-                    ]));
+                    d2.lock().unwrap_or_else(|p| p.into_inner()).push(turn, &name, &id, stream, text);
                 });
                 let res = self.registry.execute_stream(&call.name, call.arguments.clone(), &self.tool_ctx, &emit);
-                let got: Vec<Event> = deltas.lock().unwrap_or_else(|p| p.into_inner()).drain(..).collect();
+                let got = std::mem::take(&mut deltas.lock().unwrap_or_else(|p| p.into_inner()).events);
                 self.emit_all(r, got);
                 res
             } else {
@@ -2365,6 +2396,31 @@ impl TierTracker for crate::tiers::router::Router {
 impl WindowDiscoverer for crate::llm::discover::Discoverer {
     fn context_window(&self, model: &ModelConfig) -> (i64, String) {
         crate::llm::discover::Discoverer::context_window(self, &Ctx::background(), model)
+    }
+}
+
+#[cfg(test)]
+mod delta_tests {
+    use super::*;
+
+    /// A tool call's live output is kept up to the limits, then one note; what comes after is dropped.
+    #[test]
+    fn a_tool_calls_live_output_is_capped() {
+        let mut d = ToolDeltas::default();
+        for _ in 0..MAX_TOOL_DELTAS + 500 {
+            d.push(1, "bash", "c1", "stdout", "y\n");
+        }
+        assert_eq!(d.events.len(), MAX_TOOL_DELTAS + 1);
+        assert_eq!(d.events[MAX_TOOL_DELTAS - 1].get("delta"), Some(&s("y\n")));
+        assert_eq!(d.events[MAX_TOOL_DELTAS].get("delta"), Some(&s(TOOL_DELTAS_CUT)));
+        let mut d = ToolDeltas::default();
+        let piece = "x".repeat(64 * 1024);
+        for _ in 0..40 {
+            d.push(1, "bash", "c1", "stderr", &piece);
+        }
+        assert_eq!(d.events.len(), MAX_TOOL_DELTA_BYTES / piece.len() + 1);
+        assert_eq!(d.events.last().and_then(|e| e.get("delta")), Some(&s(TOOL_DELTAS_CUT)));
+        assert_eq!(d.events.last().and_then(|e| e.get("stream")), Some(&s("stderr")));
     }
 }
 
