@@ -1,5 +1,5 @@
 {
  "case": "unknown 'version '",
  "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:51928383611b0415"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "result": {"stdout": "", "stderr": {"@shared": "text:3d9ba1d161c17440"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

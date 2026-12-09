@@ -1,5 +1,5 @@
 {
  "case": "unknown '-'",
  "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:7d4a28e4aede42f7"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "result": {"stdout": "", "stderr": {"@shared": "text:6252e227242488af"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

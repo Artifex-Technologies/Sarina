@@ -711,7 +711,7 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
 ## The recorded referee (`rust/parity/recorded.py`, `testdata/parity-recorded/`, 2026-12-09)
 
 The Go core cannot change any more, so its answers need not be asked again on every run. I recorded what the Go build of
-`go-final` answers to every case of the three differentials, once, and sarina-rs is compared with the recordings: 1,751
+`go-final` answers to every case of the three differentials, once, and sarina-rs is compared with the recordings: 1,754
 CLI cases, 35 service scenarios and 59 console scenarios, with no Go toolchain and no Go build in CI. Until then every
 run built the referee and ran it beside sarina-rs (about four fifths of the core's CI time), and a deliberate change to
 an answer could only be written down when it was a refusal (`intended`): a change to what Sarina sends a model had no
@@ -833,10 +833,10 @@ test; the hand edit is reviewed line by line instead.
 
 | | CLI | service | console |
 | --- | --- | --- | --- |
-| recorded from the Go build | 1,751 cases | 35 scenarios | 59 scenarios |
-| sarina-rs with the recordings | 8,755 comparisons, no difference | 283 steps, 245 comparisons, no difference | 531 steps, 413 comparisons, no difference |
-| both builds side by side (`--go`) | 8,755 comparisons, no difference | 283 steps, 245 comparisons, no difference | 531 steps, 413 comparisons, no difference |
-| the same on main before, side by side in CI | 1,751 cases, 8,755 comparisons | 35 scenarios, 283 steps, 245 comparisons | 59 scenarios, 531 steps, 413 comparisons |
+| recorded from the Go build | 1,754 cases | 35 scenarios | 59 scenarios |
+| sarina-rs with the recordings | 8,770 comparisons, no difference | 283 steps, 245 comparisons, no difference | 531 steps, 413 comparisons, no difference |
+| both builds side by side (`--go`) | 8,770 comparisons, no difference | 283 steps, 245 comparisons, no difference | 531 steps, 413 comparisons, no difference |
+| the same on main before, side by side in CI | 1,754 cases, 8,770 comparisons | 35 scenarios, 283 steps, 245 comparisons | 59 scenarios, 531 steps, 413 comparisons |
 
 - Recorded twice into two folders, the two sets are the same byte for byte (`diff -r`), also with the CLI cases run one
   at a time for one set and four or eight at a time for the other.

@@ -1,5 +1,5 @@
 {
  "case": "unknown 'café'",
  "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:e7226dd36493299f"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "result": {"stdout": "", "stderr": {"@shared": "text:2117a40ca32ff2e2"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

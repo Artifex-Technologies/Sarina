@@ -1,5 +1,5 @@
 {
  "case": "help with bytes not UTF-8",
  "from": "go",
- "result": {"stdout": {"@shared": "text:9284a34b76beed35"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "result": {"stdout": {"@shared": "text:c21558a2d4eeb30f"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

@@ -1,5 +1,5 @@
 {
  "case": "unknown '\\udce2\\udc80'",
  "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:cf40d72a79ed6bac"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "result": {"stdout": "", "stderr": {"@shared": "text:bbb1418931c85515"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

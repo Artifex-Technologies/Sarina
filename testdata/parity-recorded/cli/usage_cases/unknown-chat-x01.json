@@ -1,5 +1,5 @@
 {
  "case": "unknown 'chat\\x01'",
  "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:451475a631c6418a"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "result": {"stdout": "", "stderr": {"@shared": "text:b63f9f74516bea63"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }
