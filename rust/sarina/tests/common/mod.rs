@@ -487,3 +487,112 @@ pub fn lsb_describe(b: &[u8]) -> Value {
         "describe": sarina::stego::lsb::describe(&sarina::stego::lsb::analyse(&p)), "found": if found.is_empty() { Value::Null } else { Value::Array(found) }, "extract": ex,
     })
 }
+
+// ---- made-up folders, and sarina-rs run in them ----------------------------------------------------------------------
+
+use std::io::{BufRead as _, Read as _, Write as _};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+/// A folder of the test's own under the temporary folder (links followed), gone when dropped.
+pub struct Top(pub PathBuf);
+
+impl Top {
+    pub fn new(name: &str) -> Top {
+        let top = std::env::temp_dir().join(format!("sarina-made-up-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        std::fs::create_dir_all(&top).unwrap();
+        Top(top.canonicalize().unwrap())
+    }
+
+    pub fn dir(&self, rel: &str) -> PathBuf {
+        let p = self.0.join(rel);
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    pub fn write(&self, rel: &str, content: impl AsRef<[u8]>) -> PathBuf {
+        let p = self.0.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, content).unwrap();
+        p
+    }
+
+    pub fn s(&self, rel: &str) -> String {
+        self.0.join(rel).to_str().unwrap().to_owned()
+    }
+}
+
+impl Drop for Top {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+pub fn names(dir: &Path) -> Vec<String> {
+    let mut out: Vec<String> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_str().unwrap().to_owned()).collect();
+    out.sort();
+    out
+}
+
+/// A loopback stand-in for the model: every chat completion gets `answer` as the assistant's text.
+pub fn model(answer: &str) -> String {
+    let ln = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = ln.local_addr().unwrap().to_string();
+    let body = json!({"id": "c", "object": "chat.completion",
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": answer}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 9, "completion_tokens": 3, "total_tokens": 12}})
+    .to_string();
+    std::thread::spawn(move || {
+        for c in ln.incoming() {
+            let Ok(mut c) = c else { return };
+            c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            let mut r = std::io::BufReader::new(c.try_clone().unwrap());
+            let mut n = 0usize;
+            loop {
+                let mut h = String::new();
+                if r.read_line(&mut h).unwrap_or(0) == 0 || h == "\r\n" {
+                    break;
+                }
+                if let Some((k, v)) = h.split_once(':') {
+                    if k.eq_ignore_ascii_case("content-length") {
+                        n = v.trim().parse().unwrap_or(0);
+                    }
+                }
+            }
+            let mut asked = vec![0u8; n.min(8 << 20)];
+            let _ = r.read_exact(&mut asked);
+            let _ = c.write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            );
+        }
+    });
+    addr
+}
+
+/// `sarina-rs ARGS` with only the test's folders in its environment.
+pub fn sarina(top: &Top, args: &[&str], more: &[(&str, &str)]) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_sarina-rs"));
+    cmd.args(args)
+        .current_dir(top.dir("ws"))
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", top.dir("home"))
+        .env("TZ", "UTC")
+        .env("SARINA_TEST", "1")
+        .env("SARINA_TEST_ROOT", &top.0)
+        .env("SARINA_OWNER_NAME", "sam")
+        .env("SARINA_CONTAINED_PATH", top.0.join("no-lock"))
+        .env("SARINA_TRUST_DIR", top.0.join("no-trust"))
+        .envs(more.iter().copied());
+    cmd
+}
+
+pub fn shown(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).into_owned()
+}
