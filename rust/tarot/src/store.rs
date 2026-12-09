@@ -143,6 +143,23 @@ impl Scratch {
     }
 }
 
+/// Writes a program for a test to run, through a child process. A test must never write a file and then run it: while
+/// its own descriptor is open for writing, another test's thread can start a program, the child of that start holds a
+/// copy of the descriptor until it runs its own program, and running the new file in that moment fails with "Text file
+/// busy". Written by a child, no descriptor for writing is ever in this process.
+#[cfg(test)]
+pub(crate) fn write_program(path: &Path, body: &[u8]) {
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("/bin/sh")
+        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .spawn()
+        .expect("/bin/sh");
+    child.stdin.take().expect("a pipe").write_all(body).expect("the program's bytes");
+    assert!(child.wait().expect("the writer").success(), "could not write {}", path.display());
+}
+
 #[cfg(test)]
 impl Drop for Scratch {
     fn drop(&mut self) {
