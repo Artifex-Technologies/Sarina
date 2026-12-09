@@ -1,15 +1,16 @@
 {
  "case": "tools and Heimdall",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-139: the stand-in model gives every tool call the id call_0; a call with an id already used that is another tool or has other arguments is a new call and runs under a name of the loop's own (Go refused it as a duplicate of the first)",
  "result": {
   "responses": [
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID0\",\"tools\":12}\n"}],
-   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:cab47b41ed6b1159"}}],
-   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:2f9f283a70d25f61"}}],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:45de42ca92ba487b"}}],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:feba44dd9332771b"}}],
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID2\",\"tools\":25}\n"}],
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:275925a3a90ace5b"}}],
-   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:13014c1be0c04344"}}],
-   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:9d06fac9be46289e"}}]
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:b5ce9802f8bde220"}}],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:458ec7041f01d032"}}]
   ],
   "stderr": {
    "@lines": [
@@ -181,21 +182,21 @@
         "role": "assistant",
         "content": "",
         "tool_calls": [
-         {"id": "call_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"x\",\"path\":\"out.txt\"}"}},
-         {"id": "call_1", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"echo hi\"}"}}
+         {"id": "call_s3_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"x\",\"path\":\"out.txt\"}"}},
+         {"id": "call_s3_1", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"echo hi\"}"}}
         ]
        },
        {
         "role": "tool",
-        "content": "{\n  \"tool\": \"write_file\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+        "content": "{\n  \"tool\": \"write_file\",\n  \"ok\": false,\n  \"content\": \"write_file changes files or saved state, and file writing is disabled. The operator must re-run with --allow-write to enable it.\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
         "name": "write_file",
-        "tool_call_id": "call_0"
+        "tool_call_id": "call_s3_0"
        },
        {
         "role": "tool",
-        "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+        "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"bash runs or controls processes, and shell commands are disabled. The operator must re-run with --allow-shell to enable them.\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
         "name": "bash",
-        "tool_call_id": "call_1"
+        "tool_call_id": "call_s3_1"
        }
       ],
       "temperature": 0,
@@ -246,21 +247,21 @@
         "role": "assistant",
         "content": "",
         "tool_calls": [
-         {"id": "call_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"x\",\"path\":\"out.txt\"}"}},
-         {"id": "call_1", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"echo hi\"}"}}
+         {"id": "call_s3_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"x\",\"path\":\"out.txt\"}"}},
+         {"id": "call_s3_1", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"echo hi\"}"}}
         ]
        },
        {
         "role": "tool",
-        "content": "{\n  \"tool\": \"write_file\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+        "content": "{\n  \"tool\": \"write_file\",\n  \"ok\": false,\n  \"content\": \"write_file changes files or saved state, and file writing is disabled. The operator must re-run with --allow-write to enable it.\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
         "name": "write_file",
-        "tool_call_id": "call_0"
+        "tool_call_id": "call_s3_0"
        },
        {
         "role": "tool",
-        "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+        "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"bash runs or controls processes, and shell commands are disabled. The operator must re-run with --allow-shell to enable them.\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
         "name": "bash",
-        "tool_call_id": "call_1"
+        "tool_call_id": "call_s3_1"
        },
        {"role": "assistant", "content": "I may not."},
        {"role": "user", "content": "write and run"}
@@ -313,21 +314,21 @@
         "role": "assistant",
         "content": "",
         "tool_calls": [
-         {"id": "call_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"x\",\"path\":\"out.txt\"}"}},
-         {"id": "call_1", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"echo hi\"}"}}
+         {"id": "call_s3_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"x\",\"path\":\"out.txt\"}"}},
+         {"id": "call_s3_1", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"echo hi\"}"}}
         ]
        },
        {
         "role": "tool",
-        "content": "{\n  \"tool\": \"write_file\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+        "content": "{\n  \"tool\": \"write_file\",\n  \"ok\": false,\n  \"content\": \"write_file changes files or saved state, and file writing is disabled. The operator must re-run with --allow-write to enable it.\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
         "name": "write_file",
-        "tool_call_id": "call_0"
+        "tool_call_id": "call_s3_0"
        },
        {
         "role": "tool",
-        "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+        "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"bash runs or controls processes, and shell commands are disabled. The operator must re-run with --allow-shell to enable them.\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
         "name": "bash",
-        "tool_call_id": "call_1"
+        "tool_call_id": "call_s3_1"
        },
        {"role": "assistant", "content": "I may not."},
        {"role": "user", "content": "write and run"},
@@ -335,21 +336,21 @@
         "role": "assistant",
         "content": "",
         "tool_calls": [
-         {"id": "call_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"made by the model\\n\",\"path\":\"out.txt\"}"}},
-         {"id": "call_1", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"cat out.txt\"}"}}
+         {"id": "call_s5_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"made by the model\\n\",\"path\":\"out.txt\"}"}},
+         {"id": "call_s5_1", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"cat out.txt\"}"}}
         ]
        },
        {
         "role": "tool",
         "content": "{\n  \"tool\": \"write_file\",\n  \"ok\": false,\n  \"content\": \"write_file changes files or saved state, and file writing is disabled. The operator must re-run with --allow-write to enable it.\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
         "name": "write_file",
-        "tool_call_id": "call_0"
+        "tool_call_id": "call_s5_0"
        },
        {
         "role": "tool",
         "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"bash runs or controls processes, and shell commands are disabled. The operator must re-run with --allow-shell to enable them.\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
         "name": "bash",
-        "tool_call_id": "call_1"
+        "tool_call_id": "call_s5_1"
        }
       ],
       "temperature": 0,
@@ -400,21 +401,21 @@
         "role": "assistant",
         "content": "",
         "tool_calls": [
-         {"id": "call_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"x\",\"path\":\"out.txt\"}"}},
-         {"id": "call_1", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"echo hi\"}"}}
+         {"id": "call_s3_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"x\",\"path\":\"out.txt\"}"}},
+         {"id": "call_s3_1", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"echo hi\"}"}}
         ]
        },
        {
         "role": "tool",
-        "content": "{\n  \"tool\": \"write_file\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+        "content": "{\n  \"tool\": \"write_file\",\n  \"ok\": false,\n  \"content\": \"write_file changes files or saved state, and file writing is disabled. The operator must re-run with --allow-write to enable it.\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
         "name": "write_file",
-        "tool_call_id": "call_0"
+        "tool_call_id": "call_s3_0"
        },
        {
         "role": "tool",
-        "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+        "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"bash runs or controls processes, and shell commands are disabled. The operator must re-run with --allow-shell to enable them.\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
         "name": "bash",
-        "tool_call_id": "call_1"
+        "tool_call_id": "call_s3_1"
        },
        {"role": "assistant", "content": "I may not."},
        {"role": "user", "content": "write and run"},
@@ -422,21 +423,21 @@
         "role": "assistant",
         "content": "",
         "tool_calls": [
-         {"id": "call_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"made by the model\\n\",\"path\":\"out.txt\"}"}},
-         {"id": "call_1", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"cat out.txt\"}"}}
+         {"id": "call_s5_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"made by the model\\n\",\"path\":\"out.txt\"}"}},
+         {"id": "call_s5_1", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"cat out.txt\"}"}}
         ]
        },
        {
         "role": "tool",
         "content": "{\n  \"tool\": \"write_file\",\n  \"ok\": false,\n  \"content\": \"write_file changes files or saved state, and file writing is disabled. The operator must re-run with --allow-write to enable it.\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
         "name": "write_file",
-        "tool_call_id": "call_0"
+        "tool_call_id": "call_s5_0"
        },
        {
         "role": "tool",
         "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"bash runs or controls processes, and shell commands are disabled. The operator must re-run with --allow-shell to enable them.\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
         "name": "bash",
-        "tool_call_id": "call_1"
+        "tool_call_id": "call_s5_1"
        },
        {"role": "assistant", "content": "Wrote out.txt."},
        {"role": "user", "content": {"@shared": "text:47e8ce63b4344672"}}
@@ -592,8 +593,8 @@
        },
        {"role": "assistant", "content": "One was refused."},
        {"role": "user", "content": "remember this"},
-       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "limbo_profiles", "arguments": "{}"}}]},
-       {"role": "tool", "content": {"@shared": "text:b2bab0eb68a32a13"}, "name": "limbo_profiles", "tool_call_id": "call_0"}
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_s3_0", "type": "function", "function": {"name": "limbo_profiles", "arguments": "{}"}}]},
+       {"role": "tool", "content": {"@shared": "text:b2bab0eb68a32a13"}, "name": "limbo_profiles", "tool_call_id": "call_s3_0"}
       ],
       "temperature": 0,
       "stream": false,
@@ -639,8 +640,8 @@
        },
        {"role": "assistant", "content": "One was refused."},
        {"role": "user", "content": "remember this"},
-       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "limbo_profiles", "arguments": "{}"}}]},
-       {"role": "tool", "content": {"@shared": "text:b2bab0eb68a32a13"}, "name": "limbo_profiles", "tool_call_id": "call_0"},
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_s3_0", "type": "function", "function": {"name": "limbo_profiles", "arguments": "{}"}}]},
+       {"role": "tool", "content": {"@shared": "text:b2bab0eb68a32a13"}, "name": "limbo_profiles", "tool_call_id": "call_s3_0"},
        {"role": "assistant", "content": "lab and web."},
        {"role": "user", "content": "profiles?"}
       ],
@@ -688,8 +689,8 @@
        },
        {"role": "assistant", "content": "One was refused."},
        {"role": "user", "content": "remember this"},
-       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "limbo_profiles", "arguments": "{}"}}]},
-       {"role": "tool", "content": {"@shared": "text:b2bab0eb68a32a13"}, "name": "limbo_profiles", "tool_call_id": "call_0"},
+       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_s3_0", "type": "function", "function": {"name": "limbo_profiles", "arguments": "{}"}}]},
+       {"role": "tool", "content": {"@shared": "text:b2bab0eb68a32a13"}, "name": "limbo_profiles", "tool_call_id": "call_s3_0"},
        {"role": "assistant", "content": "lab and web."},
        {"role": "user", "content": "profiles?"}
       ],
@@ -711,7 +712,7 @@
   "files": {
    "changed": {
     "ws/.port_sessions/agent/ID1.json": {
-     "@pre": "file 600 26220 ",
+     "@pre": "file 600 26564 ",
      "@text": {
       "@json": {
        "session_id": "ID1",
@@ -797,12 +798,12 @@
          "role": "assistant",
          "content": "",
          "tool_calls": [
-          {"id": "call_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"x\",\"path\":\"out.txt\"}"}},
-          {"id": "call_1", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"echo hi\"}"}}
+          {"id": "call_s3_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"x\",\"path\":\"out.txt\"}"}},
+          {"id": "call_s3_1", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"echo hi\"}"}}
          ],
          "blocks": [
-          {"arguments": "{\"content\":\"x\",\"path\":\"out.txt\"}", "id": "call_0", "name": "write_file", "type": "tool_call"},
-          {"arguments": "{\"command\":\"echo hi\"}", "id": "call_1", "name": "bash", "type": "tool_call"}
+          {"arguments": "{\"content\":\"x\",\"path\":\"out.txt\"}", "id": "call_s3_0", "name": "write_file", "type": "tool_call"},
+          {"arguments": "{\"command\":\"echo hi\"}", "id": "call_s3_1", "name": "bash", "type": "tool_call"}
          ],
          "message_id": "assistant_8",
          "stop_reason": "tool_calls",
@@ -810,37 +811,37 @@
         },
         {
          "role": "tool",
-         "content": "{\n  \"tool\": \"write_file\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+         "content": "{\n  \"tool\": \"write_file\",\n  \"ok\": false,\n  \"content\": \"write_file changes files or saved state, and file writing is disabled. The operator must re-run with --allow-write to enable it.\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
          "name": "write_file",
-         "tool_call_id": "call_0",
+         "tool_call_id": "call_s3_0",
          "blocks": [
           {
            "name": "write_file",
-           "text": "{\n  \"tool\": \"write_file\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
-           "tool_call_id": "call_0",
+           "text": "{\n  \"tool\": \"write_file\",\n  \"ok\": false,\n  \"content\": \"write_file changes files or saved state, and file writing is disabled. The operator must re-run with --allow-write to enable it.\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
+           "tool_call_id": "call_s3_0",
            "type": "tool_result"
           }
          ],
          "message_id": "tool_9",
-         "stop_reason": "tool_duplicate",
-         "metadata": {"phase": "completed", "tool_call_id": "call_0", "tool_name": "write_file"}
+         "stop_reason": "tool_completed",
+         "metadata": {"error_kind": "permission_denied", "phase": "completed", "tool_call_id": "call_s3_0", "tool_name": "write_file"}
         },
         {
          "role": "tool",
-         "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+         "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"bash runs or controls processes, and shell commands are disabled. The operator must re-run with --allow-shell to enable them.\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
          "name": "bash",
-         "tool_call_id": "call_1",
+         "tool_call_id": "call_s3_1",
          "blocks": [
           {
            "name": "bash",
-           "text": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
-           "tool_call_id": "call_1",
+           "text": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"bash runs or controls processes, and shell commands are disabled. The operator must re-run with --allow-shell to enable them.\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
+           "tool_call_id": "call_s3_1",
            "type": "tool_result"
           }
          ],
          "message_id": "tool_10",
-         "stop_reason": "tool_duplicate",
-         "metadata": {"phase": "completed", "tool_call_id": "call_1", "tool_name": "bash"}
+         "stop_reason": "tool_completed",
+         "metadata": {"error_kind": "permission_denied", "phase": "completed", "tool_call_id": "call_s3_1", "tool_name": "bash"}
         },
         {
          "role": "assistant",
@@ -855,12 +856,12 @@
          "role": "assistant",
          "content": "",
          "tool_calls": [
-          {"id": "call_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"made by the model\\n\",\"path\":\"out.txt\"}"}},
-          {"id": "call_1", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"cat out.txt\"}"}}
+          {"id": "call_s5_0", "type": "function", "function": {"name": "write_file", "arguments": "{\"content\":\"made by the model\\n\",\"path\":\"out.txt\"}"}},
+          {"id": "call_s5_1", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"cat out.txt\"}"}}
          ],
          "blocks": [
-          {"arguments": "{\"content\":\"made by the model\\n\",\"path\":\"out.txt\"}", "id": "call_0", "name": "write_file", "type": "tool_call"},
-          {"arguments": "{\"command\":\"cat out.txt\"}", "id": "call_1", "name": "bash", "type": "tool_call"}
+          {"arguments": "{\"content\":\"made by the model\\n\",\"path\":\"out.txt\"}", "id": "call_s5_0", "name": "write_file", "type": "tool_call"},
+          {"arguments": "{\"command\":\"cat out.txt\"}", "id": "call_s5_1", "name": "bash", "type": "tool_call"}
          ],
          "message_id": "assistant_13",
          "stop_reason": "tool_calls",
@@ -870,35 +871,35 @@
          "role": "tool",
          "content": "{\n  \"tool\": \"write_file\",\n  \"ok\": false,\n  \"content\": \"write_file changes files or saved state, and file writing is disabled. The operator must re-run with --allow-write to enable it.\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
          "name": "write_file",
-         "tool_call_id": "call_0",
+         "tool_call_id": "call_s5_0",
          "blocks": [
           {
            "name": "write_file",
            "text": "{\n  \"tool\": \"write_file\",\n  \"ok\": false,\n  \"content\": \"write_file changes files or saved state, and file writing is disabled. The operator must re-run with --allow-write to enable it.\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
-           "tool_call_id": "call_0",
+           "tool_call_id": "call_s5_0",
            "type": "tool_result"
           }
          ],
          "message_id": "tool_14",
          "stop_reason": "tool_completed",
-         "metadata": {"error_kind": "permission_denied", "phase": "completed", "tool_call_id": "call_0", "tool_name": "write_file"}
+         "metadata": {"error_kind": "permission_denied", "phase": "completed", "tool_call_id": "call_s5_0", "tool_name": "write_file"}
         },
         {
          "role": "tool",
          "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"bash runs or controls processes, and shell commands are disabled. The operator must re-run with --allow-shell to enable them.\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
          "name": "bash",
-         "tool_call_id": "call_1",
+         "tool_call_id": "call_s5_1",
          "blocks": [
           {
            "name": "bash",
            "text": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"bash runs or controls processes, and shell commands are disabled. The operator must re-run with --allow-shell to enable them.\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
-           "tool_call_id": "call_1",
+           "tool_call_id": "call_s5_1",
            "type": "tool_result"
           }
          ],
          "message_id": "tool_15",
          "stop_reason": "tool_completed",
-         "metadata": {"error_kind": "permission_denied", "phase": "completed", "tool_call_id": "call_1", "tool_name": "bash"}
+         "metadata": {"error_kind": "permission_denied", "phase": "completed", "tool_call_id": "call_s5_1", "tool_name": "bash"}
         },
         {
          "role": "assistant",
@@ -919,11 +920,11 @@
         }
        ],
        "turns": 7,
-       "tool_calls": 4,
+       "tool_calls": 6,
        "usage": {"input_tokens": 84, "output_tokens": 35, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 119},
        "total_cost_usd": 0,
        "file_history": [],
-       "budget_state": {"model_calls": 7, "session_turns": 7, "tool_calls": 4, "delegated_tasks": 0, "escalations": 0},
+       "budget_state": {"model_calls": 7, "session_turns": 7, "tool_calls": 6, "delegated_tasks": 0, "escalations": 0},
        "plugin_state": {},
        "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/ID1"
       },
@@ -931,7 +932,7 @@
      }
     },
     "ws/.port_sessions/agent/ID3.json": {
-     "@pre": "file 600 18523 ",
+     "@pre": "file 600 18538 ",
      "@text": {
       "@json": {
        "session_id": "ID3",
@@ -1016,8 +1017,8 @@
         {
          "role": "assistant",
          "content": "",
-         "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "limbo_profiles", "arguments": "{}"}}],
-         "blocks": [{"arguments": "{}", "id": "call_0", "name": "limbo_profiles", "type": "tool_call"}],
+         "tool_calls": [{"id": "call_s3_0", "type": "function", "function": {"name": "limbo_profiles", "arguments": "{}"}}],
+         "blocks": [{"arguments": "{}", "id": "call_s3_0", "name": "limbo_profiles", "type": "tool_call"}],
          "message_id": "assistant_8",
          "stop_reason": "tool_calls",
          "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
@@ -1026,11 +1027,11 @@
          "role": "tool",
          "content": {"@shared": "text:b2bab0eb68a32a13"},
          "name": "limbo_profiles",
-         "tool_call_id": "call_0",
-         "blocks": [{"name": "limbo_profiles", "text": {"@shared": "text:b2bab0eb68a32a13"}, "tool_call_id": "call_0", "type": "tool_result"}],
+         "tool_call_id": "call_s3_0",
+         "blocks": [{"name": "limbo_profiles", "text": {"@shared": "text:b2bab0eb68a32a13"}, "tool_call_id": "call_s3_0", "type": "tool_result"}],
          "message_id": "tool_9",
          "stop_reason": "tool_completed",
-         "metadata": {"phase": "completed", "tool_call_id": "call_0", "tool_name": "limbo_profiles"}
+         "metadata": {"phase": "completed", "tool_call_id": "call_s3_0", "tool_name": "limbo_profiles"}
         },
         {
          "role": "assistant",

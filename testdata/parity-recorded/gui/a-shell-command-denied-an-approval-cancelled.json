@@ -1,6 +1,7 @@
 {
  "case": "a shell command denied, an approval cancelled",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-139: the stand-in model gives every tool call the id call_0; a call with an id already used that is another tool or has other arguments is a new call and runs under a name of the loop's own (Go refused it as a duplicate of the first)",
  "result": {
   "responses": [
    [
@@ -134,7 +135,7 @@
         ""
        ]
       },
-      "@text": {"@shared": "text:2646bcdb69781000"}
+      "@text": {"@shared": "text:159521010300b8df"}
      }
     ]
    ],
@@ -149,12 +150,12 @@
       "X-Content-Type-Options: nosniff\r",
       "X-Frame-Options: DENY\r",
       "Date: DATE\r",
-      "Content-Length: 3\r",
+      "Content-Length: 246\r",
       "\r",
       ""
      ]
     },
-    "@text": "[]\n"
+    "@text": "[{\"approval_id\":\"a2-APPROVAL\",\"arguments\":{\"command\":\"echo hi\"},\"created_at\":\"TIME\",\"kind\":\"tool\",\"risk\":\"high: runs a command on this machine\",\"run_id\":\"RUN0\",\"session_id\":\"\",\"summary\":\"run: echo hi\",\"tool_name\":\"bash\"}]\n"
    },
    [
     {
@@ -168,12 +169,34 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 166\r",
+       "Content-Length: 387\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"last_seq\":19,\"pending_approvals\":[],\"run_id\":\"RUN1\",\"session_id\":\"ID1\",\"started_at\":\"TIME\",\"state\":\"finished\"}\n"
+     "@text": {
+      "@json": {
+       "last_seq": 13,
+       "pending_approvals": [
+        {
+         "approval_id": "a2-APPROVAL",
+         "arguments": {"command": "echo hi"},
+         "created_at": "TIME",
+         "kind": "tool",
+         "risk": "high: runs a command on this machine",
+         "run_id": "RUN0",
+         "session_id": "",
+         "summary": "run: echo hi",
+         "tool_name": "bash"
+        }
+       ],
+       "run_id": "RUN0",
+       "session_id": null,
+       "started_at": "TIME",
+       "state": "waiting_approval"
+      },
+      "@style": "go+newline"
+     }
     }
    ],
    [
@@ -188,12 +211,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 20\r",
+       "Content-Length: 43\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"cancelled\":false}\n"
+     "@text": "{\"cancelled\":true,\"run_id\":\"RUN0\"}\n"
     }
    ],
    [
@@ -201,7 +224,7 @@
      {
       "@pre": {
        "@lines": [
-        "HTTP/1.1 200 OK\r",
+        "HTTP/1.1 409 Conflict\r",
         "Cache-Control: no-store\r",
         "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
         "Content-Type: application/json\r",
@@ -209,12 +232,12 @@
         "X-Content-Type-Options: nosniff\r",
         "X-Frame-Options: DENY\r",
         "Date: DATE\r",
-        "Transfer-Encoding: chunked\r",
+        "Content-Length: 57\r",
         "\r",
         ""
        ]
       },
-      "@text": {"@shared": "text:c9b88a06b78d83ca"}
+      "@text": "{\"detail\":\"a run is already in progress; stop it first\"}\n"
      }
     ]
    ],
@@ -235,7 +258,7 @@
        ""
       ]
      },
-     "@text": "{\"last_seq\":19,\"pending_approvals\":[],\"run_id\":\"RUN1\",\"session_id\":\"ID1\",\"started_at\":\"TIME\",\"state\":\"finished\"}\n"
+     "@text": "{\"last_seq\":17,\"pending_approvals\":[],\"run_id\":\"RUN0\",\"session_id\":\"ID0\",\"started_at\":\"TIME\",\"state\":\"finished\"}\n"
     }
    ],
    [
@@ -256,7 +279,7 @@
        ""
       ]
      },
-     "@text": {"@shared": "text:e17f0f0a89a0d2d3"}
+     "@text": {"@shared": "text:b2e43fda8f398e3b"}
     }
    ]
   ],
@@ -374,94 +397,13 @@
     "kind": "model",
     "method": "POST",
     "target": "/v1/chat/completions"
-   },
-   {
-    "authorization": "Bearer local-token",
-    "body": {
-     "@json": {
-      "model": "made-up-model",
-      "messages": [
-       {"role": "system", "content": {"@shared": "text:64ba18018f1aec47"}},
-       {"role": "user", "content": {"@shared": "text:915ca40ff3d337bc"}},
-       {"role": "user", "content": "clean up"},
-       {
-        "role": "assistant",
-        "content": "",
-        "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"rm -rf build && echo api_key=sk-abcdefghijk\"}"}}]
-       },
-       {
-        "role": "tool",
-        "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"denied by the operator: not now\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
-        "name": "bash",
-        "tool_call_id": "call_0"
-       },
-       {"role": "assistant", "content": "Understood."},
-       {"role": "user", "content": {"@shared": "text:bcde8f3100b8b7ae"}},
-       {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"echo hi\"}"}}]},
-       {
-        "role": "tool",
-        "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
-        "name": "bash",
-        "tool_call_id": "call_0"
-       }
-      ],
-      "temperature": 0,
-      "stream": false,
-      "tools": {"@shared": "tools:bffff442"},
-      "tool_choice": "auto"
-     },
-     "@style": "go-plain+newline"
-    },
-    "content-type": "application/json",
-    "host": "127.0.0.1:39001",
-    "kind": "model",
-    "method": "POST",
-    "target": "/v1/chat/completions"
-   },
-   {
-    "authorization": "Bearer local-token",
-    "body": {
-     "@json": {
-      "model": "made-up-model",
-      "messages": [{"role": "system", "content": {"@shared": "text:64ba18018f1aec47"}}, {"role": "user", "content": {"@shared": "text:8e6831f0b4bc8383"}}, {"role": "user", "content": "run it"}],
-      "temperature": 0,
-      "stream": false,
-      "tools": {"@shared": "tools:bffff442"},
-      "tool_choice": "auto"
-     },
-     "@style": "go-plain+newline"
-    },
-    "content-type": "application/json",
-    "host": "127.0.0.1:39001",
-    "kind": "model",
-    "method": "POST",
-    "target": "/v1/chat/completions"
-   },
-   {
-    "authorization": "Bearer local-token",
-    "body": {
-     "@json": {
-      "model": "made-up-model",
-      "messages": [{"role": "system", "content": {"@shared": "text:64ba18018f1aec47"}}, {"role": "user", "content": {"@shared": "text:8e6831f0b4bc8383"}}, {"role": "user", "content": "run it"}],
-      "temperature": 0,
-      "stream": false,
-      "tools": {"@shared": "tools:bffff442"},
-      "tool_choice": "auto"
-     },
-     "@style": "go-plain+newline"
-    },
-    "content-type": "application/json",
-    "host": "127.0.0.1:39001",
-    "kind": "model",
-    "method": "POST",
-    "target": "/v1/chat/completions"
    }
   ],
   "limbo": [],
   "files": {
    "changed": {
     "ws/.port_sessions/agent/ID0.json": {
-     "@pre": "file 600 18055 ",
+     "@pre": "file 600 17599 ",
      "@text": {
       "@json": {
        "session_id": "ID0",
@@ -523,91 +465,44 @@
         {
          "role": "assistant",
          "content": "",
-         "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"echo hi\"}"}}],
-         "blocks": [{"arguments": "{\"command\":\"echo hi\"}", "id": "call_0", "name": "bash", "type": "tool_call"}],
+         "tool_calls": [{"id": "call_s3_0", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"echo hi\"}"}}],
+         "blocks": [{"arguments": "{\"command\":\"echo hi\"}", "id": "call_s3_0", "name": "bash", "type": "tool_call"}],
          "message_id": "assistant_7",
          "stop_reason": "tool_calls",
          "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
         },
         {
          "role": "tool",
-         "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+         "content": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"denied by the operator: the run was cancelled\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
          "name": "bash",
-         "tool_call_id": "call_0",
+         "tool_call_id": "call_s3_0",
          "blocks": [
           {
            "name": "bash",
-           "text": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
-           "tool_call_id": "call_0",
+           "text": "{\n  \"tool\": \"bash\",\n  \"ok\": false,\n  \"content\": \"denied by the operator: the run was cancelled\",\n  \"metadata\": {\n    \"error_kind\": \"permission_denied\"\n  }\n}",
+           "tool_call_id": "call_s3_0",
            "type": "tool_result"
           }
          ],
          "message_id": "tool_8",
-         "stop_reason": "tool_duplicate",
-         "metadata": {"phase": "completed", "tool_call_id": "call_0", "tool_name": "bash"}
-        },
-        {
-         "role": "assistant",
-         "content": "unused",
-         "blocks": [{"text": "unused", "type": "text"}],
-         "message_id": "assistant_9",
-         "stop_reason": "stop",
-         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+         "stop_reason": "tool_completed",
+         "metadata": {"error_kind": "permission_denied", "phase": "completed", "tool_call_id": "call_s3_0", "tool_name": "bash"}
         }
        ],
-       "turns": 4,
-       "tool_calls": 1,
-       "usage": {"input_tokens": 48, "output_tokens": 20, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 68},
+       "turns": 3,
+       "tool_calls": 2,
+       "usage": {"input_tokens": 36, "output_tokens": 15, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 51},
        "total_cost_usd": 0,
        "file_history": [],
-       "budget_state": {"model_calls": 4, "session_turns": 4, "tool_calls": 1, "delegated_tasks": 0, "escalations": 0},
+       "budget_state": {"model_calls": 3, "session_turns": 3, "tool_calls": 2, "delegated_tasks": 0, "escalations": 0},
        "plugin_state": {},
        "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/ID0"
       },
       "@style": "go-indent-plain"
      }
     },
-    "ws/.port_sessions/agent/ID1.json": {
-     "@pre": "file 600 12999 ",
-     "@text": {
-      "@json": {
-       "session_id": "ID1",
-       "model_config": {
-        "model": "made-up-model",
-        "base_url": "http://127.0.0.1:39001/v1",
-        "temperature": 0,
-        "timeout_seconds": 120,
-        "pricing": {
-         "input_cost_per_million_tokens_usd": 0,
-         "output_cost_per_million_tokens_usd": 0,
-         "cache_creation_input_cost_per_million_tokens_usd": 0,
-         "cache_read_input_cost_per_million_tokens_usd": 0
-        }
-       },
-       "runtime_config": {"@shared": "json:runtime_config@1fe17bd8"},
-       "system_prompt_parts": {"@shared": "json:system_prompt_parts@fe5f3a43"},
-       "user_context": {"@shared": "json:user_context@a7726605"},
-       "system_context": {},
-       "messages": [
-        {"role": "system", "content": {"@shared": "text:64ba18018f1aec47"}, "blocks": [{"text": {"@shared": "text:64ba18018f1aec47"}, "type": "text"}], "message_id": "system_0"},
-        {"role": "user", "content": {"@shared": "text:8e6831f0b4bc8383"}, "blocks": [{"text": {"@shared": "text:8e6831f0b4bc8383"}, "type": "text"}], "message_id": "user_context_0"},
-        {"role": "user", "content": "run it", "blocks": [{"text": "run it", "type": "text"}], "message_id": "user_2"}
-       ],
-       "turns": 0,
-       "tool_calls": 0,
-       "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0},
-       "total_cost_usd": 0,
-       "file_history": [],
-       "budget_state": {"model_calls": 0, "session_turns": 0, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
-       "plugin_state": {},
-       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/ID1"
-      },
-      "@style": "go-indent-plain"
-     }
-    },
     "ws/.port_sessions/scratchpad": "dir 755",
-    "ws/.port_sessions/scratchpad/ID0": "dir 755",
-    "ws/.port_sessions/scratchpad/ID1": "dir 755"
+    "ws/.port_sessions/scratchpad/ID0": "dir 755"
    },
    "removed": []
   }

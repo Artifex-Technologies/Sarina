@@ -52,14 +52,14 @@ pub fn check_privileged(command: &[u8]) -> Verdict {
 }
 
 /// Not in Go: the files a command's own text shows it writing, as the command names them: the targets of its output
-/// redirections and the operands of `tee`, in a subshell or a substitution too. For the answer checks, which must know
-/// that `systemctl list-units > services.txt` made services.txt. It is not a guard and refuses nothing: a target built
-/// at run time and a device are left out, a command the parser cannot read has none, and what a program writes by
-/// itself (`cp`, `sed -i`, a script) is not seen. Where `>` compares instead of redirecting, nothing is named: the
-/// parser reads `[[ a > b ]]` as a command with a redirection and `(( a > b ))` as two subshells around one, so a `[[`
-/// command's redirections are left out and a command line that holds `((` anywhere has no targets at all. Whether the
-/// command that holds a redirection ran (`false && ls > x`, a function never called) the text does not say: the caller
-/// asks for the command's exit status too.
+/// redirections and the operands of `tee`, in a subshell or a substitution too. For the answer checks, which look
+/// there for a file an answer names without its folder. It is not a guard and refuses nothing, and it is no proof
+/// that anything was written: a target built at run time and a device are left out, a command the parser cannot read
+/// has none, what a program writes by itself (`cp`, `sed -i`, a script) is not seen, and whether the command that
+/// holds a redirection ran (`false && ls > x`, a function never called) the text does not say. The caller asks the
+/// file system. Where `>` compares instead of redirecting, nothing is named: the parser reads `[[ a > b ]]` as a
+/// command with a redirection and `(( a > b ))` as two subshells around one, so a `[[` command's redirections are
+/// left out and a command line that holds `((` anywhere has no targets at all.
 pub fn write_targets(command: &[u8]) -> Vec<Vec<u8>> {
     if command.windows(2).any(|w| w == b"((") {
         return Vec::new();

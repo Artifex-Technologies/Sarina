@@ -1,9 +1,10 @@
 {
  "case": "interactive plan decision",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-139: the stand-in model gives every call the id call_0; the second call is another tool, so it is a new call and runs (Go refused it as a call sent again)",
  "result": {
-  "stdout": "> Proceeding.\n> Proceeding with the approved plan.\n> ",
-  "stderr": "[tool] enter_plan_mode\n",
+  "stdout": {"@lines": ["> ", "--- plan awaiting your decision ---", "1. do it", "-----------------------------------", "approve, revise or reject? [a/r/j] Proceeding.", "> "]},
+  "stderr": "[tool] enter_plan_mode\n[tool] exit_plan_mode\n",
   "exit": 0,
   "requests": {
    "limbo": [],
@@ -128,58 +129,17 @@
          "name": "enter_plan_mode",
          "tool_call_id": "call_0"
         },
-        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1. do it\"}"}}]},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_s2_0", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1. do it\"}"}}]},
         {
          "role": "tool",
-         "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+         "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": true,\n  \"content\": \"The operator approved the plan. Plan mode is off and your normal tools are available again. Approved plan:\\n1. do it\",\n  \"metadata\": {\n    \"plan_action\": \"exit\",\n    \"plan_chars\": 8,\n    \"plan_decision\": \"approve\"\n  }\n}",
          "name": "exit_plan_mode",
-         "tool_call_id": "call_0"
+         "tool_call_id": "call_s2_0"
         }
        ],
        "temperature": 0,
        "stream": false,
-       "tools": {"@shared": "tools:8acc5efb"},
-       "tool_choice": "auto"
-      },
-      "@style": "go-plain+newline"
-     }
-    },
-    {
-     "method": "POST",
-     "target": "/v1/chat/completions",
-     "version": "HTTP/1.1",
-     "host": "127.0.0.1:39001",
-     "content-type": "application/json",
-     "authorization": "Bearer local-token",
-     "x-api-key": null,
-     "other headers": [],
-     "body": {
-      "@json": {
-       "model": "made-up-model",
-       "messages": [
-        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
-        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
-        {"role": "user", "content": "plan it"},
-        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "enter_plan_mode", "arguments": "{}"}}]},
-        {
-         "role": "tool",
-         "content": "{\n  \"tool\": \"enter_plan_mode\",\n  \"ok\": true,\n  \"content\": \"Plan mode is on. Only read-only tools are available. Investigate, then call exit_plan_mode with your plan; the operator decides whether to approve it.\",\n  \"metadata\": {\n    \"plan_action\": \"enter\"\n  }\n}",
-         "name": "enter_plan_mode",
-         "tool_call_id": "call_0"
-        },
-        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1. do it\"}"}}]},
-        {
-         "role": "tool",
-         "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
-         "name": "exit_plan_mode",
-         "tool_call_id": "call_0"
-        },
-        {"role": "assistant", "content": "Proceeding."},
-        {"role": "user", "content": "a"}
-       ],
-       "temperature": 0,
-       "stream": false,
-       "tools": {"@shared": "tools:8acc5efb"},
+       "tools": {"@shared": "tools:a8a081c9"},
        "tool_choice": "auto"
       },
       "@style": "go-plain+newline"
@@ -190,7 +150,7 @@
   "files": {
    "changed": {
     "ws/.port_sessions/agent/SESSIONID.json": {
-     "@pre": "file 600 a93f9220eedd0fcf ",
+     "@pre": "file 600 70548ec56d4033ce ",
      "@text": {
       "@json": {
        "session_id": "SESSIONID",
@@ -243,28 +203,28 @@
         {
          "role": "assistant",
          "content": "",
-         "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1. do it\"}"}}],
-         "blocks": [{"arguments": "{\"plan\":\"1. do it\"}", "id": "call_0", "name": "exit_plan_mode", "type": "tool_call"}],
+         "tool_calls": [{"id": "call_s2_0", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1. do it\"}"}}],
+         "blocks": [{"arguments": "{\"plan\":\"1. do it\"}", "id": "call_s2_0", "name": "exit_plan_mode", "type": "tool_call"}],
          "message_id": "assistant_5",
          "stop_reason": "tool_calls",
          "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
         },
         {
          "role": "tool",
-         "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+         "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": true,\n  \"content\": \"The operator approved the plan. Plan mode is off and your normal tools are available again. Approved plan:\\n1. do it\",\n  \"metadata\": {\n    \"plan_action\": \"exit\",\n    \"plan_chars\": 8,\n    \"plan_decision\": \"approve\"\n  }\n}",
          "name": "exit_plan_mode",
-         "tool_call_id": "call_0",
+         "tool_call_id": "call_s2_0",
          "blocks": [
           {
            "name": "exit_plan_mode",
-           "text": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
-           "tool_call_id": "call_0",
+           "text": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": true,\n  \"content\": \"The operator approved the plan. Plan mode is off and your normal tools are available again. Approved plan:\\n1. do it\",\n  \"metadata\": {\n    \"plan_action\": \"exit\",\n    \"plan_chars\": 8,\n    \"plan_decision\": \"approve\"\n  }\n}",
+           "tool_call_id": "call_s2_0",
            "type": "tool_result"
           }
          ],
          "message_id": "tool_6",
-         "stop_reason": "tool_duplicate",
-         "metadata": {"phase": "completed", "tool_call_id": "call_0", "tool_name": "exit_plan_mode"}
+         "stop_reason": "tool_completed",
+         "metadata": {"phase": "completed", "plan_action": "exit", "plan_chars": 8, "plan_decision": "approve", "tool_call_id": "call_s2_0", "tool_name": "exit_plan_mode"}
         },
         {
          "role": "assistant",
@@ -273,24 +233,15 @@
          "message_id": "assistant_7",
          "stop_reason": "stop",
          "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
-        },
-        {"role": "user", "content": "a", "blocks": [{"text": "a", "type": "text"}], "message_id": "user_8"},
-        {
-         "role": "assistant",
-         "content": "Proceeding with the approved plan.",
-         "blocks": [{"text": "Proceeding with the approved plan.", "type": "text"}],
-         "message_id": "assistant_9",
-         "stop_reason": "stop",
-         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
         }
        ],
-       "turns": 4,
-       "tool_calls": 1,
-       "usage": {"input_tokens": 48, "output_tokens": 20, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 68},
+       "turns": 3,
+       "tool_calls": 2,
+       "usage": {"input_tokens": 36, "output_tokens": 15, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 51},
        "total_cost_usd": 0,
        "file_history": [],
-       "budget_state": {"model_calls": 4, "session_turns": 4, "tool_calls": 1, "delegated_tasks": 0, "escalations": 0},
-       "plugin_state": {"plan_mode": {"mode": "plan"}},
+       "budget_state": {"model_calls": 3, "session_turns": 3, "tool_calls": 2, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {"plan_mode": {"mode": "normal", "note": "1. do it"}},
        "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/SESSIONID"
       },
       "@style": "go-indent-plain"

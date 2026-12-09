@@ -1,8 +1,9 @@
 {
  "case": "chat max model calls",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-139: max_model_calls is how many requests are made: with 1 allowed no second request goes out (Go made it and dropped its answer)",
  "result": {
-  "stdout": "model-call budget exceeded: 2 used, limit 1\n",
+  "stdout": "model-call budget reached: 1 used, limit 1\n",
   "stderr": "[tool] list_dir\n[tool] list_dir\n[stopped: budget_exceeded]\n",
   "exit": 1,
   "requests": {
@@ -72,48 +73,13 @@
       },
       "@style": "go-plain+newline"
      }
-    },
-    {
-     "method": "POST",
-     "target": "/v1/chat/completions",
-     "version": "HTTP/1.1",
-     "host": "127.0.0.1:39001",
-     "content-type": "application/json",
-     "authorization": "Bearer local-token",
-     "x-api-key": null,
-     "other headers": [],
-     "body": {
-      "@json": {
-       "model": "made-up-model",
-       "messages": [
-        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
-        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
-        {"role": "user", "content": "x"},
-        {
-         "role": "assistant",
-         "content": "",
-         "tool_calls": [
-          {"id": "call_0", "type": "function", "function": {"name": "list_dir", "arguments": "{\"path\":\".\"}"}},
-          {"id": "call_1", "type": "function", "function": {"name": "list_dir", "arguments": "{\"path\":\".\"}"}}
-         ]
-        },
-        {"role": "tool", "content": "{\n  \"tool\": \"list_dir\",\n  \"ok\": true,\n  \"content\": \"dir\\t.port_sessions\"\n}", "name": "list_dir", "tool_call_id": "call_0"},
-        {"role": "tool", "content": "{\n  \"tool\": \"list_dir\",\n  \"ok\": true,\n  \"content\": \"dir\\t.port_sessions\"\n}", "name": "list_dir", "tool_call_id": "call_1"}
-       ],
-       "temperature": 0,
-       "stream": false,
-       "tools": {"@shared": "tools:a8a081c9"},
-       "tool_choice": "auto"
-      },
-      "@style": "go-plain+newline"
-     }
     }
    ]
   },
   "files": {
    "changed": {
     "ws/.port_sessions/agent/SESSIONID.json": {
-     "@pre": "file 600 f5db125400124b83 ",
+     "@pre": "file 600 09fbe9ddff02c65d ",
      "@text": {
       "@json": {
        "session_id": "SESSIONID",
@@ -171,22 +137,14 @@
          "message_id": "tool_5",
          "stop_reason": "tool_completed",
          "metadata": {"phase": "completed", "tool_call_id": "call_1", "tool_name": "list_dir"}
-        },
-        {
-         "role": "assistant",
-         "content": "ok",
-         "blocks": [{"text": "ok", "type": "text"}],
-         "message_id": "assistant_6",
-         "stop_reason": "stop",
-         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
         }
        ],
-       "turns": 2,
+       "turns": 1,
        "tool_calls": 2,
-       "usage": {"input_tokens": 24, "output_tokens": 10, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 34},
+       "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17},
        "total_cost_usd": 0,
        "file_history": [],
-       "budget_state": {"model_calls": 2, "session_turns": 2, "tool_calls": 2, "delegated_tasks": 0, "escalations": 0},
+       "budget_state": {"model_calls": 1, "session_turns": 1, "tool_calls": 2, "delegated_tasks": 0, "escalations": 0},
        "plugin_state": {},
        "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/SESSIONID"
       },
