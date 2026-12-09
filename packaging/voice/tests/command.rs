@@ -9,10 +9,10 @@ use sarina_voice::py::Env;
 const TOOLS: &str = "read_file,list_dir,glob_search,grep_search,vault_search,vault_read,vault_write,system_status,crash_detail,\
 stage_binary,reverse_engineer,crypto_identify,crypto_decode,crypto_classic,crypto_hash,crypto_modern,stego_inspect";
 
-/// A made-up home with nothing in it: no sarina.env, no vault, so only what the test passes is used.
+/// A made-up home that is not there: no sarina.env, no vault, so only what the test passes is used, and nothing is left behind.
 fn ctx(name: &str, more: &[(&str, &str)]) -> Ctx {
     let home = std::env::temp_dir().join(format!("sarina-voice-command-{}-{}", std::process::id(), name));
-    std::fs::create_dir_all(&home).expect("a folder for the test");
+    assert!(!home.exists(), "{} is in the way", home.display());
     let home = home.to_str().expect("a UTF-8 path").to_string();
     let mut vars = vec![
         ("HOME".to_string(), home.clone()),
