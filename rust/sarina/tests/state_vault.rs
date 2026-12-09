@@ -89,6 +89,27 @@ fn a_link_inside_the_vault_gives_the_owners_notes_no_second_name() {
     assert_eq!(names(&root.join("Lessons")), ["Note.md", "Other.md"]);
 }
 
+#[test]
+fn a_new_vault_is_not_begun_through_links_that_lead_nowhere() {
+    let top = Top::new("vault-init");
+    let root = top.dir("vault");
+    for name in ["Home.md", ".gitignore", "Lessons", ".git"] {
+        std::os::unix::fs::symlink(top.0.join(format!("planted-{name}")), root.join(name)).unwrap();
+    }
+    let v = Vault::open(root.to_str().unwrap()).unwrap();
+    let made = v.init("2026-12-09").unwrap();
+    assert!(!made.iter().any(|m| ["Home.md", ".gitignore", "Lessons/"].contains(&m.as_str())), "{made:?}");
+    assert!(made.contains(&"Inbox/".to_string()), "{made:?}");
+    let planted: Vec<String> = names(&top.0).into_iter().filter(|n| n.starts_with("planted-")).collect();
+    assert!(planted.is_empty(), "made through a link: {planted:?}");
+    // a vault without them gets its files, with the mode they always had
+    let fresh = top.dir("fresh");
+    let made = Vault::open(fresh.to_str().unwrap()).unwrap().init("2026-12-09").unwrap();
+    assert!(made.contains(&"Home.md".to_string()) && made.contains(&".gitignore".to_string()), "{made:?}");
+    assert!(std::fs::read_to_string(fresh.join("Home.md")).unwrap().contains("# Home\n"));
+    assert_eq!(std::fs::metadata(fresh.join("Home.md")).unwrap().permissions().mode() & 0o777, 0o644 & !umask());
+}
+
 fn umask() -> u32 {
     // SAFETY: the process's file mode mask, read by setting it and setting it back
     unsafe {

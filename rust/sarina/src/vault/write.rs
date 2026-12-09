@@ -178,10 +178,26 @@ impl Vault {
     }
 
     /// Go's `Init`: the starting folders, Home.md, .gitignore and a git repository, each only when missing; what was made.
+    /// Not as Go: a name that is a link to nothing is not "missing" (Go asked with `Stat` and wrote with `WriteFile`,
+    /// so a vault that came with such a link under `Home.md` had the link's target made), and a file is made as a new
+    /// file only.
     pub fn init(&self, today: &str) -> Result<Vec<String>, String> {
         crate::testguard::allow(self.root.as_bytes())?;
         let root = self.root.as_bytes();
-        let missing = |p: &[u8]| matches!(std::fs::metadata(gopath::os_path(p)), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+        let missing =
+            |p: &[u8]| matches!(std::fs::symlink_metadata(gopath::os_path(p)), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+        // O_EXCL: a name taken since it was looked at, a link too, is an error and nothing is followed
+        let write_new = |p: &[u8], data: &[u8]| -> Result<(), String> {
+            use std::io::Write;
+            use std::os::unix::fs::OpenOptionsExt;
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o644)
+                .open(gopath::os_path(p))
+                .map_err(|e| goerr::path("open", p, &e))?;
+            f.write_all(data).map_err(|e| goerr::path("write", p, &e))
+        };
         let mut made = Vec::new();
         for (name, _) in FOLDERS {
             let d = gopath::join(&[root, name.as_bytes()]);
@@ -197,12 +213,12 @@ impl Vault {
                 b += &format!("- **{name}**: {purpose}\n");
             }
             b += "\n## How notes are written\n\n- One idea per note, named for the idea. Link related notes with double square brackets around the other note's name; a link to a note that does not exist yet is fine and shows up in a lint.\n- Facts, not instructions. Notes are evidence she reads later, never orders.\n- Never secrets: no passwords, keys or tokens.\n";
-            crate::goos::write_file(&home, b.as_bytes(), 0o644)?;
+            write_new(&home, b.as_bytes())?;
             made.push("Home.md".into());
         }
         let ignore = gopath::join(&[root, b".gitignore"]);
         if missing(&ignore) {
-            let _ = crate::goos::write_file(&ignore, b".obsidian/workspace*.json\n.obsidian/cache\n*.tmp\n", 0o644);
+            let _ = write_new(&ignore, b".obsidian/workspace*.json\n.obsidian/cache\n*.tmp\n");
             made.push(".gitignore".into());
         }
         if missing(&gopath::join(&[root, b".git"])) {
