@@ -31,9 +31,12 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   wrote the file; nothing reads them back as a grant. `sarina resume <id>` runs with what a new `sarina chat` on the same
   command line gets (the flags given, the environment, the access tier under Heimdall's cap), so a caller passes
   `--allow-write`, `--allow-shell`, `--cwd`, `--add-dir` and `--session-dir` on every turn, as the spoken-question programs
-  do. It answers with exit status 1 and one line on standard error, before anything is sent or written, when the file
-  names another model server than this run's (`--base-url` names the one to continue on) or when its `session_id` cannot
-  name a file (a slash, a NUL byte, `.`, `..`). The model is this run's too (`OPENAI_MODEL` or `--model`).
+  do. The server and the model are this run's too (`OPENAI_BASE_URL` or `--base-url`, `OPENAI_MODEL` or `--model`): since
+  2026-12-09 a file that names another model server is not refused, the conversation continues on this run's server,
+  the file's is never dialled, and one `[notice]` line on standard error says so (standard output is the answer alone,
+  as ever), so a caller needs no `--base-url` after the address in `sarina.env` changes. `resume` answers with exit
+  status 1 and one line on standard error, before anything is sent or written, when the file's `session_id` cannot name
+  a file (a slash, a NUL byte, `.`, `..`).
 - **`file_history`:** one entry for each tool call whose result names a path, a command or a helper, told apart by
   `history_kind`: `file_change` (a file tool; `path`, `changed_paths`), `shell` (`command`), `delegation` (a helper;
   since 2026-12-09 with `child_model_calls` and `child_tool_calls`, what the helper spent, which a resumed session

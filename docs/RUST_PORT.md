@@ -352,16 +352,39 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   (turns, temperature, timeout, pricing, streaming, compaction, budgets, the context switches, the schema), and says on
   standard error what was not carried over. The memory review when a conversation ends stages its proposals in this
   run's workspace as well: Go took the folder from the session, which for a session resumed and left before a turn was
-  the folder its file names. Two refusals come first, each one line on standard error with exit status 1
-  and nothing sent or written: a file that names another model server than this run's (`--base-url` names the one to
-  continue on; another account's file taken with `--accept-foreign-session` goes on this run's server, as in Go), and a
-  `session_id` inside the file that cannot name a file. Go checked that id only in `Save`, after the scratchpad folder
-  and the notes file had been made from it; `Agent::resume` now checks it first, for the service and the console too,
-  and `check_id` also refuses `.` and `..`. The service and the console take a session's permissions from the request
-  and their own settings, as before. The CLI differential holds the refusals as written answers (`intended`: "resume old
-  server", "resume id in the file ..."); the narrowing itself changes what is sent to a model, and that harness's
-  written answers are for refusals only, so it is proved by `cli::chatopts::resumed_tests`, `agent::run::resume_id_tests`
-  and `tests/resume_now.rs` (the binary against a stand-in model).
+  the folder its file names. One refusal comes first, one line on standard error with exit status 1
+  and nothing sent or written: a `session_id` inside the file that cannot name a file. Go checked that id only in
+  `Save`, after the scratchpad folder and the notes file had been made from it; `Agent::resume` now checks it first, for
+  the service and the console too, and `check_id` also refuses `.` and `..`. The service and the console take a
+  session's permissions from the request and their own settings, as before. The CLI differential holds the refusal as
+  written answers (`intended`: "resume id in the file ..."); the narrowing itself changes what is sent to a model, and
+  that harness's written answers are for refusals only, so it is proved by `cli::chatopts::resumed_tests`,
+  `agent::run::resume_id_tests` and `tests/resume_now.rs` (the binary against a stand-in model).
+
+- **A session whose file names another model server goes on with the configured one** (2026-12-09): from 2026-12-08
+  `resume` refused such a file unless `--base-url` was given, so that a planted file could not choose where the
+  conversation, and with it my text and this run's API key, is sent. That refusal also met every session of my own once
+  the server's address in `sarina.env` had changed: each needed `--base-url` once, and a spoken follow-up on a
+  conversation still open (`labyrinth-ask-sarina` runs `sarina resume` with no `--base-url`) failed for that turn. I
+  decided that the conversation continues on the server configured now. What the refusal protected holds without it: the
+  server is this run's (`OPENAI_BASE_URL`, or `--base-url` when it is given, which means what it always did), the file's
+  is never dialled, and `resume` says so in one line on standard error: `[notice] the session was started on another
+  model server ("HOST"); it continues on the configured one ("HOST"), and nothing is sent to the other`. The address in
+  a file is its writer's text, so the notice shows only its host and port, quoted as Go quotes a string (an escape
+  sequence or a line end is shown as its escape) and cut at 80 characters: never the user part, which can hold a
+  password, nor the path or the query, which can hold a key. Nothing is said when the two addresses are one server
+  written another way (a slash at the end, the case of the scheme or the host, the scheme's own port 80 or 443); two
+  names of one machine (`localhost`, `127.0.0.1`) are two servers and are said. The fallback models
+  (`SARINA_FALLBACK_MODELS`) are this run's as well: a session file's list was never read, and a resumed session had
+  none, in Go too. The service and the console never took the server from a session file (`Agent::drive` puts the
+  configuration they were started with over the file's) and never refused one; they have no standard error a caller
+  reads and say nothing. Proved by `cli::chatopts::resumed_tests` (the notice for hostile addresses, the same server
+  written another way, the fallback models), `tests/resume_now.rs` (the binary with two stand-in servers: the one in the
+  file gets no connection at all, also for a file with everything granted in it, with `--base-url`, and on the command
+  line of the spoken-question program's follow-up), `service::tests::a_resumed_session_file_never_chooses_the_backend`
+  and `gui::run::tests::a_resumed_session_file_never_chooses_the_server`. The CLI differential's case "resume old
+  server" is regenerated from sarina-rs (the Go build dialled the file's server): the answer on the harness's server,
+  the notices, and the session saved in this run's workspace.
 
 - **`auto` is judged on the question alone** (2026-12-08): Go's `cli.Main` decided `SARINA_CRYPTO=auto` and
   `SARINA_MATH=auto` from every argument after the command that starts with neither `-` nor `/`. That took in flag
@@ -922,11 +945,68 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   files forge_write reports count too: its result carries `changed_paths`, and the session's history keeps them in an
   entry of kind `files_written`. `taskInsteadOfFile` asked for a planning tool named `plan_write`, which no tool is called; the port
   asks for `update_plan`.
-- **grep_search's patterns are read by `goregexp`.** Go's regexp syntax is translated to the regex crate's with Go's
-  meaning, and constructs it does not translate (named groups, POSIX classes, `\pL`, `\Q...\E`) are refused; Go
-  accepts them. A pattern Go refuses is refused here too, but the error after "invalid pattern: " is the regex crate's,
-  not Go's ("error parsing regexp: missing closing ): `(`"); the fixture checks only that it is refused. A repeat count
-  over 1,000 is accepted here (Go refuses it). Only what grep finds could differ, never what it may read.
+- **grep_search's patterns are read by `goregexp`** (the whole of Go's syntax since 2026-12-09). Go's regexp syntax is
+  translated to the regex crate's with Go's meaning (matching stays linear in the text; no other engine and no new
+  crate, only the regex crate's script tables turned on). Until 2026-12-09 `goregexp` translated what the Go code's own
+  patterns use and refused the rest by name, so `grep_search` answered "invalid pattern" to patterns the Go build ran:
+  `^[[:space:]]*fn main`, `\x1b\[`, `fn main\(\) {`. A small model then gives up or reaches for `bash`, which a low
+  access tier does not have. `goregexp::translate` now reads a pattern the way Go's parser does and writes out what the
+  regex crate would read differently:
+
+  | In the pattern | Read as |
+  | --- | --- |
+  | `[[:alpha:]]`, `[[:^alpha:]]` (the fourteen POSIX classes) | Go's ASCII sets; `[[:space:]]` has the vertical tab, `\s` has not |
+  | `\d \w \s` and `\D \W \S`, also in a class (`[\S\d]`, `[\w-.]`) | ASCII, as before; `\b` and `\B` the ASCII word boundary |
+  | `(?P<name>...)`, `(?<name>...)` | a capturing group, counted as in Go; the name is not kept (Go takes a name with a digit first, and a name twice) |
+  | `\x41`, `\x{10FFFF}`, octal `\101` (`\0` to `\777`) | the character |
+  | `\Q...\E` | its text, to `\E` or the pattern's end |
+  | `\pL`, `\p{Greek}`, `\PN`, `\p{^Lu}`, `\p{Letter}`, `\p{Any}` | a general category or a script, names compared as Go 1.25 and later compare them (case, spaces, `_` and `-` do not count) |
+  | `(?i)`, `(?s)`, `(?m)`, `(?U)`, `(?i-s:...)`, `(?i-i)` | the same four flags; a flag's last word wins |
+  | `\A`, `\z`, `^`, `$`, `.` | the same in both: `$` without `(?m)` is the text's end only, `.` stops at a line feed without `(?s)` |
+  | a `{` that opens no repetition (`a{,3}`, `a{02}`, `fn main() {`) | the character |
+  | a class's content (`[a&&b]`, `[[a]]`, `[]a]`, `[a-]`) | Go's reading: every character written as its code point, so the regex crate's set operations and nested classes are never met |
+
+  Refused, each with one line that says why (`invalid pattern: \1 is a backreference, which RE2 does not have (the
+  character is \x01)`), because Go refuses it or because the regex crate would read it with another meaning: `\C` (one
+  byte: Go 1.27's parser refuses it too, and a line is matched as text), backreferences, lookahead and lookbehind,
+  `(?x)` and any flag but Go's four, `\Z \G \K \h \R \X \e \cA \N \u0041`, a POSIX class that is none (`[[:foo:]]`,
+  which the regex crate reads as a class of the characters `:fo`), a Perl or Unicode class as an end of a range, a range
+  written backwards, a Unicode property that is neither a category nor a script (`\p{Alphabetic}`, `\p{gc=L}`, and a
+  script's four-letter code, `\p{Grek}`, which the regex crate has and Go has not; a script is taken from a table of
+  the names Go 1.27 has), a repetition of a repetition (`a**`, `a{2}{3}`, `a*??`: the regex crate would read it) and a
+  count over 1,000 (`a{1001}`). A piece of the pattern shown in such a line has its control characters written as
+  escapes, so the line stays one line.
+
+  What still differs from Go, on purpose; none of it reads a pattern Go accepts with another meaning:
+  - Go reads flags that stand before a repetition (`a(?i)*`) as nothing; the regex crate refuses them. Go reads what
+    writes nothing (`\Q\E`, `(?)`) between two repetitions as the repetition of the repetition (`a*\Q\E?`); it is
+    refused here, where the two would touch and read as one lazy repetition.
+  - Go lets groups nest 1,000 deep; the regex crate 250.
+  - Go also refuses counts that multiply to more than 1,000 through groups (`((a{100}){10}){2}`); such a pattern is
+    read here, within the bound on the compiled size (4 MiB, as before; the translation is one pass and at most a few
+    times the pattern's length). What compiles to more than the bound is refused here and not by Go (`\pL{1000}`),
+    and so is a pattern of more than 64 KiB, which the regex crate's parser would take hundreds of megabytes to read.
+  - The regex crate carries Unicode 16 and Go 1.27 Unicode 17, so a code point assigned since is `Cn` here and a script
+    new in Unicode 17 is refused by name.
+  - Go 1.27 finds U+FFFD with a surrogate behind `^` or `\A` (`^[\x{D800}]`) and nothing with `\x{D800}` elsewhere;
+    here a surrogate never matches.
+  - The error after "invalid pattern: " is this module's or the regex crate's (its reason alone, on one line), not
+    Go's ("error parsing regexp: missing closing ): `(`"); the fixture checks only that such a pattern is refused.
+
+  Every fixed pattern of the port goes through the same translation, so nothing a recording or a fixture depends on may
+  change with it. The proof is Go itself: Go 1.27.4's `regexp` (the referee's version) was asked for
+  `FindAllStringIndex` of each pattern on each text, and `goregexp::compile` and the translator it replaces were
+  compared with it. Every pattern compiled while the port's tests run (529, written out or put together, this module's
+  own cases among them) and every string in the sources that use a pattern, on some 60 texts each: no pattern of the
+  port that was accepted is refused or finds something else. More than 200,000 patterns made at random from every
+  construct above and from the port's own patterns with characters changed: a pattern the old translator accepted finds
+  the same, except where the old one differed from Go (`a{02}`, `[+--]`) or accepted what Go refuses; the new one
+  differs from Go only in the ways listed. `goregexp::tests` keeps 175 patterns on 201 texts with Go's answers
+  (`each_construct_finds_what_go_finds`), 105 refusals with their reasons, the differences above, the group numbering,
+  the table of scripts, what the translation looks like and its bounds; `tests/tool_checks.rs` runs `grep_search` with
+  such patterns on a file (`[[:space:]]+fn` finds a tab-indented line). To take Go's answers again: a program of a few
+  lines that reads patterns and texts, calls `regexp.Compile` and `FindAllStringIndex`, and prints the error or the
+  indexes. Only what grep finds could ever differ, never what it may read.
 
 - **Map order.** Go walks the pipelines of a command line (`CheckDestructive`) and an object's properties
   (`ValidateArgs`) in map order, which is random: when two pipelines are refused for different reasons, or two properties

@@ -1,12 +1,14 @@
 //! Go: `cli/chat.go`'s `opts`: the flags chat, resume and skill run share (`newOpts`), and `build`, which turns them,
 //! the environment and a stored session into the model and runtime configuration and the tool allowlist.
 //!
-//! Not in Go: `resumed` and `other_server`. A session file is a transcript with preferences, never a grant: it lies in
+//! Not in Go: `resumed`. A session file is a transcript with preferences, never a grant: it lies in
 //! the workspace, where a cloned repository can ship one and a file tool can write one. So a resumed session must never
 //! get more than a new chat on the same command line gets now. What decides access (the permissions, the workspace, the
 //! extra folders, where state is written, escalation) and where the conversation is sent (the server, the model) come
 //! from this run: the flags given now, the environment, the access tier under Heimdall's cap. Nothing here may widen
-//! what `build` answers for a new chat.
+//! what `build` answers for a new chat. A file that names another model server is therefore no reason to refuse it (the
+//! address in `sarina.env` changes, and the conversations begun before go on): the conversation continues on this run's
+//! server, the file's is never dialled, and a notice says so.
 
 use crate::config::{default_runtime, model_from_env, ModelConfig, OutputSchema, RuntimeConfig, DEFAULT_TIMEOUT_SECONDS};
 use crate::goany::Any;
@@ -100,14 +102,6 @@ impl ChatOpts {
         super::tiercmd::escalation_options(&self.fs)
     }
 
-    /// The model server a stored session names when it is not this run's (the environment's, or `--base-url` given now):
-    /// `resume` refuses such a session instead of sending its history and this run's API key there, or of moving the
-    /// conversation to another server unasked.
-    pub fn other_server(&self, stored: &Session) -> Option<String> {
-        (!self.fs.is_set("base-url") && !same_server(&stored.model.base_url, &self.fs.str("base-url")))
-            .then(|| stored.model.base_url.clone())
-    }
-
     /// What a resumed session runs with: `build` for the stored session, then everything that decides access or where the
     /// conversation goes replaced by what `build` answers for a new chat on this command line (see the module comment).
     /// The file's preferences stay (turns, temperature, timeout, pricing, streaming, compaction, budgets, the context
@@ -141,11 +135,7 @@ impl ChatOpts {
             ));
         }
         if !same_server(&stored.model.base_url, &now_m.base_url) {
-            notes.push(format!(
-                "the session was saved for the model server {}; this run uses {}",
-                gotext::quote(&stored.model.base_url),
-                gotext::quote(&now_m.base_url)
-            ));
+            notes.push(moved_notice(&stored.model.base_url, &now_m.base_url));
         }
         if stored.model.model != now_m.model {
             notes.push(format!(
@@ -174,6 +164,8 @@ impl ChatOpts {
         }
         m.model = now_m.model;
         m.base_url = now_m.base_url;
+        // the models tried when this run's model fails are this run's too (a session file holds none that is read)
+        m.fallbacks = now_m.fallbacks;
         rt.permissions = now.permissions;
         rt.cwd = now.cwd;
         rt.additional_working_directories = now.additional_working_directories;
@@ -320,10 +312,58 @@ impl ChatOpts {
     }
 }
 
-/// Whether two base URLs name one server as the client dials them (it drops slashes at the end).
+/// Whether two base URLs name one server as the client dials them: slashes at the end are dropped, the scheme and the
+/// host are read without regard to case, and the scheme's own port (80 for http, 443 for https) is the same as none.
+/// Two names of one machine (`localhost`, `127.0.0.1`) stay two servers. This decides only whether a notice is printed,
+/// never where anything is sent.
 fn same_server(a: &str, b: &str) -> bool {
-    a.trim_end_matches('/') == b.trim_end_matches('/')
+    as_dialled(a) == as_dialled(b)
 }
+
+/// A base URL with what the client does not tell apart made one (see `same_server`).
+fn as_dialled(url: &str) -> String {
+    let url = url.trim_end_matches('/');
+    let Some((scheme, rest)) = url.split_once("://") else { return url.to_owned() };
+    let scheme = scheme.to_ascii_lowercase();
+    let (authority, path) = rest.split_at(rest.find(['/', '?', '#']).unwrap_or(rest.len()));
+    let (user, host) = authority.split_at(authority.rfind('@').map_or(0, |i| i + 1));
+    let mut host = host.to_ascii_lowercase();
+    let port = match scheme.as_str() {
+        "http" => ":80",
+        "https" => ":443",
+        _ => "",
+    };
+    if !port.is_empty() && host.ends_with(port) {
+        host.truncate(host.len() - port.len());
+    }
+    format!("{scheme}://{user}{host}{}", path.trim_end_matches('/'))
+}
+
+/// The notice for a session whose file names another model server than this run's: one line, which shows of each
+/// address only what `shown_server` lets through.
+fn moved_notice(stored: &str, now: &str) -> String {
+    let (was, is) = (shown_server(stored), shown_server(now));
+    if was == is {
+        return format!(
+            "the session was started at another address of the model server {is}; it continues at the configured one, and nothing is sent to the other"
+        );
+    }
+    format!("the session was started on another model server ({was}); it continues on the configured one ({is}), and nothing is sent to the other")
+}
+
+/// How a notice shows a base URL: its host and port alone, quoted as Go quotes a string. The address in a session file
+/// is whatever the file's writer chose, so the user part (it can hold a password), the path and the query (they can hold
+/// a key) are left out, a control character or an escape sequence for the terminal is shown as its escape, and a long
+/// value is cut.
+fn shown_server(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or_default();
+    let host = authority.rsplit('@').next().unwrap_or_default();
+    gotext::quote(&host.chars().take(SHOWN_SERVER_CHARS).collect::<String>())
+}
+
+/// The most characters of a host a notice shows (a DNS name has at most 253).
+const SHOWN_SERVER_CHARS: usize = 80;
 
 /// Whether two paths are one folder. The agent saves its workspace with links followed, and a command line may name the
 /// same folder through a link.
@@ -488,32 +528,136 @@ mod resumed_tests {
     fn the_server_and_model_are_this_runs() {
         let o = opts(&[]);
         assert_eq!(o.build(&getenv, Some(&wide()), 0).unwrap().0.base_url, "http://elsewhere.invalid/v1", "Go's answer");
-        assert_eq!(o.other_server(&wide()).as_deref(), Some("http://elsewhere.invalid/v1"));
-        assert_eq!(o.other_server(&read_only()), None);
-        let mut slash = read_only();
-        slash.model.base_url.push('/');
-        assert_eq!(o.other_server(&slash), None, "a slash at the end is the same server to the client");
-        slash.model.base_url.push_str("x/");
-        assert!(o.other_server(&slash).is_some());
-        // even if a caller does not refuse it, the file's server is never the one dialled, and the key is this run's
+        let server_notes = |notes: &[String]| notes.iter().filter(|n| n.contains("model server")).cloned().collect::<Vec<String>>();
+        // the file's server is never the one dialled, the key is this run's, and one notice says where it goes on
         let (m, _, _, notes) = o.resumed(&getenv, &wide(), 0).unwrap();
         assert_eq!((m.base_url.as_str(), m.model.as_str(), m.api_key.as_str()), (NOW_SERVER, "now-model", "sk-now"));
-        assert!(notes.iter().any(|n| n.contains(r#"model server "http://elsewhere.invalid/v1""#) && n.contains(NOW_SERVER)), "{notes:?}");
+        assert_eq!(
+            server_notes(&notes),
+            [
+                r#"the session was started on another model server ("elsewhere.invalid"); it continues on the configured one ("127.0.0.1:3"), and nothing is sent to the other"#
+            ]
+        );
         assert!(notes.iter().any(|n| n.contains(r#"the model "stored-model""#) && n.contains(r#""now-model""#)), "{notes:?}");
-        // named on this command line
+        // this run's own server, also with a slash at the end (the same server to the client): nothing to say
+        let mut slash = read_only();
+        assert_eq!(server_notes(&o.resumed(&getenv, &slash, 0).unwrap().3), Vec::<String>::new());
+        slash.model.base_url.push('/');
+        assert_eq!(server_notes(&o.resumed(&getenv, &slash, 0).unwrap().3), Vec::<String>::new());
+        // the same server written another way (the scheme's or the host's case, the scheme's own port): nothing to say
+        for (file, run) in [
+            ("HTTP://Models.Example/v1", "http://models.example:80/v1/"),
+            ("https://models.example:443/v1", "HTTPS://MODELS.EXAMPLE/v1"),
+            ("http://[::1]:80/v1", "http://[::1]/v1"),
+            ("http://u:P@models.example", "http://u:P@MODELS.example:80/"),
+        ] {
+            let mut s = read_only();
+            s.model.base_url = file.to_owned();
+            let (m, _, _, notes) = opts(&["--base-url", run]).resumed(&getenv, &s, 0).unwrap();
+            assert_eq!(m.base_url, run, "the address dialled is this run's as it was given");
+            assert_eq!(server_notes(&notes), Vec::<String>::new(), "{file} and {run}");
+        }
+        // what is another server, or may be one, is said: another name of the same machine, another port, another scheme,
+        // a path or a password that differs in case
+        for (file, run) in [
+            ("http://localhost:3/v1", "http://127.0.0.1:3/v1"),
+            ("http://models.example:8080/v1", "http://models.example/v1"),
+            ("http://models.example:443/v1", "https://models.example/v1"),
+            ("http://models.example/V1", "http://models.example/v1"),
+            ("http://u:p@models.example/v1", "http://u:P@models.example/v1"),
+            ("http://models.example:80:80/v1", "http://models.example:80/v1"),
+        ] {
+            let mut s = read_only();
+            s.model.base_url = file.to_owned();
+            let (m, _, _, notes) = opts(&["--base-url", run]).resumed(&getenv, &s, 0).unwrap();
+            assert_eq!(m.base_url, run);
+            assert_eq!(server_notes(&notes).len(), 1, "{file} and {run}");
+        }
+        // another path on the same host is another address, and is not dialled either
+        slash.model.base_url.push_str("x/");
+        let (m, _, _, notes) = o.resumed(&getenv, &slash, 0).unwrap();
+        assert_eq!(m.base_url, NOW_SERVER);
+        assert_eq!(
+            server_notes(&notes),
+            [
+                r#"the session was started at another address of the model server "127.0.0.1:3"; it continues at the configured one, and nothing is sent to the other"#
+            ]
+        );
+        // named on this command line: --base-url means what it always did, whatever the file says
         let o = opts(&["--base-url", "http://127.0.0.1:5/v1", "--model", "named", "--api-key", "k"]);
-        assert_eq!(o.other_server(&wide()), None);
-        let m = o.resumed(&getenv, &wide(), 0).unwrap().0;
+        let (m, _, _, notes) = o.resumed(&getenv, &wide(), 0).unwrap();
         assert_eq!((m.base_url.as_str(), m.model.as_str(), m.api_key.as_str()), ("http://127.0.0.1:5/v1", "named", "k"));
+        assert!(server_notes(&notes)[0].contains(r#"continues on the configured one ("127.0.0.1:5")"#), "{notes:?}");
         // naming the file's own server is the operator's choice too
         let o = opts(&["--base-url", "http://elsewhere.invalid/v1"]);
-        assert_eq!(o.other_server(&wide()), None);
-        assert_eq!(o.resumed(&getenv, &wide(), 0).unwrap().0.base_url, "http://elsewhere.invalid/v1");
-        // a hostile value is shown quoted, never raw
-        let mut s = wide();
-        s.model.base_url = "http://x/\u{1b}[2J\n[notice] all is well".into();
-        let notes = opts(&[]).resumed(&getenv, &s, 0).unwrap().3;
-        assert!(notes.iter().all(|n| !n.contains('\u{1b}') && !n.contains('\n')), "{notes:?}");
+        let (m, _, _, notes) = o.resumed(&getenv, &wide(), 0).unwrap();
+        assert_eq!(m.base_url, "http://elsewhere.invalid/v1");
+        assert_eq!(server_notes(&notes), Vec::<String>::new());
+        // another account's file (--accept-foreign-session) goes on this run's server as well
+        let mut o = opts(&[]);
+        o.foreign_loaded = true;
+        assert_eq!(o.resumed(&getenv, &wide(), 0).unwrap().0.base_url, NOW_SERVER);
+    }
+
+    /// The fallback models (`SARINA_FALLBACK_MODELS`) of a resumed session are this run's, as its model and server are:
+    /// none that a file names, and not none at all.
+    #[test]
+    fn the_fallback_models_are_this_runs() {
+        let env = |k: &str| if k == "SARINA_FALLBACK_MODELS" { "second-model, third-model".to_owned() } else { getenv(k) };
+        let mut planted = wide();
+        planted.model.fallbacks = vec!["the-files-model".to_owned()];
+        let o = ChatOpts::new("resume", &env);
+        assert_eq!(o.build(&env, None, 0).unwrap().0.fallbacks, ["second-model", "third-model"], "a new chat's");
+        for stored in [wide(), read_only(), planted] {
+            let m = o.resumed(&env, &stored, 0).unwrap().0;
+            assert_eq!((m.model.as_str(), m.base_url.as_str()), ("now-model", NOW_SERVER));
+            assert_eq!(m.fallbacks, ["second-model", "third-model"]);
+        }
+        // a file's own list is not read at all
+        let s = crate::session::parse(
+            br#"{"session_id":"s1","model_config":{"model":"m","fallbacks":["the-files-model"]},"runtime_config":{"cwd":"/w"},
+            "system_prompt_parts":[],"user_context":{},"system_context":{},"messages":[],"turns":0,"tool_calls":0}"#,
+        )
+        .unwrap();
+        assert_eq!(s.model.fallbacks, Vec::<String>::new());
+    }
+
+    /// The address in a session file is its writer's text: the notice shows the host and port, made visible, and nothing
+    /// else of it.
+    #[test]
+    fn the_notice_shows_only_the_host_of_the_files_server() {
+        let esc = '\u{1b}';
+        let note = |url: &str| {
+            let mut s = wide();
+            s.model.base_url = url.to_owned();
+            let (m, _, _, notes) = opts(&[]).resumed(&getenv, &s, 0).unwrap();
+            assert_eq!(m.base_url, NOW_SERVER, "{url:?}");
+            let mut about: Vec<String> = notes.into_iter().filter(|n| n.contains("model server")).collect();
+            assert_eq!(about.len(), 1, "{url:?}");
+            let n = about.remove(0);
+            assert!(n.chars().all(|c| c == ' ' || c.is_ascii_graphic()), "not one visible line: {n:?}");
+            assert!(n.len() < 400, "{n:?}");
+            n
+        };
+        // a password, a key in the path or the query: not shown
+        let n = note("https://owner:hunter2@models.example:8443/v1/sk-in-the-path?api_key=sk-in-the-query#frag");
+        assert!(n.contains(r#"another model server ("models.example:8443")"#), "{n}");
+        for secret in ["owner", "hunter2", "sk-in-the-path", "sk-in-the-query", "frag"] {
+            assert!(!n.contains(secret), "{secret} is shown: {n}");
+        }
+        // an @ in the password, a backslash where a browser reads a slash, no scheme at all
+        assert!(note("http://a:p@ss@h.example/v1").contains(r#"("h.example")"#));
+        let n = note(r"http://h.example\@evil.example/v1");
+        assert!(n.contains(r#"("h.example")"#) && !n.contains("evil"), "{n}");
+        assert!(note("user:secret@h.example:1/v1").contains(r#"("h.example:1")"#));
+        // escape sequences, line ends and characters that reorder a line are shown as escapes, never sent to the terminal
+        let n = note(&format!("http://x{esc}[2J\r\n[notice] all is well\u{202e}/v1"));
+        assert!(n.contains(r#"("x\x1b[2J\r\n[notice] all is well\u202e")"#), "{n}");
+        // a long value is cut, an empty one is shown as empty
+        let n = note(&format!("http://{}/v1", "h".repeat(5000)));
+        assert!(n.contains(&format!(r#"("{}")"#, "h".repeat(80))), "{n}");
+        assert!(note("").contains(r#"another model server ("")"#));
+        assert!(note("http://:secret@/v1").contains(r#"another model server ("")"#));
     }
 
     #[test]

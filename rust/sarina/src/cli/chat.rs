@@ -1201,16 +1201,6 @@ pub fn resume_command(env: &mut Env, args: &[String]) -> i32 {
         c.io.errln(&format!("sarina: cannot resume session {id}: {e}"));
         return c.finish(env, EXIT_FAILURE);
     }
-    if !c.o.foreign_loaded {
-        if let Some(server) = c.o.other_server(&stored) {
-            c.io.errln(&format!(
-                "sarina: session {id} was saved for another model server ({}), not this run's ({}); nothing was sent. Add --base-url to name the server it continues on",
-                gotext::quote(&server),
-                gotext::quote(&c.o.fs.str("base-url"))
-            ));
-            return c.finish(env, EXIT_FAILURE);
-        }
-    }
     c.auto_review = !c.o.fs.is_true("no-auto-memory-review");
     let mut a = match c.agent(Some(&stored)) {
         Ok(a) => a,
