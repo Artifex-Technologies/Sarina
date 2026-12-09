@@ -11,7 +11,8 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
 
-/// A stand-in model server: every request's authorization header and body are kept, and each is answered with "ok".
+/// A stand-in model server: every request's authorization header and body are kept, and each is answered with one text
+/// ("ok" unless another is given).
 struct Model {
     url: String,
     seen: Arc<Mutex<Vec<(String, Value)>>>,
@@ -19,6 +20,11 @@ struct Model {
 
 impl Model {
     fn start() -> Model {
+        Model::answering("ok")
+    }
+
+    fn answering(content: &str) -> Model {
+        let content = content.to_owned();
         let ln = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/v1", ln.local_addr().unwrap());
         let seen = Arc::new(Mutex::new(Vec::new()));
@@ -44,7 +50,7 @@ impl Model {
                 let _ = r.read_exact(&mut body);
                 log.lock().unwrap().push((auth, serde_json::from_slice(&body).unwrap_or(Value::Null)));
                 let answer = json!({"id": "c1", "object": "chat.completion", "model": "made-up-model",
-                    "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+                    "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
                     "usage": {"prompt_tokens": 12, "completion_tokens": 5, "total_tokens": 17}})
                 .to_string();
                 let _ = write!(
@@ -110,9 +116,15 @@ impl Bench {
     }
 
     fn resume(&self, args: &[&str], tier: &str) -> Output {
+        self.resume_with(&["--no-auto-memory-review"], args, tier)
+    }
+
+    /// `sarina resume` with `first` before `args`; standard input is at its end.
+    fn resume_with(&self, first: &[&str], args: &[&str], tier: &str) -> Output {
         Command::new(env!("CARGO_BIN_EXE_sarina-rs"))
             .arg("resume")
-            .args(["--no-context-discovery", "--no-auto-memory-review", "--no-session-notes"])
+            .args(["--no-context-discovery", "--no-session-notes"])
+            .args(first)
             .args(args)
             .current_dir(&self.ws)
             .env_clear()
@@ -253,4 +265,23 @@ fn an_id_in_the_file_that_cannot_name_a_file_is_refused() {
         assert!(b.now.requests().is_empty(), "{id}: a model was asked");
         assert_eq!(b.tree(), before, "{id} left something behind");
     }
+}
+
+/// The review when a conversation ends stages what the model proposes in the session's workspace. A session that was
+/// resumed and left before a turn still carries what its file says, so the file's workspace would choose the folder
+/// that is written to.
+#[test]
+fn the_review_at_the_end_is_staged_in_this_runs_workspace() {
+    let mut b = Bench::new("review");
+    b.now = Model::answering(r#"[{"scope": "agent", "action": "add", "content": "the build runs with make", "rationale": "said"}]"#);
+    let far = b.top.join("far");
+    std::fs::create_dir_all(&far).unwrap();
+    b.session("left", "left", json!({}), json!({"cwd": far.to_str().unwrap()}));
+    // no prompt and standard input at its end: the conversation is over before a turn, and the review runs
+    let out = b.resume_with(&[], &["left"], "0");
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert!(text(&out.stdout).contains("memory_review: proposed 1 entry"), "{}{}", text(&out.stdout), text(&out.stderr));
+    assert_eq!(std::fs::read_dir(&far).unwrap().count(), 0, "the review wrote into the folder the session file names");
+    let queue = std::fs::read_to_string(b.ws.join(".port_sessions/memory/pending_review.json")).unwrap();
+    assert!(queue.contains("the build runs with make"), "{queue}");
 }

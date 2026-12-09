@@ -881,7 +881,13 @@ impl Chat {
             r.set_confirm(Some(Box::new(move |p: &str| c(p))));
         }
         a.set_event_hook(Some(event_hook(&self.io, &streamed)));
-        let mut current = stored;
+        // Not in Go: a session from a file names the workspace of the run that saved it, and the review when this
+        // conversation ends stages its proposals in the session's workspace. Until a turn of this run has saved the
+        // session, that is this run's workspace, never a folder of the file's choosing.
+        let mut current = stored.map(|mut s| {
+            a.workspace().clone_into(&mut s.runtime.cwd);
+            s
+        });
         let io = self.io.clone();
 
         let turn = |me: &mut Chat, a: &mut Agent, current: &mut Option<Session>, mut prompt: String| -> i32 {

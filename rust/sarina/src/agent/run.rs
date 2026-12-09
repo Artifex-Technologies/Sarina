@@ -305,6 +305,11 @@ impl Agent {
         &self.plan
     }
 
+    /// The workspace the agent works in (absolute, links followed).
+    pub fn workspace(&self) -> &str {
+        &self.opts.runtime.cwd
+    }
+
     /// Go's `rebuildTools`: the registry and tool context for a workspace.
     fn rebuild_tools(&mut self, cwd: &str) -> Result<(), String> {
         let mut abs = gopath::abs(cwd.as_bytes()).map_err(|e| e.to_string())?;

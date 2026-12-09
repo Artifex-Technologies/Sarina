@@ -348,7 +348,9 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   where the conversation goes (permissions, `cwd`, extra folders, the session and scratchpad folders, escalation, the
   server and the model) with what `build` answers for a new chat on the same command line, keeps the file's preferences
   (turns, temperature, timeout, pricing, streaming, compaction, budgets, the context switches, the schema), and says on
-  standard error what was not carried over. Two refusals come first, each one line on standard error with exit status 1
+  standard error what was not carried over. The memory review when a conversation ends stages its proposals in this
+  run's workspace as well: Go took the folder from the session, which for a session resumed and left before a turn was
+  the folder its file names. Two refusals come first, each one line on standard error with exit status 1
   and nothing sent or written: a file that names another model server than this run's (`--base-url` names the one to
   continue on; another account's file taken with `--accept-foreign-session` goes on this run's server, as in Go), and a
   `session_id` inside the file that cannot name a file. Go checked that id only in `Save`, after the scratchpad folder
