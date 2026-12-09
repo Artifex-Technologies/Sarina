@@ -310,9 +310,31 @@ impl ChatOpts {
     }
 }
 
-/// Whether two base URLs name one server as the client dials them (it drops slashes at the end).
+/// Whether two base URLs name one server as the client dials them: slashes at the end are dropped, the scheme and the
+/// host are read without regard to case, and the scheme's own port (80 for http, 443 for https) is the same as none.
+/// Two names of one machine (`localhost`, `127.0.0.1`) stay two servers. This decides only whether a notice is printed,
+/// never where anything is sent.
 fn same_server(a: &str, b: &str) -> bool {
-    a.trim_end_matches('/') == b.trim_end_matches('/')
+    as_dialled(a) == as_dialled(b)
+}
+
+/// A base URL with what the client does not tell apart made one (see `same_server`).
+fn as_dialled(url: &str) -> String {
+    let url = url.trim_end_matches('/');
+    let Some((scheme, rest)) = url.split_once("://") else { return url.to_owned() };
+    let scheme = scheme.to_ascii_lowercase();
+    let (authority, path) = rest.split_at(rest.find(['/', '?', '#']).unwrap_or(rest.len()));
+    let (user, host) = authority.split_at(authority.rfind('@').map_or(0, |i| i + 1));
+    let mut host = host.to_ascii_lowercase();
+    let port = match scheme.as_str() {
+        "http" => ":80",
+        "https" => ":443",
+        _ => "",
+    };
+    if !port.is_empty() && host.ends_with(port) {
+        host.truncate(host.len() - port.len());
+    }
+    format!("{scheme}://{user}{host}{}", path.trim_end_matches('/'))
 }
 
 /// The notice for a session whose file names another model server than this run's: one line, which shows of each
@@ -520,6 +542,35 @@ mod resumed_tests {
         assert_eq!(server_notes(&o.resumed(&getenv, &slash, 0).unwrap().3), Vec::<String>::new());
         slash.model.base_url.push('/');
         assert_eq!(server_notes(&o.resumed(&getenv, &slash, 0).unwrap().3), Vec::<String>::new());
+        // the same server written another way (the scheme's or the host's case, the scheme's own port): nothing to say
+        for (file, run) in [
+            ("HTTP://Models.Example/v1", "http://models.example:80/v1/"),
+            ("https://models.example:443/v1", "HTTPS://MODELS.EXAMPLE/v1"),
+            ("http://[::1]:80/v1", "http://[::1]/v1"),
+            ("http://u:P@models.example", "http://u:P@MODELS.example:80/"),
+        ] {
+            let mut s = read_only();
+            s.model.base_url = file.to_owned();
+            let (m, _, _, notes) = opts(&["--base-url", run]).resumed(&getenv, &s, 0).unwrap();
+            assert_eq!(m.base_url, run, "the address dialled is this run's as it was given");
+            assert_eq!(server_notes(&notes), Vec::<String>::new(), "{file} and {run}");
+        }
+        // what is another server, or may be one, is said: another name of the same machine, another port, another scheme,
+        // a path or a password that differs in case
+        for (file, run) in [
+            ("http://localhost:3/v1", "http://127.0.0.1:3/v1"),
+            ("http://models.example:8080/v1", "http://models.example/v1"),
+            ("http://models.example:443/v1", "https://models.example/v1"),
+            ("http://models.example/V1", "http://models.example/v1"),
+            ("http://u:p@models.example/v1", "http://u:P@models.example/v1"),
+            ("http://models.example:80:80/v1", "http://models.example:80/v1"),
+        ] {
+            let mut s = read_only();
+            s.model.base_url = file.to_owned();
+            let (m, _, _, notes) = opts(&["--base-url", run]).resumed(&getenv, &s, 0).unwrap();
+            assert_eq!(m.base_url, run);
+            assert_eq!(server_notes(&notes).len(), 1, "{file} and {run}");
+        }
         // another path on the same host is another address, and is not dialled either
         slash.model.base_url.push_str("x/");
         let (m, _, _, notes) = o.resumed(&getenv, &slash, 0).unwrap();
