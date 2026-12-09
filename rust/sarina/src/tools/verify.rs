@@ -5,6 +5,12 @@
 //! (testdata/parity/checks.json, against stand-ins for every program). Everything read from a check is bounded: the
 //! first and the last MiB of its output.
 //!
+//! The sandbox hides the home folder and gives the step a home of its own, the copy's temporary folder. What the step's
+//! tools keep under the real home (SANDBOX_HOME_DIRS) is laid over itself, so that writes go to memory, and linked from
+//! the sandbox's home, so cargo finds its registry and rustup its toolchains. A cargo package is copied with the
+//! workspace it belongs to and checked from its own folder in the copy; a failure of cargo to set the project up offline
+//! (a dependency that was never downloaded) is reported as not verified, not as a failure of the change.
+//!
 //! A check that was ended before it finished (its time ran out, or the call was cancelled) neither passed nor failed:
 //! it is reported as that (`verify` is "timeout"), not as a failure to fix.
 //!
@@ -32,12 +38,31 @@ const VERIFY_TIMEOUT: Duration = Duration::from_secs(90);
 /// What is kept of a check's output at each end.
 pub const MAX_CHECK_OUTPUT: usize = 1 << 20;
 const SANDBOX_MAX_BYTES: u64 = 200 << 20;
+/// The folders at a project's top that are not copied into a sandbox (the size limit does not count them either): a
+/// repository's history, and build output and packages that can be many times the size of the project.
+const SANDBOX_LEFT_OUT: &[&[u8]] = &[b".git", b"node_modules", b"target"];
+/// What a sandboxed step may use from the real home, which is otherwise hidden: cargo's registry and settings, rustup's
+/// toolchains, Go's folder, Python's user packages. Each is laid over itself (writes go to memory) and linked from the
+/// sandbox's own home.
+const SANDBOX_HOME_DIRS: &[&str] = &[".cargo", ".rustup", "go", ".local/lib"];
 
 fn re(go: &str) -> Regex {
     goregexp::compile(go).expect("a fixed pattern")
 }
 
 static CARGO_MANIFEST_RE: LazyLock<Regex> = LazyLock::new(|| re(r"(?m)^\[package\]"));
+static CARGO_WORKSPACE_RE: LazyLock<Regex> = LazyLock::new(|| re(r"(?m)^\[workspace[\].]"));
+static CARGO_PACKAGE_TABLE_RE: LazyLock<Regex> = LazyLock::new(|| re(r"(?ms)^\[package\]$(.*?)(?:^\[|\z)"));
+static CARGO_PACKAGE_WORKSPACE_RE: LazyLock<Regex> = LazyLock::new(|| re(r#"(?m)^workspace\s*=\s*"([^"\n]+)""#));
+/// What cargo prints when it cannot set a project up offline: a dependency that was never downloaded or lies outside
+/// what the sandbox holds, a workspace it cannot find. The change under check did not cause these.
+static CARGO_SETUP_RE: LazyLock<Regex> = LazyLock::new(|| {
+    re(concat!(
+        r"(?m)^.*(?:failed to find a workspace root|no matching package (?:named|found)|failed to load source for dependency",
+        r"|failed to get `[^`\n]*` as a dependency|failed to load manifest for (?:workspace member|dependency)",
+        r"|you are in the offline mode|but --offline was specified|failed to download).*$"
+    ))
+});
 static ERR_AT_RE: LazyLock<Regex> =
     LazyLock::new(|| re(r#"(?m)(?:^|[\s"(])((?:\.{0,2}/)?[\w./-]+\.(?:go|py|rs|sh|js|mjs)):(\d+)(?::\d+)?|File "([^"]+)", line (\d+)"#));
 static INNER_QUOTE_RE: LazyLock<Regex> = LazyLock::new(|| re(r#""[^"\\\n]*[A-Za-z:=] ?"[^",)\n]+"[^"\n]*%[a-z]"#));
@@ -168,6 +193,37 @@ fn dir_exists(p: &str) -> bool {
     std::fs::metadata(p).is_ok_and(|m| m.is_dir())
 }
 
+/// The folder of the cargo workspace the package in `pkg` belongs to, as cargo finds it: `pkg` itself when its manifest
+/// has a workspace table, else the folder its `package.workspace` names, else the nearest folder above whose manifest has
+/// one (`[workspace.package]` alone counts). `pkg` when there is none, or when the one named does not hold the package:
+/// then there is nothing above `pkg` to copy. The manifests are read as lines, not as TOML: a wrong answer here costs a
+/// check that cargo then refuses, which is reported as not verified.
+fn cargo_workspace_root(pkg: &str) -> String {
+    let manifest = |dir: &str| read_bounded(join(dir, "Cargo.toml").as_bytes()).map(|d| lossy(&d)).unwrap_or_default();
+    let own = manifest(pkg);
+    if CARGO_WORKSPACE_RE.is_match(&own) {
+        return pkg.to_owned();
+    }
+    let holds_pkg = |root: &str| crate::tools::fsutil::within(root.as_bytes(), pkg.as_bytes());
+    let named = CARGO_PACKAGE_TABLE_RE.captures(&own).and_then(|t| CARGO_PACKAGE_WORKSPACE_RE.captures(&t[1]).map(|w| w[1].to_owned()));
+    if let Some(w) = named {
+        let root = if is_abs(&w) { lossy(&gopath::clean(w.as_bytes())) } else { join(pkg, &w) };
+        return if holds_pkg(&root) { root } else { pkg.to_owned() };
+    }
+    let mut dir = pkg.to_owned();
+    loop {
+        let parent = dir_of(&dir);
+        if parent == dir {
+            return pkg.to_owned();
+        }
+        match find_up(&parent, "Cargo.toml") {
+            Some(d) if CARGO_WORKSPACE_RE.is_match(&manifest(&d)) => return d,
+            Some(d) => dir = d,
+            None => return pkg.to_owned(),
+        }
+    }
+}
+
 /// Go's `hasPyTests`: a test_*.py in the folder.
 fn has_py_tests(dir: &str) -> bool {
     gopath::read_dir(dir.as_bytes()).is_ok_and(|es| es.iter().any(|e| gopath::path_match(b"test_*.py", &e.name) == Ok(true)))
@@ -212,7 +268,7 @@ pub fn sandbox_args(
             .iter()
             .map(|s| s.to_string())
             .collect();
-    for d in [".cargo", "go", ".local/lib"] {
+    for d in SANDBOX_HOME_DIRS {
         let p = join(home, d);
         if exists(&p) {
             bw.extend(["--overlay-src".to_owned(), p.clone(), "--tmp-overlay".to_owned(), p]);
@@ -299,16 +355,45 @@ fn mkdir_temp(pattern: &str) -> Result<String, String> {
     }
 }
 
-/// Go's `sandboxStep`: the project copied to a temporary folder, and the step to run there inside bubblewrap; Err is why
-/// there is no sandbox for it.
-fn sandbox_step(dir: &str, step: &[String], deadline: Instant, tc: &Context) -> Result<(String, Vec<String>, TempDir), String> {
+/// A step ready to run in a sandbox: the folder it runs in (inside the copy), the bubblewrap command line, the copy of
+/// the project (for mapping the files the step names back to the project's), and the temporary folder's guard.
+struct Sandboxed {
+    run_dir: String,
+    argv: Vec<String>,
+    copy: String,
+    _guard: TempDir,
+}
+
+/// The arguments of the `cp` that copies `root` to `copy`. With nothing to leave out this is Go's `cp -a root copy`.
+/// Otherwise `copy` is made here and every entry at the top of `root` but SANDBOX_LEFT_OUT is copied into it: the build
+/// output of a cargo workspace can be gigabytes, and the temporary folder is often memory. (A name that is not UTF-8
+/// cannot be an argument here; with one, everything is copied as before.)
+fn copy_args(root: &str, copy: &str) -> Result<Vec<String>, String> {
+    let whole = vec!["-a".to_owned(), root.to_owned(), copy.to_owned()];
+    let Ok(entries) = gopath::read_dir(root.as_bytes()) else { return Ok(whole) };
+    let left_out = |e: &gopath::DirEntry| e.kind == gopath::Kind::Dir && SANDBOX_LEFT_OUT.contains(&&e.name[..]);
+    if !entries.iter().any(left_out) || entries.iter().any(|e| std::str::from_utf8(&e.name).is_err()) {
+        return Ok(whole);
+    }
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new().mode(0o700).create(copy).map_err(|e| crate::goerr::path("mkdir", copy.as_bytes(), &e))?;
+    let mut args = vec!["-a".to_owned()];
+    args.extend(entries.iter().filter(|e| !left_out(e)).map(|e| join(root, &lossy(&e.name))));
+    args.push(copy.to_owned());
+    Ok(args)
+}
+
+/// Go's `sandboxStep`: the project (`root`) copied to a temporary folder, and the step to run inside bubblewrap in the
+/// copy of `dir` (root itself, or the package's folder inside a cargo workspace); Err is why there is no sandbox for
+/// it.
+fn sandbox_step(root: &str, dir: &str, step: &[String], deadline: Instant, tc: &Context) -> Result<Sandboxed, String> {
     let mut size: u64 = 0;
-    let _ = gopath::walk_dir(dir.as_bytes(), &mut |p, d, err| {
+    let _ = gopath::walk_dir(root.as_bytes(), &mut |p, d, err| {
         let Some(d) = d else { return gopath::Walk::Continue };
         if err.is_some() {
             return gopath::Walk::Continue;
         }
-        if d.kind == gopath::Kind::Dir && matches!(&d.name[..], b".git" | b"node_modules" | b"target") {
+        if d.kind == gopath::Kind::Dir && SANDBOX_LEFT_OUT.contains(&&d.name[..]) {
             return gopath::Walk::SkipDir;
         }
         if d.kind != gopath::Kind::Dir {
@@ -326,9 +411,9 @@ fn sandbox_step(dir: &str, step: &[String], deadline: Instant, tc: &Context) -> 
     }
     let tmp = mkdir_temp("sarina-sandbox-").map_err(|e| format!("no sandbox folder: {e}"))?;
     let guard = TempDir(tmp.clone());
-    let copy_dir = join(&tmp, "project");
+    let copy = join(&tmp, "project");
     let mut out = HeadTail::new(MAX_CHECK_OUTPUT);
-    let args = vec!["-a".to_owned(), dir.to_owned(), copy_dir.clone()];
+    let args = copy_args(root, &copy).map_err(|e| format!("copying the project failed: {e}"))?;
     let ok = match look_path_go("cp") {
         Err(_) => false,
         Ok(cp) => {
@@ -346,8 +431,21 @@ fn sandbox_step(dir: &str, step: &[String], deadline: Instant, tc: &Context) -> 
         use std::os::unix::fs::DirBuilderExt;
         let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(join(&gocache, sub));
     }
-    let argv = sandbox_args(dir, &copy_dir, &tmp, &home, &gocache, &getenv("PATH"), step, &dir_exists);
-    Ok((copy_dir, argv, guard))
+    // The sandbox's HOME is `tmp`, and cargo, rustup and Python look for their folders under HOME: a link there to each
+    // folder laid over the hidden home makes the two agree. (Without it cargo sees an empty registry and no settings,
+    // and a correct change fails its check.) The bubblewrap command line stays Go's.
+    if !home.is_empty() {
+        for d in SANDBOX_HOME_DIRS {
+            let (real, link) = (join(&home, d), join(&tmp, d));
+            if dir_exists(&real) && std::fs::create_dir_all(dir_of(&link)).is_ok() {
+                let _ = std::os::unix::fs::symlink(&real, &link);
+            }
+        }
+    }
+    let rel = lossy(&gopath::rel(root.as_bytes(), dir.as_bytes()).unwrap_or_default());
+    let run_dir = if rel.is_empty() || rel == "." { copy.clone() } else { join(&copy, &rel) };
+    let argv = sandbox_args(dir, &run_dir, &tmp, &home, &gocache, &getenv("PATH"), step, &dir_exists);
+    Ok(Sandboxed { run_dir, argv, copy, _guard: guard })
 }
 
 /// One run of a check's program: its output (both ends kept) and Go's error text, if it failed.
@@ -435,6 +533,8 @@ pub fn verify_run(path: &str, tc: &Context, tests: bool, trusted: bool, sandbox:
     let mut fail_key = String::new();
     let mut test_from = 1;
     let mut vet_fallback: Option<Vec<String>> = None;
+    // what a sandbox copies when that is more than `dir`: a cargo package's workspace
+    let mut project = None;
     let v = |a: &[&str]| a.iter().map(|x| x.to_string()).collect::<Vec<String>>();
     match ext.as_str() {
         ".go" => match find_up(&dir, "go.mod") {
@@ -500,6 +600,7 @@ pub fn verify_run(path: &str, tc: &Context, tests: bool, trusted: bool, sandbox:
                         steps.push(v(&["cargo", "test", "--offline", "--quiet"]));
                         label.push_str(" and cargo test");
                     }
+                    project = Some(cargo_workspace_root(&root));
                     dir = root;
                 }
             }
@@ -509,6 +610,9 @@ pub fn verify_run(path: &str, tc: &Context, tests: bool, trusted: bool, sandbox:
     if steps.is_empty() {
         return (String::new(), md);
     }
+    // the project: what is copied into a sandbox, and what a relative path in a check's output is relative to (rustc
+    // names a workspace member's files from the workspace's folder)
+    let project = project.unwrap_or_else(|| dir.clone());
     let limit = Limit::new(tc);
     let deadline = limit.until;
     let mut out = String::new();
@@ -529,10 +633,9 @@ pub fn verify_run(path: &str, tc: &Context, tests: bool, trusted: bool, sandbox:
                 md,
             );
         }
-        let mut _guard = None;
-        let mut copy = None;
+        let mut sandboxed = None;
         if sandbox && (i >= test_from || builds) && step[0] != "shellcheck" {
-            match sandbox_step(&dir, step, deadline, tc) {
+            match sandbox_step(&project, &dir, step, deadline, tc) {
                 Err(why) => {
                     if let (Some(vf), 0) = (&vet_fallback, i) {
                         return vet_only(tc, &dir, path, vf, &why, md, limit);
@@ -540,11 +643,10 @@ pub fn verify_run(path: &str, tc: &Context, tests: bool, trusted: bool, sandbox:
                     md.insert("verify".into(), s("ok"));
                     return (format!("\nCheck passed: the build. Tests were not run ({why}): do not say the tests pass."), md);
                 }
-                Ok((sd, sargv, guard)) => {
-                    copy = Some(sd.clone());
-                    run_dir = sd;
-                    argv = sargv;
-                    _guard = Some(guard);
+                Ok(sb) => {
+                    run_dir = sb.run_dir.clone();
+                    argv = sb.argv.clone();
+                    sandboxed = Some(sb);
                 }
             }
         }
@@ -558,6 +660,25 @@ pub fn verify_run(path: &str, tc: &Context, tests: bool, trusted: bool, sandbox:
             if limit.ended(tc) {
                 return limit.unfinished(tc, step, &text, md);
             }
+            if let Some(why) = builds.then(|| CARGO_SETUP_RE.find(&text)).flatten() {
+                // not the change's doing, and nothing of it was built: no failure to fix
+                let why = clip_text(trim_space(why.as_str()), 200);
+                if i == 0 {
+                    return (
+                        format!("\nCheck skipped: cargo could not set the project up for an offline build ({why}): the change was not verified."),
+                        md,
+                    );
+                }
+                md.insert("verify".into(), s("ok"));
+                return (
+                    format!(
+                        "\nCheck passed: {}. Tests were not run (cargo could not set them up for an offline build: {why}): do not say the \
+                         tests pass.",
+                        steps[..i].iter().map(|s| s[..2].join(" ")).collect::<Vec<_>>().join(", ")
+                    ),
+                    md,
+                );
+            }
             if text.is_empty() {
                 text = e;
             }
@@ -565,8 +686,8 @@ pub fn verify_run(path: &str, tc: &Context, tests: bool, trusted: bool, sandbox:
             md.insert("verify_output".into(), s(&clip_text(&text, 12000)));
             let what = if i >= test_from && !GO_BUILD_BAD_RE.is_match(&text) { "tests" } else { "build" };
             md.insert("verify_kind".into(), s(what));
-            let shown = Shown { root: &tc.root, copy: copy.as_deref().map(|c| (c, dir.as_str())) };
-            let (mut head, mut tail) = (String::new(), around(&text, &dir, path, &shown));
+            let shown = Shown { root: &tc.root, copy: sandboxed.as_ref().map(|sb| (sb.copy.as_str(), project.as_str())) };
+            let (mut head, mut tail) = (String::new(), around(&text, &project, path, &shown));
             if what == "tests" {
                 let (summary, lines) = localise(&text, &dir_of(path), &shown);
                 if !summary.is_empty() {

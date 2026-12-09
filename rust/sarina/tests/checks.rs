@@ -1,8 +1,9 @@
 //! The checks after a code change (`tools/verify.rs`) where the Go build's fixture does not go: a check's output that
-//! names files the file tools would not read, and a check that does not finish. Made-up workspaces and homes; the shell
-//! cases run the real `bash -n` (it prints the line it cannot parse, which is how a file just written gets to choose the
-//! output), the others stand-ins for python3 and bwrap (bash scripts that print what the test wrote for them, or wait).
-//! Nothing is built.
+//! names files the file tools would not read, a check that does not finish, and a cargo package checked in the sandbox.
+//! Made-up workspaces and homes; the shell cases run the real `bash -n` (it prints the line it cannot parse, which is how
+//! a file just written gets to choose the output), the others stand-ins for python3, cargo and bwrap (bash scripts that
+//! print what the test wrote for them, look at what they were given, or wait). One test builds: two made-up crates
+//! without dependencies, with the real cargo inside the real bubblewrap, offline, where both can run.
 //!
 //! PATH, HOME, TMPDIR, SARINA_PRIVATE_DIRS and SARINA_SANDBOX_TESTS belong to the whole process, so every test holds one
 //! lock while it runs.
@@ -13,7 +14,7 @@ use std::time::Duration;
 
 use sarina::goany::Any;
 use sarina::tools::registry::Context;
-use sarina::tools::verify::{verify_code, verify_run};
+use sarina::tools::verify::{sandbox_args, verify_code, verify_run};
 
 static LOCK: Mutex<()> = Mutex::new(());
 /// PATH and the temporary folder as the test run started with them.
@@ -293,4 +294,210 @@ fn a_changes_tests_run_in_the_sandbox_or_with_shell_and_nowhere_else() {
     }
     std::env::remove_var("SARINA_VERIFY_TESTS");
     std::env::remove_var("SARINA_SANDBOX_TESTS");
+}
+
+/// A cargo workspace of two crates without dependencies under the lab's `ws`: `b` uses `a` and the workspace's
+/// settings, so it builds only with the workspace around it. A repository folder and build output lie beside them.
+fn cargo_workspace(lab: &Lab, b_lib: &str) {
+    lab.write(
+        "ws/Cargo.toml",
+        "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n\n[workspace.package]\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    lab.write("ws/a/Cargo.toml", "[package]\nname = \"a\"\nversion.workspace = true\nedition.workspace = true\n");
+    lab.write("ws/a/src/lib.rs", "pub fn one() -> u32 {\n    1\n}\n");
+    lab.write(
+        "ws/b/Cargo.toml",
+        "[package]\nname = \"b\"\nversion.workspace = true\nedition.workspace = true\n\n[dependencies]\na = { path = \"../a\" }\n",
+    );
+    lab.write("ws/b/src/lib.rs", b_lib);
+    lab.write("ws/target/debug/planted", "build output\n");
+    lab.write("ws/.git/HEAD", "ref: refs/heads/main\n");
+    lab.write("ws/node_modules/x/index.js", "\n");
+}
+
+/// What a sandboxed cargo step is given, seen by a stand-in for bubblewrap: the package's folder inside a copy of its
+/// whole workspace (cargo needs the workspace's manifest and the crates beside it), without the build output, the
+/// repository or node_modules, and a home whose `.cargo` and `.rustup` are the real home's.
+#[test]
+fn a_cargo_package_is_checked_in_a_copy_of_its_workspace() {
+    let lab = Lab::new("workspace");
+    let (ws, home) = (lab.ws(), format!("{}/home", lab.top));
+    lab.standin("cargo", "exit 0");
+    lab.standin(
+        "bwrap",
+        "while [ $# -gt 0 ]; do\n\
+           case $1 in --chdir) dir=$2;; --setenv) [ \"$2\" = HOME ] && home=$3;; --) shift; break;; esac\n\
+           shift\n\
+         done\n\
+         echo \"step: $*; in ${dir#*/sarina-sandbox-*/}\"\n\
+         top=${dir%/project*}/project\n\
+         [ -f \"$dir/Cargo.toml\" ] && echo 'has: its manifest'\n\
+         grep -qs '^\\[workspace' \"$top/Cargo.toml\" && echo 'has: the workspace manifest'\n\
+         [ -f \"$top/a/src/lib.rs\" ] && echo 'has: the crate beside it'\n\
+         for d in target .git node_modules; do [ -e \"$top/$d\" ] && echo \"copied: $d\"; done\n\
+         echo \"cargo home: $(readlink \"$home/.cargo\"); rustup home: $(readlink \"$home/.rustup\")\"\n\
+         exit 0",
+    );
+    cargo_workspace(&lab, "pub fn two() -> u32 {\n    a::one() + 1\n}\n");
+    lab.write("home/.cargo/config.toml", "");
+    lab.write("home/.rustup/settings.toml", "");
+    let (note, md) = verify_run(&format!("{ws}/b/src/lib.rs"), &lab.tc(), true, false, true, "");
+    assert_eq!(verify(&md), "ok", "{note}");
+    for step in ["check", "test"] {
+        assert!(note.contains(&format!("step: cargo {step} --offline --quiet; in project/b\n")), "{note}");
+    }
+    for has in ["its manifest", "the workspace manifest", "the crate beside it"] {
+        assert_eq!(note.matches(&format!("has: {has}\n")).count(), 2, "{has}: {note}");
+    }
+    assert!(!note.contains("copied: "), "{note}");
+    assert_eq!(note.matches(&format!("cargo home: {home}/.cargo; rustup home: {home}/.rustup")).count(), 2, "{note}");
+    // and rustup's folder is laid over the hidden home as cargo's is
+    let args = sandbox_args("/w/p", "/t/x/project", "/t/x", "/h", "/h/.cache/sarina/sandbox-go", "", &[], &|p| p == "/h/.rustup");
+    assert!(args.windows(4).any(|w| w == ["--overlay-src", "/h/.rustup", "--tmp-overlay", "/h/.rustup"]), "{args:?}");
+
+    // a crate that is its own workspace inside another's folder (a fuzz crate) is copied alone, as is one with none
+    lab.write("ws/b/fuzz/Cargo.toml", "[package]\nname = \"fuzz\"\n\n[workspace]\n");
+    lab.write("ws/b/fuzz/src/lib.rs", "");
+    let (note, _) = verify_run(&format!("{ws}/b/fuzz/src/lib.rs"), &lab.tc(), false, false, true, "");
+    assert!(note.contains("step: cargo check --offline --quiet; in project\n") && !note.contains("the crate beside it"), "{note}");
+    // a package that names its workspace: the folder named, when it holds the package
+    lab.write("ws/Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\", \"deep/c\"]\n");
+    lab.write("ws/deep/Cargo.toml", "[workspace]\n");
+    lab.write("ws/deep/c/Cargo.toml", "[package]\nname = \"c\"\nworkspace = \"../..\"\n\n[dependencies]\n");
+    lab.write("ws/deep/c/src/lib.rs", "");
+    let (note, _) = verify_run(&format!("{ws}/deep/c/src/lib.rs"), &lab.tc(), false, false, true, "");
+    assert!(note.contains("step: cargo check --offline --quiet; in project/deep/c\n") && note.contains("the crate beside it"), "{note}");
+}
+
+/// Cargo failing to set a project up offline (a dependency that was never downloaded) is not a failure of the change:
+/// the answer says the change was not verified and asks for no fix. A compile error still is one, and its lines are the
+/// workspace member's, named as rustc names them (from the workspace's folder).
+#[test]
+fn cargo_failing_to_set_the_project_up_is_not_a_failed_check() {
+    let lab = Lab::new("setup");
+    let ws = lab.ws();
+    let out = format!("{}/output.txt", lab.top);
+    lab.standin("cargo", "exit 0");
+    // bubblewrap's stand-in: fails the step named in `failing` with the output the test wrote
+    lab.standin(
+        "bwrap",
+        &format!("while [ \"$1\" != -- ]; do shift; done\nif [ \"$3\" = \"$(cat '{out}.step')\" ]; then cat '{out}'; exit 101; fi\nexit 0"),
+    );
+    cargo_workspace(&lab, "pub fn two() -> u32 {\n    a::one() + \"1\"\n}\n");
+    let path = format!("{ws}/b/src/lib.rs");
+    let run = |step: &str, output: &str| {
+        std::fs::write(format!("{out}.step"), step).unwrap();
+        std::fs::write(&out, output).unwrap();
+        verify_run(&path, &lab.tc(), true, false, true, "")
+    };
+    const MISSING: &str =
+        "error: no matching package named `serde` found\nlocation searched: crates.io index\nrequired by package `b v0.1.0`\n";
+    let (note, md) = run("check", MISSING);
+    assert_eq!(
+        note,
+        "\nCheck skipped: cargo could not set the project up for an offline build (error: no matching package named `serde` found): the \
+         change was not verified."
+    );
+    assert_eq!(verify(&md), "skipped");
+    // the build passed and only the tests could not be set up (a test's dependency): the build's result stands
+    let (note, md) = run("test", "error: failed to get `proptest` as a dependency of package `b v0.1.0`\n");
+    assert_eq!(
+        note,
+        "\nCheck passed: cargo check. Tests were not run (cargo could not set them up for an offline build: error: failed to get \
+         `proptest` as a dependency of package `b v0.1.0`): do not say the tests pass."
+    );
+    assert_eq!((verify(&md), md.contains_key("verify_tests")), ("ok", false));
+    // a compile error is the change's
+    let (note, md) = run("check", "error[E0277]: cannot add `&str` to `u32`\n --> b/src/lib.rs:2:14\n");
+    assert!(note.starts_with("\nCHECK FAILED (build, cargo check --offline --quiet):\n") && note.contains("Fix this"), "{note}");
+    assert!(note.contains("\nlib.rs as it is now, around line 2 ") && note.contains("\n2:     a::one() + \"1\"\n"), "{note}");
+    assert_eq!(verify(&md), "failed");
+}
+
+/// Whether bubblewrap can make the checks' sandbox here and cargo runs inside it with a home of its own (not in a
+/// container that forbids user namespaces, and not where cargo is a rustup link that needs the real home).
+fn cargo_runs_in_a_sandbox(lab: &Lab) -> bool {
+    let home = format!("{}/home", lab.top);
+    let args = [
+        "--ro-bind",
+        "/",
+        "/",
+        "--dev",
+        "/dev",
+        "--proc",
+        "/proc",
+        "--tmpfs",
+        "/tmp",
+        "--tmpfs",
+        &home,
+        "--overlay-src",
+        &format!("{home}/.cargo"),
+        "--tmp-overlay",
+        &format!("{home}/.cargo"),
+        "--unshare-all",
+        "--die-with-parent",
+        "--clearenv",
+        "--setenv",
+        "PATH",
+        &START.0,
+        "--setenv",
+        "HOME",
+        "/tmp",
+        "cargo",
+        "--version",
+    ];
+    std::process::Command::new("bwrap").args(args).output().is_ok_and(|o| o.status.success())
+}
+
+/// The real thing, where it can run: `cargo check` and `cargo test`, offline, inside bubblewrap, on a correct member of a
+/// workspace. It passes only if the workspace came along (the member takes its edition from it and uses the crate
+/// beside it), if cargo read the settings of the home it was given (they set the cfg the crate insists on), and if
+/// neither the build output nor the repository was copied (the crate's own test looks).
+#[test]
+fn a_sandboxed_cargo_check_passes_on_a_correct_workspace_member() {
+    let lab = Lab::new("cargo");
+    let ws = lab.ws();
+    const FLAGS: &str = "[\"--cfg\", \"made_up_home\", \"--check-cfg\", \"cfg(made_up_home)\"]";
+    lab.write("home/.cargo/config.toml", &format!("[build]\nrustflags = {FLAGS}\nrustdocflags = {FLAGS}\n"));
+    if !cargo_runs_in_a_sandbox(&lab) {
+        eprintln!("skipped: no bubblewrap sandbox with cargo in it here");
+        return;
+    }
+    const GOOD: &str = "#[cfg(not(made_up_home))]
+compile_error!(\"cargo did not read the settings of the home it was given\");
+
+pub fn two() -> u32 {
+    a::one() + 1
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn two_is_two() {
+        assert_eq!(super::two(), 2);
+        let top = std::path::Path::new(env!(\"CARGO_MANIFEST_DIR\")).parent().unwrap();
+        assert!(top.join(\"a/Cargo.toml\").exists());
+        assert!(!top.join(\"target/debug/planted\").exists(), \"the build output was copied\");
+        assert!(!top.join(\".git\").exists() && !top.join(\"node_modules\").exists(), \"the repository was copied\");
+    }
+}
+";
+    cargo_workspace(&lab, GOOD);
+    let path = format!("{ws}/b/src/lib.rs");
+    let (p, tc) = (path.clone(), lab.tc());
+    let (note, md) = within("cargo in the sandbox", move || verify_run(&p, &tc, true, false, true, ""));
+    assert!(
+        note.starts_with(
+            "\nCheck passed: cargo check --offline and cargo test. (The tests ran in a sandbox: a copy of the project, no network.)"
+        ),
+        "{note}"
+    );
+    assert_eq!((verify(&md), md.get("verify_tests")), ("ok", Some(&Any::Bool(true))), "{note}");
+    // and a wrong change is still caught, with the member's lines from the project
+    lab.write("ws/b/src/lib.rs", &GOOD.replace("a::one() + 1", "a::one() + \"1\""));
+    let (p, tc) = (path.clone(), lab.tc());
+    let (note, md) = within("cargo in the sandbox", move || verify_run(&p, &tc, true, false, true, ""));
+    assert!(note.starts_with("\nCHECK FAILED (build, cargo check --offline --quiet):\n"), "{note}");
+    assert!(note.contains("\nlib.rs as it is now, around line 5 ") && note.contains("\n5:     a::one() + \"1\"\n"), "{note}");
+    assert_eq!(verify(&md), "failed");
 }
