@@ -101,6 +101,40 @@ class Codec(unittest.TestCase):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             self.store.save(os.path.join(self.dir.name, "cli", "x.json"), "x", {"stdout": {"@lines": ["a", "b"]}}, "go")
 
+    def test_a_run_cut_short_leaves_the_recordings_readable(self):
+        path = os.path.join(self.dir.name, "cli", "a.json")
+        self.store.save(path, "a", {"stdout": "old " + "x" * 400}, "go")
+        self.store.flush()
+        with open(path, "rb") as f:
+            before = f.read()
+        # a second run saves a new answer (with a new shared text) and ends before its flush: nothing is written
+        second = rec.Store("cli", root=self.dir.name)
+        second.save(path, "a", {"stdout": "new " + "y" * 400}, "go")
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), before)
+        self.assertEqual(rec.Store("cli", root=self.dir.name).load(path)["result"], {"stdout": "old " + "x" * 400})
+        # the flush writes the shared texts (with the new one) before the recording that names it, then drops the old
+        order, write = [], rec.Store._write
+
+        def spy(p, doc):
+            order.append(os.path.relpath(p, self.dir.name))
+            if p == path:  # at this moment every text the recording names is already in shared/
+                self.assertEqual(rec.Store("cli", root=self.dir.name).decode(doc["result"]), {"stdout": "new " + "y" * 400})
+            write(p, doc)
+        second._write = spy
+        second.flush()
+        self.assertLess(order.index("shared/text.json"), order.index("cli/a.json"))
+        last = rec.Store("cli", root=self.dir.name)
+        self.assertEqual(last.load(path)["result"], {"stdout": "new " + "y" * 400})
+        self.assertEqual(len(last.shared["text"]), 1)
+
+    def test_a_shared_name_never_stands_for_two_texts(self):
+        self.store._share("text", "0123456789abcdef", ["one"])
+        self.store._share("text", "0123456789abcdef", ["one"])
+        with self.assertRaises(SystemExit) as e:
+            self.store._share("text", "0123456789abcdef", ["another"])
+        self.assertIn("0123456789abcdef", str(e.exception))
+
     def test_file_entries_and_responses(self):
         session = json.dumps({"session_id": "s1", "system_prompt_parts": [PROMPT, "short"], "messages": []}, indent=2)
         self.round_trip({"ws/s.json": "file 600 0123456789abcdef " + session, "ws": "dir 755", "ws/big": "file 644 " + "ab" * 8})
@@ -241,6 +275,51 @@ class ClockNames(unittest.TestCase):
         c = rec.Clock()
         v = rec.VERSION
         self.assertEqual(self.norm(c, f"sarina {v} ({v}) 1{v} {v}.4 127.{v}"), "sarina {VERSION} ({VERSION}) 1" + v + " " + v + ".4 127." + v)
+
+
+class Regenerating(unittest.TestCase):
+    KEYS = ("stdout", "exit", "files")
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.store = rec.Store("cli", root=self.dir.name)
+        self.path = os.path.join(self.dir.name, "cli", "g", "a.json")
+        self.before = {"ws": "dir 755"}
+        self.go = {"stdout": "from go\n", "exit": 0, "files": {"ws": "dir 755", "ws/out": "file 644 00 made"}}
+        self.store.save(self.path, "a", dict(self.go, files=rec.files_delta(self.before, self.go["files"])), "go")
+        self.store.flush()
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def old(self):
+        old = self.store.load(self.path)
+        old["result"]["files"] = rec.files_apply(self.before, old["result"]["files"])
+        return old
+
+    def test_a_changed_answer_is_written_with_its_reason(self):
+        r = dict(self.go, stdout="from sarina-rs\n", before=self.before)
+        self.assertEqual(rec.regenerate(self.store, self.path, "a", self.old(), r, self.KEYS, "SAR-1: says its own name"), ["stdout"])
+        self.store.flush()
+        doc = self.store.load(self.path)
+        self.assertEqual((doc["from"], doc["changed"], doc["result"]["stdout"]), ("sarina-rs", "SAR-1: says its own name", "from sarina-rs\n"))
+        self.assertEqual(doc["result"]["files"], {"changed": {"ws/out": "file 644 00 made"}, "removed": []})
+
+    def test_the_answer_the_recording_holds_is_no_departure(self):
+        # sarina-rs answers as the recording says: marking it `changed` would list a departure from Go that is none
+        r = dict(self.go, before=self.before)
+        self.assertEqual(rec.regenerate(self.store, self.path, "a", self.old(), r, self.KEYS, "SAR-1: nothing"), [])
+        self.store.flush()
+        doc = self.store.load(self.path)
+        self.assertEqual(doc["from"], "go")
+        self.assertNotIn("changed", doc)
+
+    def test_a_case_without_a_recording_gets_one(self):
+        path = os.path.join(self.dir.name, "cli", "g", "new.json")
+        r = dict(self.go, before=self.before)
+        self.assertEqual(rec.regenerate(self.store, path, "new", None, r, self.KEYS, "SAR-2: a new case"), list(self.KEYS))
+        self.store.flush()
+        self.assertEqual(self.store.load(path)["changed"], "SAR-2: a new case")
 
 
 class TheView(unittest.TestCase):

@@ -3907,9 +3907,12 @@ def main():
         if old and "files" in old["result"]:
             old["result"]["files"] = rec.files_apply(r["before"], old["result"]["files"])
         if mode == "regen":
-            was = [k for k in KEYS if not old or old["result"].get(k) != r[k]]
-            store.save(path, name, dict({k: r[k] for k in KEYS}, files=rec.files_delta(r["before"], r["files"])), "sarina-rs", o.why)
-            print(show_text(f"regenerated {name}: {', '.join(was) if was else 'nothing'} changed ({store.shown(path)})"))
+            was = rec.regenerate(store, path, name, old, r, KEYS, o.why)
+            if was:
+                print(show_text(f"regenerated {name}: {', '.join(was)} changed ({store.shown(path)})"))
+            else:
+                bad += 1
+                print(show_text(f"NOT REGENERATED {name}: sarina-rs gives the answer its recording holds ({store.shown(path)} is left as it is)"))
             continue
         # the reference: the recording (the Go build's answer, or sarina-rs's after a deliberate change), or the Go build
         # run now (--go), which a regenerated recording must differ from
@@ -3955,7 +3958,7 @@ def main():
         store.flush()
         if mode == "record":
             print(f"{len(cs) - kept} cases recorded from the Go build" + (f"; {kept} regenerated from sarina-rs left as they are" if kept else ""))
-        return
+        sys.exit(1 if bad else 0)
     if mode == "recorded" and not o.group and not o.only:
         mine = set(paths.values())
         for p in store.existing():

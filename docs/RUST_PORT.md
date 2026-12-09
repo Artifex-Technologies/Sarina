@@ -693,7 +693,10 @@ for the files: the paths only one side has and the first file that differs), and
 **Changing an answer on purpose.** Change the code, run the differential, read the differences, and for each case whose
 new answer is the one I want: `--regen "CASE NAME" --why "ROW-1: what changed and why"` (repeatable; the name whole, as
 the report prints it; the reason starts with the backlog row). The case's recording is written again from sarina-rs
-with `"from": "sarina-rs"` and the reason under `changed`; the command prints which keys changed. The diff of
+with `"from": "sarina-rs"` and the reason under `changed`; the command prints which keys changed. A case that answers
+as its recording says is not regenerated ("NOT REGENERATED", exit status 1): marked `changed`, it would be listed as a
+departure from the Go build that is none. Nothing is written before the run ends, so a run that stops half way
+leaves the recordings as they were. The diff of
 `testdata/parity-recorded/` is reviewed with the code and shows exactly what the change does to every answer: a tool
 added to the list is one new entry in `shared/tool.json`, one new list in `shared/tools.json` and one changed line in
 each case that sends it. `--list-changed` lists every recording regenerated this way with its reason, and the cases

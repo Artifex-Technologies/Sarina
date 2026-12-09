@@ -23,10 +23,13 @@ the comparison. Three things make a recording hold on any machine and any day:
 A recording is one JSON file for a case (`Store`): what the script compares, after its normalising. Long texts that
 repeat (a system prompt, a tool's definition) are kept once, in shared/, and named where they are used; a long JSON
 text (a request's body, a session file) is kept as JSON when writing it again gives the same bytes. Reading a
-recording back gives exactly the strings that were compared; `save` checks that before it writes.
+recording back gives exactly the strings that were compared; `save` checks that. Nothing is written before the run's
+end (`flush`), and then the shared texts first: a run cut short leaves the recordings as they were, never a recording
+that names a text shared/ does not hold.
 
 A deliberate change of an answer: `--regen CASE --why "ROW-1: why"` writes the case's recording again from sarina-rs,
-with the reason in it (`changed`); `--list-changed` lists those. The diff of the recording is what is reviewed.
+with the reason in it (`changed`); `--list-changed` lists those. The diff of the recording is what is reviewed. A case
+that answers as its recording says is left as it is (`regenerate`): it is no departure from the Go build.
 
 This file is a library; the scripts beside it load it. It must never reach outside the view once it is entered.
 """
@@ -402,7 +405,7 @@ class Store:
         self.root, self.dir = root, os.path.join(root, script)
         self.shared_dir = os.path.join(root, "shared")
         self.shared = {"text": {}, "tool": {}, "tools": {}, "json": {}}
-        self.shared_dirty = False
+        self.pending = {}  # path -> the recording to write there, at flush
         for kind in self.shared:
             p = os.path.join(self.shared_dir, kind + ".json")
             if os.path.exists(p):
@@ -411,9 +414,9 @@ class Store:
 
     # -- encoding: a compared value -> what is written
     def _share(self, kind, key, value):
-        if self.shared[kind].get(key) != value:
-            self.shared[kind][key] = value
-            self.shared_dirty = True
+        # the key is a part of the value's hash: the same key for another value would change every recording naming it
+        if self.shared[kind].setdefault(key, value) != value:
+            sys.exit(f"two shared {kind} values have the name {key}: give the names in recorded.py more of the hash")
         return {"@shared": f"{kind}:{key}"}
 
     def _text(self, s):
@@ -585,10 +588,19 @@ class Store:
         doc["result"] = self.encode(result)
         if self.decode(doc["result"], path) != result:
             sys.exit(f"{name}: the recording does not read back as the result that was compared (a fault of recorded.py)")
-        self._write(path, doc)
+        self.pending[path] = doc
 
-    def flush(self, keep_only_used=True):
-        """The shared texts written, without those no recording names any more."""
+    def flush(self):
+        """What the run saved, written: the shared texts with the new ones first, then the recordings that name them,
+        then the shared texts again without those no recording names any more. Cut short at any point, the folder
+        still reads: every recording's texts are in shared/."""
+        if self.pending:
+            for kind, table in self.shared.items():
+                if table or os.path.exists(os.path.join(self.shared_dir, kind + ".json")):
+                    self._write(os.path.join(self.shared_dir, kind + ".json"), {k: table[k] for k in sorted(table)})
+            for path, doc in self.pending.items():
+                self._write(path, doc)
+            self.pending = {}
         used = {kind: set() for kind in self.shared}
         for root, _, names in os.walk(self.root):
             if os.path.abspath(root) == os.path.abspath(self.shared_dir):
@@ -604,7 +616,7 @@ class Store:
             for ref in re.findall(r'"@shared": "text:([0-9a-f]+)"', json.dumps(self.shared["json"].get(key))):
                 used["text"].add(ref)
         for kind, table in self.shared.items():
-            kept = {k: table[k] for k in sorted(table) if k in used[kind] or not keep_only_used}
+            kept = {k: table[k] for k in sorted(table) if k in used[kind]}
             if kept or os.path.exists(os.path.join(self.shared_dir, kind + ".json")):
                 self._write(os.path.join(self.shared_dir, kind + ".json"), kept)
 
@@ -684,6 +696,17 @@ def list_changed(script, intended=()):
     print(f"{script}: {n} recordings regenerated from sarina-rs, {len(intended)} answers written in the script")
 
 
+def regenerate(store, path, name, old, r, keys, why):
+    """A case's recording written again from sarina-rs's result `r` (its starting files under "before"), with the
+    reason; `old`: the recording as it was (its files already the whole listing), or None. Returns the keys that
+    changed. None changed: the recording is left as it is, because a recording marked `changed` that holds the answer
+    it held before would be listed as a departure from the Go build that is none."""
+    was = [k for k in keys if not old or old["result"].get(k) != r[k]]
+    if was:
+        store.save(path, name, dict({k: r[k] for k in keys}, files=files_delta(r["before"], r["files"])), "sarina-rs", why)
+    return was
+
+
 def first_difference(a, b, ref, lo=300, hi=600):
     """Where the reference's value (`a`, called `ref`) and sarina-rs's (`b`) part, for a person to read: the text around
     the first character that differs; for two listings (the files, by path) the entries only one side has and the
@@ -735,9 +758,12 @@ def drive(script, mode, o, every, selected, keys, run, unit="scenario"):
         if old:
             old["result"]["files"] = files_apply(r["before"], old["result"]["files"])
         if mode == "regen":
-            was = [k for k in keys if not old or old["result"].get(k) != r[k]]
-            store.save(path, name, pack(r), "sarina-rs", o.why)
-            print(f"regenerated {name}: {', '.join(was) if was else 'nothing'} changed ({store.shown(path)})")
+            was = regenerate(store, path, name, old, r, keys, o.why)
+            if was:
+                print(f"regenerated {name}: {', '.join(was)} changed ({store.shown(path)})")
+            else:
+                bad += 1
+                print(f"NOT REGENERATED {name}: sarina-rs gives the answer its recording holds ({store.shown(path)} is left as it is)")
             continue
         if mode == "live" and not changed:
             g, ref = go, "go"
@@ -779,7 +805,7 @@ def drive(script, mode, o, every, selected, keys, run, unit="scenario"):
         store.flush()
         if mode == "record":
             print(f"{len(selected) - kept} {unit}s recorded from the Go build" + (f"; {kept} regenerated from sarina-rs left as they are" if kept else ""))
-        sys.exit(0)
+        sys.exit(1 if bad else 0)
     if mode == "recorded" and len(selected) == len(every):
         mine = set(paths.values())
         for p in store.existing():
