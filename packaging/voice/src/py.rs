@@ -479,17 +479,32 @@ pub fn write_text(path: &str, text: &str) -> io::Result<()> {
 /// The one-writer lock of a folder of the vault that several programs rewrite (Daily, Talks): an exclusive flock on the
 /// folder itself, the lock the core takes around its own writes there (rust/sarina/src/dirlock.rs, docs/VAULT.md). Not
 /// in the Python scripts, which took none. Held until the file is dropped. None when the folder cannot be opened or
-/// locked: the write then goes on as it did before there was a lock.
+/// locked, or is still held by another after LOCK_WAIT (a writer that was stopped while it held it): the write then
+/// goes on as it did before there was a lock, so a spoken answer never hangs on it.
 pub fn lock_dir(dir: &str) -> Option<fs::File> {
+    lock_dir_within(dir, LOCK_WAIT)
+}
+
+/// How long lock_dir waits: the core's own wait (dirlock::WAIT), many times what the slowest holder takes.
+const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+fn lock_dir_within(dir: &str, wait: std::time::Duration) -> Option<fs::File> {
     use std::os::fd::AsRawFd;
     let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY).open(dir).ok()?;
+    let start = std::time::Instant::now();
+    let mut pause = std::time::Duration::from_micros(200);
     loop {
         // SAFETY: flock on a descriptor this function owns
-        if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) } == 0 {
+        if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
             return Some(f);
         }
-        if io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
-            return None;
+        match io::Error::last_os_error().kind() {
+            io::ErrorKind::Interrupted => {}
+            io::ErrorKind::WouldBlock if start.elapsed() < wait => {
+                std::thread::sleep(pause);
+                pause = (pause * 2).min(std::time::Duration::from_millis(20));
+            }
+            _ => return None,
         }
     }
 }
@@ -940,6 +955,19 @@ mod tests {
         other.join().unwrap();
         assert!(got.load(Ordering::SeqCst));
         assert!(lock_dir(&join(&d, "not-there")).is_none());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_folder_lock_that_is_never_let_go_is_not_waited_on_for_ever() {
+        let d = folder("lock-held");
+        let held = lock_dir(&d).expect("the first lock");
+        let start = std::time::Instant::now();
+        assert!(lock_dir_within(&d, std::time::Duration::from_millis(150)).is_none(), "two held the folder at once");
+        assert!(start.elapsed() >= std::time::Duration::from_millis(150), "gave up before the wait was over");
+        assert!(start.elapsed() < std::time::Duration::from_secs(20), "waited {:?}", start.elapsed());
+        drop(held);
+        assert!(lock_dir_within(&d, std::time::Duration::ZERO).is_some());
         let _ = fs::remove_dir_all(&d);
     }
 
