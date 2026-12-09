@@ -4,7 +4,8 @@
 //! output), the others stand-ins for python3 and bwrap (bash scripts that print what the test wrote for them, or wait).
 //! Nothing is built.
 //!
-//! PATH, HOME, TMPDIR and SARINA_PRIVATE_DIRS belong to the whole process, so every test holds one lock while it runs.
+//! PATH, HOME, TMPDIR, SARINA_PRIVATE_DIRS and SARINA_SANDBOX_TESTS belong to the whole process, so every test holds one
+//! lock while it runs.
 
 use std::os::unix::fs::PermissionsExt;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
@@ -12,7 +13,7 @@ use std::time::Duration;
 
 use sarina::goany::Any;
 use sarina::tools::registry::Context;
-use sarina::tools::verify::verify_run;
+use sarina::tools::verify::{verify_code, verify_run};
 
 static LOCK: Mutex<()> = Mutex::new(());
 /// PATH and the temporary folder as the test run started with them.
@@ -41,6 +42,7 @@ impl Lab {
         std::env::set_var("HOME", format!("{top}/home"));
         std::env::set_var("TMPDIR", format!("{top}/tmp"));
         std::env::set_var("SARINA_PRIVATE_DIRS", "");
+        std::env::remove_var("SARINA_SANDBOX_TESTS");
         Lab { top, bash, _lock: lock }
     }
 
@@ -254,4 +256,41 @@ fn a_check_that_does_not_finish_is_not_a_failure() {
     let (note, md) = verify_run(&path, &lab.tc(), true, true, false, "");
     assert!(note.starts_with("\nCHECK FAILED (build, python3 -I -m py_compile ") && note.contains("Fix this"), "{note}");
     assert_eq!(verify(&md), "failed");
+}
+
+/// Where a change's tests run is decided by the sandbox and by shell access, and by nothing else: in the sandbox
+/// whenever there is one (shell or not), on the project itself with shell and no sandbox, and not at all with neither.
+/// SARINA_VERIFY_TESTS, which the Go build read, changes none of it.
+#[test]
+fn a_changes_tests_run_in_the_sandbox_or_with_shell_and_nowhere_else() {
+    let lab = Lab::new("mode");
+    let ws = lab.ws();
+    lab.standin("python3", "exit 0");
+    lab.standin("bwrap", "exit 0");
+    lab.write("ws/slug.py", "def slugify(s):\n    return s.lower()\n");
+    lab.write("ws/test_slug.py", "import unittest\n");
+    let path = format!("{ws}/slug.py");
+    let check = |shell: bool| {
+        let mut tc = lab.tc();
+        tc.permissions.allow_shell_commands = shell;
+        let (note, md) = verify_code(path.as_bytes(), &tc);
+        assert_eq!(verify(&md), "ok", "{note}");
+        (note, md.get("verify_tests") == Some(&Any::Bool(true)))
+    };
+    const SANDBOXED: &str = "\nCheck passed: python3 -m py_compile and the folder's unittest tests. (The tests ran in a sandbox: a copy \
+                             of the project, no network.)";
+    const ON_THE_PROJECT: &str = "\nCheck passed: python3 -m py_compile and the folder's unittest tests.";
+    const NOT_RUN: &str = "\nCheck passed: python3 -m py_compile. Tests were not run (shell commands are off in this session): do not \
+                           say the tests pass.";
+    for old_switch in ["", "on", "off"] {
+        std::env::set_var("SARINA_VERIFY_TESTS", old_switch);
+        std::env::remove_var("SARINA_SANDBOX_TESTS");
+        assert_eq!(check(false), (SANDBOXED.to_owned(), true), "a sandbox, no shell, the old switch {old_switch:?}");
+        assert_eq!(check(true), (SANDBOXED.to_owned(), true), "a sandbox, shell, the old switch {old_switch:?}");
+        std::env::set_var("SARINA_SANDBOX_TESTS", "off");
+        assert_eq!(check(false), (NOT_RUN.to_owned(), false), "no sandbox, no shell, the old switch {old_switch:?}");
+        assert_eq!(check(true), (ON_THE_PROJECT.to_owned(), true), "no sandbox, shell, the old switch {old_switch:?}");
+    }
+    std::env::remove_var("SARINA_VERIFY_TESTS");
+    std::env::remove_var("SARINA_SANDBOX_TESTS");
 }

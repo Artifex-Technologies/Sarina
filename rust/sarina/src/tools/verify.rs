@@ -125,12 +125,13 @@ pub fn clip_lines(s: &str, n: usize) -> String {
 
 // ---- the decisions --------------------------------------------------------------------------------------------------------
 
-/// Go's `verifyMode`: whether a change's tests run, on the project itself (trusted), in a sandbox. `tier` is asked only
-/// when the first two reasons to want tests are absent (it may read Heimdall's grants file).
-pub fn verify_mode_with(shell: bool, getenv: &dyn Fn(&str) -> String, bwrap: bool, tier: &dyn Fn() -> i64) -> (bool, bool, bool) {
-    let wanted = shell || getenv("SARINA_VERIFY_TESTS") == "on" || tier() >= 2;
+/// Go's `verifyMode`: whether a change's tests run, on the project itself (trusted), in a sandbox. In the sandbox
+/// whenever there is one, at every access tier; on the project itself only when shell commands are allowed and there is
+/// no sandbox (they run the project's own code); otherwise not at all. Go's function also read SARINA_VERIFY_TESTS and
+/// the access tier, and neither could change its answer (the fixture's 64 cases vary both).
+pub fn verify_mode_with(shell: bool, getenv: &dyn Fn(&str) -> String, bwrap: bool) -> (bool, bool, bool) {
     let sandbox = bwrap && getenv("SARINA_SANDBOX_TESTS") != "off";
-    let trusted = wanted && !sandbox && shell;
+    let trusted = shell && !sandbox;
     (trusted || sandbox, trusted, sandbox)
 }
 
@@ -144,8 +145,7 @@ fn have_bwrap() -> bool {
 
 /// Go's `verifyCode`: the checks for a changed file, in the mode this process's settings give.
 pub fn verify_code(path: &[u8], tc: &Context) -> (String, BTreeMap<String, Any>) {
-    let tier = || crate::config::access_tier_from_env(&getenv);
-    let (tests, trusted, sandbox) = verify_mode_with(tc.permissions.allow_shell_commands, &getenv, have_bwrap(), &tier);
+    let (tests, trusted, sandbox) = verify_mode_with(tc.permissions.allow_shell_commands, &getenv, have_bwrap());
     verify_run(&lossy(path), tc, tests, trusted, sandbox, "shell commands are off in this session")
 }
 
