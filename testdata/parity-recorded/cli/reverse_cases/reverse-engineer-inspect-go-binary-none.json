@@ -110,7 +110,7 @@
   },
   "files": {
    "changed": {
-    "calls.log": {"@pre": "file 644 81c6c6e4697aa8cb ", "@text": " inspect-go-binary /samples/demo.bin --format md --token-limit 3000\n"},
+    "calls.log": {"@pre": "file 644 2cb7380c85f74a30 ", "@text": "labyrinth-rea inspect-go-binary /samples/demo.bin --format md --token-limit 3000\n"},
     "ws/.port_sessions/agent/SESSIONID.json": {
      "@pre": "file 600 27b06ae78b4ea79f ",
      "@text": {

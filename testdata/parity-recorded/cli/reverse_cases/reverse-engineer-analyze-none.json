@@ -110,7 +110,10 @@
   },
   "files": {
    "changed": {
-    "calls.log": {"@pre": "file 644 a1b43294abf446bc ", "@text": {"@lines": [" analyze /samples/demo.bin --format md --token-limit 3000", " --exec nm -C --defined-only -n /samples/demo.bin", ""]}},
+    "calls.log": {
+     "@pre": "file 644 04ec57abfffdfe8b ",
+     "@text": {"@lines": ["labyrinth-rea analyze /samples/demo.bin --format md --token-limit 3000", "labyrinth-rea --exec nm -C --defined-only -n /samples/demo.bin", ""]}
+    },
     "ws/.port_sessions/agent/SESSIONID.json": {
      "@pre": "file 600 8f2de15166fa2701 ",
      "@text": {

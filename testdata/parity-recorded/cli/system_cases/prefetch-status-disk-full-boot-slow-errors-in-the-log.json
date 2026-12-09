@@ -82,16 +82,16 @@
   "files": {
    "changed": {
     "calls.log": {
-     "@pre": "file 644 2652b962d76486c4 ",
+     "@pre": "file 644 977ffbc1c9397ced ",
      "@text": {
       "@lines": [
-       " ",
-       " -h",
-       " -eo pid,comm,pcpu,pmem --sort=-pcpu",
-       " -eo pid,comm,pcpu,pmem --sort=-pmem",
-       " /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io",
-       " -h -x tmpfs -x devtmpfs -x squashfs",
-       " -o NAME,SIZE,TYPE,MOUNTPOINTS",
+       "uptime ",
+       "free -h",
+       "ps -eo pid,comm,pcpu,pmem --sort=-pcpu",
+       "ps -eo pid,comm,pcpu,pmem --sort=-pmem",
+       "cat /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io",
+       "df -h -x tmpfs -x devtmpfs -x squashfs",
+       "lsblk -o NAME,SIZE,TYPE,MOUNTPOINTS",
        ""
       ]
      }

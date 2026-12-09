@@ -177,7 +177,7 @@
   },
   "files": {
    "changed": {
-    "calls.log": "file 644 3a4b8938036f6e5e  show\n",
+    "calls.log": "file 644 44d93008e52d80f4 bluetoothctl show\n",
     "ws/.port_sessions/agent/SESSIONID.json": {
      "@pre": "file 600 c8edaa564ecdeb5c ",
      "@text": {

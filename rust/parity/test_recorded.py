@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """recorded.py's own tests: what a recording is written as reads back as exactly the strings that were compared, the
-clock's names, the file names, the modes' arguments. They touch no build and no namespace.
+clock's names, the file names, the modes' arguments, the view a run lives in (entered by a child process: it needs
+user namespaces, as the differentials do), and that what the cases are made of is the same on any machine. They touch
+no build.
 
     python3 -I rust/parity/test_recorded.py
 """
@@ -9,17 +11,26 @@ import argparse
 import contextlib
 import datetime
 import importlib.util
+import hashlib
 import io
 import json
 import os
 import re
+import subprocess
+import sys
 import tempfile
 import unittest
+import zlib
+import zoneinfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 _spec = importlib.util.spec_from_file_location("recorded", os.path.join(HERE, "recorded.py"))
 rec = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(rec)
+
+_spec = importlib.util.spec_from_file_location("clidiff", os.path.join(HERE, "cli-differential.py"))
+cd = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(cd)
 
 TOOL = {"type": "function", "function": {"name": "read_file", "description": "Read a file <fast> & whole. " + "d" * 300,
                                          "parameters": {"type": "object", "properties": {"path": {"type": "string"}}}}}
@@ -232,6 +243,106 @@ class ClockNames(unittest.TestCase):
         self.assertEqual(self.norm(c, f"sarina {v} ({v}) 1{v} {v}.4 127.{v}"), "sarina {VERSION} ({VERSION}) 1" + v + " " + v + ".4 127." + v)
 
 
+class TheView(unittest.TestCase):
+    """The view, entered by a child process (this one stays outside)."""
+
+    CHILD = """
+import importlib.util, json, os, socket, sys
+spec = importlib.util.spec_from_file_location("recorded", sys.argv[1])
+rec = importlib.util.module_from_spec(spec); spec.loader.exec_module(rec)
+rec.enter_view({}, recordings=sys.argv[2])
+def seen():
+    return {"pid": os.getpid(), "processes": sorted(int(n) for n in os.listdir("/proc") if n.isdigit()),
+            "host": socket.gethostname(), "uid": os.getuid(), "cwd": os.getcwd(),
+            "home": os.listdir("/home"), "run": os.listdir("/run"), "tmp": sorted(os.listdir("/tmp")),
+            "interfaces": sorted(n for _, n in socket.if_nameindex())}
+view = seen()
+r, w = os.pipe()
+if os.fork() == 0:
+    rec.case_namespace()
+    os.write(w, json.dumps(seen()).encode())
+    os._exit(7)
+os.close(w)
+case = json.loads(os.read(r, 65536))
+status = os.waitstatus_to_exitcode(os.wait()[1])
+print(json.dumps({"view": view, "case": case, "case status": status}))
+sys.exit(3)
+"""
+
+    def test_a_run_sees_nothing_of_the_machine(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = subprocess.run([sys.executable, "-I", "-c", self.CHILD, os.path.join(HERE, "recorded.py"), d],
+                               capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 3, p.stderr)  # the child's own exit status comes through the process that waits
+        out = json.loads(p.stdout)
+        view, case = out["view"], out["case"]
+        # the run's first process, and no process of the machine in its /proc (on my PC the real service runs)
+        self.assertEqual(view["pid"], 1)
+        self.assertEqual(view["processes"], [1])
+        self.assertEqual((view["host"], view["uid"], view["cwd"]), ("parity", 1000, "/tmp/parity"))
+        self.assertEqual((view["home"], view["run"]), ([], []))
+        self.assertEqual(view["tmp"], ["parity", "parity-bin", "parity-etc", "parity-recorded"])
+        self.assertEqual(view["interfaces"], ["lo"])
+        # a case: a process namespace of its own again (cases run at the same time do not see each other's programs)
+        self.assertEqual((case["pid"], case["processes"]), (1, [1]))
+        self.assertEqual((case["host"], case["home"], case["interfaces"]), ("parity", [], ["lo"]))
+        self.assertEqual(case["tmp"], ["parity", "parity-bin"])
+        self.assertEqual(out["case status"], 7)
+
+    def test_the_options_of_the_new_proc(self):
+        usual = "28 34 0:26 / /proc rw,nosuid,nodev,noexec,relatime shared:5 - proc proc rw\n"
+        self.assertEqual(rec.proc_flags("27 34 0:25 / /sys rw,nosuid shared:4 - sysfs sysfs rw\n" + usual), 2 | 4 | 8 | 1 << 21)
+        self.assertEqual(rec.proc_flags(usual + "99 28 0:60 / /proc ro,noatime - proc proc rw\n"), 1 | 1 << 10)
+        self.assertEqual(rec.proc_flags(usual.replace(" /proc ", " /proc/sys/fs/binfmt_misc ")), 2 | 4 | 8)
+
+
+class CaseInputs(unittest.TestCase):
+    """What the cases are made of must be the same bytes on any machine: a recording holds what the builds say of it."""
+
+    def test_a_picture_does_not_depend_on_the_machines_zlib(self):
+        self.assertEqual(cd.stored(b"abc"), b"\x78\x01\x01\x03\x00\xfc\xffabc\x02\x4d\x01\x27")
+        self.assertEqual(cd.stored(b""), b"\x78\x01\x01\x00\x00\xff\xff\x00\x00\x00\x01")
+        for raw in (b"", b"abc", b"x" * 65535, b"y" * 65536, bytes(range(256)) * 600):
+            self.assertEqual(zlib.decompress(cd.stored(raw)), raw)
+        picture = cd.png(3, 2, lambda x, y: (x, y, 255, 255), chunks=[(b"tEXt", b"Comment\0made with a test")])
+        self.assertEqual(hashlib.sha256(picture).hexdigest(), "599ac6ffb7eb67963b7456db08cb664f013fbc22bd447f4280ebbd1a5d5e5183")
+
+    def test_a_stand_in_program_runs_the_same_in_any_shell(self):
+        with tempfile.TemporaryDirectory() as d:
+            script = os.path.join(d, "free")
+            with open(script, "w") as f:
+                f.write(cd.sh('printf "\\377\\376 odd\\n"\n').replace("{W}", d))
+            os.chmod(script, 0o755)
+            # as a case runs it: nothing on PATH but the case's own folder
+            p = subprocess.run([script, "-h", "two words"], env={"PATH": d}, capture_output=True, timeout=30)
+            self.assertEqual((p.returncode, p.stdout, p.stderr), (0, b"\xff\xfe odd\n", b""))
+            with open(os.path.join(d, "calls.log")) as f:
+                self.assertEqual(f.read(), "free -h two words\n")
+
+    def test_every_zone_a_case_sets_has_its_hours(self):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        zones = {c["env"]["TZ"] for c in cd.cases() if c["env"].get("TZ") is not None}
+        self.assertIn("Asia/Kolkata", zones)
+        for tz in sorted(zones):
+            self.assertIn(tz, cd.ZONE_HOURS)
+            name = tz.lstrip(":").replace("/usr/share/zoneinfo/", "")
+            if tz == "{W}/zone":  # the case's own zone file: a copy of Etc/GMT+12
+                name = "Etc/GMT+12"
+            try:
+                hours = now.astimezone(zoneinfo.ZoneInfo(name)).utcoffset().total_seconds() / 3600
+            except (zoneinfo.ZoneInfoNotFoundError, ValueError):
+                hours = 0  # no zone of that name: both builds read it as UTC
+            self.assertEqual(cd.ZONE_HOURS[tz], hours, tz)
+
+    def test_a_day_in_a_zone_of_half_hours(self):
+        c = rec.Clock()
+        there = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=5.5)).strftime("%Y-%m-%d")
+        text = f"Today's date is {there}."
+        for pat, rep in c.norm(cd.ZONE_HOURS["Asia/Kolkata"]):
+            text = re.sub(pat, rep, text)
+        self.assertEqual(text, "Today's date is {DAY}.")
+
+
 class Modes(unittest.TestCase):
     def mode(self, *args):
         ap = argparse.ArgumentParser()
@@ -259,6 +370,7 @@ class Modes(unittest.TestCase):
             store = rec.Store("cli", root=d)
             store.save(os.path.join(d, "cli", "g", "a.json"), "case a", {"stdout": "x"}, "go")
             store.save(os.path.join(d, "cli", "g", "b.json"), "case b", {"stdout": "y"}, "sarina-rs", "SAR-9: b answers y")
+            store.flush()
             out = io.StringIO()
             root, rec.ROOT = rec.ROOT, d
             try:

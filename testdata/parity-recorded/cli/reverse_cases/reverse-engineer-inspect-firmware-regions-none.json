@@ -114,7 +114,7 @@
   },
   "files": {
    "changed": {
-    "calls.log": {"@pre": "file 644 bfd5b7c7de9e7528 ", "@text": " inspect-firmware-regions /samples/demo.bin --format md --token-limit 3000\n"},
+    "calls.log": {"@pre": "file 644 d6e8f6198306f803 ", "@text": "labyrinth-rea inspect-firmware-regions /samples/demo.bin --format md --token-limit 3000\n"},
     "ws/.port_sessions/agent/SESSIONID.json": {
      "@pre": "file 600 2abb7bdc2e8024a2 ",
      "@text": {

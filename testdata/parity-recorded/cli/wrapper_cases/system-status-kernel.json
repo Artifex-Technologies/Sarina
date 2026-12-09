@@ -6,6 +6,6 @@
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},
-  "files": {"changed": {"calls.log": "file 644 776bc6562445d775  -k -b -p warning -n 30 --no-pager -o short\n"}, "removed": []}
+  "files": {"changed": {"calls.log": {"@pre": "file 644 9ba9c8a3172e2c95 ", "@text": "journalctl -k -b -p warning -n 30 --no-pager -o short\n"}}, "removed": []}
  }
 }

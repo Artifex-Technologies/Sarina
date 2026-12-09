@@ -6,6 +6,9 @@
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},
-  "files": {"changed": {"calls.log": {"@pre": "file 644 5c5cbe15f39ed97a ", "@text": " --failed --no-pager --plain\n --user --failed --no-pager --plain\n"}}, "removed": []}
+  "files": {
+   "changed": {"calls.log": {"@pre": "file 644 e5f7ef104a98ab24 ", "@text": {"@lines": ["systemctl --failed --no-pager --plain", "systemctl --user --failed --no-pager --plain", ""]}}},
+   "removed": []
+  }
  }
 }

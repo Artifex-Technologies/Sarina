@@ -81,24 +81,7 @@
   },
   "files": {
    "changed": {
-    "calls.log": {
-     "@pre": "file 644 4fc21912983a2cde ",
-     "@text": {
-      "@lines": [
-       " ",
-       " -h",
-       " -eo pid,comm,pcpu,pmem --sort=-pcpu",
-       " -eo pid,comm,pcpu,pmem --sort=-pmem",
-       " /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io",
-       " -t -f STATE,CONNECTIVITY general status",
-       " -t -f DEVICE,TYPE,STATE,CONNECTION device status",
-       " -brief address",
-       " route",
-       " hosts archlinux.org",
-       ""
-      ]
-     }
-    },
+    "calls.log": {"@pre": "file 644 843785871aabdcc0 ", "@text": {"@shared": "text:843785871aabdcc0"}},
     "ws/.port_sessions/agent/SESSIONID.json": {
      "@pre": "file 600 f572da450f0c2964 ",
      "@text": {

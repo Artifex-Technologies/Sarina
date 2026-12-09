@@ -104,7 +104,7 @@
   },
   "files": {
    "changed": {
-    "calls.log": "file 644 891e113ae203f252  show\n power off\n power on\n show\n",
+    "calls.log": {"@pre": "file 644 3832b0e5ab7d1050 ", "@text": {"@lines": ["bluetoothctl show", "bluetoothctl power off", "bluetoothctl power on", "bluetoothctl show", ""]}},
     "ws/.port_sessions/agent/SESSIONID.json": {
      "@pre": "file 600 8cf0a75c846fd62d ",
      "@text": {

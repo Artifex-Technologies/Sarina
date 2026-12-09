@@ -6,6 +6,6 @@
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},
-  "files": {"changed": {"calls.log": {"@pre": "file 644 b61ad3b8291e3679 ", "@text": {"@shared": "text:b61ad3b8291e3679"}}}, "removed": []}
+  "files": {"changed": {"calls.log": {"@pre": "file 644 98aa58cd811637f6 ", "@text": {"@shared": "text:98aa58cd811637f6"}}}, "removed": []}
  }
 }

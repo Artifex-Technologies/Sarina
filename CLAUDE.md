@@ -208,8 +208,10 @@ from the Go tools (go-final); a new tool's definition is added to it by hand.
 - A mutation script that restores a file with `cp` or `mv` leaves it older than the last build, so cargo does not rebuild:
   touch the file after restoring it.
 - The differentials run in a view of the machine of their own (`recorded.py`, `enter_view`): the scratch folder is
-  /tmp/parity, /home, /tmp, /run and /var are empty, only loopback exists, the zone is UTC. A case must not depend on
-  anything else of the machine (a program's version, the hour of the day): its recording has to hold on CI's runner too.
+  /tmp/parity, /home, /tmp, /run and /var are empty, only loopback exists, /proc lists only the run's own processes, the
+  zone is UTC. A case must not depend on anything else of the machine (a program's version, the hour of the day): its
+  recording has to hold on CI's runner too, where `/bin/sh` is dash and zlib is not zlib-ng (a stand-in script uses
+  only what every shell has; a case that sets `TZ` gets its hours in `ZONE_HOURS`).
   The service and GUI differentials share one network namespace for the whole run; a scenario that must hold a port of
   its own needs the CLI differential's `run_case`
   wrapper first.

@@ -109,8 +109,8 @@
   "files": {
    "changed": {
     "calls.log": {
-     "@pre": "file 644 426161d351d24103 ",
-     "@text": {"@lines": [" -t -f STATE,CONNECTIVITY general status", " -t -f DEVICE,TYPE,STATE,CONNECTION device status", " -brief address", " route", " hosts archlinux.org", ""]}
+     "@pre": "file 644 9b2690504a37ffa7 ",
+     "@text": {"@lines": ["nmcli -t -f STATE,CONNECTIVITY general status", "nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device status", "ip -brief address", "ip route", "getent hosts archlinux.org", ""]}
     },
     "ws/.port_sessions/agent/SESSIONID.json": {
      "@pre": "file 600 c296f7824a814fc0 ",

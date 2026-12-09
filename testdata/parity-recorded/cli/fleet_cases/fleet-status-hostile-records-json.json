@@ -94,7 +94,7 @@
       "statusText": ""
      }
     ],
-    "self": {"id": "sarina", "name": "Sarina", "running": true, "lastActive": ""},
+    "self": {"id": "sarina", "name": "Sarina", "running": false, "lastActive": ""},
     "mostHeadroom": ""
    },
    "@style": "go+newline"

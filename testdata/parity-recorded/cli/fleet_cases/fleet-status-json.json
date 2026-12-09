@@ -1,5 +1,5 @@
 {
  "case": "fleet-status --json",
  "from": "go",
- "result": {"stdout": {"@shared": "text:764cdbc73ea445b0"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "result": {"stdout": {"@shared": "text:31a4b36f6b821a8c"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

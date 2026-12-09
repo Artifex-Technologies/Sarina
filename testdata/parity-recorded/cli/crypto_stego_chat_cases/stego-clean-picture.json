@@ -90,7 +90,7 @@
         {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
         {"role": "user", "content": "clean"},
         {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "stego_clean", "arguments": "{\"path\":\"plain.png\"}"}}]},
-        {"role": "tool", "content": {"@shared": "text:a526bfee71682998"}, "name": "stego_clean", "tool_call_id": "call_0"}
+        {"role": "tool", "content": {"@shared": "text:2b6101d89e9ec8f8"}, "name": "stego_clean", "tool_call_id": "call_0"}
        ],
        "temperature": 0,
        "stream": false,
@@ -105,7 +105,7 @@
   "files": {
    "changed": {
     "ws/.port_sessions/agent/SESSIONID.json": {
-     "@pre": "file 600 c342d82dcc6b9fbf ",
+     "@pre": "file 600 8bc925ca4eb26b29 ",
      "@text": {
       "@json": {
        "session_id": "SESSIONID",
@@ -140,10 +140,10 @@
         },
         {
          "role": "tool",
-         "content": {"@shared": "text:a526bfee71682998"},
+         "content": {"@shared": "text:2b6101d89e9ec8f8"},
          "name": "stego_clean",
          "tool_call_id": "call_0",
-         "blocks": [{"name": "stego_clean", "text": {"@shared": "text:a526bfee71682998"}, "tool_call_id": "call_0", "type": "tool_result"}],
+         "blocks": [{"name": "stego_clean", "text": {"@shared": "text:2b6101d89e9ec8f8"}, "tool_call_id": "call_0", "type": "tool_result"}],
          "message_id": "tool_4",
          "stop_reason": "tool_completed",
          "metadata": {"action": "stego_clean", "copy": "plain.clean.png", "path": "plain.png", "phase": "completed", "tool_call_id": "call_0", "tool_name": "stego_clean"}

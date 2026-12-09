@@ -9,11 +9,11 @@
   "files": {
    "changed": {
     "calls.log": {
-     "@pre": "file 644 4ee33d44a8c75969 ",
+     "@pre": "file 644 94d952510442c8ef ",
      "@text": {
       "@lines": [
-       " -C /tmp/parity/w/vault -c user.name=Sarina -c user.email=sarina@localhost add -A",
-       " -C /tmp/parity/w/vault -c user.name=Sarina -c user.email=sarina@localhost commit -q -m Sarina: talk log tidied: 27 line(s) of small talk or my own voice removed",
+       "git -C /tmp/parity/w/vault -c user.name=Sarina -c user.email=sarina@localhost add -A",
+       "git -C /tmp/parity/w/vault -c user.name=Sarina -c user.email=sarina@localhost commit -q -m Sarina: talk log tidied: 27 line(s) of small talk or my own voice removed",
        ""
       ]
      }

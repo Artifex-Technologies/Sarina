@@ -104,7 +104,10 @@
   },
   "files": {
    "changed": {
-    "calls.log": {"@pre": "file 644 d21afa3667050745 ", "@text": {"@lines": [" --user restart pipewire pipewire-pulse wireplumber", " --user is-active pipewire pipewire-pulse wireplumber", ""]}},
+    "calls.log": {
+     "@pre": "file 644 4614b9825b24792b ",
+     "@text": {"@lines": ["systemctl --user restart pipewire pipewire-pulse wireplumber", "systemctl --user is-active pipewire pipewire-pulse wireplumber", ""]}
+    },
     "ws/.port_sessions/agent/SESSIONID.json": {
      "@pre": "file 600 707e74dc98840b43 ",
      "@text": {

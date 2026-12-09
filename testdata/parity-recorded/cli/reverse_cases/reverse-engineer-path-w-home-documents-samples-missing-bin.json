@@ -114,7 +114,7 @@
   },
   "files": {
    "changed": {
-    "calls.log": {"@pre": "file 644 4f0c923af91cff7d ", "@text": " search /samples/missing.bin x --format md --token-limit 3000\n"},
+    "calls.log": {"@pre": "file 644 92d25c2014766f0c ", "@text": "labyrinth-rea search /samples/missing.bin x --format md --token-limit 3000\n"},
     "ws/.port_sessions/agent/SESSIONID.json": {
      "@pre": "file 600 b0e322374a8ec22d ",
      "@text": {

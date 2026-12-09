@@ -108,7 +108,7 @@
   },
   "files": {
    "changed": {
-    "calls.log": "file 644 e7edc7764e6b8bfa  --exec nm -C --defined-only -n /samples/outside.bin\n",
+    "calls.log": {"@pre": "file 644 20fd9b1b1a974dfe ", "@text": "labyrinth-rea --exec nm -C --defined-only -n /samples/outside.bin\n"},
     "ws/.port_sessions/agent/SESSIONID.json": {
      "@pre": "file 600 0f874fc8e59fe8b6 ",
      "@text": {

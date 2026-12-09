@@ -1133,9 +1133,11 @@ def doctor_cases():
 # ---- the optional tool sets (step 5; each was handed to the Go build until it was ported, the forge last) ----
 
 def sh(body):
-    """A stand-in program: a shell script that logs how it was called (to {W}/calls.log) and prints what `body` prints.
-    It reaches nothing but the shell's builtins (the case's PATH is its own bin folder) and absolute paths it names."""
-    return "#!/bin/sh\nprintf '%s\\n' \"$(basename \"$0\") $*\" >> {W}/calls.log\n" + body
+    """A stand-in program: a shell script that logs how it was called (its name and arguments, to {W}/calls.log) and
+    prints what `body` prints. It reaches nothing but the shell's builtins (the case's PATH is its own bin folder) and
+    absolute paths it names, and it is written for any /bin/sh (bash on my PC, dash on CI's runner): a recording must
+    not hold a shell's own words."""
+    return "#!/bin/sh\nprintf '%s\\n' \"${0##*/} $*\" >> {W}/calls.log\n" + body
 
 
 def heredoc(text):
@@ -1241,7 +1243,7 @@ def system_cases():
     onlydm = dict(full, **bins(systemd_analyze='case "$*" in *display-manager*) echo "sddm.service @4.5s";; *blame*) echo " 4.000s sddm.service";; esac\n'))
     add("system_status boot only the login screen", ["chat", "x"], files=onlydm, http=status("boot"))
     big = dict(full, **bins(uptime='i=0; while [ $i -lt 400 ]; do printf "%s\\n" "ünïcödé line $i ünïcödé ünïcödé"; i=$((i+1)); done\n',
-                            free='printf "\\xff\\xfe not utf-8\\n"\n', ps='printf "   \\n\\t\\n"\n'))
+                            free='printf "\\377\\376 not utf-8\\n"\n', ps='printf "   \\n\\t\\n"\n'))
     add("system_status long and odd output", ["chat", "x"], files=big, http=status("performance"))
     huge = dict(full, **bins(uptime='exec /usr/bin/head -c 3000000 /dev/zero\n',
                              free='echo held; /usr/bin/sleep 5 &\n'))
@@ -1469,7 +1471,7 @@ def wrapper_cases():
         env={"HEIMDALL_REVIEW_URL": "{H}/v1/review"}, routes={"/v1/audit": resp({"packages": [], "kernels": [
             {"kernel": "k1", "running": True, "count": 2, "fixed_all_in": "k2"}]}), "/v1/quarantine": resp([])})
     big = dict(full, **bins(uptime='i=0; while [ $i -lt 400 ]; do printf "%s\\n" "ünïcödé line $i"; i=$((i+1)); done\n',
-                            free='printf "\\xff\\xfe not utf-8\\n"\n'))
+                            free='printf "\\377\\376 not utf-8\\n"\n'))
     add("system-status long and odd output", ["system-status", "performance"], files=big, norm=now)
     add("system-status stdout closed", ["system-status", "disk"], files=full, closed_stdout=True)
     crashfiles = dict(full, **{
@@ -2497,7 +2499,18 @@ def png(w, h, px, chunks=(), trailing=b""):
     out = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
     for t, d in chunks:
         out += chunk(t, d)
-    return out + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"") + trailing
+    return out + chunk(b"IDAT", stored(raw)) + chunk(b"IEND", b"") + trailing
+
+
+def stored(raw):
+    """A zlib stream of `raw` in stored blocks. What a compressor writes is its own choice (zlib and zlib-ng give
+    different bytes for the same picture), and a recording holds the file's size: these bytes are the same anywhere."""
+    import zlib
+    out = b"\x78\x01"
+    for i in range(0, max(len(raw), 1), 65535):
+        part = raw[i:i + 65535]
+        out += bytes([1 if i + 65535 >= len(raw) else 0]) + struct.pack("<HH", len(part), len(part) ^ 0xFFFF) + part
+    return out + struct.pack(">I", zlib.adler32(raw) & 0xFFFFFFFF)
 
 
 def lsb_png(w, h, payload, seed=5):
@@ -3778,6 +3791,8 @@ def cases(groups=()):
             c["group"] = g
             if g.startswith("crypto_stego"):
                 c["norm"] = list(c["norm"]) + CERT_NORM
+            if c["env"].get("TZ") is not None and c["env"]["TZ"] not in ZONE_HOURS:
+                sys.exit(f"{c['name']}: the case sets TZ={c['env']['TZ']!r}: give ZONE_HOURS its hours from UTC")
             if not groups or g in groups:
                 out.append(c)
     return out
@@ -3786,9 +3801,12 @@ def cases(groups=()):
 KEYS = ("stdout", "stderr", "exit", "requests", "files")
 # how long the made-up certificate is still valid is the clock's: the words are the fixtures' to check (modernx509.json)
 CERT_NORM = [(r"\((?:NOT YET valid|EXPIRED [^)\n]*? ago|valid now, expires in [^)\n]*?)\)", "(VALIDITY BY THE CLOCK)")]
-# the zones the cases set, in hours from UTC: today's date there is written as {DAY} (the other zones read as UTC)
+# the zones the cases set, in hours from UTC: today's date there is written as {DAY}. Every zone a case sets is here
+# (`cases` stops at one that is not): a zone read as UTC by mistake gives another day's name for some hours of every day
 ZONE_HOURS = {"Pacific/Kiritimati": 14, ":/usr/share/zoneinfo/Pacific/Kiritimati": 14, "Etc/GMT+12": -12, ":Etc/GMT+12": -12,
-              "{W}/zone": -12}
+              "{W}/zone": -12, "Asia/Kolkata": 5.5,
+              # UTC itself, and what both builds read as UTC: no zone, a name that is no zone, a POSIX rule
+              "UTC": 0, "": 0, "Nowhere/Atlantis": 0, "<+03>-3": 0}
 
 
 def run_all(cs, builds, jobs):

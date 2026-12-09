@@ -6,13 +6,15 @@ The Go core left the tree on 2026-11-26 and cannot change again, so its answer t
 `--record`, into testdata/parity-recorded/, and sarina-rs is compared with the recordings: no Go build is needed for
 the comparison. Three things make a recording hold on any machine and any day:
 
-- **One view for every run** (`enter_view`): a user, mount, network and host-name namespace of the run's own. The
-  scratch folder is always /tmp/parity and the builds are /tmp/parity-bin/sarina-go and /tmp/parity-bin/sarina-rs,
-  whatever their real paths; the user and group are 1000, the host is named `parity`; /home, /tmp, /run, /var, /opt,
-  /srv, /mnt, /media, /root and /usr/local are empty folders of the run's own, the folders an installed Sarina or
-  Heimdall has (/usr/share/sarina, /usr/lib/sarina, /etc/sarina, /etc/heimdall) are empty, and /etc/passwd, group,
-  hosts, hostname, resolv.conf, nsswitch.conf and machine-id are made up. Only loopback exists. So no path, name or
-  address of the machine can reach a recording, and nothing a case runs can reach a real service, socket or home.
+- **One view for every run** (`enter_view`): a user, mount, network, host-name and process namespace of the run's
+  own. The scratch folder is always /tmp/parity and the builds are /tmp/parity-bin/sarina-go and
+  /tmp/parity-bin/sarina-rs, whatever their real paths; the user and group are 1000, the host is named `parity`;
+  /home, /tmp, /run, /var, /opt, /srv, /mnt, /media, /root and /usr/local are empty folders of the run's own, the
+  folders an installed Sarina or Heimdall has (/usr/share/sarina, /usr/lib/sarina, /etc/sarina, /etc/heimdall) are
+  empty, and /etc/passwd, group, hosts, hostname, resolv.conf, nsswitch.conf and machine-id are made up. Only loopback
+  exists, and /proc lists only the run's own processes (for the CLI differential: each case's own). So no path, name,
+  address or running program of the machine can reach a recording, and nothing a case runs can reach a real service,
+  socket or home. When the run's first process ends, the kernel ends everything the run started.
 - **Fixed ports** for the scripted servers (nothing else lives in the namespace), and a port range of five digits for
   the ports the kernel picks.
 - **The clock by name** (`clock_norm`): a date or time that comes from the clock is written as its distance from now
@@ -37,6 +39,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import struct
 import sys
@@ -70,7 +73,12 @@ os.environ["TZ"] = "UTC"
 time.tzset()
 
 CLONE_NEWNS, CLONE_NEWUTS, CLONE_NEWUSER, CLONE_NEWNET = 0x00020000, 0x04000000, 0x10000000, 0x40000000
+CLONE_NEWPID = 0x20000000
 MS_BIND, MS_REC, MS_PRIVATE = 0x1000, 0x4000, 1 << 18
+# a mount's options as mount(2) takes them (the new /proc must be mounted as the machine's own is)
+MOUNT_FLAGS = {"ro": 1, "nosuid": 2, "nodev": 4, "noexec": 8, "noatime": 1 << 10, "nodiratime": 1 << 11, "relatime": 1 << 21,
+               "strictatime": 1 << 24}
+PR_SET_PDEATHSIG = 1
 
 
 # ---- the view ------------------------------------------------------------------------------------------------------
@@ -96,6 +104,52 @@ def loopback_up():
 
 def tmpfs(path):
     _mount("tmpfs", path, "tmpfs", 0, "mode=755")
+
+
+def proc_flags(mountinfo):
+    """The mount(2) flags of the /proc mount in a /proc/self/mountinfo text (the last one mounted there). The kernel
+    lets a user namespace mount a /proc of its own only with the options the one it can see has."""
+    flags = MOUNT_FLAGS["nosuid"] | MOUNT_FLAGS["nodev"] | MOUNT_FLAGS["noexec"]
+    for line in mountinfo.splitlines():
+        f = line.split(" ")
+        if len(f) > 5 and f[4] == "/proc":
+            flags = 0
+            for opt in f[5].split(","):
+                flags |= MOUNT_FLAGS.get(opt, 0)
+    return flags
+
+
+def _first_process(dies_with_parent=False):
+    """After unshare(CLONE_NEWPID): the work goes on in a child, the first process of the new process namespace (the
+    caller's children are in it, the caller itself is not), and the caller only waits and ends as the child ended.
+    When that first process ends the kernel kills everything left in its namespace, so a run leaves no process behind;
+    `dies_with_parent`: it is killed when the waiting caller is (a run stopped from outside stops whole)."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    pid = os.fork()
+    if pid == 0:
+        if dies_with_parent:
+            ctypes.CDLL(None, use_errno=True).prctl(PR_SET_PDEATHSIG, int(signal.SIGKILL), 0, 0, 0)
+        return
+    try:
+        _, status = os.waitpid(pid, 0)
+    except BaseException:  # stopped by the keyboard: the namespace's first process is killed, and with it the rest
+        os.kill(pid, signal.SIGKILL)
+        os._exit(130)
+    code = os.waitstatus_to_exitcode(status)
+    os._exit(code if code >= 0 else 128 - code)
+
+
+def _own_proc():
+    """A /proc of this process namespace over the machine's: a case sees no process of the machine (fleet-status looks
+    for a running service there, and on my PC found the real one)."""
+    with open("/proc/self/mountinfo") as f:
+        flags = proc_flags(f.read())
+    try:
+        _mount("proc", "/proc", "proc", flags)
+    except OSError as e:
+        sys.exit(f"no /proc of the run's own ({e.strerror}): the differentials need one (a container that hides parts of "
+                 "/proc does not allow it)")
 
 
 def _empty_folders():
@@ -133,10 +187,10 @@ def enter_view(builds, out=None, recordings=ROOT):
                      "differentials with the system's python3")
     uid, gid = os.getuid(), os.getgid()
     try:
-        os.unshare(CLONE_NEWUSER | CLONE_NEWNS | CLONE_NEWUTS | CLONE_NEWNET)
+        os.unshare(CLONE_NEWUSER | CLONE_NEWNS | CLONE_NEWUTS | CLONE_NEWNET | CLONE_NEWPID)
     except OSError as e:
-        sys.exit(f"no user, mount and network namespaces here ({e.strerror}): the differentials need them (on Ubuntu: "
-                 "sysctl kernel.apparmor_restrict_unprivileged_userns=0)")
+        sys.exit(f"no user, mount, network and process namespaces here ({e.strerror}): the differentials need them (on "
+                 "Ubuntu: sysctl kernel.apparmor_restrict_unprivileged_userns=0)")
     with open("/proc/self/setgroups", "w") as f:
         f.write("deny")
     with open("/proc/self/uid_map", "w") as f:
@@ -153,9 +207,11 @@ def enter_view(builds, out=None, recordings=ROOT):
         rec_fd = os.open(recordings, os.O_PATH | os.O_DIRECTORY)
     except OSError as e:
         sys.exit(f"{e.filename}: {e.strerror}")
+    _first_process(dies_with_parent=True)
     socket.sethostname("parity")
     loopback_up()
     _mount("none", "/", None, MS_REC | MS_PRIVATE)
+    _own_proc()
     _empty_folders()
     os.makedirs(REC)
     os.makedirs(ETC)
@@ -177,15 +233,19 @@ def enter_view(builds, out=None, recordings=ROOT):
 
 
 def case_namespace(mounts=None):
-    """A case's own network and mount namespace inside the view (the CLI differential: a child process a case): only
-    loopback, the emptied folders and the scratch folder empty again (nothing an earlier case left), and the case's own
-    made-up folders over the machine's (`mounts`: the folders; those mounted are returned, for the caller to fill). A
-    folder that is not there is made when it can be (under an emptied one)."""
-    os.unshare(CLONE_NEWNET | CLONE_NEWNS)
+    """A case's own network, mount and process namespace inside the view (the CLI differential: a child process a
+    case): only loopback, only the case's own processes in /proc (cases run at the same time do not see each other's),
+    the emptied folders and the scratch folder empty again (nothing an earlier case left), and the case's own made-up
+    folders over the machine's (`mounts`: the folders; those mounted are returned, for the caller to fill). A folder
+    that is not there is made when it can be (under an emptied one). It returns in a child of the caller, the case's
+    first process: the caller waits for it and ends as it ended."""
+    os.unshare(CLONE_NEWNET | CLONE_NEWNS | CLONE_NEWPID)
+    _first_process()
     fds = {n[len("sarina-"):]: os.open(os.path.join(BIN, n), os.O_PATH) for n in os.listdir(BIN)}
     out_fd = os.open(VIEW, os.O_PATH | os.O_DIRECTORY) if os.path.ismount(VIEW) else None  # a real scratch folder (--out)
     loopback_up()
     _mount("none", "/", None, MS_REC | MS_PRIVATE)
+    _own_proc()
     _empty_folders()
     if out_fd is not None:
         _mount("/proc/self/fd/%d" % out_fd, VIEW, None, MS_BIND)

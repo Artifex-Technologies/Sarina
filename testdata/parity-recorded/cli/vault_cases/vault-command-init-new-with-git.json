@@ -8,7 +8,7 @@
   "requests": {"limbo": [], "http": []},
   "files": {
    "changed": {
-    "calls.log": "file 644 e37028e95fe68f42  -C /tmp/parity/w/newvault init -q\n",
+    "calls.log": "file 644 74fe0a9120d2e4a2 git -C /tmp/parity/w/newvault init -q\n",
     "newvault/.gitignore": "file 644 6bd0349d8913884a .obsidian/workspace*.json\n.obsidian/cache\n*.tmp\n",
     "newvault/Daily": "dir 755",
     "newvault/Decisions": "dir 755",

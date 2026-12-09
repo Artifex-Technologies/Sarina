@@ -98,7 +98,7 @@
         },
         {
          "role": "tool",
-         "content": "{\n  \"tool\": \"reverse_engineer\",\n  \"ok\": false,\n  \"content\": \"the analysis did not run: exit status 2: /tmp/parity/w/bin/labyrinth-rea: line 2: basename: command not found\",\n  \"metadata\": {\n    \"error_kind\": \"tool_execution_error\"\n  }\n}",
+         "content": "{\n  \"tool\": \"reverse_engineer\",\n  \"ok\": false,\n  \"content\": \"the analysis did not run: exit status 2: \",\n  \"metadata\": {\n    \"error_kind\": \"tool_execution_error\"\n  }\n}",
          "name": "reverse_engineer",
          "tool_call_id": "call_0"
         }
@@ -136,7 +136,7 @@
         },
         {
          "role": "tool",
-         "content": "{\n  \"tool\": \"reverse_engineer\",\n  \"ok\": false,\n  \"content\": \"the analysis did not run: exit status 2: /tmp/parity/w/bin/labyrinth-rea: line 2: basename: command not found\",\n  \"metadata\": {\n    \"error_kind\": \"tool_execution_error\"\n  }\n}",
+         "content": "{\n  \"tool\": \"reverse_engineer\",\n  \"ok\": false,\n  \"content\": \"the analysis did not run: exit status 2: \",\n  \"metadata\": {\n    \"error_kind\": \"tool_execution_error\"\n  }\n}",
          "name": "reverse_engineer",
          "tool_call_id": "call_0"
         },
@@ -176,7 +176,7 @@
         },
         {
          "role": "tool",
-         "content": "{\n  \"tool\": \"reverse_engineer\",\n  \"ok\": false,\n  \"content\": \"the analysis did not run: exit status 2: /tmp/parity/w/bin/labyrinth-rea: line 2: basename: command not found\",\n  \"metadata\": {\n    \"error_kind\": \"tool_execution_error\"\n  }\n}",
+         "content": "{\n  \"tool\": \"reverse_engineer\",\n  \"ok\": false,\n  \"content\": \"the analysis did not run: exit status 2: \",\n  \"metadata\": {\n    \"error_kind\": \"tool_execution_error\"\n  }\n}",
          "name": "reverse_engineer",
          "tool_call_id": "call_0"
         },
@@ -195,9 +195,9 @@
   },
   "files": {
    "changed": {
-    "calls.log": {"@pre": "file 644 cd9d9382427e46ec ", "@text": " analyze /samples/demo.bin --format md --token-limit 3000\n"},
+    "calls.log": {"@pre": "file 644 2ba00547baa866d5 ", "@text": "labyrinth-rea analyze /samples/demo.bin --format md --token-limit 3000\n"},
     "ws/.port_sessions/agent/SESSIONID.json": {
-     "@pre": "file 600 5afeabb35255c12c ",
+     "@pre": "file 600 9978ad38e915e470 ",
      "@text": {
       "@json": {
        "session_id": "SESSIONID",
@@ -234,13 +234,13 @@
         },
         {
          "role": "tool",
-         "content": "{\n  \"tool\": \"reverse_engineer\",\n  \"ok\": false,\n  \"content\": \"the analysis did not run: exit status 2: /tmp/parity/w/bin/labyrinth-rea: line 2: basename: command not found\",\n  \"metadata\": {\n    \"error_kind\": \"tool_execution_error\"\n  }\n}",
+         "content": "{\n  \"tool\": \"reverse_engineer\",\n  \"ok\": false,\n  \"content\": \"the analysis did not run: exit status 2: \",\n  \"metadata\": {\n    \"error_kind\": \"tool_execution_error\"\n  }\n}",
          "name": "reverse_engineer",
          "tool_call_id": "call_0",
          "blocks": [
           {
            "name": "reverse_engineer",
-           "text": "{\n  \"tool\": \"reverse_engineer\",\n  \"ok\": false,\n  \"content\": \"the analysis did not run: exit status 2: /tmp/parity/w/bin/labyrinth-rea: line 2: basename: command not found\",\n  \"metadata\": {\n    \"error_kind\": \"tool_execution_error\"\n  }\n}",
+           "text": "{\n  \"tool\": \"reverse_engineer\",\n  \"ok\": false,\n  \"content\": \"the analysis did not run: exit status 2: \",\n  \"metadata\": {\n    \"error_kind\": \"tool_execution_error\"\n  }\n}",
            "tool_call_id": "call_0",
            "type": "tool_result"
           }

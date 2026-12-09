@@ -109,8 +109,8 @@
   "files": {
    "changed": {
     "calls.log": {
-     "@pre": "file 644 03d1acb567315741 ",
-     "@text": {"@lines": [" ", " --query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu --format=csv,noheader", " /sys/class/power_supply/BAT0/capacity", ""]}
+     "@pre": "file 644 63f2902d64203ea8 ",
+     "@text": {"@lines": ["sensors ", "nvidia-smi --query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu --format=csv,noheader", "cat /sys/class/power_supply/BAT0/capacity", ""]}
     },
     "ws/.port_sessions/agent/SESSIONID.json": {
      "@pre": "file 600 eed600ad5343444c ",

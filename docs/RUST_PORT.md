@@ -631,7 +631,7 @@ differs, so the layout loses nothing. A case's name is its key: the second case 
 
 **What makes a recording hold on another machine.** Side by side, anything of the machine cancelled out, because both
 builds saw it. A recording must not hold any of it, so every run now lives in a view of the machine of its own
-(`enter_view`: a user, mount, network and host-name namespace):
+(`enter_view`: a user, mount, network, host-name and process namespace):
 
 | What | In the view |
 | --- | --- |
@@ -640,11 +640,26 @@ builds saw it. A recording must not hold any of it, so every run now lives in a 
 | `/home`, `/tmp`, `/run`, `/var`, `/opt`, `/srv`, `/mnt`, `/media`, `/root`, `/usr/local` | empty folders of the run's own (for the CLI differential: of each case's own) |
 | what an installed Sarina or Heimdall has (`/usr/share/sarina`, `/usr/lib/sarina`, `/etc/sarina`, `/etc/heimdall`) | empty: on my PC they hold my skills and lessons, which a chat case would otherwise put into its prompt |
 | the network | loopback only; the scripted servers on fixed ports (39001 the model and Heimdall, 39002 the console stand-in, 39003 a port held), the kernel's own choices kept to five digits |
+| the processes | `/proc` lists only the run's own (for the CLI differential: each case's own, so cases run at the same time do not see each other's stand-ins); when the run's first process ends, the kernel ends everything the run started |
 | the zone | `TZ=UTC` for the harness and every case that sets none |
 
-So no path, account, host name or address of the machine can reach a recording, and nothing a case runs can reach a real
-service, socket or home. What stays the machine's is `/usr`, the rest of `/etc`, `/proc`, `/sys` and `/dev`: a case
-must not depend on a program's version or on the hardware (the cases bring stand-ins on a `PATH` of their own).
+So no path, account, host name, address or running program of the machine can reach a recording, and nothing a case
+runs can reach a real service, socket or home. What stays the machine's is `/usr`, the rest of `/etc`, `/sys`, `/dev`
+and the numbers in `/proc` (load, memory): a case must not depend on a program's version or on the hardware (the cases
+bring stand-ins on a `PATH` of their own).
+
+**What the cases are made of is the same on any machine too.** The first run on CI's runner (Ubuntu) differed in 26 CLI
+cases, none of them sarina-rs's doing; each was something of my PC in a case's input or in the Go build's answer:
+
+| What differed | Why | Now |
+| --- | --- | --- |
+| `"running": true` in `fleet-status --json` (7 cases) | the builds look in `/proc` for a running service, and on my PC found the real one | the process namespace above; only the case that starts a stand-in service reads `true` |
+| the size of a made-up PNG (13 cases) | the harness compressed the pixels with the machine's zlib, and zlib-ng writes other bytes than zlib | `stored`: the pixels in stored blocks, the same bytes anywhere |
+| a stand-in program's error text (5 cases) | `sh()` called `basename`, which is not on a case's `PATH`: the shell's own complaint went into the answer, in bash's words on my PC and in dash's on the runner; the log of calls never held a name | `${0##*/}`: no complaint, and `calls.log` now names the stand-in that was called (153 recordings gained the names) |
+| bytes that are not UTF-8 from a stand-in (1 case) | `printf "\xff"` is bash's; dash prints it as written | octal escapes, which every `printf` reads |
+
+`rust/parity/test_recorded.py` holds a test for each (the view entered by a child process, a pinned picture, a stand-in
+run with nothing on its `PATH`).
 
 **What makes it hold on another day.** A date or time that comes from the clock is written by name in what is compared
 (`Clock`): today's date as `{DAY}` (`{DAY-1}`, `{DAY+1}`; for a case in another zone, today there; a weekday before it
@@ -657,7 +672,9 @@ hour) and the forge audit log's time with an hour of one digit (always one digit
 clock ("valid now, expires in 9 years") is one fixed word in the `crypto` cases; the words themselves are pinned with a
 fixed clock by the fixture `modernx509.json`. The console's rule for a file's modification time (`MTIME`) matched only
 the seconds before 2027-01-15 (`17` and eight digits) and now matches any ten digits. A run that could cross midnight
-UTC waits for it first.
+UTC waits for it first. Every zone a case sets has its hours from UTC in `ZONE_HOURS` (the harness stops at a case
+whose zone is not there, and a test checks the hours against the zone files): `Asia/Kolkata` was read as UTC, so its
+case named tomorrow's date `{DAY+1}` from 18:30 UTC to midnight.
 
 **The modes**, the same for the three scripts:
 

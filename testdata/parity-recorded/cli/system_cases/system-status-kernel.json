@@ -108,7 +108,7 @@
   },
   "files": {
    "changed": {
-    "calls.log": "file 644 776bc6562445d775  -k -b -p warning -n 30 --no-pager -o short\n",
+    "calls.log": {"@pre": "file 644 9ba9c8a3172e2c95 ", "@text": "journalctl -k -b -p warning -n 30 --no-pager -o short\n"},
     "ws/.port_sessions/agent/SESSIONID.json": {
      "@pre": "file 600 284190d4fca2c12f ",
      "@text": {

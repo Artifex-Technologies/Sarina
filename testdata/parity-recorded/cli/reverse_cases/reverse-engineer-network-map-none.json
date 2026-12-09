@@ -111,11 +111,11 @@
   "files": {
    "changed": {
     "calls.log": {
-     "@pre": "file 644 79d6ea4252888b85 ",
+     "@pre": "file 644 8140b6dc4631a900 ",
      "@text": {
       "@lines": [
-       " --exec sh -c strings -a -n 6 \"$1\"; strings -a -n 6 -e l \"$1\" strings /samples/demo.bin",
-       " origin 1.2.3.4 192.0.2.1 198.51.100.7 198.51.100.9 2001:db8::7 2001:db8::8 2001:db8::9 203.0.113.50 203.0.113.60 fe80::1",
+       "labyrinth-rea --exec sh -c strings -a -n 6 \"$1\"; strings -a -n 6 -e l \"$1\" strings /samples/demo.bin",
+       "heimdalld origin 1.2.3.4 192.0.2.1 198.51.100.7 198.51.100.9 2001:db8::7 2001:db8::8 2001:db8::9 203.0.113.50 203.0.113.60 fe80::1",
        ""
       ]
      }

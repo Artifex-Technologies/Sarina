@@ -1,5 +1,5 @@
 {
  "case": "stego command ['inspect', 'note.png'] ['bin/'] None",
  "from": "go",
- "result": {"stdout": {"@shared": "text:2f4cffb0c0b974ba"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "result": {"stdout": {"@shared": "text:f1e03c138bb4350f"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

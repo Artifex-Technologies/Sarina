@@ -6,6 +6,6 @@
   "stderr": "restart_bluetooth not done: Bluetooth is off (or there is no controller); turning it on is the owner's choice, not a repair\n",
   "exit": 2,
   "requests": {"limbo": [], "http": []},
-  "files": {"changed": {"calls.log": "file 644 3a4b8938036f6e5e  show\n"}, "removed": []}
+  "files": {"changed": {"calls.log": "file 644 44d93008e52d80f4 bluetoothctl show\n"}, "removed": []}
  }
 }

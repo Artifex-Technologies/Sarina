@@ -29,15 +29,16 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - working-directory: rust
         run: cargo test --locked
-      # the recordings' own layout and the clock's names (rust/parity/recorded.py)
+      # the recordings' own layout, the clock's names, the view a run lives in and what the cases are made of
+      # (rust/parity/recorded.py); the view is a user, mount, network and process namespace of the run's own, which
+      # Ubuntu's AppArmor keeps from unprivileged users by default
       - name: the recorded referee's tests
-        run: python3 -I rust/parity/test_recorded.py
-      # sarina-rs on every case's command line, compared with the case's recording (rust/parity/cli-differential.py); the
-      # run in a user, mount and network namespace of its own, which Ubuntu's AppArmor keeps from unprivileged users by
-      # default
-      - name: the CLI differential
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          python3 -I rust/parity/test_recorded.py
+      # sarina-rs on every case's command line, compared with the case's recording (rust/parity/cli-differential.py)
+      - name: the CLI differential
+        run: |
           (cd rust && cargo build --locked --bin sarina-rs)
           python3 -I rust/parity/cli-differential.py --rs rust/target/debug/sarina-rs --jobs 4
       # sarina-rs's service on the scripted requests, compared with the recordings (rust/parity/service-differential.py)

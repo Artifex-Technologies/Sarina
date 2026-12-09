@@ -6,25 +6,6 @@
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},
-  "files": {
-   "changed": {
-    "calls.log": {
-     "@pre": "file 644 43b0cfd74099c472 ",
-     "@text": {
-      "@lines": [
-       " info --no-pager -1 /tmp/parity/w/bin/mygame",
-       " -f -C -e /tmp/parity/w/lib/libgame.so 0x1a2b",
-       " -f -C -e /tmp/parity/w/lib/libgame.so 0x2b3b",
-       " -f -C -e /tmp/parity/w/bin/mygame 0x0",
-       " -f -C -e /tmp/parity/w/lib/libgame.so 0x98",
-       " -Qo /tmp/parity/w/bin/mygame",
-       " -b --no-pager -n 40 -g mygame -o short",
-       ""
-      ]
-     }
-    }
-   },
-   "removed": []
-  }
+  "files": {"changed": {"calls.log": {"@pre": "file 644 bd4bd6b23b32630b ", "@text": {"@shared": "text:bd4bd6b23b32630b"}}}, "removed": []}
  }
 }

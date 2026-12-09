@@ -36,11 +36,11 @@
   "files": {
    "changed": {
     "calls.log": {
-     "@pre": "file 644 1c9bcbbb3a405a91 ",
+     "@pre": "file 644 5fc587d82cc89dd0 ",
      "@text": {
       "@lines": [
-       " -C /tmp/parity/w/vault -c user.name=Sarina -c user.email=sarina@localhost add -A",
-       " -C /tmp/parity/w/vault -c user.name=Sarina -c user.email=sarina@localhost commit -q -m Sarina: what I learned from our talks",
+       "git -C /tmp/parity/w/vault -c user.name=Sarina -c user.email=sarina@localhost add -A",
+       "git -C /tmp/parity/w/vault -c user.name=Sarina -c user.email=sarina@localhost commit -q -m Sarina: what I learned from our talks",
        ""
       ]
      }

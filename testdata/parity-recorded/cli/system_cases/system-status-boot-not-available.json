@@ -105,15 +105,15 @@
   "files": {
    "changed": {
     "calls.log": {
-     "@pre": "file 644 d8e19edfd5a63cf4 ",
+     "@pre": "file 644 3f24d2c06ab41323 ",
      "@text": {
       "@lines": [
-       " critical-chain display-manager.service --no-pager",
-       " critical-chain --no-pager",
-       " --no-pager",
-       " critical-chain display-manager.service --no-pager",
-       " critical-chain --no-pager",
-       " blame --no-pager",
+       "systemd-analyze critical-chain display-manager.service --no-pager",
+       "systemd-analyze critical-chain --no-pager",
+       "systemd-analyze --no-pager",
+       "systemd-analyze critical-chain display-manager.service --no-pager",
+       "systemd-analyze critical-chain --no-pager",
+       "systemd-analyze blame --no-pager",
        ""
       ]
      }

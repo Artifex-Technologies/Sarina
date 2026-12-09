@@ -109,8 +109,10 @@
   "files": {
    "changed": {
     "calls.log": {
-     "@pre": "file 644 8a9555262175364d ",
-     "@text": {"@lines": [" ", " -h", " -eo pid,comm,pcpu,pmem --sort=-pcpu", " -eo pid,comm,pcpu,pmem --sort=-pmem", " /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io", ""]}
+     "@pre": "file 644 17f44559943cb45a ",
+     "@text": {
+      "@lines": ["uptime ", "free -h", "ps -eo pid,comm,pcpu,pmem --sort=-pcpu", "ps -eo pid,comm,pcpu,pmem --sort=-pmem", "cat /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io", ""]
+     }
     },
     "ws/.port_sessions/agent/SESSIONID.json": {
      "@pre": "file 600 4cd06a0a04a6afd0 ",

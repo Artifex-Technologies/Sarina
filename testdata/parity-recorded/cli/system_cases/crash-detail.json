@@ -104,21 +104,7 @@
   },
   "files": {
    "changed": {
-    "calls.log": {
-     "@pre": "file 644 cdceb385c794df61 ",
-     "@text": {
-      "@lines": [
-       " info --no-pager -1 mygame",
-       " -f -C -e /tmp/parity/w/lib/libgame.so 0x1a2b",
-       " -f -C -e /tmp/parity/w/lib/libgame.so 0x2b3b",
-       " -f -C -e /tmp/parity/w/bin/mygame 0x0",
-       " -f -C -e /tmp/parity/w/lib/libgame.so 0x98",
-       " -Qo /tmp/parity/w/bin/mygame",
-       " -b --no-pager -n 40 -g mygame -o short",
-       ""
-      ]
-     }
-    },
+    "calls.log": {"@pre": "file 644 1779c48784830bd1 ", "@text": {"@shared": "text:1779c48784830bd1"}},
     "ws/.port_sessions/agent/SESSIONID.json": {
      "@pre": "file 600 1af440300000b9df ",
      "@text": {

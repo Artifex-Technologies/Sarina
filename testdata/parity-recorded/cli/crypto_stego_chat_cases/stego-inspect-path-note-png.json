@@ -90,7 +90,7 @@
         {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
         {"role": "user", "content": "look"},
         {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "stego_inspect", "arguments": "{\"path\":\"note.png\"}"}}]},
-        {"role": "tool", "content": {"@shared": "text:70ad4cd829fa5ec1"}, "name": "stego_inspect", "tool_call_id": "call_0"}
+        {"role": "tool", "content": {"@shared": "text:c02d310ff52cc88e"}, "name": "stego_inspect", "tool_call_id": "call_0"}
        ],
        "temperature": 0,
        "stream": false,
@@ -105,7 +105,7 @@
   "files": {
    "changed": {
     "ws/.port_sessions/agent/SESSIONID.json": {
-     "@pre": "file 600 8c54b458133efd9c ",
+     "@pre": "file 600 5886d7d370426141 ",
      "@text": {
       "@json": {
        "session_id": "SESSIONID",
@@ -140,10 +140,10 @@
         },
         {
          "role": "tool",
-         "content": {"@shared": "text:70ad4cd829fa5ec1"},
+         "content": {"@shared": "text:c02d310ff52cc88e"},
          "name": "stego_inspect",
          "tool_call_id": "call_0",
-         "blocks": [{"name": "stego_inspect", "text": {"@shared": "text:70ad4cd829fa5ec1"}, "tool_call_id": "call_0", "type": "tool_result"}],
+         "blocks": [{"name": "stego_inspect", "text": {"@shared": "text:c02d310ff52cc88e"}, "tool_call_id": "call_0", "type": "tool_result"}],
          "message_id": "tool_4",
          "stop_reason": "tool_completed",
          "metadata": {"action": "stego_inspect", "path": "note.png", "phase": "completed", "tool_call_id": "call_0", "tool_name": "stego_inspect"}
@@ -169,7 +169,7 @@
          "history_kind": "file_change",
          "ok": true,
          "path": "note.png",
-         "result_preview": "File note.png: 4219 bytes, really a png file. Structure: IHDR 40x30, bit depth 8, colour type 6; IEND (0 bytes); IDAT x1 (the picture). Metadata text: none (no comments, EXIF text or text chunks). Nothing after the end o...",
+         "result_preview": "File note.png: 4898 bytes, really a png file. Structure: IHDR 40x30, bit depth 8, colour type 6; IEND (0 bytes); IDAT x1 (the picture). Metadata text: none (no comments, EXIF text or text chunks). Nothing after the end o...",
          "timestamp": "TIME",
          "tool_call_id": "call_0",
          "tool_name": "stego_inspect",

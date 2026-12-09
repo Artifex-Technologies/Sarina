@@ -110,7 +110,7 @@
   },
   "files": {
    "changed": {
-    "calls.log": {"@pre": "file 644 349209f7aac80ee5 ", "@text": " inspect-signature /samples/demo.bin --format md --token-limit 3000\n"},
+    "calls.log": {"@pre": "file 644 4ed243c1399f9d77 ", "@text": "labyrinth-rea inspect-signature /samples/demo.bin --format md --token-limit 3000\n"},
     "ws/.port_sessions/agent/SESSIONID.json": {
      "@pre": "file 600 d31fe1a2066f8533 ",
      "@text": {

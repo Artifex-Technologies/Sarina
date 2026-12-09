@@ -90,7 +90,7 @@
         {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
         {"role": "user", "content": "look"},
         {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "stego_inspect", "arguments": "{\"path\":\"plain.png\"}"}}]},
-        {"role": "tool", "content": {"@shared": "text:265252a2eae315d3"}, "name": "stego_inspect", "tool_call_id": "call_0"}
+        {"role": "tool", "content": {"@shared": "text:122eb27e0a0333df"}, "name": "stego_inspect", "tool_call_id": "call_0"}
        ],
        "temperature": 0,
        "stream": false,
@@ -104,9 +104,9 @@
   },
   "files": {
    "changed": {
-    "calls.log": {"@pre": "file 644 7670ba5cdd391368 ", "@text": " -S -q -q /tmp/parity/w/ws/plain.png\n /tmp/parity/w/ws/plain.png\n"},
+    "calls.log": {"@pre": "file 644 228db5cd53a3acda ", "@text": {"@lines": ["exiftool -S -q -q /tmp/parity/w/ws/plain.png", "binwalk /tmp/parity/w/ws/plain.png", ""]}},
     "ws/.port_sessions/agent/SESSIONID.json": {
-     "@pre": "file 600 2c33da321cb6a369 ",
+     "@pre": "file 600 08d2aea558eab4f4 ",
      "@text": {
       "@json": {
        "session_id": "SESSIONID",
@@ -141,10 +141,10 @@
         },
         {
          "role": "tool",
-         "content": {"@shared": "text:265252a2eae315d3"},
+         "content": {"@shared": "text:122eb27e0a0333df"},
          "name": "stego_inspect",
          "tool_call_id": "call_0",
-         "blocks": [{"name": "stego_inspect", "text": {"@shared": "text:265252a2eae315d3"}, "tool_call_id": "call_0", "type": "tool_result"}],
+         "blocks": [{"name": "stego_inspect", "text": {"@shared": "text:122eb27e0a0333df"}, "tool_call_id": "call_0", "type": "tool_result"}],
          "message_id": "tool_4",
          "stop_reason": "tool_completed",
          "metadata": {"action": "stego_inspect", "path": "plain.png", "phase": "completed", "tool_call_id": "call_0", "tool_name": "stego_inspect"}
@@ -170,7 +170,7 @@
          "history_kind": "file_change",
          "ok": true,
          "path": "plain.png",
-         "result_preview": "File plain.png: 518 bytes, really a png file. Structure: IHDR 16x9, bit depth 8, colour type 6; tEXt (24 bytes); IEND (0 bytes); IDAT x1 (the picture). Metadata text: Comment: made with a test Nothing after the end of th...",
+         "result_preview": "File plain.png: 689 bytes, really a png file. Structure: IHDR 16x9, bit depth 8, colour type 6; tEXt (24 bytes); IEND (0 bytes); IDAT x1 (the picture). Metadata text: Comment: made with a test Nothing after the end of th...",
          "timestamp": "TIME",
          "tool_call_id": "call_0",
          "tool_name": "stego_inspect",

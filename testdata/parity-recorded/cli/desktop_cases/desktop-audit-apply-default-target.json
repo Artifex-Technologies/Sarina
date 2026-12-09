@@ -8,7 +8,7 @@
   "requests": {"limbo": [], "http": []},
   "files": {
    "changed": {
-    "calls.log": "file 644 bb0e7486f4c17a4f  -Qi\n -Ql\n",
+    "calls.log": "file 644 7362824d82395425 pacman -Qi\npacman -Ql\n",
     "home/.local": "dir 755",
     "home/.local/share": "dir 755",
     "home/.local/share/applications": "dir 755",

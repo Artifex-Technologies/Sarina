@@ -105,12 +105,12 @@
   "files": {
    "changed": {
     "calls.log": {
-     "@pre": "file 644 9ab27645305d1559 ",
+     "@pre": "file 644 86215824807b12b7 ",
      "@text": {
       "@lines": [
-       " list --no-pager --reverse --since=-7d -n 12",
-       " list --no-pager --reverse --since=-7d -n 12",
-       " -b --no-pager -n 25 -g segfault|core dumped|dumped core|out of memory|oom-kill|Killed process|general protection -o short",
+       "coredumpctl list --no-pager --reverse --since=-7d -n 12",
+       "coredumpctl list --no-pager --reverse --since=-7d -n 12",
+       "journalctl -b --no-pager -n 25 -g segfault|core dumped|dumped core|out of memory|oom-kill|Killed process|general protection -o short",
        ""
       ]
      }

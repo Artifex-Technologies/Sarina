@@ -6,6 +6,6 @@
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},
-  "files": {"changed": {"calls.log": {"@pre": "file 644 3f648dfa143b05eb ", "@text": " -h -x tmpfs -x devtmpfs -x squashfs\n -o NAME,SIZE,TYPE,MOUNTPOINTS\n"}}, "removed": []}
+  "files": {"changed": {"calls.log": {"@pre": "file 644 6dbf4318b2b5e89c ", "@text": "df -h -x tmpfs -x devtmpfs -x squashfs\nlsblk -o NAME,SIZE,TYPE,MOUNTPOINTS\n"}}, "removed": []}
  }
 }

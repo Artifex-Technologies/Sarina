@@ -110,7 +110,7 @@
   },
   "files": {
    "changed": {
-    "calls.log": {"@pre": "file 644 7fe0585c98199014 ", "@text": " --exec sh -c strings -a -n 6 \"$1\"; strings -a -n 6 -e l \"$1\" strings /samples/demo.bin\n"},
+    "calls.log": {"@pre": "file 644 10e117fb3d7eb9c2 ", "@text": "labyrinth-rea --exec sh -c strings -a -n 6 \"$1\"; strings -a -n 6 -e l \"$1\" strings /samples/demo.bin\n"},
     "ws/.port_sessions/agent/SESSIONID.json": {
      "@pre": "file 600 b1cf8718f5659c3f ",
      "@text": {

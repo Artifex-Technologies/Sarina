@@ -6,25 +6,6 @@
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},
-  "files": {
-   "changed": {
-    "calls.log": {
-     "@pre": "file 644 a9e041f9a6627b4f ",
-     "@text": {
-      "@lines": [
-       " critical-chain display-manager.service --no-pager",
-       " critical-chain --no-pager",
-       " blame --no-pager",
-       " --no-pager",
-       " critical-chain display-manager.service --no-pager",
-       " critical-chain --no-pager",
-       " blame --no-pager",
-       ""
-      ]
-     }
-    }
-   },
-   "removed": []
-  }
+  "files": {"changed": {"calls.log": {"@pre": "file 644 555f89906c7e6e26 ", "@text": {"@shared": "text:555f89906c7e6e26"}}}, "removed": []}
  }
 }

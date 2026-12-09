@@ -104,21 +104,7 @@
   },
   "files": {
    "changed": {
-    "calls.log": {
-     "@pre": "file 644 a9e041f9a6627b4f ",
-     "@text": {
-      "@lines": [
-       " critical-chain display-manager.service --no-pager",
-       " critical-chain --no-pager",
-       " blame --no-pager",
-       " --no-pager",
-       " critical-chain display-manager.service --no-pager",
-       " critical-chain --no-pager",
-       " blame --no-pager",
-       ""
-      ]
-     }
-    },
+    "calls.log": {"@pre": "file 644 555f89906c7e6e26 ", "@text": {"@shared": "text:555f89906c7e6e26"}},
     "ws/.port_sessions/agent/SESSIONID.json": {
      "@pre": "file 600 3ab244e3e9dd0227 ",
      "@text": {

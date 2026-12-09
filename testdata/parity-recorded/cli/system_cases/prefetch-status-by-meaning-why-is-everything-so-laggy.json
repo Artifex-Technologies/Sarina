@@ -245,7 +245,7 @@
   },
   "files": {
    "changed": {
-    "calls.log": {"@pre": "file 644 68ea8b8c6b2c9dbd ", "@text": {"@shared": "text:68ea8b8c6b2c9dbd"}},
+    "calls.log": {"@pre": "file 644 7a42eccf0bcf4560 ", "@text": {"@shared": "text:7a42eccf0bcf4560"}},
     "home/.local/state": "dir 700",
     "home/.local/state/sarina": "dir 700",
     "home/.local/state/sarina/route-nomic-embed-text.json": {

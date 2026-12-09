@@ -51,11 +51,11 @@
   "files": {
    "changed": {
     "calls.log": {
-     "@pre": "file 644 11cd199dcd9f24a3 ",
+     "@pre": "file 644 5594a3133b737928 ",
      "@text": {
       "@lines": [
-       " -C /tmp/parity/w/vault -c user.name=Sarina -c user.email=sarina@localhost add -A",
-       " -C /tmp/parity/w/vault -c user.name=Sarina -c user.email=sarina@localhost commit -q -m Sarina: notes from 2 inbox file(s)",
+       "git -C /tmp/parity/w/vault -c user.name=Sarina -c user.email=sarina@localhost add -A",
+       "git -C /tmp/parity/w/vault -c user.name=Sarina -c user.email=sarina@localhost commit -q -m Sarina: notes from 2 inbox file(s)",
        ""
       ]
      }

@@ -110,7 +110,7 @@
   },
   "files": {
    "changed": {
-    "calls.log": "file 644 f13f50f466b9f6bc  --exec nm -C --defined-only -n /samples/demo.bin\n",
+    "calls.log": {"@pre": "file 644 3cc3106bf1de5ceb ", "@text": "labyrinth-rea --exec nm -C --defined-only -n /samples/demo.bin\n"},
     "ws/.port_sessions/agent/SESSIONID.json": {
      "@pre": "file 600 b4da80f24e659ed3 ",
      "@text": {
