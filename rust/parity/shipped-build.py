@@ -17,6 +17,13 @@ The checks run in the differentials' own view of the machine (recorded.py's `ent
    shows the made-up home's unsigned server with it exactly as without it.
 
 With `--hooked` each check must come out the other way: that is the proof that the checks can fail.
+
+And what every build must do, hooks or none, where this computer has a folder /etc/heimdall (in the view it is an empty
+one of the run's own, so the lock and the list written there are made up; without the folder the two are left out and
+the run says so, or fails with `--heimdall`):
+
+4. Heimdall's own lock, /etc/heimdall/contained, stops a command (exit status 3, with the lock's reason).
+5. Heimdall's own trust folder in enforce mode with no signed list keeps the unsigned server out of `sarina mcp list`.
 """
 
 import argparse
@@ -38,6 +45,7 @@ def main():
     ap = argparse.ArgumentParser(description="the installed build has no test hooks")
     ap.add_argument("--rs", required=True, help="the sarina-rs to look at")
     ap.add_argument("--hooked", action="store_true", help="the build has the testhook feature: every check must come out the other way")
+    ap.add_argument("--heimdall", action="store_true", help="checks 4 and 5 must run: fail when there is no /etc/heimdall to stand in for")
     o = ap.parse_args()
     rs = rec.enter_view({"rs": os.path.abspath(o.rs)})["rs"]
     work = rec.VIEW
@@ -75,6 +83,26 @@ def main():
     base, with_trust = run(["mcp", "list"]), run(["mcp", "list"], SARINA_TRUST_DIR=trust)
     check("a folder named by SARINA_TRUST_DIR refuses nothing", with_trust == base and b"made-up" in base[1] + base[2]
           and b"signed list" not in with_trust[1] + with_trust[2], f"without: {base!r}\n       with:    {with_trust!r}")
+    # Heimdall's own files, which every build reads when no variable names others
+    if os.path.isdir("/etc/heimdall"):
+        def always(what, ok, shown):
+            results.append(ok)
+            print(("ok    " if ok else "FAILED") + " " + what + ("" if ok else "\n       " + shown))
+
+        with open("/etc/heimdall/contained", "w") as f:
+            f.write('{"reason":"the real lock\'s place"}')
+        got = run(["limbo-profiles"])
+        os.unlink("/etc/heimdall/contained")
+        always("Heimdall's own lock stops a command", got[0] == 3 and got[1] == b"" and b"the real lock's place" in got[2], repr(got))
+        os.makedirs("/etc/heimdall/trust")
+        with open("/etc/heimdall/trust/mode", "w") as f:
+            f.write("enforce\n")
+        got = run(["mcp", "list"])
+        always("Heimdall's own trust folder in enforce mode keeps an unsigned server out",
+               b"signed list" in got[1] + got[2] and b"/nonexistent/server" not in got[1] + got[2], repr(got))
+    else:
+        print(("FAILED" if o.heimdall else "left out") + ": Heimdall's own lock and trust folder (no /etc/heimdall on this computer to stand in for)")
+        results.append(not o.heimdall)
     kind = "a build with the test hooks" if o.hooked else "the build that is installed"
     if all(results):
         print(f"{kind}: {len(results)} checks, as expected")

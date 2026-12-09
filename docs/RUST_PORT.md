@@ -998,11 +998,15 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   (`cargo test --features testhook`) and the one the three differentials run (`cargo build -p sarina --features
   testhook --bin sarina-rs`), on my PC and in CI. The builds that do not: every other one, so `cargo build --release`,
   the package's build and its check (`cargo test --release --test sarina_rs`, into the same target folder as the
-  build) and `evals/install-dev.sh`. `rust/parity/shipped-build.py` shows it on a build (the names are not in the
-  program; a lock and an enforcing folder named by the variables change no answer) and, with `--hooked`, the opposite
-  on a build with the feature; CI runs both. A differential started with a build without the feature stops at once
-  and says how to build it; a test that needs the hooks does the same. `tests/sarina_rs.rs` also runs without the
-  feature, for the package's check: its cases with a made-up lock are left out there.
+  build) and `evals/install-dev.sh`, which also refuses to install a program that holds either name, however it came
+  to be in the target folder (`tests/install_dev.rs`). `rust/parity/shipped-build.py` shows it on a build (the names
+  are not in the program; a lock and an enforcing folder named by the variables change no answer) and, with
+  `--hooked`, the opposite on a build with the feature; CI runs both. On either build it also writes a lock and an
+  enforcing trust folder into the empty `/etc/heimdall` of its own view of the machine and shows that these,
+  Heimdall's own, do stop the program (the package's check no longer has a case with a lock, so this is where the
+  installed build's lock is tried). A differential started with a build without the feature stops at once and says how
+  to build it; a test that needs the hooks does the same. `tests/sarina_rs.rs` also runs without the feature, for the
+  package's check: its cases with a made-up lock are left out there.
 - **Guidance files keep to the folder they were found in (2026-12-09).** Go's `readGuidance` followed any link, so a
   cloned repository with `CLAUDE.md -> /proc/self/environ` or `.claude/rules/a.md -> ../../../.ssh/id_ed25519` put
   that file into the prompt and the session file with no tool call and no question, which `read_file` would have

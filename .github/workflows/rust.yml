@@ -51,13 +51,16 @@ jobs:
       # sarina-rs built as the package builds it (no feature), by the test the package's check runs: the two variables
       # that point Heimdall's lock and signed list at made-up files do nothing in it, and their names are not in it
       # (rust/parity/shipped-build.py); then the same checks the other way round on the differentials' build, so a
-      # check that cannot fail is noticed
+      # check that cannot fail is noticed. Both builds stop at Heimdall's own lock and keep to Heimdall's own signed
+      # list: the script writes them into the empty /etc/heimdall of its own view of the machine, which needs the
+      # folder to be there (an empty one on the runner)
       - name: the installed build has no test hooks
         run: |
+          sudo mkdir -p /etc/heimdall
           (cd rust && cargo test --locked -p sarina --test sarina_rs)
-          python3 -I rust/parity/shipped-build.py --rs rust/target/debug/sarina-rs
+          python3 -I rust/parity/shipped-build.py --rs rust/target/debug/sarina-rs --heimdall
           (cd rust && cargo build --locked -p sarina --features testhook --bin sarina-rs)
-          python3 -I rust/parity/shipped-build.py --rs rust/target/debug/sarina-rs --hooked
+          python3 -I rust/parity/shipped-build.py --rs rust/target/debug/sarina-rs --hooked --heimdall
       # sarina-rs on every case's command line, compared with the case's recording (rust/parity/cli-differential.py);
       # the differentials' build has the `testhook` feature (the step above built it): the cases name their own lock
       # and signed list
