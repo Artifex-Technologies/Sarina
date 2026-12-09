@@ -265,7 +265,7 @@ class Programs(unittest.TestCase):
         import subprocess
         import tempfile
         import shutil
-        from parity import program_cmd, snapshot
+        from parity import program_cmd, snapshot, without_declared_difference
         for impl in ("python", "rust"):
             root = os.path.realpath(tempfile.mkdtemp(prefix="parity-turns-"))
             add = fakes.install(os.path.join(root, "bin"), scen)
@@ -277,7 +277,8 @@ class Programs(unittest.TestCase):
             write_exe(wrapper, "#!/bin/sh\nexec %s \"$@\"\n" % " ".join("'%s'" % c for c in program_cmd(impl, ASK)))
             env.update({"PROG": wrapper, "OUT": os.path.join(root, "out")})
             subprocess.run(["/bin/sh", "-c", script], env=env, check=False, timeout=60)
-            out[impl] = [[x.replace(wrapper, "<PROG>") if isinstance(x, str) else x for x in f] for f in snapshot(root)]
+            out[impl] = [[x.replace(wrapper, "<PROG>") if isinstance(x, str) else x for x in f]
+                         for f in without_declared_difference(snapshot(root), impl)]
             shutil.rmtree(root, ignore_errors=True)
         self.assertEqual(out["python"], out["rust"])
         files = dict((f[0], f[2]) for f in out["rust"])

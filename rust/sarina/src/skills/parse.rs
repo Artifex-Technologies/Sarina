@@ -1,6 +1,7 @@
 //! Go: `skills/parse.go`: a skill file: front matter between `---` lines (a small subset of YAML: flat `key: value`
 //! lines, `#` comments, single or double quotes as Go's `strconv.Unquote` reads them, booleans, lists inline `[a, b]`, as
-//! `- item` lines or comma separated), then the prompt body.
+//! `- item` lines or comma separated), then the prompt body. One key is not Go's: `needs`, the tools a skill is pointless
+//! without (Go, which reads only the keys it knows, ignores it).
 //!
 //! The skill's texts are kept as strings (a byte that is not UTF-8 becomes U+FFFD, as Go's JSON encoder writes it when the
 //! text reaches the model); error texts quote the original bytes as Go does.
@@ -29,6 +30,9 @@ pub struct Skill {
     pub source: String,
     /// context looked up before the model starts (front matter "prefetch"); None when absent
     pub prefetch: Option<Vec<String>>,
+    /// the tools the skill is pointless without (front matter "needs"; not in Go): the model is shown the skill only in a
+    /// session that has them all. Empty when absent
+    pub needs: Vec<String>,
     /// a long skill's sections, read on demand (library.rs); empty for a short one
     pub sections: Vec<super::library::Section>,
 }
@@ -297,6 +301,9 @@ pub fn parse(data: &[u8], fallback_name: &str) -> Result<Skill, String> {
     if let Some(v) = fm.get(b"prefetch".as_slice()) {
         s.prefetch = Some(v.items());
     }
+    if let Some(v) = fm.get(b"needs".as_slice()) {
+        s.needs = v.items();
+    }
     if let Some(v) = fm.get(b"allowed_tools".as_slice()) {
         s.has_allowed = true;
         s.allowed_tools = v.items();
@@ -319,4 +326,42 @@ pub fn parse(data: &[u8], fallback_name: &str) -> Result<Skill, String> {
         return Err("the skill has no body".into());
     }
     Ok(s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn needs(front: &str) -> Vec<String> {
+        parse(format!("---\nname: s\n{front}---\nBody.\n").as_bytes(), "s").unwrap().needs
+    }
+
+    #[test]
+    fn needs_is_read_in_every_list_form() {
+        // absent, and present but empty: the skill needs nothing
+        assert_eq!(needs(""), Vec::<String>::new());
+        assert_eq!(needs("needs:\n"), Vec::<String>::new());
+        assert_eq!(needs("needs: []\n"), Vec::<String>::new());
+        // inline, as items, comma separated, quoted
+        assert_eq!(needs("needs: [quantum_sim]\n"), ["quantum_sim"]);
+        assert_eq!(needs("needs: [ crypto_identify , stego_inspect ]\n"), ["crypto_identify", "stego_inspect"]);
+        assert_eq!(needs("needs:\n- system_status\n- crash_detail\n"), ["system_status", "crash_detail"]);
+        assert_eq!(needs("needs: trachtenberg, read_file\n"), ["trachtenberg", "read_file"]);
+        assert_eq!(needs("needs: [\"mcp__one__echo\", 'bash']\n"), ["mcp__one__echo", "bash"]);
+        // it is its own key: allowed_tools does not fill it, and the other keys read as before
+        let s = parse(b"---\nname: s\nallowed_tools: [read_file]\nneeds: [bash]\nmodel_invocable: true\n---\nBody.\n", "s").unwrap();
+        assert_eq!(
+            (s.needs, s.allowed_tools, s.has_allowed, s.model_invocable),
+            (vec!["bash".to_owned()], vec!["read_file".to_owned()], true, true)
+        );
+        assert_eq!(parse(b"---\nname: s\nallowed_tools: [read_file]\n---\nBody.\n", "s").unwrap().needs, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_damaged_needs_is_the_files_error_as_for_any_key() {
+        let err = |front: &str| parse(format!("---\nname: s\n{front}---\nBody.\n").as_bytes(), "s").unwrap_err();
+        assert_eq!(err("needs: [bash\n"), "front matter line 2: unterminated list");
+        assert_eq!(err("needs: {bash: yes}\n"), "front matter line 2: unsupported YAML construct in \"needs\"");
+        assert_eq!(err("needs: [a]\nneeds: [b]\n"), "front matter line 3: duplicate key \"needs\"");
+    }
 }

@@ -12,7 +12,8 @@ server: OPENAI_BASE_URL and each tier's base_url point at it, so nothing leaves 
 Each case runs in a network namespace of its own (a user and network namespace made for it, only loopback, brought
 up): the scripted servers and both builds live in it, so nothing a case runs can reach the machine's own services (the
 real service on 127.0.0.1:8899 and console on 8765, which `doctor` dials, or a model server on 11434), and a case may
-hold a port of its own (`listen`) without meeting a real one. Without namespaces the harness stops.
+hold a port of its own (`listen`) without meeting a real one. Without namespaces the harness stops. Each case also has a
+mount namespace of its own in which the installed package's folder (/usr/share/sarina, its skills) is empty.
 
 The Go build is only the reference: sarina-rs hands nothing to it (since 2026-11-18 every command, the usage and `version`
 are Rust, and a command with an argument that is not UTF-8 is refused), so no case can pass by running Go twice. The
@@ -902,6 +903,12 @@ TOOLCHAIN_NORM = [(r'go1\.[0-9][^)"]*|rustc [0-9][^)"]*', "TOOLCHAIN"),
                   (r'"commit":"[^"]*","time":"[^"]*","modified":(?:true|false)', '"commit":STAMP')]
 
 
+# a difference on purpose in the usage (2026-12-08): the `crypto` command's summary is reworded in sarina-rs. Go's line is
+# rewritten to exactly sarina-rs's, so sarina-rs's must be that line byte for byte, and nothing else in the usage is touched
+CRYPTO_SUMMARY_NORM = [(re.escape("identify, decode, hash or crack a string in code: crypto "),
+                        "identify, decode or hash a string, or solve a classical cipher, in code: crypto ")]
+
+
 def usage_cases():
     """`sarina version` (both builds' stamps, from one tree) and Go's cli.Main for what is not a command: no command,
     help (-h, --help, help, with anything after it), an unknown command (quoted as Go's %q: odd characters, bytes that
@@ -910,7 +917,7 @@ def usage_cases():
     cs = []
 
     def add(name, args, closed=None, **k):
-        c = C(name, args, norm=TOOLCHAIN_NORM, **k)
+        c = C(name, args, norm=TOOLCHAIN_NORM + CRYPTO_SUMMARY_NORM, **k)
         if closed:
             c["closed_stdout"] = closed
         cs.append(c)
@@ -3619,6 +3626,12 @@ def start_servers(base):
     return Server(us), Server(ts), "http://127.0.0.1:%d" % ts.getsockname()[1]
 
 
+# The package's own folder is empty for every case: on a computer with Sarina installed, both builds would read its
+# skills (/usr/share/sarina/skills) into the `skill` tool, and sarina-rs leaves out a packaged skill whose `needs` names a
+# tool the case's session does not have, where Go lists it. The cases bring their own skills, in the made-up home.
+PACKAGED = {"/usr/share/sarina": {}}
+
+
 def run_case(case, go, rs, base):
     """Both builds on one case, in a child process in a network namespace of its own (made afresh for each case)."""
     r, w = os.pipe()
@@ -3626,7 +3639,7 @@ def run_case(case, go, rs, base):
     if pid == 0:
         os.close(r)
         try:
-            enter_netns(case.get("tmpfs"))
+            enter_netns(dict(PACKAGED, **(case.get("tmpfs") or {})))
             limbo, http, hurl = start_servers(base)
             global CURRENT_CONSOLE
             CURRENT_CONSOLE = LineServer() if "console" in case else None

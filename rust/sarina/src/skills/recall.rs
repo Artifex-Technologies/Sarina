@@ -2,6 +2,9 @@
 //! vector index, made the first time a skill is searched and kept under $XDG_STATE_HOME/sarina/skill-index) or, without
 //! the model, by words; prefetched context; and `ExpandWith`, a skill run with a task (testdata/parity/skills.json, with
 //! a made-up embedder).
+//!
+//! Not Go's: [`Library::hide`]. A skill the session does not show the model (its `needs`, skills/tool.rs) is not read or
+//! searched for the model either, until the operator runs it.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex, RwLock};
@@ -42,6 +45,7 @@ struct LibState {
     no_model: bool,
     last_note: String,
     started: HashSet<String>,
+    hidden: HashSet<String>,
 }
 
 /// Searches the sections of a catalog's long skills (Go's `Library`).
@@ -150,9 +154,18 @@ impl Library {
         self.lock().started.insert(name.to_lowercase());
     }
 
-    /// Whether the model may read this skill's sections (it may invoke it, or the operator ran it in this session).
+    /// The session does not show the model this skill (it needs a tool the session does not have): its sections are not
+    /// read or searched for the model either, unless the operator runs it. Not in Go.
+    pub fn hide(&self, name: &str) {
+        self.lock().hidden.insert(name.to_lowercase());
+    }
+
+    /// Whether the model may read this skill's sections (it may invoke it and the session shows it, or the operator ran it
+    /// in this session).
     pub fn readable(&self, s: &Skill) -> bool {
-        s.model_invocable || self.lock().started.contains(&s.name.to_lowercase())
+        let st = self.lock();
+        let name = s.name.to_lowercase();
+        st.started.contains(&name) || (s.model_invocable && !st.hidden.contains(&name))
     }
 
     /// Go's `index`: the skill's vector index, loaded or made.

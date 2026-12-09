@@ -148,6 +148,15 @@ side-by-side tests pass again, except the one that checks the old wording):
   tool) 15.3 s with thinking, 6.8 s without. In October thinking off made companion talk a little worse (A1 in the backlog);
   the answers are short now, and `LABYRINTH_VOICE_THINK=computer` or `on` in `sarina.env` brings it back.
 
+- **What was said, for the core** (2026-12-08). For a spoken question, `sarina chat` and `sarina resume` are also given
+  what was said in `SARINA_SAID` (the text `sarina route` gets); the Python never set it. The core judges
+  `SARINA_CRYPTO=auto` and `SARINA_MATH=auto` on it instead of on the question argument, which carries the looked-up notes
+  too (docs/CONTRACTS.md, "The spoken-question programs"). No Python original is changed for this one: the side-by-side
+  tests check the variable on every spoken run (set for chat and resume and for nothing else, equal to what `sarina route`
+  was asked) and then take it out of the comparison (`tests/parity.py`, `without_declared_difference`); with that check
+  switched off, 21 of the 26 whole runs of ask-sarina differ. `tests/test_ask_said.py` (5 tests) checks it on the port
+  alone, with no Python original needed.
+
 ## Not ported, on purpose
 
 - `-warm` runs while I am still talking, and `-setting` is not on the spoken path: no gain. (`labyrinth-sarina-ask` and

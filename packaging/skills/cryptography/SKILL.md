@@ -3,6 +3,7 @@ name: cryptography
 description: Work out what an encoded, hashed, encrypted or signed piece of data is and what can honestly be said about it, using the crypto tools (which compute) instead of guessing; explain cryptography plainly and correctly.
 when_to_use: The owner shows a strange string, a hash, a token, a key, a certificate, a cipher or an encoded message and asks what it is, what it says, whether it is safe, or how to decode it; or asks how encryption, hashing, signatures, passwords, TLS or a cipher works.
 allowed_tools: [crypto_identify, crypto_decode, crypto_classic, crypto_hash, crypto_modern, stego_inspect, read_file, list_dir, skill_section, skill_search]
+needs: [crypto_identify]
 model_invocable: true
 prefetch: [crypto]
 ---

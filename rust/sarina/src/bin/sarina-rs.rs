@@ -39,8 +39,8 @@ fn main() {
         }
     };
     let Some(run) = sarina::cli::ported(&command) else { unreachable!("not_a_command answers a command not in the table") };
-    // Go's cli.Main: SARINA_CRYPTO=auto and SARINA_MATH=auto decided from the command line's words, for every command, in
-    // the process's environment (the commands' children see it)
+    // Go's cli.Main: SARINA_CRYPTO=auto and SARINA_MATH=auto decided for every command, in the process's environment (the
+    // commands' children see it); not Go's: from the question alone (what was said, or the command's positional words)
     let line: Vec<String> = std::iter::once(command).chain(words.iter().cloned()).collect();
     for (k, v) in sarina::trachtenberg::auto_decisions(&|k: &str| sarina::gotext::lossy(&getenv(k)), &line) {
         // at the start of main, before any thread is started

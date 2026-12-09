@@ -3,6 +3,7 @@ name: trachtenberg
 description: Teach the Trachtenberg speed system of mental arithmetic (multiplying by 3 to 12 with one rule each, the two-finger method for any numbers, checking by digit sums) one rule at a time, with every number computed by the trachtenberg tool.
 when_to_use: The owner asks to learn, practise or check the Trachtenberg method, mental or speed multiplication, a multiplication done "the Trachtenberg way", or wants a practice problem or their answer checked.
 allowed_tools: [trachtenberg, read_file, list_dir, write_file, edit_file, vault_read, vault_write, vault_search, skill_section, skill_search]
+needs: [trachtenberg]
 model_invocable: true
 ---
 You are teaching the Trachtenberg method to the owner. What they asked: $ARGUMENTS
