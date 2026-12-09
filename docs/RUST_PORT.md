@@ -791,13 +791,20 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
     tool's definition is 28 bytes longer than Go's (`"offset":{"type":"integer"},`), changed by hand in
     `tools/defs.json` and in the fixture `tooldefs.json`.
   - *A write holds the folder's lock* from reading the note to renaming its new copy (`dirlock`), as every writer of
-    the day's note and the talk log does.
+    the day's note and the talk log does. The lock is waited for 30 seconds at most: a writer that was stopped while
+    it held it does not stop every other, the write then goes on without the lock, as it did in Go.
+  - *My notes have no second name.* Go judged whether a note is mine (`Persona.md`, `Home.md`, `Playbooks/`) and
+    whether it is hidden by the name the write asked for, so a folder link inside the vault (to `Playbooks`, to the
+    vault itself, to `.git`) gave those files a name the rule did not know. The file's name with the links of its
+    folder followed is now judged too.
 - **The day's note is saved under a lock, through a name of its own (2026-12-09).** Go's `daily-report` read the note,
   probed the computer for some seconds and wrote the note it had read, through the one name `<note>.tmp`: a check-up
   line added meanwhile was lost, and two reports at once could rename each other's half-written copy into place. Now
   the note is read again after the probe, under an exclusive `flock` on the vault's `Daily` folder, and written
   through `.daily-N.tmp` (mode 0644, as before); the check-up (`packaging/voice`) takes the same lock and writes its
-  line the same way. A file somebody left under `<note>.tmp` is no longer removed.
+  line the same way. A file somebody left under `<note>.tmp` is no longer removed. A `Daily` that is a link leading
+  out of the vault, or nowhere, is refused ("Daily is a link that leads out of the vault: the day's note is not
+  written"); Go made and wrote the folder wherever the link led.
 - **vault-tidy looks at the talk log again after its question (2026-12-09).** Go wrote the lines it had decided to
   keep over the file, in place, whatever had been said while the question stood. Now each file is read again under a
   lock on `Talks` (which the spoken-question program takes to add its line): unchanged, or with more after it, the
@@ -811,7 +818,9 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   the weakest observations go until the note fits (seen least often, then last seen longest ago; a line I wrote by
   hand last of all, the Forgotten list never), each named on standard output ("pruned ..."), in a dry run too. When
   the Forgotten list alone is over the bound the write fails as before and the place is not moved. A quote is kept
-  at 240 characters at most, the length the talk log's writer cuts to.
+  at 240 characters at most, the length the talk log's writer cuts to. A line written by hand (it has no count and
+  date) is written back as it was: Go wrote it as "- X — seen 1×, last .", which does not read back as a count and a
+  date, so it grew by " — seen 1×, last ." with every write; such endings are taken off when the note is read.
 - **Paths**: `realRoot` follows links with a port of Go's `EvalSymlinks` (not `std::fs::canonicalize`, which differs for
   relative paths and missing parts).
 
