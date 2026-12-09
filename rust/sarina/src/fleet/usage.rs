@@ -103,7 +103,7 @@ fn truthy(v: Option<&Any>) -> bool {
 fn text(v: &Any) -> String {
     match v {
         Any::String(s) => s.clone(),
-        other => super::sprint(other),
+        other => crate::session::sprint(other),
     }
 }
 

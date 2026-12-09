@@ -1,0 +1,77 @@
+{
+ "case": "doctor tiers cli does not run",
+ "from": "sarina-rs",
+ "changed": "SAR-119: new case; a claude executable that is found and fails its health check is reported with the check's reason, not as not found",
+ "result": {
+  "stdout": {
+   "@json": [
+    {"id": "backend", "status": "PASS", "finding": "http://127.0.0.1:39001 reachable and lists model \"made-up-model\" (API key unset)", "remedy": ""},
+    {"id": "context_window", "status": "PASS", "finding": "context window is 16384 tokens (from ollama)", "remedy": ""},
+    {"id": "sessions", "status": "PASS", "finding": "/tmp/parity/w/ws/.port_sessions/agent is writable; 2 session files, 2 parse", "remedy": ""},
+    {"id": "session_retired_tools", "status": "PASS", "finding": "no retired tool names in saved sessions", "remedy": ""},
+    {"id": "session_contract", "status": "PASS", "finding": "2 session file(s) match what Heimdall reads and hold no api_key", "remedy": ""},
+    {"id": "tiers_config", "status": "PASS", "finding": "tiers.json present and valid: 2 tier(s): local, cli here", "remedy": ""},
+    {"id": "tier_local", "status": "PASS", "finding": "openai_compat at http://127.0.0.1:39001: healthy", "remedy": ""},
+    {
+     "id": "tier_cli_here",
+     "status": "WARN",
+     "finding": "claude_cli: claude CLI \"/tmp/parity/w/bin/claude\" does not run: claude: made-up failure",
+     "remedy": "run the named executable with --version to see why it fails, or set cli_path in tiers.json; until then this tier is skipped"
+    },
+    {"id": "ext_skills", "status": "PASS", "finding": "0 skill(s) loaded from 0 existing director(ies)", "remedy": ""},
+    {"id": "ext_mcp", "status": "PASS", "finding": "mcp.json absent; 0 server(s) defined", "remedy": ""},
+    {"id": "ext_policy", "status": "PASS", "finding": "policy.json absent; 0 denial rule(s), trusted=true", "remedy": ""},
+    {"id": "limbo", "status": "SKIP", "finding": "SARINA_LIMBO_SOCKET is unset: Limbo validation tools are inactive", "remedy": ""},
+    {
+     "id": "heimdall",
+     "status": "SKIP",
+     "finding": "HEIMDALL_REVIEW_URL is unset: no external governance review; memory writes rely on Sarina's own in-process scan (fail-open by design)",
+     "remedy": ""
+    },
+    {"id": "ports", "status": "PASS", "finding": "gui 8765 free; service 8899 free (informational: 'in use' is normal while that server runs)", "remedy": ""}
+   ],
+   "@style": "go-indent+newline"
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "GET",
+     "target": "/v1/models",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/api/ps",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/v1/models",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": null,
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": ""
+    }
+   ]
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}

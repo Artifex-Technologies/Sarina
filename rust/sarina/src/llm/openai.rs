@@ -1,8 +1,10 @@
 //! Go: `llm/client.go`'s wire format: the request body for an OpenAI-compatible `/chat/completions` endpoint
 //! (`BuildBody`), the answer read into a turn (`parseResponse`) and a streamed answer read event by event
-//! (`readStream`). Every read is bounded (Go and Rust, 2026-11-12): an answer of at most `MAX_RESPONSE_BYTES`, streamed or
-//! not, and a streamed line of at most `MAX_STREAM_LINE`, each refused past its bound with its own error. The transport
-//! (and TLS for the online tiers) comes next.
+//! (`readStream`). Every read is bounded, each refused past its bound with its own error: a streamed answer of at most
+//! `MAX_RESPONSE_BYTES` in all, and whatever is read as one JSON document of at most 16 MiB (an answer that is not
+//! streamed: `MAX_ANSWER_BYTES`; a streamed line, an event's data and a streamed answer's tool-call arguments together:
+//! `MAX_STREAM_LINE`), because a document costs about fifty times its size in memory while it is read. The transport (and
+//! TLS for the online tiers) comes next.
 
 use super::repair::parse_arguments;
 use super::types::{usage_from_provider, Message, ToolCall, ToolSpec, Turn, Usage};
@@ -12,9 +14,13 @@ use crate::gojson;
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Read};
 
-/// An answer's bound (256 MiB; a long answer is a few hundred KiB).
+/// A streamed answer's bound, all its lines together (256 MiB; its text is kept as it comes, byte for byte).
 pub const MAX_RESPONSE_BYTES: usize = 256 << 20;
-/// A streamed line's bound (16 MiB; a line is one small chunk of the answer).
+/// The bound of an answer that is not streamed (16 MiB; a long answer is a few hundred KiB). It is read as one JSON
+/// document, and a document of small values needs about fifty times its size while it is read.
+pub const MAX_ANSWER_BYTES: usize = 16 << 20;
+/// A streamed line's bound (16 MiB; a line is one small chunk of the answer), and the bound of what a stream hands the
+/// JSON reader in one piece: an event's data lines together, and the arguments of the answer's tool calls together.
 pub const MAX_STREAM_LINE: usize = 16 << 20;
 
 /// Go's `BackendError`: the single error type for backend problems.
@@ -47,7 +53,7 @@ impl From<BackendError> for StreamError {
     }
 }
 
-fn be(message: impl Into<String>) -> BackendError {
+pub(super) fn be(message: impl Into<String>) -> BackendError {
     BackendError { message: message.into(), status: 0 }
 }
 
@@ -295,10 +301,17 @@ struct StreamAcc {
     has_finish: bool,
     usage: Usage,
     payloads: usize,
+    /// the bytes of tool-call arguments so far, all calls together, and their bound
+    args: usize,
+    max_args: usize,
 }
 
 impl StreamAcc {
-    fn merge(&mut self, index: i64, id: &str, name: &str, args: &str) {
+    fn merge(&mut self, index: i64, id: &str, name: &str, args: &str) -> Result<(), BackendError> {
+        self.args = self.args.saturating_add(args.len());
+        if self.args > self.max_args {
+            return Err(args_too_long(self.max_args));
+        }
         let mut pos = self.by_index.get(&index).copied();
         if let Some(p) = pos {
             // some servers reuse index 0 for every parallel call
@@ -325,6 +338,7 @@ impl StreamAcc {
             s.name.push_str(name);
         }
         s.args.push_str(args);
+        Ok(())
     }
 
     fn process(&mut self, m: &BTreeMap<String, Any>, emit: &mut dyn FnMut(StreamEvent)) -> Result<(), BackendError> {
@@ -374,7 +388,7 @@ impl StreamAcc {
                             Some(Any::Object(f)) => (s(f.get("name")), s(f.get("arguments"))),
                             _ => (String::new(), String::new()),
                         };
-                        self.merge(idx, &id, &name, &args);
+                        self.merge(idx, &id, &name, &args)?;
                         emit(StreamEvent {
                             kind: "tool_call_delta".into(),
                             tool_call_index: idx,
@@ -429,37 +443,34 @@ fn read_line(r: &mut impl BufRead, max: usize, line: &mut Vec<u8>) -> LineEnd {
     }
 }
 
-/// Go's `readStream` with its bounds: the turn a stream of server-sent events makes, each event handed to `on` as it
-/// comes; `touch` on every line (the caller's idle timer).
-pub fn read_stream(
+/// The refusal of tool-call arguments past their bound (they would be read as one JSON document).
+pub(super) fn args_too_long(max: usize) -> BackendError {
+    be(format!("the tool-call arguments in the model's streamed answer are longer than {max} bytes; not read"))
+}
+
+/// A stream of server-sent events with its bounds: each event's data (its `data:` lines joined, trimmed) goes to
+/// `event`, which says whether the stream is done; `touch` on every line (the caller's idle timer). The whole stream is
+/// at most `max_response` bytes, a line and an event's data at most `max_line`.
+pub(super) fn read_events(
     r: impl Read,
     max_response: usize,
     max_line: usize,
     touch: &mut dyn FnMut(),
-    on: &mut dyn FnMut(StreamEvent),
-) -> Result<Turn, StreamError> {
-    let mut acc = StreamAcc::default();
-    on(StreamEvent { kind: "message_start".into(), ..StreamEvent::default() });
+    event: &mut dyn FnMut(&str) -> Result<bool, BackendError>,
+) -> Result<(), StreamError> {
     // Go's bufio.Reader (64 KiB) over an io.LimitedReader of one byte past the bound
     let mut br = BufReader::with_capacity(64 << 10, r.take(max_response as u64 + 1));
     let mut data: Vec<String> = Vec::new();
+    let mut pending = 0usize;
     let mut done = false;
-    let mut flush = |data: &mut Vec<String>, acc: &mut StreamAcc, done: &mut bool| -> Result<(), BackendError> {
+    let mut flush = |data: &mut Vec<String>, done: &mut bool| -> Result<(), BackendError> {
         if data.is_empty() {
             return Ok(());
         }
         let payload = crate::gotext::trim_space(&data.join("\n")).to_string();
         data.clear();
-        if payload == "[DONE]" {
-            *done = true;
-            return Ok(());
-        }
-        let v = match gojson::unmarshal_any(payload.as_bytes()) {
-            (v, None) => v,
-            _ => return Err(be("invalid JSON in streaming response")),
-        };
-        let Any::Object(m) = &v else { return Err(be("invalid JSON in streaming response (not an object)")) };
-        acc.process(m, on)
+        *done = event(&payload)?;
+        Ok(())
     };
     let mut line = Vec::new();
     while !done {
@@ -475,8 +486,14 @@ pub fn read_stream(
             let text = String::from_utf8_lossy(&line).into_owned();
             let text = text.trim_end_matches(['\r', '\n']);
             if text.is_empty() {
-                flush(&mut data, &mut acc, &mut done)?;
+                pending = 0;
+                flush(&mut data, &mut done)?;
             } else if let Some(rest) = text.strip_prefix("data:") {
+                // the lines of one event are read as one JSON document: together they keep to a line's bound
+                pending += rest.len() + 1;
+                if pending > max_line {
+                    return Err(be(format!("an event of the model's streamed answer is longer than {max_line} bytes; not read")).into());
+                }
                 data.push(rest.to_string());
             }
         }
@@ -487,7 +504,33 @@ pub fn read_stream(
             LineEnd::TooLong => unreachable!("handled above"),
         }
     }
-    flush(&mut data, &mut acc, &mut done)?;
+    flush(&mut data, &mut done)?;
+    Ok(())
+}
+
+/// Go's `readStream` with its bounds: the turn a stream of server-sent events makes, each event handed to `on` as it
+/// comes; `touch` on every line (the caller's idle timer).
+pub fn read_stream(
+    r: impl Read,
+    max_response: usize,
+    max_line: usize,
+    touch: &mut dyn FnMut(),
+    on: &mut dyn FnMut(StreamEvent),
+) -> Result<Turn, StreamError> {
+    let mut acc = StreamAcc { max_args: max_line, ..StreamAcc::default() };
+    on(StreamEvent { kind: "message_start".into(), ..StreamEvent::default() });
+    read_events(r, max_response, max_line, touch, &mut |payload| {
+        if payload == "[DONE]" {
+            return Ok(true);
+        }
+        let v = match gojson::unmarshal_any(payload.as_bytes()) {
+            (v, None) => v,
+            _ => return Err(be("invalid JSON in streaming response")),
+        };
+        let Any::Object(m) = &v else { return Err(be("invalid JSON in streaming response (not an object)")) };
+        acc.process(m, on)?;
+        Ok(false)
+    })?;
     if acc.payloads == 0 {
         return Err(be("backend returned an empty stream").into());
     }

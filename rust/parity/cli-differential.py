@@ -1095,6 +1095,8 @@ def doctor_cases():
     add("doctor tiers", files=tf([local, desk, down, claude, cli, cli_here, off]),
         table={"/down/v1/models": resp("down", "503 Service Unavailable", ctype="text/plain")})
     add("doctor tiers with a key", files=tf([local, claude]), e={"TEST_CLAUDE_KEY": "sk-ant-made-up-0123456789"})
+    # a claude executable that is there and does not run: the finding is the health check's, not "not found"
+    add("doctor tiers cli does not run", files=dict(tf([local, cli_here]), **{"bin/claude*": "#!/bin/sh\necho 'claude: made-up failure' >&2\nexit 3\n"}))
     add("doctor tiers warnings", files=tf([local, dict(cli, triggers=["context_overflow"]), dict(desk, allow_data=["no_secrets", "made_up"])]))
     # user information in a tier's URL: left out of the Host and sent as Basic credentials (no key of its own)
     add("doctor tiers url with user information", files=tf([local, dict(desk, base_url="http://u%40x:p%3Ass@{H_HOSTPORT}/desk/v1")]))
@@ -3491,6 +3493,7 @@ def council_cases():
                     ("synth remote", council_file([m1, remote], synthesizer="far")), ("synth unknown", council_file(two, synthesizer="zz")),
                     ("bad allow_data", council_file([dict(m1, allow_data=5)])), ("unnamed and kinds", council_file([{"base_url": "{H}/m1/v1", "model": "a"}, dict(m2, kind=" openai_compat ")])),
                     ("warnings", council_file([dict(remote, allow_data="all"), dict(m1, allow_data=["no_secrets", "made_up"])])),
+                    ("remote all", council_file([dict(remote, allow_data="all"), m1])),
                     ("localhost", council_file([dict(m1, base_url="http://LOCALHOST:1/v1"), dict(m2, base_url="http://[::1]:1/v1"), dict(m3, base_url="http://127.9.9.9/v1")])),
                     ("all disabled", council_file([dict(m1, enabled=False)])), ("null", "null"), ("empty members", '{"members": []}')]:
         add(f"council status {nm}", ["council", "status"], raw=raw)

@@ -3533,18 +3533,6 @@
   "Resources: memory N% (limit 90%), GPU memory unknown",
   ""
  ],
- "402604a60d0dc114": [
-  "Config: /tmp/parity/w/home/.sarina/council.json",
-  "warning: member \"far\" is remote and allow_data is \"all\": secrets and captures will be sent to it",
-  "warning: member \"m1\": unknown allow_data class \"made_up\" ignored",
-  "1. far [openai_compat, remote, enabled] model big at http://192.0.2.1:9/v1",
-  "     allow_data all  asks before first use",
-  "2. m1 [openai_compat, local, enabled] model small at http://127.0.0.1:39001/m1/v1",
-  "     allow_data no_secrets",
-  "Comparison by: m1",
-  "Status reads the config only; nothing was sent to any member.",
-  ""
- ],
  "4042551f2e4570a3": [
   "flag needs an argument: -usage-dir",
   "Usage of fleet-usage:",
@@ -11416,6 +11404,17 @@
   "  - (my own voice heard back) - {T:minute} | they said: your answer about the weather report today | I said: Okay.",
   "  - (small talk) - 2026-13-45 10:00 | they said: hi | I said: Hello.",
   "Remove these 27 line(s)? The vault is in git, so this can be undone. [y/N] removed 27 line(s)",
+  ""
+ ],
+ "8bbca23107d4a393": [
+  "Config: /tmp/parity/w/home/.sarina/council.json",
+  "warning: member \"far\" is remote and allow_data is \"all\": secrets and captures will be sent to it",
+  "1. far [openai_compat, remote, enabled] model big at http://192.0.2.1:9/v1",
+  "     allow_data all  asks before first use",
+  "2. m1 [openai_compat, local, enabled] model small at http://127.0.0.1:39001/m1/v1",
+  "     allow_data all",
+  "Comparison by: m1",
+  "Status reads the config only; nothing was sent to any member.",
   ""
  ],
  "8bc5243709e43288": [

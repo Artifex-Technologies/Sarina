@@ -1,6 +1,7 @@
 {
  "case": "doctor tiers warnings",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-119: an allow_data class Sarina does not know now refuses the file (it was dropped with a warning, and a list left empty restricted nothing)",
  "result": {
   "stdout": {
    "@json": [
@@ -12,12 +13,9 @@
     {
      "id": "tiers_config",
      "status": "WARN",
-     "finding": "tiers.json present and valid: 3 tier(s): local, cli, Desk Top!; tier \"Desk Top!\": unknown allow_data class \"made_up\" ignored",
-     "remedy": "review the warnings in tiers.json"
+     "finding": "tiers config is invalid, so Sarina stays on the local backend only: /tmp/parity/w/home/.sarina/tiers.json: tier \"Desk Top!\": unknown allow_data class \"made_up\"",
+     "remedy": "fix the named file (tiers.json): JSON syntax, tier kinds, api_key_env must be a variable NAME"
     },
-    {"id": "tier_local", "status": "PASS", "finding": "openai_compat at http://127.0.0.1:39001: healthy", "remedy": ""},
-    {"id": "tier_cli", "status": "PASS", "finding": "claude_cli: claude executable \"claude\" found", "remedy": ""},
-    {"id": "tier_desk_top_", "status": "PASS", "finding": "openai_compat at http://127.0.0.1:39001: healthy", "remedy": ""},
     {"id": "ext_skills", "status": "PASS", "finding": "0 skill(s) loaded from 0 existing director(ies)", "remedy": ""},
     {"id": "ext_mcp", "status": "PASS", "finding": "mcp.json absent; 0 server(s) defined", "remedy": ""},
     {"id": "ext_policy", "status": "PASS", "finding": "policy.json absent; 0 denial rule(s), trusted=true", "remedy": ""},
@@ -58,19 +56,7 @@
      "x-api-key": null,
      "other headers": [],
      "body": ""
-    },
-    {
-     "method": "GET",
-     "target": "/v1/models",
-     "version": "HTTP/1.1",
-     "host": "127.0.0.1:39001",
-     "content-type": null,
-     "authorization": "Bearer local-token",
-     "x-api-key": null,
-     "other headers": [],
-     "body": ""
-    },
-    {"method": "GET", "target": "/desk/v1/models", "version": "HTTP/1.1", "host": "127.0.0.1:39001", "content-type": null, "authorization": null, "x-api-key": null, "other headers": [], "body": ""}
+    }
    ]
   },
   "files": {"changed": {}, "removed": []}

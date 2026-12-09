@@ -1104,7 +1104,7 @@ Otherwise:
    (the stop reason; for `resource_exhausted` also the memory/CPU/GPU percentages), and a digest of
    up to the last 8 user/assistant/tool messages, each non-blank one as `[role] text` capped at 400
    chars (`(no prior progress)` if none), and a request to continue and finish.
-3. Run the CLI as a subprocess with the arguments: `-p <prompt> --output-format json --cwd <cwd> --bare`,
+3. Run the CLI as a subprocess in `<cwd>` with the arguments: `-p <prompt> --output-format json --safe-mode`,
    then `--add-dir <dir>` for each additional directory, then permission flags, then the extra args.
    Permission flags: if the local agent was allowed to write files or run shell commands,
    `--permission-mode acceptEdits`; otherwise none. NEVER emit a bypass-permissions mode (tested).

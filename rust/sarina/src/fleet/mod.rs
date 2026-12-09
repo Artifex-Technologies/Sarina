@@ -10,7 +10,6 @@ pub mod launch;
 pub mod status;
 pub mod usage;
 
-use crate::goany::Any;
 use crate::gojson;
 
 /// Go's `compactJSON` over a value already written by Go's encoder without HTML escaping: every character past ASCII
@@ -31,20 +30,6 @@ pub(crate) fn jkey(s: &str) -> String {
     let mut out = String::new();
     gojson::write_str(&mut out, s, true);
     out
-}
-
-/// Go's `fmt.Sprint(v)` of a value decoded from JSON: `<nil>`, `true`, a float64 as `%v`, a string as it is, `[a b]`,
-/// `map[k:v]` with the keys sorted.
-pub(crate) fn sprint(v: &Any) -> String {
-    match v {
-        Any::Null => "<nil>".into(),
-        Any::Bool(b) => b.to_string(),
-        Any::Number(f) => crate::gotext::float_v(*f),
-        Any::Int(n) => n.to_string(),
-        Any::Num(s) | Any::String(s) => s.clone(),
-        Any::Array(a) => format!("[{}]", a.iter().map(sprint).collect::<Vec<_>>().join(" ")),
-        Any::Object(m) => format!("map[{}]", m.iter().map(|(k, v)| format!("{k}:{}", sprint(v))).collect::<Vec<_>>().join(" ")),
-    }
 }
 
 /// Go's `os.UserHomeDir` as `homeOf` uses it: the command's home, else $HOME.

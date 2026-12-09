@@ -189,8 +189,10 @@ fn anthropic_matches_go() {
                 });
                 cl.retry_delay = Duration::from_millis(input["retryMs"].as_u64().unwrap().max(30));
                 cl.tls = Some(tls_config(roots));
+                // Go's timer was flat (the fixture's timeouts are its own): no allowance per token here
+                cl.per_40_tokens = Duration::ZERO;
                 if let Some(m) = input["maxResp"].as_u64().filter(|&m| m > 0) {
-                    cl.max_response = m as usize;
+                    cl.max_answer = m as usize;
                 }
                 let ctx = Ctx::background();
                 if let Some(ms) = input["cancelMs"].as_u64().filter(|&m| m > 0) {

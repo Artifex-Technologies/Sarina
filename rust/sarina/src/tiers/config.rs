@@ -71,14 +71,16 @@ impl AllowData {
     }
 }
 
-/// Go's `parseAllow` on the value read for allow_data (null or absent: the default).
-pub fn parse_allow(raw: &Any, def: &AllowData) -> Result<(AllowData, Vec<String>), String> {
+/// The value read for allow_data (null or absent: the default). A class this build does not know refuses the whole
+/// value, with the word named: a misspelt class must not leave the tier with fewer restrictions than its default. An
+/// empty list stays the explicit "nothing restricted".
+pub fn parse_allow(raw: &Any, def: &AllowData) -> Result<AllowData, String> {
     const BAD: &str = r#"allow_data must be "all" or a list of classes"#;
     match raw {
-        Any::Null => Ok((def.clone(), Vec::new())),
+        Any::Null => Ok(def.clone()),
         Any::String(one) => {
             if gotext::equal_fold(gotext::trim_space(one), "all") {
-                Ok((AllowData::all(), Vec::new()))
+                Ok(AllowData::all())
             } else {
                 Err(format!(r#"allow_data must be "all" or a list of classes, got {}"#, gotext::quote(one)))
             }
@@ -94,16 +96,17 @@ pub fn parse_allow(raw: &Any, def: &AllowData) -> Result<(AllowData, Vec<String>
                 }
             }
             let mut out = AllowData::default();
-            let mut warns = Vec::new();
+            let mut all = false;
             for c in names {
                 let c = gotext::to_lower(gotext::trim_space(&c));
                 match c.as_str() {
-                    "all" => return Ok((AllowData::all(), Vec::new())),
+                    // not returned yet: a word that is not a class anywhere in the list still refuses it
+                    "all" => all = true,
                     CLASS_NO_SECRETS | CLASS_NO_CAPTURES => out.classes.push(c),
-                    _ => warns.push(format!("unknown allow_data class {} ignored", gotext::quote(&c))),
+                    _ => return Err(format!("unknown allow_data class {}", gotext::quote(&c))),
                 }
             }
-            Ok((out, warns))
+            Ok(if all { AllowData::all() } else { out })
         }
         _ => Err(BAD.into()),
     }
@@ -138,11 +141,13 @@ pub struct Tier {
 }
 
 impl Tier {
-    /// Go's `Command`: `-p <prompt> --output-format json --cwd <dir> --bare`, then `--add-dir` per extra folder, the
-    /// permission flag, the extra arguments. Never a bypass-permissions mode.
-    pub fn command(&self, prompt: &str, cwd: &str) -> Vec<String> {
-        let mut args: Vec<String> =
-            ["-p", prompt, "--output-format", "json", "--cwd", cwd, "--bare"].iter().map(|s| s.to_string()).collect();
+    /// The claude CLI's arguments: `-p <prompt> --output-format json --safe-mode`, then `--add-dir` per extra folder, the
+    /// permission flag, the extra arguments. Never a bypass-permissions mode. Every flag is one `claude --help` lists:
+    /// the folder is the child's own working folder (the CLI has no flag for it), and `--safe-mode` keeps a workspace's
+    /// hooks, plugins, MCP servers and CLAUDE.md out of the hand-off while the CLI still signs in with its own login
+    /// (`--bare`, which Go passed, reads only an API key, and the child is never given one).
+    pub fn command(&self, prompt: &str) -> Vec<String> {
+        let mut args: Vec<String> = ["-p", prompt, "--output-format", "json", "--safe-mode"].iter().map(|s| s.to_string()).collect();
         for d in self.extra_dirs.iter().flatten() {
             args.push("--add-dir".into());
             args.push(d.clone());
@@ -423,11 +428,7 @@ pub fn parse(data: &[u8]) -> Result<Config, String> {
             Some(Val::Any(a)) => a.clone(),
             _ => Any::Null,
         };
-        let (allow, warns) = parse_allow(&raw, &def).map_err(|e| format!("tier {q}: {e}"))?;
-        t.allow_data = allow;
-        for w in warns {
-            cfg.warn(format!("tier {q}: {w}"));
-        }
+        t.allow_data = parse_allow(&raw, &def).map_err(|e| format!("tier {q}: {e}"))?;
         cfg.tiers.push(t);
     }
     Ok(cfg)

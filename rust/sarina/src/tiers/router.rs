@@ -125,6 +125,8 @@ struct State {
     highest: usize,
     /// a request body reached a transport during the current call
     sent_any: bool,
+    /// the session the current turn belongs to ("" = none known): what Heimdall's grants are checked against
+    session_id: String,
     cli_runs: HashMap<usize, i64>,
     confirm: Option<ConfirmFunc>,
 }
@@ -370,9 +372,16 @@ impl Router {
 
     /// Go's `BeginTurn`: back to the lowest tier at the start of every turn, unless the operator asked for /tier up,
     /// which applies to this turn only.
-    pub fn begin_turn(&self, emit: Option<Box<dyn FnMut(Event)>>) {
+    ///
+    /// `session_id` is the session the turn belongs to: the owner's approvals in Heimdall are checked against it, and a
+    /// grant request names it. With another session than the last turn's, a request is filed anew.
+    pub fn begin_turn(&self, session_id: &str, emit: Option<Box<dyn FnMut(Event)>>) {
         let mut st = self.lock();
         st.emit = emit;
+        if st.session_id != session_id {
+            st.session_id = session_id.to_string();
+            st.asked.clear();
+        }
         if let Some(target) = st.pending.take() {
             if target != st.cur {
                 let cur = st.cur;
@@ -469,6 +478,13 @@ impl Router {
         let t = &self.opt.config.tiers[i];
         let mut cfg = self.opt.base.clone();
         cfg.api_key = String::new();
+        // the fallback models are names on the base server: only the first tier, on that server, tries them (never its
+        // own model twice); a higher tier, or one on another server, answers with the model it names or not at all
+        if i == 0 && (t.base_url.is_empty() || t.base_url == self.opt.base.base_url) {
+            cfg.fallbacks.retain(|f| t.model.is_empty() || f != &t.model);
+        } else {
+            cfg.fallbacks.clear();
+        }
         let c = match t.kind.as_str() {
             KIND_CLAUDE_CLI => Tc::Cli(Box::new(CliClient {
                 tier: t.clone(),
@@ -537,7 +553,17 @@ impl Router {
                 if !found(p) {
                     return (false, format!("claude CLI {} not found", gotext::quote(p)));
                 }
-                return (true, String::new());
+                if let Err(e) = self.client(st, i) {
+                    return (false, e);
+                }
+                // found is not enough: the program must run, with the environment a hand-off gets
+                return match st.clients.get(&i) {
+                    Some(Tc::Cli(c)) => match c.probe(ctx) {
+                        Ok(()) => (true, String::new()),
+                        Err(e) => (false, e),
+                    },
+                    _ => (false, String::new()),
+                };
             }
             KIND_CLAUDE => {
                 if let Err(e) = self.client(st, i) {
@@ -722,16 +748,22 @@ impl Router {
         let t = &self.opt.config.tiers[i];
         // Heimdall's grant gate: while it is on, a tier that sends the conversation off this computer is used only with
         // the owner's approval in Heimdall's root-owned file, whatever its auto setting; without one, a request is filed and
-        // this tier is skipped. The one place every hand-off passes.
+        // this tier is skipped. The one place every hand-off passes. An approval for one session counts in that session
+        // only; one that names no session counts in any.
         if i > 0 && off_machine(t) {
             let g = match &self.opt.grants {
                 Some(f) => f(),
                 None => heimdall::load_grants(),
             };
             if g.on {
-                if !g.escalation_allowed(&t.name, "", &self.now()) {
+                if !g.escalation_allowed(&t.name, &st.session_id, &self.now()) {
                     if st.asked.insert(i) {
-                        let how = match heimdall::request_grant("escalation", &t.name, "", "the local model could not finish the task") {
+                        let how = match heimdall::request_grant(
+                            "escalation",
+                            &t.name,
+                            &st.session_id,
+                            "the local model could not finish the task",
+                        ) {
                             Ok(h) => h,
                             Err(e) => format!("Heimdall could not take the request ({e})"),
                         };
@@ -794,10 +826,6 @@ impl Router {
             ]);
             self.post(st, e, false);
         }
-        let is_cli = t.kind == KIND_CLAUDE_CLI;
-        if is_cli {
-            *st.cli_runs.entry(i).or_insert(0) += 1;
-        }
         let mut tc = st.clients.remove(&i).expect("client made above");
         let out = loop {
             st.sent_any = true;
@@ -854,6 +882,13 @@ impl Router {
             break None;
         };
         if let Tc::Cli(c) = &tc {
+            if c.last.started {
+                *st.cli_runs.entry(i).or_insert(0) += 1;
+            } else {
+                // the CLI never took the task: that is no hand-off to count against the tier's cap, and the tier is
+                // down, with the CLI's own words, until the next health check
+                self.mark_down(st, i, &c.last.err);
+            }
             self.record_cli(st, i, c);
         }
         st.clients.insert(i, tc);
