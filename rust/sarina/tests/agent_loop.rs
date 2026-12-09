@@ -353,6 +353,37 @@ fn a_tools_output_reaches_the_listener_while_the_tool_runs() {
     assert!(res.events.iter().filter(|e| text(e, "type") == "tool_delta").all(|e| text(e, "tool_call_id") == "t1"));
 }
 
+/// A streamed chat completion that reads `path`, the call's id left out as some servers do.
+fn streamed_read_without_id(path: &str) -> Vec<Step> {
+    let args = json!({"path": path}).to_string();
+    let lines = [
+        json!({"id": "c1", "choices": [{"index": 0, "delta": {"role": "assistant",
+            "tool_calls": [{"index": 0, "type": "function", "function": {"name": "read_file", "arguments": args}}]}}]}),
+        json!({"id": "c1", "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
+            "usage": {"prompt_tokens": 9, "completion_tokens": 3, "total_tokens": 12}}),
+    ];
+    let body = lines.iter().map(|l| format!("data: {l}\n\n")).collect::<String>() + "data: [DONE]\n\n";
+    http("text/event-stream", &body)
+}
+
+/// A streamed answer whose calls have no id goes the same way: each turn's call runs, under an id of its own, and the
+/// events of a call carry the id its stored message has.
+#[test]
+fn streamed_calls_without_an_id_run_on_every_turn() {
+    let b = Bench::new(
+        "streamed-no-id",
+        vec![streamed_read_without_id("a.txt"), streamed_read_without_id("b.txt"), streamed_text("Both read.")],
+    );
+    let mut rt = b.runtime();
+    rt.stream_model_responses = true;
+    let mut a = b.agent(rt, vec![], false);
+    let res = run(&mut a, "Read a.txt, then b.txt.");
+    assert_eq!((res.final_output.as_str(), res.tool_calls), ("Both read.", 2));
+    assert_all_read(&res, &["alpha-content", "beta-content"]);
+    let started: Vec<&str> = res.events.iter().filter(|e| text(e, "type") == "tool_start").map(|e| text(e, "tool_call_id")).collect();
+    assert_eq!(started, call_ids(&res.transcript));
+}
+
 // ---- a helper's calls and the budgets -------------------------------------------------------------------------------
 
 use sarina::agent::run::STOP_BUDGET_EXCEEDED;
