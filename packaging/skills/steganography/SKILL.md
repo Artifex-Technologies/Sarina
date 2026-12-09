@@ -3,6 +3,7 @@ name: steganography
 description: Find out whether something is hidden in a file (an image, a sound file, a text, a document) using stego_inspect, which measures and extracts in code; report findings as found and signs as signs; explain how steganography works.
 when_to_use: The owner asks whether a file hides something, what is inside an image or audio file beyond the obvious, why a file is bigger than it should be, what invisible characters are in a text, or how data hiding works; or a puzzle gives them a picture.
 allowed_tools: [stego_inspect, stego_clean, crypto_identify, crypto_decode, crypto_classic, crypto_hash, read_file, list_dir, skill_section, skill_search]
+needs: [stego_inspect]
 model_invocable: true
 prefetch: [stego]
 ---

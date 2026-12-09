@@ -66,7 +66,11 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   has `command` (required), `args`, `env`, `cwd` (relative to the file's folder; `~` allowed), `description`, `read_only`,
   `read_only_tools` or `tools: {"TOOL":{"read_only":true}}`, `timeout_seconds`; `transport` may only be `stdio`. The first
   file to name a server wins; every tool is treated as changing things unless marked read-only, and its output is untrusted
-  data. `sarina mcp list` shows what was loaded and every problem.
+  data. `sarina mcp list` shows what was loaded and every problem. A conversation starts a server only when it can use it
+  (since 2026-12-08): with no tool list (`--tools`) every server starts; with one, a server starts when the list names one
+  of its tools, `mcp__<server>__<tool>` (the server's name with every character outside `A-Za-z0-9_-` written as `_`), or
+  a resource tool (`mcp_list_resources`, `mcp_read_resource`: then all start). Names the operator's policy denies do not
+  count. The choice is made once, before anything starts; a server left out is not started later in that conversation.
 - **Who uses it:** Icarus (`icarus mcp`, opt-in through a file named in `SARINA_MCP_FILE`); Heimdall's trust list watches
   `~/.sarina/mcp.json` (`heimdalld trust`).
 - **Where:** `rust/sarina/src/mcp/config.rs` (`load`, `parse_server`), `mcp/manager.rs`.
@@ -92,19 +96,30 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
 
 - **What:** one binary under the old names `labyrinth-ask-sarina`, `labyrinth-sarina-checkup` and
   `labyrinth-sarina-speak-voiced` (it picks the program by the name it is started as), with the same arguments, environment
-  and output as the Python originals.
+  and output as the Python originals, and one variable more (since 2026-12-08): for a spoken question (`--voice`),
+  `labyrinth-ask-sarina` starts `sarina chat` and `sarina resume` with `SARINA_SAID` set to what was said: the words alone,
+  without the desktop's notes before them ("(Style hint ...)", "(They laughed.)") and without the notes the program looked
+  up, the same text it gives `sarina route`. No other program it starts gets the variable, and a typed question sets
+  none. The core reads it to decide `SARINA_CRYPTO=auto` and `SARINA_MATH=auto` (the settings file, below).
 - **Who uses it:** Labyrinth_OS's image (its `/usr/local/bin` names link to `/usr/bin/sarina-voice`), Yggdrasil's talk key
-  (through the panel and `labyrinth-sarina-ask`).
-- **Where:** `packaging/voice/src/`; `docs/VOICE_RUST_PORT.md`.
+  (through the panel and `labyrinth-sarina-ask`); the core (`SARINA_SAID`).
+- **Where:** `packaging/voice/src/` (`ask.rs`: `SAID`); `rust/sarina/src/trachtenberg.rs` (`auto_decisions`);
+  `docs/VOICE_RUST_PORT.md`.
 
 ## The settings file (`~/.config/labyrinth/sarina.env`)
 
 - **What:** `KEY=value` lines Sarina and her voice read at start: the model and backend (`OPENAI_*`), the optional tool sets
   (`SARINA_CRYPTO`, `SARINA_VAULT`, `SARINA_FORGE`, ...), the voice's switches (`LABYRINTH_VOICE_*`), the owner's name and
   note, and the applied access tier (`SARINA_ACCESS_TIER`, which only the owner sets, and which Heimdall's grant gate caps).
+  `SARINA_CRYPTO` and `SARINA_MATH` take `on`, `off` or `auto`. `auto` is decided once per run of `sarina`, from the
+  question alone (since 2026-12-08): `SARINA_SAID` when it is set and not empty; else, for `chat`, `resume`, `skill run`
+  and `memory-review`, the words given as the question (a skill's name is one of them; a flag's value and a session id
+  are not); for any other command, its arguments. `SARINA_SAID` is not a setting: the voice program sets it for each
+  spoken question, over any line for it in this file.
 - **Who uses it:** Labyrinth_OS writes the defaults (its ecosystem setup) and Settings > Assistant's switches
   (`labyrinth-sarina-setting`); the evals read it to mirror the owner's setup.
-- **Where:** `rust/sarina/src/cli/` (the environment the commands read), `packaging/voice/src/ask.rs`; `docs/ACCESS_LADDER.md`.
+- **Where:** `rust/sarina/src/cli/` (the environment the commands read), `rust/sarina/src/trachtenberg.rs`
+  (`auto_decisions`), `packaging/voice/src/ask.rs`; `docs/ACCESS_LADDER.md`.
 
 ## The decompile profile (`limbo-decompile`)
 

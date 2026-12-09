@@ -109,6 +109,7 @@ pub type Command = fn(&mut Env, &[String]) -> i32;
 /// The command table (Go's `cli.Register` calls): each command's name, its one-line summary (Go's, byte for byte: the usage
 /// lists them) and what runs it, in Go's sort order (byte order of the names, as the usage prints them). Every command is
 /// Rust since 2026-11-18; a command moved here only after `rust/parity/cli-differential.py` showed no difference for it.
+/// One summary is not Go's: `crypto`'s, reworded (the differential's `CRYPTO_SUMMARY_NORM` holds both wordings).
 pub const COMMANDS: &[(&str, &str, Command)] = &[
     ("agents", "show sub-agent profiles: agents list", extcmd::agents),
     ("chat", "run a prompt once, or hold an interactive conversation", chat::chat_command),
@@ -118,7 +119,7 @@ pub const COMMANDS: &[(&str, &str, Command)] = &[
     ("chymaera-merge-report", "report which Argus firmware files a merge from upstream would touch", crate::chymaera::merge_report_command),
     ("council", "ask several models the same question and compare: council [--context-file F] [--members a,b] [--local-only] [--no-synthesis] [--json] QUESTION | council status [--probe]", crate::council::command),
     ("crash-detail", "the latest crash of one program (read-only): crash-detail PROGRAM", crate::sysinfo::crash_command),
-    ("crypto", "identify, decode, hash or crack a string in code: crypto identify|decode|classic|hash|modern ... (sarina crypto for usage)", crate::cryptotools::tool::command),
+    ("crypto", "identify, decode or hash a string, or solve a classical cipher, in code: crypto identify|decode|classic|hash|modern ... (sarina crypto for usage)", crate::cryptotools::tool::command),
     ("daily-report", "the day's status in her vault (Daily/YYYY-MM-DD.md): probe the computer and write it, or print it as it is when fresh enough: daily-report [--path VAULT] [--max-age MINUTES] [--no-write]", crate::daily::report_command),
     ("desktop-audit", "audit and repair the application menu (report only unless --apply)", crate::desktop::command),
     ("doctor", "read-only checkup of the whole setup: doctor [--json] [--cwd D] [--session-dir D]", doctorcmd::doctor),
@@ -207,5 +208,19 @@ mod tests {
         sorted.dedup();
         assert_eq!(names, sorted);
         assert!(super::COMMANDS.iter().all(|c| !c.1.is_empty() && !c.1.contains('\n')));
+    }
+
+    #[test]
+    fn the_crypto_summary_is_the_reworded_one() {
+        // the one summary that is not Go's (the CLI differential maps Go's wording to exactly this line)
+        let line = super::usage().lines().find(|l| l.starts_with("  crypto ")).map(str::to_owned);
+        assert_eq!(
+            line.as_deref(),
+            Some(
+                "  crypto             identify, decode or hash a string, or solve a classical cipher, in code: crypto \
+                 identify|decode|classic|hash|modern ... (sarina crypto for usage)"
+            )
+        );
+        assert!(!super::usage().to_lowercase().contains("crack"));
     }
 }

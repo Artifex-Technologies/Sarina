@@ -361,6 +361,45 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   written answers are for refusals only, so it is proved by `cli::chatopts::resumed_tests`, `agent::run::resume_id_tests`
   and `tests/resume_now.rs` (the binary against a stand-in model).
 
+- **`auto` is judged on the question alone** (2026-12-08): Go's `cli.Main` decided `SARINA_CRYPTO=auto` and
+  `SARINA_MATH=auto` from every argument after the command that starts with neither `-` nor `/`. That took in flag
+  values and a session id, so the crypto set was on for every spoken question (its `--tools` value names
+  `crypto_identify`, its persona and looked-up notes hold words such as "token" and "hash") and for every resumed session
+  (an id is 32 hexadecimal characters, which the pattern takes for data). sarina-rs judges what was said when the voice
+  program passes it (`SARINA_SAID`, not empty), else, for `chat`, `resume`, `skill run` and `memory-review`, the words
+  those commands take as positional, without the session id; a skill's name still counts. Other commands, and a line the
+  command refuses, keep Go's rule. Of Go's words only some are left out, so the change can turn a set off where Go had it
+  on, never the other way. `trachtenberg::auto_decisions`; unit tests there and `tests/lazy_start.rs` (the binary). The
+  CLI differential's cases with `auto` give the same answer under both rules and stay as they are.
+
+- **An MCP server is started only when the tool list can name it** (2026-12-08): Go's `Connect` started every configured
+  server before the allowlist was applied. sarina-rs picks the servers first (`mcp::manager::reachable`): all of them with
+  no `--tools`; with a list, those it names a tool of (`mcp__<server>__...`), or all when it names a resource tool; names
+  the policy denies do not count. A server left out is not handed to the manager, so nothing starts it later, and its
+  problems are not reported (it was not tried). No tool list is cached: a server that starts lists its own tools.
+  `tests/lazy_start.rs` runs two stand-in servers.
+
+- **No skill is read when no skill tool can be offered** (2026-12-08): with a tool list that names none of `skill`,
+  `skill_section` and `skill_search` (or a policy that denies all three), `chat` and `resume` do not discover skills, so
+  their notices about skill files are not printed either; `/skill` and `skill run` read them when used.
+  `tests/lazy_start.rs` watches the folders (inotify): nothing is opened.
+
+- **A skill's `needs`** (2026-12-08): a front-matter key Go does not know (it ignores unknown keys), naming the tools a
+  skill is pointless without. In a conversation the `skill` tool lists and runs, and the section tools name, read and
+  search, only skills whose needed tools are all registered: on the tool list when there is one, not denied by the
+  policy, and counted before permissions and plan mode hide any (a skill does not vanish because the shell is off). A
+  long skill left out this way is closed to `skill_section` and `skill_search` as one the model may not invoke is
+  (`skills::recall::Library::hide`), so a search makes no index of it, until I run it myself (`/skill`, `skill run`).
+  `tests/lazy_start.rs` runs the packaged skills with each optional tool set off and on. `skills::tool::skill_tool`
+  without a session's set lists every model_invocable skill, as Go does (testdata/parity/skills.json). The CLI
+  differential runs each case with the installed package's folder (/usr/share/sarina) empty, so packaged skills with the
+  key cannot differ between the builds on a computer that has Sarina installed.
+
+- **The `crypto` command's summary in the usage is reworded** (2026-12-08): "identify, decode or hash a string, or solve
+  a classical cipher, in code" where Go says "identify, decode, hash or crack a string in code". The CLI differential's
+  usage cases rewrite Go's line to exactly the new one (`CRYPTO_SUMMARY_NORM`), so the rest of the usage is still
+  compared byte for byte.
+
 - **`sarina version` names rustc where Go named Go** (2026-11-18): the Rust build's stamp (`rust/sarina/build.rs`) is
   made as the Go toolchain makes the Go build's (`git status --porcelain`, then `git log -1 --format=%H:%ct`: commit,
   commit time in UTC, uncommitted changes), so commit, time and the flag read the same for one tree. Where Go printed

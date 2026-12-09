@@ -50,7 +50,11 @@ What she does today:
 - **Follows skills, long ones too.** A skill is a Markdown file of instructions. One up to 4 MiB is split into
   sections of at most 12 KiB, and she reads only the part she needs (`skill_section`, or `skill_search` by
   meaning or words). A skill can have its evidence looked up before she starts (`prefetch: [status]`,
-  `prefetch: [security]`). Packaged skills: `desktop-fix` (find and fix what is broken on the desktop),
+  `prefetch: [security]`), and can name the tools it is pointless without (`needs: [quantum_sim]`): the model is then
+  shown the skill, and can read or search its sections, only in a conversation that has those tools, while `skill run`
+  and `/skill` still run it for you.
+  No skill file is read for a conversation whose tool list (`--tools`) names none of `skill`, `skill_section` and
+  `skill_search`. Packaged skills: `desktop-fix` (find and fix what is broken on the desktop),
   `security-advisor`, `security-audit` (your own code), `static-analysis`, `ecosystem-troubleshoot`,
   `labyrinth-engineer`, `quantum-tutor`, `ios-app-builder`.
 - **Reviews security with Heimdall.** `system_status security` reads what Heimdall finds open (its local
@@ -121,6 +125,8 @@ Read from the environment (Labyrinth keeps them in `~/.config/labyrinth/sarina.e
 | `SARINA_SEMANTIC=on` | find notes by meaning as well as by words (needs `nomic-embed-text`) |
 | `SARINA_SYSTEM=on` | the `system_status` and `crash_detail` tools (read-only), and `system_fix` (named, reversible user-level repairs; needs `--allow-shell`) |
 | `SARINA_REVERSE=on` | the sandboxed `reverse_engineer` and `stage_binary` tools (needs `labyrinth-rea`) |
+| `SARINA_CRYPTO=on` or `auto` | the `crypto_*` and `stego_*` tools; with `auto` only for a question that asks for them (the question's own words: never a flag's value or a session id; for a spoken question what was said, which the voice program passes in `SARINA_SAID`) |
+| `SARINA_MATH=on` or `auto` | the `trachtenberg` tool; `auto` as above |
 | `SARINA_FORGE=on` | the agent forge tools (needs Limbo and its `agent-run` profile) |
 | `SARINA_LIMBO_SOCKET` | Limbo's agent socket (`/run/limbo/agent.sock`) |
 | `SARINA_PRIVATE_DIRS` | folders no file tool may read, list, search or write (`:`-separated, `~` allowed) |

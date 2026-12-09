@@ -7,7 +7,11 @@
 //! (`sysinfo`) with SARINA_SYSTEM=on, the crypto and stego tools with SARINA_CRYPTO=on and the Trachtenberg tool with
 //! SARINA_MATH=on, the vault tools with SARINA_VAULT set, the forge's with SARINA_FORGE=on (the last set ported, 2026-11-17:
 //! the gate that handed a chat with an unported set on to the Go build is gone). SARINA_CRYPTO=auto and SARINA_MATH=auto
-//! are decided from the command line first (`sarina-rs`'s main, as Go's `cli.Main`).
+//! are decided from the question first (`sarina-rs`'s main, as Go's `cli.Main`; [`question_words`]).
+//!
+//! Not Go's, so that a conversation pays only for what its tool list can use: MCP servers the list cannot name are not
+//! started ([`crate::mcp::manager::reachable`]), skills are not read when it names no skill tool, and the `skill` tool
+//! lists a skill only when the tools it needs are registered (`Chat::agent`).
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -33,6 +37,10 @@ use crate::skills::discover::Catalog;
 use crate::skills::recall::Library;
 use crate::tiers::router::Router;
 use crate::tools::registry::{Builder, Context, Output, Tool};
+
+/// The tools that read skills.
+const SKILL_TOOLS: [&str; 3] =
+    [crate::skills::tool::TOOL_NAME, crate::skills::tool::SECTION_TOOL_NAME, crate::skills::tool::SEARCH_TOOL_NAME];
 
 pub const EXIT_PLAN_PENDING: i32 = 3;
 pub const EXIT_INTERRUPTED: i32 = 130;
@@ -419,14 +427,21 @@ impl Chat {
         .map(Arc::new)
     }
 
-    /// Go's `startMCP`.
-    fn start_mcp(&mut self, trusted: bool, rt: &crate::config::RuntimeConfig, session_env: &BTreeMap<String, String>) -> Vec<Tool> {
-        if !trusted {
+    /// Go's `startMCP`, but only the servers this session's tool list can name are started (`allow`: the allowlist; the
+    /// policy's deny rules count too): the others are left out of the manager, so nothing starts them later either.
+    fn start_mcp(
+        &mut self,
+        pol: &crate::policy::Policy,
+        allow: Option<&[String]>,
+        rt: &crate::config::RuntimeConfig,
+        session_env: &BTreeMap<String, String>,
+    ) -> Vec<Tool> {
+        if !pol.trusted {
             self.io.errln("[notice] MCP servers are disabled: the operator policy sets trusted=false");
             return Vec::new();
         }
         let g = self.getenv.clone();
-        let cfg = crate::mcp::config::load(&crate::mcp::config::LoadOptions {
+        let mut cfg = crate::mcp::config::load(&crate::mcp::config::LoadOptions {
             home: self.home_dir(),
             getenv: Some(Arc::new(move |k: &str| g(k))),
             workspace: rt.cwd.clone(),
@@ -439,6 +454,12 @@ impl Chat {
         for p in &cfg.problems {
             self.io.errln(&format!("[mcp] {p}"));
         }
+        let mut reachable =
+            crate::mcp::manager::reachable(&cfg.servers, allow, &|name: &str| !pol.denied(name).is_empty(), &|start: &str| {
+                pol.denies_all_starting(start)
+            })
+            .into_iter();
+        cfg.servers.retain(|_| reachable.next().unwrap_or(false));
         if cfg.servers.is_empty() {
             return Vec::new();
         }
@@ -510,19 +531,38 @@ impl Chat {
         let pol = Arc::new(pol);
         let p2 = pol.clone();
         let mut builder = Builder {
-            allowlist: allow,
+            allowlist: allow.clone(),
             builtins: builtins(),
             per_prompt: per_prompt(),
             deny: Some(Arc::new(move |t: &str| p2.denied(t))),
             ..Builder::default()
         };
-        let cat = self.catalog();
-        let lib = self.library();
-        if let Some(t) = crate::skills::tool::skill_tool(cat.clone(), Some(lib.clone())) {
-            builder.extra.push(t);
+        // what this session can offer at all: on the tool list (when one was given) and not denied by the policy. Both
+        // hold for the whole session; the permissions and plan mode, which change what is offered now, are not asked.
+        let offered = |name: &str| allow.as_ref().is_none_or(|l| l.iter().any(|n| n == name)) && pol.denied(name).is_empty();
+        // no skill file is read for a session that cannot offer a skill tool (a spoken question's list names none); the
+        // operator's /skill and `skill run` still read them when they are used
+        let skills = SKILL_TOOLS.iter().any(|n| offered(n)).then(|| (self.catalog(), self.library()));
+        let mcp_tools = self.start_mcp(&pol, allow.as_deref(), &rt, &session_env);
+        if let Some((cat, lib)) = skills {
+            // a skill is listed only when the tools it names as needed are registered here (the `agent` tool is added
+            // by the agent, in every conversation)
+            let registered: std::collections::HashSet<String> = builder
+                .builtins
+                .iter()
+                .chain(&mcp_tools)
+                .chain(&builder.per_prompt)
+                .map(|t| t.spec.name.as_str())
+                .chain(SKILL_TOOLS)
+                .chain([crate::agent::run::TOOL_AGENT])
+                .filter(|n| offered(n))
+                .map(str::to_owned)
+                .collect();
+            if let Some(t) = crate::skills::tool::skill_tool_for(cat.clone(), Some(lib.clone()), Some(&registered)) {
+                builder.extra.push(t);
+            }
+            builder.extra.extend(crate::skills::tool::library_tools_for(cat, lib, Some(&registered)));
         }
-        builder.extra.extend(crate::skills::tool::library_tools(cat, lib));
-        let mcp_tools = self.start_mcp(pol.trusted, &rt, &session_env);
         builder.extra.extend(mcp_tools);
         let profiles =
             crate::agents::load(&crate::agents::Options { home: self.home_dir(), getenv: &*g, trusted: pol.trusted, trust: Some(&*trust) });
@@ -1030,12 +1070,42 @@ fn owned_by_other(path: &str) -> Option<u32> {
     (st.uid() != me).then_some(st.uid())
 }
 
+/// The flags `resume` has beside the shared ones.
+fn resume_flags(fs: &mut crate::goflag::FlagSet) {
+    fs.bool("approve-plan", false, "approve the plan this session is waiting on, then continue");
+    fs.bool("reject-plan", false, "reject the plan this session is waiting on (plan mode ends), then continue");
+    fs.string("revise-plan", "", "ask for changes to the pending plan (feedback text); plan mode stays on");
+}
+
+/// The words of the question as `chat`, `resume`, `skill run` and `memory-review` take them from their arguments: what
+/// each command's own flags leave as positional (so never a flag's value), without the session id `resume` and
+/// `memory-review` start with; a skill's name is one of them. None for any other command, and for a line the command
+/// refuses (its flags do not parse, or it is asked for its help). Nothing is run and no thread is started: the entry
+/// point asks this before the command, to decide SARINA_CRYPTO=auto and SARINA_MATH=auto
+/// ([`crate::trachtenberg::auto_decisions`]).
+pub fn question_words(getenv: &dyn Fn(&str) -> String, command: &str, args: &[String]) -> Option<Vec<String>> {
+    // what the flag set writes about a line it refuses; the command itself prints it when it runs
+    let mut unused = Vec::new();
+    let without_id = |words: Vec<String>| -> Vec<String> { words.into_iter().skip(1).collect() };
+    match command {
+        "chat" => crate::flagx::parse(&mut ChatOpts::new("chat", getenv).fs, args, &mut unused).ok(),
+        "resume" => {
+            let mut o = ChatOpts::new("resume", getenv);
+            resume_flags(&mut o.fs);
+            crate::flagx::parse(&mut o.fs, args, &mut unused).ok().map(without_id)
+        }
+        "skill" if args.first().is_some_and(|a| a == "run") => {
+            crate::flagx::parse(&mut ChatOpts::new("skill run", getenv).fs, &args[1..], &mut unused).ok()
+        }
+        "memory-review" => ChatOpts::new("memory-review", getenv).fs.parse(args, &mut unused).ok().map(without_id),
+        _ => None,
+    }
+}
+
 /// `sarina resume [flags] <session_id> [prompt...]`.
 pub fn resume_command(env: &mut Env, args: &[String]) -> i32 {
     let mut c = Chat::new("resume", env);
-    c.o.fs.bool("approve-plan", false, "approve the plan this session is waiting on, then continue");
-    c.o.fs.bool("reject-plan", false, "reject the plan this session is waiting on (plan mode ends), then continue");
-    c.o.fs.string("revise-plan", "", "ask for changes to the pending plan (feedback text); plan mode stays on");
+    resume_flags(&mut c.o.fs);
     let mut errb = Vec::new();
     let parsed = crate::flagx::parse(&mut c.o.fs, args, &mut errb);
     c.io.err(&gotext::lossy(&errb));
