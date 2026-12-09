@@ -126,9 +126,9 @@ def _first_process(dies_with_parent=False):
     """After unshare(CLONE_NEWPID): the work goes on in a child, the first process of the new process namespace (the
     caller's children are in it, the caller itself is not), and the caller only waits and ends as the child ended.
     When that first process ends the kernel kills everything left in its namespace, so a run leaves no process behind;
-    `dies_with_parent`: it is killed when the waiting caller is (a run stopped from outside stops whole)."""
-    sys.stdout.flush()
-    sys.stderr.flush()
+    `dies_with_parent`: it is killed when the waiting caller is (a run stopped from outside stops whole). What the
+    caller has printed and not yet written goes on with the child; nothing is written here (a case's process holds a
+    copy of the harness's unwritten lines, and they are the harness's to write)."""
     pid = os.fork()
     if pid == 0:
         if dies_with_parent:

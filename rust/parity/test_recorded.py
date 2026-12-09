@@ -336,6 +336,7 @@ def seen():
             "home": os.listdir("/home"), "run": os.listdir("/run"), "tmp": sorted(os.listdir("/tmp")),
             "interfaces": sorted(n for _, n in socket.if_nameindex())}
 view = seen()
+sys.stdout.write("a line the harness has not written yet\\n")
 r, w = os.pipe()
 if os.fork() == 0:
     rec.case_namespace()
@@ -353,7 +354,9 @@ sys.exit(3)
             p = subprocess.run([sys.executable, "-I", "-c", self.CHILD, os.path.join(HERE, "recorded.py"), d],
                                capture_output=True, text=True, timeout=60)
         self.assertEqual(p.returncode, 3, p.stderr)  # the child's own exit status comes through the process that waits
-        out = json.loads(p.stdout)
+        # what the harness had printed when a case's process started is written once, by the harness
+        self.assertEqual(p.stdout.count("a line the harness has not written yet\n"), 1)
+        out = json.loads(p.stdout.splitlines()[-1])
         view, case = out["view"], out["case"]
         # the run's first process, and no process of the machine in its /proc (on my PC the real service runs)
         self.assertEqual(view["pid"], 1)
