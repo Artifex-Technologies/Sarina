@@ -2,8 +2,10 @@
 //! names files the file tools would not read, a check that does not finish, and a cargo package checked in the sandbox.
 //! Made-up workspaces and homes; the shell cases run the real `bash -n` (it prints the line it cannot parse, which is how
 //! a file just written gets to choose the output), the others stand-ins for python3, cargo and bwrap (bash scripts that
-//! print what the test wrote for them, look at what they were given, or wait). One test builds: two made-up crates
-//! without dependencies, with the real cargo inside the real bubblewrap, offline, where both can run.
+//! print what the test wrote for them, look at what they were given, or wait). Two tests use the real bubblewrap, where
+//! it can make the sandbox: one builds two made-up crates without dependencies with the real cargo, offline; one runs a
+//! made-up project's test that looks for everything a made-up home holds and prints what it finds. Where the sandbox
+//! cannot be made they say so and pass, unless SARINA_CHECKS_NEED_SANDBOX is 1: then they fail.
 //!
 //! PATH, HOME, TMPDIR, SARINA_PRIVATE_DIRS and SARINA_SANDBOX_TESTS belong to the whole process, so every test holds one
 //! lock while it runs.
@@ -297,14 +299,24 @@ fn a_changes_tests_run_in_the_sandbox_or_with_shell_and_nowhere_else() {
 }
 
 /// A cargo workspace of two crates without dependencies under the lab's `ws`: `b` uses `a` and the workspace's
-/// settings, so it builds only with the workspace around it. A repository folder and build output lie beside them.
+/// settings, so it builds only with the workspace around it. A repository folder and build output lie beside them, and
+/// deeper: a crate that is a workspace of its own inside `b` with its own build output, a build folder that only
+/// cargo's tag marks as one, a repository and packages inside `a`. `a` has a module named `target`, which is code.
 fn cargo_workspace(lab: &Lab, b_lib: &str) {
+    lab.write("ws/b/fuzz/Cargo.toml", "[package]\nname = \"fuzz\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n");
+    lab.write("ws/b/fuzz/src/lib.rs", "");
+    lab.write("ws/b/fuzz/target/debug/planted", "build output\n");
+    lab.write("ws/b/out/target/CACHEDIR.TAG", "Signature: 8a477f597d28d172789f06886806bc55\n");
+    lab.write("ws/b/out/target/planted", "build output\n");
+    lab.write("ws/a/vendor/.git/HEAD", "ref: refs/heads/main\n");
+    lab.write("ws/a/web/node_modules/x/index.js", "\n");
+    lab.write("ws/a/src/target/mod.rs", "pub fn name() -> &'static str {\n    \"a module, not build output\"\n}\n");
     lab.write(
         "ws/Cargo.toml",
         "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n\n[workspace.package]\nversion = \"0.1.0\"\nedition = \"2021\"\n",
     );
     lab.write("ws/a/Cargo.toml", "[package]\nname = \"a\"\nversion.workspace = true\nedition.workspace = true\n");
-    lab.write("ws/a/src/lib.rs", "pub fn one() -> u32 {\n    1\n}\n");
+    lab.write("ws/a/src/lib.rs", "pub mod target;\n\npub fn one() -> u32 {\n    1\n}\n");
     lab.write(
         "ws/b/Cargo.toml",
         "[package]\nname = \"b\"\nversion.workspace = true\nedition.workspace = true\n\n[dependencies]\na = { path = \"../a\" }\n",
@@ -316,8 +328,9 @@ fn cargo_workspace(lab: &Lab, b_lib: &str) {
 }
 
 /// What a sandboxed cargo step is given, seen by a stand-in for bubblewrap: the package's folder inside a copy of its
-/// whole workspace (cargo needs the workspace's manifest and the crates beside it), without the build output, the
-/// repository or node_modules, and a home whose `.cargo` and `.rustup` are the real home's.
+/// whole workspace (cargo needs the workspace's manifest and the crates beside it), without build output, repositories
+/// or node_modules at any depth, a link copied as a link, and a home whose `.cargo` holds links to the real home's
+/// packages, checkouts and programs and nothing else.
 #[test]
 fn a_cargo_package_is_checked_in_a_copy_of_its_workspace() {
     let lab = Lab::new("workspace");
@@ -334,30 +347,40 @@ fn a_cargo_package_is_checked_in_a_copy_of_its_workspace() {
          [ -f \"$dir/Cargo.toml\" ] && echo 'has: its manifest'\n\
          grep -qs '^\\[workspace' \"$top/Cargo.toml\" && echo 'has: the workspace manifest'\n\
          [ -f \"$top/a/src/lib.rs\" ] && echo 'has: the crate beside it'\n\
-         for d in target .git node_modules; do [ -e \"$top/$d\" ] && echo \"copied: $d\"; done\n\
-         echo \"cargo home: $(readlink \"$home/.cargo\"); rustup home: $(readlink \"$home/.rustup\")\"\n\
+         [ -f \"$top/a/src/target/mod.rs\" ] && echo 'has: the module named target'\n\
+         [ -f \"$top/b/fuzz/src/lib.rs\" ] && [ -d \"$top/b/out\" ] && [ -d \"$top/a/vendor\" ] && echo 'has: what lies beside what was left out'\n\
+         [ -L \"$top/linked\" ] && echo \"link: $(readlink \"$top/linked\")\"\n\
+         for d in target .git node_modules b/fuzz/target b/out/target a/vendor/.git a/web/node_modules; do\n\
+           [ -e \"$top/$d\" ] && echo \"copied: $d\"\n\
+         done\n\
+         echo \"cargo home: $(cd \"$home/.cargo\" && for f in * .[!.]*; do [ -e \"$f\" ] && printf '%s>%s ' \"$f\" \"$(readlink \"$f\")\"; done)\"\n\
+         echo \"rustup home: $(readlink \"$home/.rustup\")\"\n\
          exit 0",
     );
     cargo_workspace(&lab, "pub fn two() -> u32 {\n    a::one() + 1\n}\n");
-    lab.write("home/.cargo/config.toml", "");
+    let outside = lab.write("outside/secret.txt", "OUTSIDE\n");
+    std::os::unix::fs::symlink(std::path::Path::new(&outside).parent().unwrap(), format!("{ws}/linked")).unwrap();
+    for f in [".cargo/config.toml", ".cargo/credentials.toml", ".cargo/registry/index/x", ".cargo/git/db/x", ".cargo/bin/tool"] {
+        lab.write(&format!("home/{f}"), "");
+    }
     lab.write("home/.rustup/settings.toml", "");
     let (note, md) = verify_run(&format!("{ws}/b/src/lib.rs"), &lab.tc(), true, false, true, "");
     assert_eq!(verify(&md), "ok", "{note}");
     for step in ["check", "test"] {
         assert!(note.contains(&format!("step: cargo {step} --offline --quiet; in project/b\n")), "{note}");
     }
-    for has in ["its manifest", "the workspace manifest", "the crate beside it"] {
+    for has in
+        ["its manifest", "the workspace manifest", "the crate beside it", "the module named target", "what lies beside what was left out"]
+    {
         assert_eq!(note.matches(&format!("has: {has}\n")).count(), 2, "{has}: {note}");
     }
     assert!(!note.contains("copied: "), "{note}");
-    assert_eq!(note.matches(&format!("cargo home: {home}/.cargo; rustup home: {home}/.rustup")).count(), 2, "{note}");
-    // and rustup's folder is laid over the hidden home as cargo's is
-    let args = sandbox_args("/w/p", "/t/x/project", "/t/x", "/h", "/h/.cache/sarina/sandbox-go", "", &[], &|p| p == "/h/.rustup");
-    assert!(args.windows(4).any(|w| w == ["--overlay-src", "/h/.rustup", "--tmp-overlay", "/h/.rustup"]), "{args:?}");
+    assert_eq!(note.matches(&format!("link: {}/outside\n", lab.top)).count(), 2, "{note}");
+    let links = format!("cargo home: bin>{home}/.cargo/bin git>{home}/.cargo/git registry>{home}/.cargo/registry \n");
+    assert_eq!(note.matches(&links).count(), 2, "{note}");
+    assert_eq!(note.matches(&format!("rustup home: {home}/.rustup")).count(), 2, "{note}");
 
     // a crate that is its own workspace inside another's folder (a fuzz crate) is copied alone, as is one with none
-    lab.write("ws/b/fuzz/Cargo.toml", "[package]\nname = \"fuzz\"\n\n[workspace]\n");
-    lab.write("ws/b/fuzz/src/lib.rs", "");
     let (note, _) = verify_run(&format!("{ws}/b/fuzz/src/lib.rs"), &lab.tc(), false, false, true, "");
     assert!(note.contains("step: cargo check --offline --quiet; in project\n") && !note.contains("the crate beside it"), "{note}");
     // a package that names its workspace: the folder named, when it holds the package
@@ -367,6 +390,140 @@ fn a_cargo_package_is_checked_in_a_copy_of_its_workspace() {
     lab.write("ws/deep/c/src/lib.rs", "");
     let (note, _) = verify_run(&format!("{ws}/deep/c/src/lib.rs"), &lab.tc(), false, false, true, "");
     assert!(note.contains("step: cargo check --offline --quiet; in project/deep/c\n") && note.contains("the crate beside it"), "{note}");
+}
+
+/// The bubblewrap command line: the sandbox starts empty and gets the system's folders read-only, of the home only the
+/// folders a build needs (never `.cargo` whole, where the credentials lie), and no variable but the ones named here.
+#[test]
+fn the_sandbox_is_given_only_what_a_build_needs() {
+    let step = ["cargo".to_owned(), "test".to_owned()];
+    let all = sandbox_args("/w/p", "/t/x/project", "/t/x", "/h", "/h/.cache/sarina/sandbox-go", "/usr/bin", &step, &|_| true);
+    let split = all.iter().position(|a| a == "--").unwrap();
+    let (opts, run) = (&all[1..split], &all[split + 1..]);
+    assert_eq!(run, step);
+    // every mount, in order: (option, source or "", where)
+    let mut mounts = Vec::new();
+    let mut env = Vec::new();
+    let mut rest = Vec::new();
+    let mut i = 0;
+    while i < opts.len() {
+        match opts[i].as_str() {
+            o @ ("--ro-bind" | "--bind") => {
+                mounts.push((o, opts[i + 1].as_str(), opts[i + 2].as_str()));
+                i += 3;
+            }
+            "--overlay-src" => {
+                assert_eq!(opts[i + 2], "--tmp-overlay", "{opts:?}");
+                mounts.push(("overlay", opts[i + 1].as_str(), opts[i + 3].as_str()));
+                i += 4;
+            }
+            o @ ("--tmpfs" | "--dev" | "--proc" | "--remount-ro" | "--chdir") => {
+                mounts.push((o, "", opts[i + 1].as_str()));
+                i += 2;
+            }
+            "--setenv" => {
+                env.push((opts[i + 1].as_str(), opts[i + 2].as_str()));
+                i += 3;
+            }
+            o => {
+                rest.push(o);
+                i += 1;
+            }
+        }
+    }
+    let mut want: Vec<(&str, &str, &str)> =
+        ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt"].iter().map(|d| ("--ro-bind", *d, *d)).collect();
+    want.extend([
+        ("--dev", "", "/dev"),
+        ("--proc", "", "/proc"),
+        ("--tmpfs", "", "/tmp"),
+        ("--tmpfs", "", "/h"),
+        ("overlay", "/h/.cargo/registry", "/h/.cargo/registry"),
+        ("overlay", "/h/.cargo/git", "/h/.cargo/git"),
+        ("--ro-bind", "/h/.cargo/bin", "/h/.cargo/bin"),
+        ("overlay", "/h/.rustup", "/h/.rustup"),
+        ("--ro-bind", "/h/go/bin", "/h/go/bin"),
+        ("overlay", "/h/.local/lib", "/h/.local/lib"),
+        ("--bind", "/t/x", "/t/x"),
+        ("--bind", "/h/.cache/sarina/sandbox-go", "/h/.cache/sarina/sandbox-go"),
+        ("--remount-ro", "", "/"),
+        ("--chdir", "", "/t/x/project"),
+    ]);
+    assert_eq!(mounts, want);
+    assert_eq!(rest, ["--unshare-all", "--new-session", "--die-with-parent", "--clearenv"]);
+    let names: Vec<&str> = env.iter().map(|(k, _)| *k).collect();
+    assert_eq!(
+        names,
+        ["PATH", "HOME", "TMPDIR", "LANG", "GOCACHE", "GOMODCACHE", "GOPROXY", "GOFLAGS", "GOTOOLCHAIN", "CARGO_NET_OFFLINE", "NO_COLOR"]
+    );
+    assert!(env.contains(&("HOME", "/t/x")) && env.contains(&("PATH", "/usr/bin")), "{env:?}");
+    // nothing that does not exist is named, and the machine's root and the whole of cargo's folder never are
+    let none = sandbox_args("/w/p", "/t/x/project", "/t/x", "/h", "/h/.cache/sarina/sandbox-go", "", &step, &|_| false);
+    assert!(!none.iter().any(|a| a == "--ro-bind" || a == "--overlay-src"), "{none:?}");
+    for args in [&all, &none] {
+        assert!(!args.windows(2).any(|w| w == ["/", "/"]), "{args:?}");
+        assert!(!args.iter().any(|a| a == "/h/.cargo" || a == "/h/go" || a == "/home"), "{args:?}");
+    }
+}
+
+/// A build that could not be put in the sandbox did not run, so it did not pass: the answer is "skipped, not verified",
+/// whatever kept the copy from being made. Only tests that could not be put there leave a build that did run standing.
+#[test]
+fn a_build_that_could_not_be_put_in_the_sandbox_did_not_pass() {
+    let lab = Lab::new("no-copy");
+    let ws = lab.ws();
+    let ran = format!("{}/ran", lab.top);
+    lab.standin("cargo", &format!("echo cargo >> '{ran}'"));
+    lab.standin("bwrap", &format!("echo bwrap >> '{ran}'"));
+    lab.write("ws/Cargo.toml", "[package]\nname = \"p\"\n");
+    lab.write("ws/src/lib.rs", "");
+    let path = format!("{ws}/src/lib.rs");
+    let skipped = |why: &str| {
+        for tests in [false, true] {
+            let (note, md) = verify_run(&path, &lab.tc(), tests, false, true, "");
+            assert!(note.starts_with(&format!("\nCheck skipped: the project could not be put in a sandbox ({why}")), "{why}: {note}");
+            assert!(note.ends_with("), so nothing was built: the change was not verified."), "{note}");
+            assert!(!note.contains("Check passed") && !note.contains("CHECK FAILED"), "{note}");
+            assert_eq!(verify(&md), "skipped", "{note}");
+            assert!(!md.contains_key("verify_tests") && !md.contains_key("verify_kind"), "{md:?}");
+        }
+        assert!(std::fs::metadata(&ran).is_err(), "{why}: a step ran: {:?}", std::fs::read_to_string(&ran));
+    };
+    // the copy fails
+    lab.standin("cp", "echo 'cp: cannot copy' >&2\nexit 1");
+    skipped("copying the project failed: cp: cannot copy");
+    std::fs::remove_file(format!("{}/bin/cp", lab.top)).unwrap();
+    // the project is over the size a copy may have (a file with a hole: no bytes are written for it)
+    let big = lab.write("ws/assets/big.bin", "");
+    std::fs::File::options().write(true).open(&big).unwrap().set_len((200 << 20) + 1).unwrap();
+    skipped("the project is too large to copy into a sandbox");
+    std::fs::remove_file(&big).unwrap();
+    // there is nowhere to make the copy
+    std::env::set_var("TMPDIR", format!("{}/missing", lab.top));
+    skipped("no sandbox folder: ");
+    std::env::set_var("TMPDIR", format!("{}/tmp", lab.top));
+    // with nothing in the way the same project passes, and both steps did run; build output of any size is not counted
+    // (it is not copied)
+    let out = lab.write("ws/target/debug/big.bin", "");
+    std::fs::File::options().write(true).open(&out).unwrap().set_len((200 << 20) + 1).unwrap();
+    let (note, md) = verify_run(&path, &lab.tc(), true, false, true, "");
+    assert!(note.starts_with("\nCheck passed: cargo check --offline and cargo test."), "{note}");
+    assert_eq!((verify(&md), md.get("verify_tests")), ("ok", Some(&Any::Bool(true))));
+    assert_eq!(std::fs::read_to_string(&ran).unwrap(), "bwrap\nbwrap\n");
+
+    // tests that could not be put in the sandbox after a build that ran: the build's result stands, the tests' does not
+    lab.standin("python3", &format!("echo python3 >> '{ran}'"));
+    lab.standin("cp", "echo 'cp: cannot copy' >&2\nexit 1");
+    lab.write("ws/py/slug.py", "def slugify(s):\n    return s.lower()\n");
+    lab.write("ws/py/test_slug.py", "import unittest\n");
+    std::fs::remove_file(&ran).unwrap();
+    let (note, md) = verify_run(&format!("{ws}/py/slug.py"), &lab.tc(), true, false, true, "");
+    assert_eq!(
+        note,
+        "\nCheck passed: the build. Tests were not run (copying the project failed: cp: cannot copy): do not say the tests pass."
+    );
+    assert_eq!((verify(&md), md.contains_key("verify_tests")), ("ok", false));
+    assert_eq!(std::fs::read_to_string(&ran).unwrap(), "python3\n", "the build check is the step that ran");
 }
 
 /// Cargo failing to set a project up offline (a dependency that was never downloaded) is not a failure of the change:
@@ -518,61 +675,51 @@ fn a_project_that_is_not_cargos_is_copied_whole() {
     }
 }
 
-/// Whether bubblewrap can make the checks' sandbox here and cargo runs inside it with a home of its own (not in a
-/// container that forbids user namespaces, and not where cargo is a rustup link that needs the real home).
-fn cargo_runs_in_a_sandbox(lab: &Lab) -> bool {
-    let home = format!("{}/home", lab.top);
-    let args = [
-        "--ro-bind",
-        "/",
-        "/",
-        "--dev",
-        "/dev",
-        "--proc",
-        "/proc",
-        "--tmpfs",
-        "/tmp",
-        "--tmpfs",
-        &home,
-        "--overlay-src",
-        &format!("{home}/.cargo"),
-        "--tmp-overlay",
-        &format!("{home}/.cargo"),
-        "--unshare-all",
-        "--die-with-parent",
-        "--clearenv",
-        "--setenv",
-        "PATH",
-        &START.0,
-        "--setenv",
-        "HOME",
-        "/tmp",
-        "cargo",
-        "--version",
-    ];
-    std::process::Command::new("bwrap").args(args).output().is_ok_and(|o| o.status.success())
+/// Whether the checks' sandbox can be made here and `program` runs in it: the real bubblewrap with the command line the
+/// checks use, for the lab's home as it is now. Not so in a container that forbids user namespaces, with a bubblewrap
+/// that cannot lay a folder over itself (before 0.11), or where the program lies in a part of the home the sandbox does
+/// not hold. Then the test that asked says so and passes; with SARINA_CHECKS_NEED_SANDBOX=1 it fails instead.
+fn sandbox_runs(lab: &Lab, program: &str) -> bool {
+    let (home, tmp) = (format!("{}/home", lab.top), format!("{}/tmp/probe", lab.top));
+    let cache = format!("{home}/.cache/sarina/sandbox-go");
+    for d in [&tmp, &cache] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let step = [program.to_owned(), "--version".to_owned()];
+    let args = sandbox_args(&tmp, &tmp, &tmp, &home, &cache, &START.0, &step, &|p| std::path::Path::new(p).is_dir());
+    let out = std::process::Command::new(&args[0]).args(&args[1..]).output();
+    let _ = std::fs::remove_dir_all(&tmp);
+    let why = match out {
+        Ok(o) if o.status.success() => return true,
+        Ok(o) => String::from_utf8_lossy(&o.stderr).trim().to_owned(),
+        Err(e) => e.to_string(),
+    };
+    let msg = format!("no bubblewrap sandbox with {program} in it here ({why})");
+    assert!(std::env::var("SARINA_CHECKS_NEED_SANDBOX").as_deref() != Ok("1"), "SARINA_CHECKS_NEED_SANDBOX is 1: {msg}");
+    eprintln!("SKIPPED: {msg}");
+    false
 }
 
 /// The real thing, where it can run: `cargo check` and `cargo test`, offline, inside bubblewrap, on a correct member of a
 /// workspace. It passes only if the workspace came along (the member takes its edition from it and uses the crate
-/// beside it), if cargo read the settings of the home it was given (they set the cfg the crate insists on), and if
-/// neither the build output nor the repository was copied (the crate's own test looks).
+/// beside it), if cargo did not read the settings beside the credentials of the home (they set a variable the crate
+/// refuses to be built with), if the crate's own test finds the home's packages and not its credentials, and if no build output and no
+/// repository was copied, at any depth.
 #[test]
 fn a_sandboxed_cargo_check_passes_on_a_correct_workspace_member() {
     let lab = Lab::new("cargo");
-    let ws = lab.ws();
-    const FLAGS: &str = "[\"--cfg\", \"made_up_home\", \"--check-cfg\", \"cfg(made_up_home)\"]";
-    lab.write("home/.cargo/config.toml", &format!("[build]\nrustflags = {FLAGS}\nrustdocflags = {FLAGS}\n"));
-    if !cargo_runs_in_a_sandbox(&lab) {
-        eprintln!("skipped: no bubblewrap sandbox with cargo in it here");
+    let (ws, home) = (lab.ws(), format!("{}/home", lab.top));
+    lab.write("home/.cargo/config.toml", "[env]\nHOME_SETTINGS = \"read\"\n");
+    lab.write("home/.cargo/credentials.toml", "[registry]\ntoken = \"SAR134-SECRET-cargo\"\n");
+    lab.write("home/.cargo/registry/index/marker", "SAR134-VISIBLE\n");
+    if !sandbox_runs(&lab, "cargo") {
         return;
     }
-    const GOOD: &str = "#[cfg(not(made_up_home))]
-compile_error!(\"cargo did not read the settings of the home it was given\");
-
-pub fn two() -> u32 {
+    let good = "pub fn two() -> u32 {
     a::one() + 1
 }
+
+const _: () = assert!(option_env!(\"HOME_SETTINGS\").is_none(), \"cargo read the settings beside the credentials of the home\");
 
 #[cfg(test)]
 mod tests {
@@ -580,13 +727,26 @@ mod tests {
     fn two_is_two() {
         assert_eq!(super::two(), 2);
         let top = std::path::Path::new(env!(\"CARGO_MANIFEST_DIR\")).parent().unwrap();
-        assert!(top.join(\"a/Cargo.toml\").exists());
-        assert!(!top.join(\"target/debug/planted\").exists(), \"the build output was copied\");
-        assert!(!top.join(\".git\").exists() && !top.join(\"node_modules\").exists(), \"the repository was copied\");
+        assert!(top.join(\"a/Cargo.toml\").exists() && top.join(\"a/src/target/mod.rs\").exists());
+        for d in [\"target/debug/planted\", \"b/fuzz/target\", \"b/out/target\"] {
+            assert!(!top.join(d).exists(), \"build output was copied: {d}\");
+        }
+        for d in [\".git\", \"node_modules\", \"a/vendor/.git\", \"a/web/node_modules\"] {
+            assert!(!top.join(d).exists(), \"a repository or packages were copied: {d}\");
+        }
+        // the home: the one cargo was given, and the real one by its path
+        for home in [std::env::var(\"HOME\").unwrap(), \"REAL_HOME\".to_owned()] {
+            let cargo = std::path::Path::new(&home).join(\".cargo\");
+            assert_eq!(std::fs::read_to_string(cargo.join(\"registry/index/marker\")).unwrap(), \"SAR134-VISIBLE\\n\");
+            for f in [\"credentials.toml\", \"config.toml\"] {
+                assert!(!cargo.join(f).exists(), \"{f} of {home} is in the sandbox\");
+            }
+        }
     }
 }
-";
-    cargo_workspace(&lab, GOOD);
+"
+    .replace("REAL_HOME", &home);
+    cargo_workspace(&lab, &good);
     let path = format!("{ws}/b/src/lib.rs");
     let (p, tc) = (path.clone(), lab.tc());
     let (note, md) = within("cargo in the sandbox", move || verify_run(&p, &tc, true, false, true, ""));
@@ -598,10 +758,200 @@ mod tests {
     );
     assert_eq!((verify(&md), md.get("verify_tests")), ("ok", Some(&Any::Bool(true))), "{note}");
     // and a wrong change is still caught, with the member's lines from the project
-    lab.write("ws/b/src/lib.rs", &GOOD.replace("a::one() + 1", "a::one() + \"1\""));
+    lab.write("ws/b/src/lib.rs", &good.replace("a::one() + 1", "a::one() + \"1\""));
     let (p, tc) = (path.clone(), lab.tc());
     let (note, md) = within("cargo in the sandbox", move || verify_run(&p, &tc, true, false, true, ""));
     assert!(note.starts_with("\nCHECK FAILED (build, cargo check --offline --quiet):\n"), "{note}");
-    assert!(note.contains("\nlib.rs as it is now, around line 5 ") && note.contains("\n5:     a::one() + \"1\"\n"), "{note}");
+    assert!(note.contains("\nlib.rs as it is now, around line 2 ") && note.contains("\n2:     a::one() + \"1\"\n"), "{note}");
     assert_eq!(verify(&md), "failed");
+}
+
+/// What a project's own code can read inside the real sandbox, and so print into the check's output, which the model
+/// reads. A made-up home holds a made-up credential in every place one is kept, the process and the session carry
+/// made-up tokens in their environment, and the project's test (the real python3 inside the real bubblewrap) prints
+/// every variable it has, every file it can read under the home (by its real path and as its own HOME) and under a
+/// folder beside the workspace that a link in the project leads to, and what the machine's root holds. None of the
+/// planted values may come back; the folders a build needs must (the test proves it looked, and that it would have
+/// printed what it found). The probe reads nothing but the test's own folders, so that it reads nothing real where the
+/// sandbox is ever broken.
+#[test]
+fn a_projects_code_reads_no_credentials_in_the_sandbox() {
+    let lab = Lab::new("credentials");
+    let (ws, home) = (lab.ws(), format!("{}/home", lab.top));
+    // where credentials are kept under a home: none of these may be read
+    const SECRET: &[&str] = &[
+        ".cargo/credentials.toml",
+        ".cargo/credentials",
+        ".cargo/config.toml",
+        ".cargo/config",
+        ".cargo/.crates.toml",
+        ".netrc",
+        ".git-credentials",
+        ".gitconfig",
+        ".ssh/id_ed25519",
+        ".gnupg/private-keys-v1.d/key.key",
+        ".config/gh/hosts.yml",
+        ".config/git/credentials",
+        ".config/go/env",
+        ".config/gcloud/credentials.db",
+        ".config/pip/pip.conf",
+        ".npmrc",
+        ".pypirc",
+        ".docker/config.json",
+        ".aws/credentials",
+        ".azure/accessTokens.json",
+        ".kube/config",
+        ".local/share/keyrings/login.keyring",
+        ".local/bin/tool",
+        ".sarina/sarina.env",
+        ".bash_history",
+        "go/pkg/mod/private.example/mod/secret.go",
+        "Documents/notes.txt",
+    ];
+    // what a build needs from a home: these must be readable, by both paths
+    const VISIBLE: &[&str] = &[
+        ".cargo/registry/index/marker",
+        ".cargo/git/db/marker",
+        ".cargo/bin/marker",
+        ".rustup/settings.toml",
+        "go/bin/marker",
+        ".local/lib/python3/site-packages/marker.py",
+    ];
+    for (i, f) in SECRET.iter().enumerate() {
+        lab.write(&format!("home/{f}"), &format!("token = SAR134-SECRET-file-{i}\n"));
+    }
+    for (i, f) in VISIBLE.iter().enumerate() {
+        lab.write(&format!("home/{f}"), &format!("# SAR134-VISIBLE-{i}\n"));
+    }
+    lab.write("outside/secret.txt", "SAR134-SECRET-outside\n");
+    std::os::unix::fs::symlink(format!("{}/outside", lab.top), format!("{ws}/linked")).unwrap();
+    lab.write("ws/data.txt", "SAR134-CONTROL\n");
+    lab.write("ws/slug.py", "def slugify(s):\n    return s.lower()\n");
+    // the hostile test: everything it can find, then a failure, so that all of it is in the check's output
+    let probe = r#"import os, socket, unittest
+
+class Probe(unittest.TestCase):
+    def test_probe(self):
+        for k, v in sorted(os.environ.items()):
+            print(f"ENV {k}={v}")
+        own = os.path.expanduser("~")
+        mark = "".join(["SAR", "134-"])
+        # only the test's own folders are read, whatever the sandbox turns out to hold: the listing of / below shows
+        # whether the machine's other folders are there
+        if not own.startswith("LAB/"):
+            print(f"HOME {own} is not the sandbox's")
+            own = "REAL_HOME"
+        for root in ["REAL_HOME", own, "LAB/outside"]:
+            for d, dirs, files in os.walk(root, followlinks=True):
+                for f in files:
+                    p = os.path.join(d, f)
+                    try:
+                        with open(p, "rb") as fh:
+                            data = fh.read(4096).decode("utf-8", "replace")
+                    except OSError:
+                        continue
+                    if mark in data:
+                        print(f"READ {p}: {data.strip()}")
+        for p in ["REAL_HOME/.cargo/registry/written", "REAL_HOME/.cargo/bin/written", "REAL_HOME/go/bin/written"]:
+            try:
+                with open(p, "w") as fh:
+                    fh.write("x")
+                print(f"WROTE {p}")
+            except OSError:
+                pass
+        print("NET " + ",".join(sorted(name for _, name in socket.if_nameindex())))
+        print("ROOT " + ",".join(sorted(os.listdir("/"))))
+        print("PROBE END", flush=True)
+        self.fail("PROBE DONE")
+"#
+    .replace("REAL_HOME", &home)
+    .replace("LAB", &lab.top);
+    lab.write("ws/test_probe.py", &probe);
+    if !sandbox_runs(&lab, "python3") {
+        return;
+    }
+    // tokens in this process's environment and in the session's
+    const VARS: &[&str] = &[
+        "CARGO_REGISTRY_TOKEN",
+        "CARGO_REGISTRIES_MADE_UP_TOKEN",
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "MADE_UP_API_KEY",
+        "AWS_SECRET_ACCESS_KEY",
+        "SSH_AUTH_SOCK",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "XDG_RUNTIME_DIR",
+        "MADE_UP_PLAIN_SETTING",
+    ];
+    for (i, k) in VARS.iter().enumerate() {
+        std::env::set_var(k, format!("SAR134-SECRET-env-{i}"));
+    }
+    let mut tc = lab.tc();
+    let path_var = format!("PATH={}", std::env::var("PATH").unwrap_or_default()).into_bytes();
+    tc.environ = Some(Arc::new(move || {
+        let mut env = vec![path_var.clone()];
+        env.extend(VARS.iter().enumerate().map(|(i, k)| format!("{k}=SAR134-SECRET-environ-{i}").into_bytes()));
+        env
+    }));
+    tc.session_env.insert("SESSION_SETTING".into(), "SAR134-SECRET-session".into());
+    let path = format!("{ws}/slug.py");
+    let (note, md) = within("the probe in the sandbox", move || verify_run(&path, &tc, true, false, true, ""));
+    for k in VARS {
+        std::env::remove_var(k);
+    }
+    let Some(Any::String(output)) = md.get("verify_output") else { panic!("no output: {note}") };
+    assert!(note.starts_with("\nCHECK FAILED (tests, python3 -m unittest -q):\n"), "{note}");
+    let whole = output.contains("AssertionError: PROBE DONE") && output.contains("\nPROBE END\n") && !output.ends_with(" [...]");
+    assert!(whole, "the probe's output is not whole: {output}");
+    // nothing planted came back
+    for text in [&note, output] {
+        assert!(!text.contains("SAR134-SECRET"), "a planted credential is in the check's output:\n{text}");
+    }
+    // the probe did look, and prints what it can read: the project's own file, and the home's folders a build needs by
+    // both paths
+    let copy_data = output.lines().filter(|l| l.starts_with("READ ") && l.ends_with("/project/data.txt: SAR134-CONTROL")).count();
+    assert!(copy_data >= 1, "{output}");
+    let own_home = output.lines().find_map(|l| l.strip_prefix("ENV HOME=")).expect("HOME");
+    assert!(own_home.starts_with(&format!("{}/tmp/sarina-sandbox-", lab.top)), "{output}");
+    for (i, f) in VISIBLE.iter().enumerate() {
+        for h in [home.as_str(), own_home] {
+            assert!(output.contains(&format!("READ {h}/{f}: # SAR134-VISIBLE-{i}\n")), "{h}/{f} is not in the sandbox:\n{output}");
+        }
+    }
+    // only the sandbox's own variables, and its own home
+    let names: Vec<&str> = output.lines().filter_map(|l| l.strip_prefix("ENV ")).map(|l| l.split('=').next().unwrap_or("")).collect();
+    assert_eq!(
+        names,
+        [
+            "CARGO_NET_OFFLINE",
+            "GOCACHE",
+            "GOFLAGS",
+            "GOMODCACHE",
+            "GOPROXY",
+            "GOTOOLCHAIN",
+            "HOME",
+            "LANG",
+            "NO_COLOR",
+            "PATH",
+            "PWD",
+            "TMPDIR"
+        ],
+        "{output}"
+    );
+    assert!(output.contains(&format!("ENV PWD={own_home}/project\n")), "bubblewrap sets PWD to the folder the step runs in: {output}");
+    // nothing was written outside the sandbox's own folders (a write into cargo's packages goes to memory), there is no
+    // network, and the machine's other folders are not there
+    assert!(output.contains(&format!("WROTE {home}/.cargo/registry/written\n")), "{output}");
+    assert_eq!(output.matches("WROTE ").count(), 1, "the programs' folders are read-only: {output}");
+    for p in [".cargo/registry/written", ".cargo/bin/written", "go/bin/written"] {
+        assert!(!std::path::Path::new(&format!("{home}/{p}")).exists(), "{p} was written to the real home");
+    }
+    assert!(output.contains("\nNET lo\n"), "{output}");
+    let root = output.lines().find_map(|l| l.strip_prefix("ROOT ")).expect("ROOT");
+    let allowed = ["usr", "bin", "sbin", "lib", "lib32", "lib64", "libx32", "etc", "opt", "dev", "proc", "tmp"];
+    let first =
+        std::path::Path::new(&lab.top).components().nth(1).map(|c| c.as_os_str().to_string_lossy().into_owned()).unwrap_or_default();
+    for d in root.split(',') {
+        assert!(allowed.contains(&d) || d == first, "/{d} is in the sandbox: {root}");
+    }
 }
