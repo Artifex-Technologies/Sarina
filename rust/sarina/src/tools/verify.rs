@@ -201,9 +201,10 @@ fn dir_exists(p: &str) -> bool {
 
 /// The folder of the cargo workspace the package in `pkg` belongs to, as cargo finds it: `pkg` itself when its manifest
 /// has a workspace table, else the folder its `package.workspace` names, else the nearest folder above whose manifest has
-/// one (`[workspace.package]` alone counts). `pkg` when there is none, or when the one named does not hold the package:
-/// then there is nothing above `pkg` to copy. The manifests are read as lines, not as TOML: a wrong answer here costs a
-/// check that cargo then refuses, which is reported as not verified.
+/// one (`[workspace.package]` alone counts). `pkg` when there is none, or when the one named does not hold the package
+/// or has no workspace table itself: then there is nothing above `pkg` to copy (a package's manifest is the project's
+/// own text, and may not choose a folder above it to be copied by naming it). The manifests are read as lines, not as
+/// TOML: a wrong answer here costs a check that cargo then refuses, which is reported as not verified.
 fn cargo_workspace_root(pkg: &str) -> String {
     let manifest = |dir: &str| read_bounded(join(dir, "Cargo.toml").as_bytes()).map(|d| lossy(&d)).unwrap_or_default();
     let own = manifest(pkg);
@@ -214,7 +215,7 @@ fn cargo_workspace_root(pkg: &str) -> String {
     let named = CARGO_PACKAGE_TABLE_RE.captures(&own).and_then(|t| CARGO_PACKAGE_WORKSPACE_RE.captures(&t[1]).map(|w| w[1].to_owned()));
     if let Some(w) = named {
         let root = if is_abs(&w) { lossy(&gopath::clean(w.as_bytes())) } else { join(pkg, &w) };
-        return if holds_pkg(&root) { root } else { pkg.to_owned() };
+        return if holds_pkg(&root) && CARGO_WORKSPACE_RE.is_match(&manifest(&root)) { root } else { pkg.to_owned() };
     }
     let mut dir = pkg.to_owned();
     loop {

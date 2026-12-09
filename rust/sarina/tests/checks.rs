@@ -447,6 +447,33 @@ fn cargo_failing_to_set_the_project_up_is_not_a_failed_check() {
     assert_eq!(verify(&md), "failed");
 }
 
+/// A package's manifest is the project's own text: by naming a workspace it cannot have a folder above it copied into
+/// the sandbox (and so put before the project's build code) unless that folder's own manifest is a workspace's.
+#[test]
+fn a_package_cannot_name_a_folder_above_it_to_be_copied() {
+    let lab = Lab::new("named-root");
+    let ws = lab.ws();
+    lab.standin("cargo", "exit 0");
+    lab.standin(
+        "bwrap",
+        "while [ $# -gt 1 ]; do [ \"$1\" = --chdir ] && dir=$2; shift; done\n\
+         echo \"in ${dir#*/sarina-sandbox-*/}\"\n\
+         [ -e \"$dir/../beside.txt\" ] && echo 'copied: what lies beside the package'\n\
+         exit 0",
+    );
+    lab.write("ws/beside.txt", "not the package's\n");
+    lab.write("ws/pkg/Cargo.toml", "[package]\nname = \"p\"\nworkspace = \"..\"\n");
+    lab.write("ws/pkg/src/lib.rs", "");
+    let path = format!("{ws}/pkg/src/lib.rs");
+    let (note, md) = verify_run(&path, &lab.tc(), false, false, true, "");
+    assert_eq!(verify(&md), "ok", "{note}");
+    assert!(note.contains("\nin project") && !note.contains("in project/pkg") && !note.contains("copied: "), "{note}");
+    // the folder it names is a workspace: that is the project, and it comes along
+    lab.write("ws/Cargo.toml", "[workspace]\nmembers = [\"pkg\"]\n");
+    let (note, _) = verify_run(&path, &lab.tc(), false, false, true, "");
+    assert!(note.contains("\nin project/pkg\ncopied: what lies beside the package"), "{note}");
+}
+
 /// Whether bubblewrap can make the checks' sandbox here and cargo runs inside it with a home of its own (not in a
 /// container that forbids user namespaces, and not where cargo is a rustup link that needs the real home).
 fn cargo_runs_in_a_sandbox(lab: &Lab) -> bool {
