@@ -19,7 +19,7 @@
 use crate::goctx::{self, Ctx, Sock};
 use std::cell::Cell;
 use std::io::{Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::os::unix::net::UnixStream;
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
@@ -540,65 +540,168 @@ pub fn open(o: &Opts, ctx: &Ctx, deadline: &Deadline) -> Result<Response, Fail> 
     Ok(Response { status, status_text, encoded, body })
 }
 
-/// The TCP connection: the name looked up and each address tried in a helper thread, so a cancel or the deadline ends
-/// the wait at once (Go's dialer is cancellable the same way); a connection made after that is dropped.
+/// Go's dialer waits at most this long for a connection, whatever the request's own deadline.
+const DIAL_CAP: Duration = Duration::from_secs(30);
+/// How long the first address's family is tried alone before the other family is tried beside it (Go's
+/// `FallbackDelay`).
+const DIAL_FALLBACK_DELAY: Duration = Duration::from_millis(300);
+/// No address of several is given less than this while that much time is left (Go's `partialDeadline`).
+const DIAL_SHARE_MIN: Duration = Duration::from_secs(2);
+
+type Resolve = dyn Fn(&str) -> std::io::Result<Vec<SocketAddr>> + Send + Sync;
+type Connect = dyn Fn(&SocketAddr, Duration) -> std::io::Result<TcpStream> + Send + Sync;
+
+/// How a name becomes addresses and an address a connection: the system's way, or a test's.
+#[derive(Clone)]
+struct Dialer {
+    resolve: Arc<Resolve>,
+    connect: Arc<Connect>,
+    cap: Duration,
+}
+
+impl Dialer {
+    fn system() -> Dialer {
+        Dialer {
+            resolve: Arc::new(|hp| hp.to_socket_addrs().map(Iterator::collect)),
+            connect: Arc::new(TcpStream::connect_timeout),
+            cap: DIAL_CAP,
+        }
+    }
+}
+
+/// What a dial's helper threads tell the waiting caller.
+enum Dialled {
+    /// the name's addresses of the other family than the first one's, each with its place in the resolver's order
+    Fallbacks(Vec<(usize, SocketAddr)>),
+    Connected(TcpStream),
+    /// a list of addresses is through, none connected: the place and the error of the last one tried
+    Failed(Option<(usize, String)>),
+    Lookup(String),
+}
+
+/// One family's addresses, one after the other, each with its share of the time left (Go's `dialSerial`): a silent
+/// address costs its share, not the whole wait, and the next one is still tried.
+fn dial_list(addrs: &[(usize, SocketAddr)], by: Instant, d: &Dialer, tx: &std::sync::mpsc::Sender<Dialled>) {
+    let mut last = None;
+    for (n, (place, a)) in addrs.iter().enumerate() {
+        let left = by.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        let mut share = left / (addrs.len() - n) as u32;
+        if share < DIAL_SHARE_MIN {
+            share = left.min(DIAL_SHARE_MIN);
+        }
+        match (d.connect)(a, share) {
+            Ok(s) => {
+                let _ = tx.send(Dialled::Connected(s));
+                return;
+            }
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) => {
+                last = Some((*place, format!("dial tcp {a}: i/o timeout")));
+            }
+            Err(e) => last = Some((*place, format!("dial tcp {a}: connect: {}", crate::goerr::text(&e)))),
+        }
+    }
+    let _ = tx.send(Dialled::Failed(last));
+}
+
+/// The TCP connection, as Go's dialer makes it: the name looked up and its addresses tried in helper threads, so a
+/// cancel or the deadline ends the wait at once; a connection made after that is dropped. The addresses of the first
+/// one's family are tried in order, each with its share of the time; the other family's are tried beside them once the
+/// first family has not connected in 300 ms or has failed, and the first connection wins. No dial waits longer than 30 s:
+/// past that it is a failed connection ("i/o timeout"), not the request's timeout. When no address connects, the error is
+/// the one of the last address in the resolver's order.
 fn dial_tcp(host_port: &str, ctx: &Ctx, deadline: &Deadline) -> Result<TcpStream, Fail> {
+    dial_with(host_port, ctx, deadline, &Dialer::system())
+}
+
+fn dial_with(host_port: &str, ctx: &Ctx, deadline: &Deadline, d: &Dialer) -> Result<TcpStream, Fail> {
     let (tx, rx) = std::sync::mpsc::channel();
     let hp = host_port.to_string();
-    let mut by = deadline.get();
-    if let Some(d) = ctx.deadline() {
-        by = by.min(d);
+    let mut request_by = deadline.get();
+    if let Some(cd) = ctx.deadline() {
+        request_by = request_by.min(cd);
     }
-    std::thread::spawn(move || {
-        let addrs: Vec<_> = match hp.to_socket_addrs() {
-            Ok(a) => a.collect(),
-            Err(e) => {
-                let _ = tx.send(Err(Fail::Other(format!("dial tcp: lookup {hp}: {e}"))));
-                return;
-            }
-        };
-        let mut last = Fail::Other("dial tcp: no address".into());
-        // Go dials an IPv4-mapped IPv6 address as the IPv4 address it holds (and names it so in an error)
-        let addrs: Vec<std::net::SocketAddr> = addrs
-            .into_iter()
-            .map(|a| match a {
-                std::net::SocketAddr::V6(v6) => match v6.ip().to_ipv4_mapped() {
-                    Some(v4) => std::net::SocketAddr::new(v4.into(), v6.port()),
-                    None => a,
-                },
-                _ => a,
-            })
-            .collect();
-        for a in &addrs {
-            let left = by.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                let _ = tx.send(Err(Fail::Deadline));
-                return;
-            }
-            match TcpStream::connect_timeout(a, left) {
-                Ok(s) => {
-                    let _ = tx.send(Ok(s));
+    let started = Instant::now();
+    let cap_by = started.checked_add(d.cap).unwrap_or(request_by);
+    let by = request_by.min(cap_by);
+    {
+        let (tx, d) = (tx.clone(), d.clone());
+        std::thread::spawn(move || {
+            let addrs = match (d.resolve)(&hp) {
+                Ok(a) => a,
+                Err(e) => {
+                    let _ = tx.send(Dialled::Lookup(format!("dial tcp: lookup {hp}: {e}")));
                     return;
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
-                    let _ = tx.send(Err(Fail::Deadline));
-                    return;
-                }
-                Err(e) => last = Fail::Other(format!("dial tcp {a}: connect: {}", crate::goerr::text(&e))),
-            }
+            };
+            // Go dials an IPv4-mapped IPv6 address as the IPv4 address it holds (and names it so in an error)
+            let addrs: Vec<(usize, SocketAddr)> = addrs
+                .into_iter()
+                .map(|a| match a {
+                    SocketAddr::V6(v6) => match v6.ip().to_ipv4_mapped() {
+                        Some(v4) => SocketAddr::new(v4.into(), v6.port()),
+                        None => a,
+                    },
+                    _ => a,
+                })
+                .enumerate()
+                .collect();
+            let v4_first = addrs.first().is_some_and(|(_, a)| a.is_ipv4());
+            let (primaries, fallbacks): (Vec<_>, Vec<_>) = addrs.into_iter().partition(|(_, a)| a.is_ipv4() == v4_first);
+            let _ = tx.send(Dialled::Fallbacks(fallbacks));
+            dial_list(&primaries, by, &d, &tx);
+        });
+    }
+    // the other family's addresses, until their thread is started; how many lists are still being tried; the last
+    // address's error
+    let mut fallbacks: Option<Vec<(usize, SocketAddr)>> = None;
+    let mut resolved_at = None;
+    let mut running = 1;
+    let mut last: Option<(usize, String)> = None;
+    let start_fallbacks = |fallbacks: &mut Option<Vec<(usize, SocketAddr)>>, running: &mut i32| {
+        if let Some(list) = fallbacks.take().filter(|l| !l.is_empty()) {
+            let (tx, d) = (tx.clone(), d.clone());
+            *running += 1;
+            std::thread::spawn(move || dial_list(&list, by, &d, &tx));
         }
-        let _ = tx.send(Err(last));
-    });
+    };
     loop {
         if ctx.err().is_some() {
             return Err(Fail::Ctx);
         }
-        let left = by.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(Fail::Deadline);
+        let now = Instant::now();
+        if now >= by {
+            // the request's own time is up, or only the dialer's: then it is a connection that failed
+            return Err(if now >= request_by { Fail::Deadline } else { Fail::Other(format!("dial tcp {host_port}: i/o timeout")) });
         }
-        match rx.recv_timeout(left.min(Duration::from_millis(20))) {
-            Ok(r) => return r,
+        if resolved_at.is_some_and(|t: Instant| now.duration_since(t) >= DIAL_FALLBACK_DELAY) {
+            start_fallbacks(&mut fallbacks, &mut running);
+        }
+        match rx.recv_timeout((by - now).min(Duration::from_millis(20))) {
+            Ok(Dialled::Connected(s)) => return Ok(s),
+            Ok(Dialled::Lookup(e)) => return Err(Fail::Other(e)),
+            Ok(Dialled::Fallbacks(list)) => {
+                fallbacks = Some(list);
+                resolved_at = Some(Instant::now());
+            }
+            Ok(Dialled::Failed(e)) => {
+                running -= 1;
+                if let Some(e) = e {
+                    if last.as_ref().is_none_or(|l| e.0 >= l.0) {
+                        last = Some(e);
+                    }
+                }
+                start_fallbacks(&mut fallbacks, &mut running);
+                if running == 0 {
+                    // a list cut short by the time being up says nothing: the loop's own check words that
+                    if Instant::now() >= by {
+                        continue;
+                    }
+                    return Err(Fail::Other(last.map_or_else(|| "dial tcp: no address".into(), |l| l.1)));
+                }
+            }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(_) => return Err(Fail::Other("dial tcp: failed".into())),
         }
@@ -1006,4 +1109,121 @@ pub fn request(
 /// Go's `url.Error` text for `method` on `url` (`Post "URL": what`).
 pub fn go_url_error(method: &str, url: &str, what: &str) -> String {
     url_error(method, url, what)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    /// A dialer whose names are `addrs` and whose connections to `silent` addresses never answer (the wait takes the
+    /// whole share, as a dropped SYN does); every other address is dialled for real.
+    fn dialer(addrs: Vec<SocketAddr>, silent: Vec<SocketAddr>, cap: Duration) -> Dialer {
+        Dialer {
+            resolve: Arc::new(move |_| Ok(addrs.clone())),
+            connect: Arc::new(move |a, share| {
+                if silent.contains(a) {
+                    std::thread::sleep(share);
+                    return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "connection timed out"));
+                }
+                TcpStream::connect_timeout(a, share)
+            }),
+            cap,
+        }
+    }
+
+    fn deadline(after: Duration) -> Deadline {
+        Rc::new(Cell::new(Instant::now() + after))
+    }
+
+    fn text(f: Fail) -> String {
+        match f {
+            Fail::Deadline => "deadline".into(),
+            Fail::Ctx => "ctx".into(),
+            Fail::Other(s) => s,
+        }
+    }
+
+    #[test]
+    fn a_silent_address_of_one_family_does_not_keep_the_other_family_waiting() {
+        let ln = TcpListener::bind("127.0.0.1:0").unwrap();
+        let here = ln.local_addr().unwrap();
+        // a documentation address: never dialled for real (the dialer above answers for it)
+        let silent: SocketAddr = "[2001:db8::1]:443".parse().unwrap();
+        let d = dialer(vec![silent, here], vec![silent], DIAL_CAP);
+        let start = Instant::now();
+        // the health check's two seconds
+        let s = dial_with("made-up.example:443", &Ctx::background(), &deadline(Duration::from_secs(2)), &d).map_err(text).unwrap();
+        let took = start.elapsed();
+        assert_eq!(s.peer_addr().unwrap(), here);
+        assert!(took >= DIAL_FALLBACK_DELAY && took < Duration::from_millis(1500), "connected after {took:?}");
+    }
+
+    #[test]
+    fn a_silent_address_costs_its_share_and_the_next_is_tried() {
+        let ln = TcpListener::bind("127.0.0.1:0").unwrap();
+        let here = ln.local_addr().unwrap();
+        let silent: SocketAddr = "192.0.2.1:443".parse().unwrap();
+        let d = dialer(vec![silent, here], vec![silent], DIAL_CAP);
+        let start = Instant::now();
+        // two addresses of one family and four seconds: two each
+        let s = dial_with("made-up.example:443", &Ctx::background(), &deadline(Duration::from_secs(4)), &d).map_err(text).unwrap();
+        let took = start.elapsed();
+        assert_eq!(s.peer_addr().unwrap(), here);
+        assert!(took >= Duration::from_millis(1900) && took < Duration::from_millis(3500), "connected after {took:?}");
+    }
+
+    #[test]
+    fn the_deadline_the_cap_and_a_cancel_end_the_wait() {
+        let silent: SocketAddr = "192.0.2.1:443".parse().unwrap();
+        // the request's own time is up: its timeout
+        let d = dialer(vec![silent], vec![silent], DIAL_CAP);
+        let start = Instant::now();
+        let e = dial_with("made-up.example:443", &Ctx::background(), &deadline(Duration::from_millis(300)), &d).map_err(text).unwrap_err();
+        assert_eq!(e, "deadline");
+        assert!(start.elapsed() < Duration::from_millis(1500), "{:?}", start.elapsed());
+        // only the dialer's time is up: a connection that failed, long before the request's timeout
+        let d = dialer(vec![silent], vec![silent], Duration::from_millis(300));
+        let start = Instant::now();
+        let e = dial_with("made-up.example:443", &Ctx::background(), &deadline(Duration::from_secs(20)), &d).map_err(text).unwrap_err();
+        assert_eq!(e, "dial tcp made-up.example:443: i/o timeout");
+        assert!(start.elapsed() < Duration::from_millis(1500), "{:?}", start.elapsed());
+        // a cancel
+        let d = dialer(vec![silent], vec![silent], DIAL_CAP);
+        let ctx = Ctx::background();
+        let c2 = ctx.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            c2.cancel();
+        });
+        let start = Instant::now();
+        let e = dial_with("made-up.example:443", &ctx, &deadline(Duration::from_secs(20)), &d).map_err(text).unwrap_err();
+        assert_eq!(e, "ctx");
+        assert!(start.elapsed() < Duration::from_millis(1000), "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn when_no_address_connects_the_last_ones_error_is_the_answer() {
+        // two ports nothing listens on (held, then let go), one of each family
+        let free = |ip: &str| {
+            let ln = TcpListener::bind(format!("{ip}:0")).unwrap();
+            ln.local_addr().unwrap()
+        };
+        let (v4, v4b) = (free("127.0.0.1"), free("127.0.0.1"));
+        let v6: SocketAddr = format!("[::1]:{}", v4.port()).parse().unwrap();
+        for addrs in [vec![v6, v4], vec![v4, v6], vec![v4, v4b]] {
+            let d = dialer(addrs.clone(), Vec::new(), DIAL_CAP);
+            let e = dial_with("made-up.example:1", &Ctx::background(), &deadline(Duration::from_secs(5)), &d).map_err(text).unwrap_err();
+            let last = addrs[addrs.len() - 1];
+            assert!(e.starts_with(&format!("dial tcp {last}: connect: ")), "{addrs:?}: {e}");
+        }
+        // a name with no address, and a name that does not resolve
+        let d = dialer(Vec::new(), Vec::new(), DIAL_CAP);
+        let e = dial_with("made-up.example:1", &Ctx::background(), &deadline(Duration::from_secs(5)), &d).map_err(text).unwrap_err();
+        assert_eq!(e, "dial tcp: no address");
+        let mut d = dialer(Vec::new(), Vec::new(), DIAL_CAP);
+        d.resolve = Arc::new(|_| Err(std::io::Error::other("no such host")));
+        let e = dial_with("made-up.example:1", &Ctx::background(), &deadline(Duration::from_secs(5)), &d).map_err(text).unwrap_err();
+        assert_eq!(e, "dial tcp: lookup made-up.example:1: no such host");
+    }
 }
