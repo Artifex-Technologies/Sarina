@@ -53,8 +53,8 @@ class Said(unittest.TestCase):
         self.assertEqual(len(chat), 1)
         self.assertEqual(chat[0]["env"][SAID], "how is my cat doing, do you think")
         # the question argument is more than what was said: the add-on's text comes first
-        self.assertIn("0123456789abcdef0123456789abcdef", chat[0]["args"][1])
-        self.assertNotEqual(chat[0]["args"][1], chat[0]["env"][SAID])
+        self.assertIn("0123456789abcdef0123456789abcdef", chat[0]["args"][-1])
+        self.assertNotEqual(chat[0]["args"][-1], chat[0]["env"][SAID])
         # the same text `sarina route` was asked
         self.assertEqual(of(calls, "route")[0]["args"][1], chat[0]["env"][SAID])
         # only chat is told: the other programs get the environment as before (here the settings file's line, untouched)
@@ -78,7 +78,7 @@ class Said(unittest.TestCase):
         self.assertEqual(len(resume), 1)
         self.assertEqual(resume[0]["env"][SAID], "that was a good one, thank you")
         # the session id is an argument of resume, never part of what was said
-        self.assertNotIn(resume[0]["args"][1], resume[0]["env"][SAID])
+        self.assertNotIn(resume[0]["args"][-2], resume[0]["env"][SAID])
 
     def test_a_joke_asked_again_keeps_what_was_said(self):
         scen = {"sarina route": [{"out": "chat\n"}],
@@ -92,7 +92,7 @@ class Said(unittest.TestCase):
         calls = run(["--voice", "got any jokes about printers?"], scen, env={"SARINA_VAULT": "<D>/vault"}, setup=setup)
         chat = of(calls, "chat")
         self.assertEqual(len(chat), 2)
-        self.assertIn("You told that one before", chat[1]["args"][1])
+        self.assertIn("You told that one before", chat[1]["args"][-1])
         self.assertEqual([c["env"][SAID] for c in chat], ["got any jokes about printers?"] * 2)
 
     def test_a_typed_question_sets_nothing(self):

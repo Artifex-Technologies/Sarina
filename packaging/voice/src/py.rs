@@ -117,11 +117,6 @@ pub fn universal_newlines(s: String) -> String {
     s.replace("\r\n", "\n").replace('\r', "\n")
 }
 
-/// bytes.decode("utf-8") (strict): an invalid byte is an exception the scripts never catch.
-pub fn decode_strict(b: Vec<u8>) -> PyResult<String> {
-    String::from_utf8(b).map_err(|e| Crash::new(format!("UnicodeDecodeError: {}", e)))
-}
-
 /// bytes.decode("utf-8", errors="replace")
 pub fn decode_replace(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()

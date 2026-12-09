@@ -60,7 +60,7 @@ fn call(f: &str, a: &[Value], streamers: &mut HashMap<i64, Streamer>, next: &mut
             &arg_str(a, 0),
             a.get(1).and_then(|v| if let Value::Int(n) = v { n.parse().ok() } else { None }).unwrap_or(0),
         )),
-        "recall" => strs(&ask::recall(&arg_str(a, 0), &arg_str(a, 1), &arg_env(a, 2))?),
+        "recall" => strs(&ask::recall(&arg_str(a, 0), &arg_str(a, 1), &arg_env(a, 2))),
         "learned" => {
             let today = a.get(1).and_then(|v| v.as_str()).and_then(py::date_fromiso).unwrap_or_else(|| LocalTime::now().days());
             strs(&ask::learned(&ctx, &arg_str(a, 0), today, 6)?)

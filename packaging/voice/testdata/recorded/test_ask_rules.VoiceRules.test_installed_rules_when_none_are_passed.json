@@ -1,7 +1,7 @@
 {
  "case": "test_ask_rules.VoiceRules.test_installed_rules_when_none_are_passed",
  "from": "sarina-voice",
- "changed": "SAR-115: the spoken brief asks for one or two short sentences, about 30 words, and LABYRINTH_VOICE_THINK defaults to off, so this spoken question ends in /no_think (both changed on purpose after the switch, commit 6c3221e, 2026-11-11); the Python original asks for at most three sentences and thinks about a question on the computer",
+ "changed": "SAR-115: the spoken brief asks for one or two short sentences, about 30 words, and LABYRINTH_VOICE_THINK defaults to off, so this spoken question ends in /no_think (both changed on purpose after the switch, commit 6c3221e, 2026-11-11); the Python original asks for at most three sentences and thinks about a question on the computer | SAR-125: sarina chat gets its flags first and the question after --, so a question that starts with - is never read as a flag (the stand-in writes its arguments in the order given)",
  "exchanges": [
   {
    "from": "sarina-voice",
@@ -17,7 +17,6 @@
        {
         "@lines": [
          "chat",
-         "The program game just crashed (SIGSEGV). Look into it. /no_think",
          "--cwd",
          "<D>",
          "--session-dir",
@@ -31,6 +30,8 @@
          "Rules for a spoken answer, made up for the tests.",
          "Call the person the owner.",
          "Say it in one breath.",
+         "--",
+         "The program game just crashed (SIGSEGV). Look into it. /no_think",
          ""
         ]
        }

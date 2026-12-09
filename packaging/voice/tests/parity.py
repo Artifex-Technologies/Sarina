@@ -273,7 +273,8 @@ class RustAsk:
         return self.hook.call("route", q, env)
 
     def command(self, question, cwd, write=False, shell=False, voice=False, resume=None, rules=""):
-        return self.hook.call("command", question, cwd, write, shell, voice, resume, rules)
+        # the port ends the flags before the question (python_order); the recordings hold the Python's order
+        return ["sarina"] + python_order(self.hook.call("command", question, cwd, write, shell, voice, resume, rules)[1:])
 
 
 class RustCheckup:
@@ -713,14 +714,30 @@ class ParityCase(unittest.TestCase):
         self.assertEqual(ref[1], rust[1], "the files left behind differ")
 
 
-# ---- the one difference on purpose
+# ---- the differences on purpose in how `sarina` is started
 
 SAID = "SARINA_SAID"
 
 
+def python_order(args):
+    """The arguments the port gives `sarina chat` or `sarina resume`, checked and put in the order the Python gave them.
+
+    The port ends the flags before what was said, so a question that starts with "-" is never read as a flag:
+    `chat FLAGS -- QUESTION` and `resume FLAGS -- SESSION QUESTION`. The Python wrote `chat QUESTION FLAGS` and
+    `resume SESSION QUESTION FLAGS`. An argument list of the port without that "--" in its place is an error."""
+    n = 2 if args[0] == "resume" else 1
+    if len(args) < n + 2 or args[-n - 1] != "--":
+        raise AssertionError("the port did not end the flags before the question: %r" % (args,))
+    return [args[0]] + args[-n:] + args[1:-n - 1]
+
+
 def without_declared_difference(files, impl):
-    """The one difference on purpose between the port and the Python originals (which are frozen), checked and then taken out
-    of a snapshot, so that everything else in it is still compared byte for byte.
+    """The differences on purpose between the port and the Python originals (which are frozen) in how `sarina` is started,
+    checked and then taken out of a snapshot, so that everything else in it is still compared byte for byte.
+
+    The port ends the flags with "--" before what was said: for `sarina chat` and `sarina resume` (python_order), and for
+    `sarina vault-search --path VAULT -- QUESTION`. Each such call of the port must have it; the call is then written the
+    Python's way.
 
     Since 2026-12-08 the port tells `sarina chat` and `sarina resume` what was said, in SARINA_SAID: their question argument
     also carries the notes looked up for it, and the core judges SARINA_CRYPTO=auto and SARINA_MATH=auto on what was said
@@ -743,6 +760,14 @@ def without_declared_difference(files, impl):
             sub = c["args"][0] if c["prog"] == "sarina" and c["args"] else ""
             if sub == "route":
                 routed = c["args"][-1]
+            if impl == "rust" and sub in ("chat", "resume"):
+                c["args"] = python_order(c["args"])
+                line = json.dumps(c)
+            if impl == "rust" and sub == "vault-search":
+                if len(c["args"]) != 5 or c["args"][3] != "--":
+                    raise AssertionError("the port did not end the flags before the question: %r" % (c["args"],))
+                del c["args"][3]
+                line = json.dumps(c)
             if impl == "rust" and sub in ("chat", "resume") and "--tools" in c["args"]:
                 if SAID not in c["env"]:
                     raise AssertionError("the port did not set %s for a spoken turn: %r" % (SAID, c["args"][:2]))
