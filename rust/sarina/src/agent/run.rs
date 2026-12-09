@@ -1,6 +1,7 @@
 //! Go: `go/agent/agent.go` with the agent's parts of `plan.go`, `notes.go`, `summarize.go`, `window.go` and `tiers.go`: the
 //! turn loop. A run calls the model, dispatches its tool calls through the registry, checks the answer (the carry-on
-//! nudges, then the one claim check), keeps the transcript inside the window (clearing, snipping, notes, a summary) and
+//! nudges, then the security check and the one claim check, a send-back each; what an answer may not carry is taken
+//! out where it leaves), keeps the transcript inside the window (clearing, snipping, notes, a summary) and
 //! saves the session file after every prompt, and runs read-only sub-agents for the `agent` tool (`subagent.go`).
 
 use std::collections::{BTreeMap, HashSet};
