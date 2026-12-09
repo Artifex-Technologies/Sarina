@@ -33,8 +33,20 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets --features testhook -- -D warnings
       - working-directory: rust
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - working-directory: rust
-        run: cargo test --locked --workspace --features testhook
+      # two tests of rust/sarina/tests/checks.rs run a made-up project in the real bubblewrap sandbox of the check after a
+      # code change, under a made-up home: they need bubblewrap (0.11 or newer), user namespaces (which Ubuntu's AppArmor
+      # keeps from unprivileged users by default) and a cargo that is not under the runner's home (the distribution's;
+      # rustup's stays first on PATH for everything else). SARINA_CHECKS_NEED_SANDBOX makes a skip of them a failure.
+      - name: the tests, with the real sandbox
+        working-directory: rust
+        env:
+          SARINA_CHECKS_NEED_SANDBOX: "1"
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends bubblewrap cargo
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bwrap --version
+          cargo test --locked --workspace --features testhook
       # the add-on's program built on its own (as its package does), and that it starts and lists its tools
       - name: the tarot add-on's program
         working-directory: rust
