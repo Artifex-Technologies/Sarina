@@ -51,7 +51,8 @@ What she does today:
   sections of at most 12 KiB, and she reads only the part she needs (`skill_section`, or `skill_search` by
   meaning or words). A skill can have its evidence looked up before she starts (`prefetch: [status]`,
   `prefetch: [security]`), and can name the tools it is pointless without (`needs: [quantum_sim]`): the model is then
-  shown the skill only in a conversation that has those tools, while `skill run` and `/skill` still run it for you.
+  shown the skill, and can read or search its sections, only in a conversation that has those tools, while `skill run`
+  and `/skill` still run it for you.
   No skill file is read for a conversation whose tool list (`--tools`) names none of `skill`, `skill_section` and
   `skill_search`. Packaged skills: `desktop-fix` (find and fix what is broken on the desktop),
   `security-advisor`, `security-audit` (your own code), `static-analysis`, `ecosystem-troubleshoot`,

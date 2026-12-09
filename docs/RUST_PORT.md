@@ -363,9 +363,12 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   `tests/lazy_start.rs` watches the folders (inotify): nothing is opened.
 
 - **A skill's `needs`** (2026-12-08): a front-matter key Go does not know (it ignores unknown keys), naming the tools a
-  skill is pointless without. In a conversation the `skill` tool lists and runs, and the section tools name, only skills
-  whose needed tools are all registered: on the tool list when there is one, not denied by the policy, and counted
-  before permissions and plan mode hide any (a skill does not vanish because the shell is off). `skills::tool::skill_tool`
+  skill is pointless without. In a conversation the `skill` tool lists and runs, and the section tools name, read and
+  search, only skills whose needed tools are all registered: on the tool list when there is one, not denied by the
+  policy, and counted before permissions and plan mode hide any (a skill does not vanish because the shell is off). A
+  long skill left out this way is closed to `skill_section` and `skill_search` as one the model may not invoke is
+  (`skills::recall::Library::hide`), so a search makes no index of it, until I run it myself (`/skill`, `skill run`).
+  `tests/lazy_start.rs` runs the packaged skills with each optional tool set off and on. `skills::tool::skill_tool`
   without a session's set lists every model_invocable skill, as Go does (testdata/parity/skills.json). The CLI
   differential runs each case with the installed package's folder (/usr/share/sarina) empty, so packaged skills with the
   key cannot differ between the builds on a computer that has Sarina installed.

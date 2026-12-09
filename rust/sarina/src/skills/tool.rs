@@ -3,8 +3,9 @@
 //! skills (testdata/parity/skills.json).
 //!
 //! Not Go's: a skill's `needs` (the tools it is pointless without). [`skill_tool_for`] and [`library_tools_for`] take the
-//! session's registered tools and leave out a skill that needs one the session does not have; without that set
-//! ([`skill_tool`], [`library_tools`]) every model_invocable skill is listed, as in Go.
+//! session's registered tools and leave out a skill that needs one the session does not have: it is not listed, not run
+//! for the model, and its sections are not read or searched for the model. Without that set ([`skill_tool`],
+//! [`library_tools`]) every model_invocable skill is listed, as in Go.
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
@@ -111,11 +112,16 @@ pub fn library_tools(cat: Arc<Catalog>, lib: Arc<Library>) -> Vec<Tool> {
     library_tools_for(cat, lib, None)
 }
 
-/// The two tools for a session whose registered tools are `registered`: the long skills they name are the ones the skill
-/// tool lists ([`skill_tool_for`]).
+/// The two tools for a session whose registered tools are `registered`: the long skills they name, read and search are
+/// the ones the skill tool lists ([`skill_tool_for`]). A skill left out for what it needs is hidden in `lib`
+/// ([`Library::hide`]), so neither tool gives the model its text (naming it or not) and a search makes no index of it;
+/// the operator running it (`/skill`, `skill run`) opens it for that session, as for a skill the model may not invoke.
 pub fn library_tools_for(cat: Arc<Catalog>, lib: Arc<Library>, registered: Option<&HashSet<String>>) -> Vec<Tool> {
     if !cat.skills.iter().any(|sk| sk.is_library()) {
         return Vec::new();
+    }
+    for sk in cat.skills.iter().filter(|sk| sk.model_invocable && !shown(sk, registered)) {
+        lib.hide(&sk.name);
     }
     let long: Vec<String> = cat.skills.iter().filter(|sk| sk.is_library() && shown(sk, registered)).map(|sk| sk.name.clone()).collect();
     let names = if long.is_empty() { "(only one the operator has started)".to_owned() } else { long.join(", ") };
@@ -310,5 +316,55 @@ mod tests {
         assert_eq!(long(Some(&have(&["system_status"]))), "fix");
         assert_eq!(long(Some(&have(&["crypto_identify", "system_status"]))), "crypto, fix");
         assert_eq!(long(Some(&have(&["read_file"]))), "(only one the operator has started)");
+    }
+
+    #[test]
+    fn a_long_skill_that_is_not_listed_is_neither_read_nor_searched_for_the_model() {
+        let fails = |out: Output| match out.error {
+            Some(crate::tools::registry::ToolError::Failed(why)) => why,
+            _ => panic!("answered: {}", out.content),
+        };
+        let ask = |t: &Tool, args: &[(&str, &str)]| {
+            (t.handler)(&args.iter().map(|(k, v)| (k.to_string(), s(v))).collect(), &crate::tools::registry::Context::default())
+        };
+        let cat = catalog();
+        let lib = Arc::new(Library::new(cat.clone(), None, ""));
+        // the session has what "fix" needs, not what "crypto" needs
+        let tools = library_tools_for(cat.clone(), lib.clone(), Some(&have(&["system_status"])));
+        let (section, search) = (&tools[0], &tools[1]);
+        // by name: the model is told what it would be told of a skill that is not there for it
+        assert_eq!(
+            fails(ask(section, &[("skill", "crypto"), ("section", "1")])),
+            "no long skill named \"crypto\" that you may read; long skills: fix"
+        );
+        assert_eq!(
+            fails(ask(section, &[("skill", "CRYPTO"), ("section", "One")])),
+            "no long skill named \"CRYPTO\" that you may read; long skills: fix"
+        );
+        assert_eq!(
+            fails(ask(search, &[("query", "text"), ("skill", "crypto")])),
+            "skill \"crypto\" can only be used when the operator runs it"
+        );
+        // without a name: every long skill has the word, only the listed one is searched
+        let found = ask(search, &[("query", "text")]);
+        assert_eq!(found.content, "1 passage(s), found by words:\n\n--- fix, section 1: One ---\nText.\n");
+        assert_eq!(ask(section, &[("skill", "fix"), ("section", "1")]).content, "fix, section 1 of 1: One\n\nText.");
+        // the operator runs it (/skill, skill run): it is open for the session, as a skill the model may not invoke is
+        let _ = cat.get("crypto").unwrap().expand_with("", Some(&lib));
+        assert_eq!(ask(section, &[("skill", "crypto"), ("section", "1")]).content, "crypto, section 1 of 1: One\n\nText.");
+        assert!(ask(search, &[("query", "text")]).content.starts_with("2 passage(s), found by words:"));
+        assert!(ask(search, &[("query", "text"), ("skill", "crypto")]).content.contains("--- crypto, section 1: One ---"));
+        // a session with nothing registered hides every skill that needs something; one that needs nothing stays
+        let lib = Arc::new(Library::new(cat.clone(), None, ""));
+        let tools = library_tools_for(cat.clone(), lib, Some(&have(&[])));
+        assert_eq!(
+            ask(&tools[1], &[("query", "text")]).content,
+            "Nothing in the long skills matches that (). Try other words, or open a section from a table of contents."
+        );
+        // no session's set (Go's behaviour): what a skill needs hides nothing
+        let lib = Arc::new(Library::new(cat.clone(), None, ""));
+        let tools = library_tools(cat.clone(), lib);
+        assert_eq!(ask(&tools[0], &[("skill", "crypto"), ("section", "1")]).content, "crypto, section 1 of 1: One\n\nText.");
+        assert!(ask(&tools[1], &[("query", "text")]).content.starts_with("2 passage(s), found by words:"));
     }
 }

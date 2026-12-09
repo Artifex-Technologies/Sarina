@@ -1,6 +1,7 @@
 //! What a conversation leaves alone when its tool list cannot use it (not Go's behaviour; docs/RUST_PORT.md
 //! "Differences from Go"): an MCP server whose tools the list cannot name is never started, no skill file is opened when
-//! the list names no skill tool, and the `skill` tool lists a skill only when the tools it needs are registered.
+//! the list names no skill tool, and the `skill` tool lists a skill only when the tools it needs are registered (the
+//! section tools read and search only those).
 //!
 //! The `sarina-rs` binary runs in a made-up home and workspace, against a loopback stand-in for the model and the MCP
 //! fixture's shell stand-in for the servers (it writes a file when it starts); its environment is made from nothing, so
@@ -592,6 +593,86 @@ fn the_packaged_skills_name_the_tools_they_are_pointless_without() {
     ];
     let want: Vec<(String, Vec<String>)> = want.iter().map(|(n, t)| (n.to_string(), t.iter().map(|x| x.to_string()).collect())).collect();
     assert_eq!(got, want);
+}
+
+/// The packaged skills themselves in a conversation (the folder named in SARINA_SKILLS_DIR, which comes before the
+/// installed package's): with no optional tool set on, the model is shown only the skills whose tools exist, and the
+/// long ones among the others are not read or searched for it either.
+#[test]
+fn the_packaged_skills_are_shown_only_with_their_tools() {
+    let w = World::new("packaged");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/skills").canonicalize().unwrap();
+    let packaged: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_str().unwrap().to_owned()).collect();
+    assert_eq!(packaged.len(), 11);
+    let with = |more: &[(&'static str, &'static str)]| -> Vec<(&'static str, &str)> {
+        [("SARINA_SKILLS_DIR", dir.to_str().unwrap())].into_iter().chain(more.iter().copied()).collect()
+    };
+    // the packaged skills the `skill` tool lists, and the long skills the section tools name
+    let shown = |more: &[(&'static str, &'static str)]| {
+        w.model.script(vec![says("ok")]);
+        w.chat(&[], &with(more));
+        let d = w.model.description("skill");
+        let mut names: Vec<String> = d
+            .lines()
+            .filter_map(|l| l.strip_prefix("- ")?.split_once(": ").map(|(n, _)| n.to_owned()))
+            .filter(|n| packaged.contains(n))
+            .collect();
+        names.sort();
+        let long = w.model.description("skill_section");
+        (names, long.rsplit_once("Long skills: ").unwrap().1.to_owned())
+    };
+    // static-analysis is the operator's alone (model_invocable: false): the model is never shown it
+    let always = ["ecosystem-troubleshoot", "ios-app-builder", "labyrinth-engineer", "security-audit"];
+    let sorted = |more: &[&str]| {
+        let mut all: Vec<String> = always.iter().chain(more).map(|n| n.to_string()).collect();
+        all.sort();
+        all
+    };
+
+    // nothing switched on: six of the ten the model may invoke are pointless and are not shown
+    let (names, long) = shown(&[]);
+    assert_eq!(names, sorted(&[]));
+    assert!(!long.contains("cryptography") && !long.contains("steganography"), "{long}");
+    // each set brings its own
+    let (names, long) = shown(&[("SARINA_CRYPTO", "on")]);
+    assert_eq!(names, sorted(&["cryptography", "steganography"]));
+    assert!(long.contains("cryptography") && long.contains("steganography"), "{long}");
+    assert_eq!(shown(&[("SARINA_MATH", "on")]).0, sorted(&["trachtenberg"]));
+    assert_eq!(shown(&[("SARINA_QUANTUM", "on")]).0, sorted(&["quantum-tutor"]));
+    assert_eq!(shown(&[("SARINA_SYSTEM", "on")]).0, sorted(&["desktop-fix", "security-advisor"]));
+    let all = [("SARINA_CRYPTO", "on"), ("SARINA_MATH", "on"), ("SARINA_QUANTUM", "on"), ("SARINA_SYSTEM", "on")];
+    assert_eq!(shown(&all).0.len(), 10);
+
+    // the model asks the section tools for a long skill it is not shown, without naming it and by name
+    let asks = |more: &[(&'static str, &'static str)]| {
+        w.model.script(vec![
+            calls("skill_search", json!({"query": "caesar cipher shift"})),
+            calls("skill_section", json!({"skill": "cryptography", "section": "1"})),
+            says("done"),
+        ]);
+        w.chat(&[], &with(more));
+        let asked = w.model.asked();
+        // the second and third requests end with the two results (after a failed call the agent may ask once more)
+        assert!(asked.len() >= 3, "{}", asked.len());
+        (last_result(&asked[1]), last_result(&asked[2]))
+    };
+    let (found, section) = asks(&[("SARINA_CRYPTO", "on")]);
+    assert!(found["content"].as_str().unwrap().contains("--- cryptography, section "), "{found}");
+    assert_eq!(section["ok"], true, "{section}");
+    assert!(section["content"].as_str().unwrap().starts_with("cryptography, section 1 of 10: "), "{section}");
+    let (found, section) = asks(&[]);
+    assert_eq!(found["ok"], true, "{found}");
+    assert!(!found["content"].as_str().unwrap().contains("--- cryptography, section "), "{found}");
+    assert!(!found["content"].as_str().unwrap().contains("--- steganography, section "), "{found}");
+    assert_eq!(section["ok"], false, "{section}");
+    assert!(section["content"].as_str().unwrap().starts_with("no long skill named \"cryptography\" that you may read"), "{section}");
+
+    // the operator's own run opens it whatever is switched on
+    w.model.script(vec![calls("skill_section", json!({"skill": "cryptography", "section": "1"})), says("done")]);
+    let out = w.run(&["skill", "run", "cryptography", "what is a caesar cipher"], &with(&[]));
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    let section = last_result(&w.model.asked()[1]);
+    assert_eq!(section["ok"], true, "{section}");
 }
 
 /// The watch itself: it reports a file that was read and a folder that was listed, and nothing when nothing was.
