@@ -1,5 +1,12 @@
 {
  "case": "memory-review-list damaged queue",
- "from": "go",
- "result": {"stdout": "# Memory Review Queue\n\nNo review proposals are currently stored.\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-123: a review queue file that cannot be read is no longer taken for an empty queue; the list and the decision say that the file cannot be used and change nothing",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: cannot use the review queue: /tmp/parity/w/ws/.port_sessions/memory/pending_review.json does not read as a review queue (the next review keeps that file aside under another name and starts a new queue)\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
 }

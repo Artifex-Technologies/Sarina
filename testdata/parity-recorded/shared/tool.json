@@ -640,11 +640,11 @@
   },
   "type": "function"
  },
- "vault_read@026377e8": {
+ "vault_read@ddde1a5c": {
   "function": {
    "description": "Read one note, with what it links to and what links to it.",
    "name": "vault_read",
-   "parameters": {"properties": {"path": {"description": "Note path or name.", "type": "string"}}, "required": ["path"], "type": "object"}
+   "parameters": {"properties": {"offset": {"type": "integer"}, "path": {"description": "Note path or name.", "type": "string"}}, "required": ["path"], "type": "object"}
   },
   "type": "function"
  },

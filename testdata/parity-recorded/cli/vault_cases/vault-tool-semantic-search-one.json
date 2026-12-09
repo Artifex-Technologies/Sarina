@@ -1,6 +1,7 @@
 {
  "case": "vault tool semantic search one",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-123: vault_read takes an offset, so its tool definition in the request gains \"offset\":{\"type\":\"integer\"}",
  "result": {
   "stdout": "Done.\n",
   "stderr": "[tool] vault_search\n",
@@ -67,7 +68,7 @@
        ],
        "temperature": 0,
        "stream": false,
-       "tools": {"@shared": "tools:94ee4254"},
+       "tools": {"@shared": "tools:53d9e9d8"},
        "tool_choice": "auto"
       },
       "@style": "go-plain+newline"
@@ -88,7 +89,7 @@
        "messages": [{"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}}, {"role": "user", "content": {"@shared": "text:2f34cef5a6d68131"}}, {"role": "user", "content": "notes"}],
        "temperature": 0,
        "stream": false,
-       "tools": {"@shared": "tools:94ee4254"},
+       "tools": {"@shared": "tools:53d9e9d8"},
        "tool_choice": "auto"
       },
       "@style": "go-plain+newline"

@@ -1,6 +1,7 @@
 {
  "case": "memory damaged",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-123: the console's memory page says when the review queue file cannot be used (pending_review_error) instead of showing an empty queue",
  "result": {
   "responses": [
    [
@@ -15,12 +16,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 172\r",
+       "Content-Length: 288\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"limits\":{\"entry_chars\":1500,\"scope_chars\":4000},\"pending_review\":[],\"scopes\":{\"agent\":{\"entries\":[\"� not text \\u0000\"]},\"user\":{\"entries\":[\"Prefers short answers.\"]}}}\n"
+     "@text": "{\"limits\":{\"entry_chars\":1500,\"scope_chars\":4000},\"pending_review\":[],\"pending_review_error\":\"/tmp/parity/w/ws/.port_sessions/memory/pending_review.json does not read as a review queue\",\"scopes\":{\"agent\":{\"entries\":[\"� not text \\u0000\"]},\"user\":{\"entries\":[\"Prefers short answers.\"]}}}\n"
     }
    ]
   ],
