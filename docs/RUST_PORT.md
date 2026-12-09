@@ -374,16 +374,17 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   sequence or a line end is shown as its escape) and cut at 80 characters: never the user part, which can hold a
   password, nor the path or the query, which can hold a key. Nothing is said when the two addresses are one server
   written another way (a slash at the end, the case of the scheme or the host, the scheme's own port 80 or 443); two
-  names of one machine (`localhost`, `127.0.0.1`) are two servers and are said. The service and the console never took
-  the server from a session file (`Agent::drive` puts the configuration they were started with over the file's) and
-  never refused one; they have no standard error a caller reads and say nothing. Proved by
-  `cli::chatopts::resumed_tests` (the notice for hostile addresses, the same server written another way),
-  `tests/resume_now.rs` (the binary with two stand-in servers: the one in the file gets no connection at all, also for a
-  file with everything granted in it, with `--base-url`, and on the command line of the spoken-question program's
-  follow-up), `service::tests::a_resumed_session_file_never_chooses_the_backend` and
-  `gui::run::tests::a_resumed_session_file_never_chooses_the_server`. The CLI differential's case "resume old server" is
-  regenerated from sarina-rs (the Go build dialled the file's server): the answer on the harness's server, the notices,
-  and the session saved in this run's workspace.
+  names of one machine (`localhost`, `127.0.0.1`) are two servers and are said. The fallback models
+  (`SARINA_FALLBACK_MODELS`) are this run's as well: a session file's list was never read, and a resumed session had
+  none, in Go too. The service and the console never took the server from a session file (`Agent::drive` puts the
+  configuration they were started with over the file's) and never refused one; they have no standard error a caller
+  reads and say nothing. Proved by `cli::chatopts::resumed_tests` (the notice for hostile addresses, the same server
+  written another way, the fallback models), `tests/resume_now.rs` (the binary with two stand-in servers: the one in the
+  file gets no connection at all, also for a file with everything granted in it, with `--base-url`, and on the command
+  line of the spoken-question program's follow-up), `service::tests::a_resumed_session_file_never_chooses_the_backend`
+  and `gui::run::tests::a_resumed_session_file_never_chooses_the_server`. The CLI differential's case "resume old
+  server" is regenerated from sarina-rs (the Go build dialled the file's server): the answer on the harness's server,
+  the notices, and the session saved in this run's workspace.
 
 - **`auto` is judged on the question alone** (2026-12-08): Go's `cli.Main` decided `SARINA_CRYPTO=auto` and
   `SARINA_MATH=auto` from every argument after the command that starts with neither `-` nor `/`. That took in flag

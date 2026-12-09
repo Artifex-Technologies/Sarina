@@ -164,6 +164,8 @@ impl ChatOpts {
         }
         m.model = now_m.model;
         m.base_url = now_m.base_url;
+        // the models tried when this run's model fails are this run's too (a session file holds none that is read)
+        m.fallbacks = now_m.fallbacks;
         rt.permissions = now.permissions;
         rt.cwd = now.cwd;
         rt.additional_working_directories = now.additional_working_directories;
@@ -595,6 +597,29 @@ mod resumed_tests {
         let mut o = opts(&[]);
         o.foreign_loaded = true;
         assert_eq!(o.resumed(&getenv, &wide(), 0).unwrap().0.base_url, NOW_SERVER);
+    }
+
+    /// The fallback models (`SARINA_FALLBACK_MODELS`) of a resumed session are this run's, as its model and server are:
+    /// none that a file names, and not none at all.
+    #[test]
+    fn the_fallback_models_are_this_runs() {
+        let env = |k: &str| if k == "SARINA_FALLBACK_MODELS" { "second-model, third-model".to_owned() } else { getenv(k) };
+        let mut planted = wide();
+        planted.model.fallbacks = vec!["the-files-model".to_owned()];
+        let o = ChatOpts::new("resume", &env);
+        assert_eq!(o.build(&env, None, 0).unwrap().0.fallbacks, ["second-model", "third-model"], "a new chat's");
+        for stored in [wide(), read_only(), planted] {
+            let m = o.resumed(&env, &stored, 0).unwrap().0;
+            assert_eq!((m.model.as_str(), m.base_url.as_str()), ("now-model", NOW_SERVER));
+            assert_eq!(m.fallbacks, ["second-model", "third-model"]);
+        }
+        // a file's own list is not read at all
+        let s = crate::session::parse(
+            br#"{"session_id":"s1","model_config":{"model":"m","fallbacks":["the-files-model"]},"runtime_config":{"cwd":"/w"},
+            "system_prompt_parts":[],"user_context":{},"system_context":{},"messages":[],"turns":0,"tool_calls":0}"#,
+        )
+        .unwrap();
+        assert_eq!(s.model.fallbacks, Vec::<String>::new());
     }
 
     /// The address in a session file is its writer's text: the notice shows the host and port, made visible, and nothing
