@@ -202,10 +202,16 @@ pub fn list_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     for n in names {
         match s.load(&n) {
             Err(e) => env.println(&format!("{n}: unusable ({e})")),
-            Ok((m, _)) => env.println(&format!("{n} [{}] approved={}: {}", m.language, s.approved(&n), m.purpose)),
+            // the purpose is a model's text: on its one line, with nothing hidden
+            Ok((m, _)) => env.println(&format!("{n} [{}] approved={}: {}", m.language, s.approved(&n), one_line(&m.purpose))),
         }
     }
     0
+}
+
+/// A model's text on one line of a terminal: [`gotext::visible`], and a line break or a tab written out too.
+fn one_line(s: &str) -> String {
+    crate::gotext::visible(s).replace('\n', "\\n").replace('\t', "\\t")
 }
 
 /// Whether standard input is a character device (Go's `os.ModeCharDevice` on `os.Stdin`).
@@ -213,6 +219,19 @@ fn stdin_is_char_device() -> bool {
     // SAFETY: fstat on descriptor 0 into a zeroed stat buffer of the right type.
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
     (unsafe { libc::fstat(0, &mut st) }) == 0 && (st.st_mode & libc::S_IFMT) == libc::S_IFCHR
+}
+
+/// What forge-approve shows before the owner's yes: everything the agent is. Not Go's (it wrote the files as they
+/// were): the purpose, the command and every file are a model's text, so each goes through [`gotext::visible`]. An
+/// escape sequence in a file cannot take lines off the screen or reorder the code that is being approved; bytes that
+/// are not UTF-8 show as U+FFFD. The hash is of the files as they are.
+pub fn approval_text(m: &Manifest, files: &Files, hash: &str) -> String {
+    use crate::gotext::visible;
+    let mut out = format!("Agent {} [{}]\nPurpose: {}\nStarts with: {}\n\n", m.name, m.language, visible(&m.purpose), visible(&m.command));
+    for (k, body) in files {
+        out += &format!("===== {k} =====\n{}\n", visible(&crate::gotext::lossy(body)));
+    }
+    out + &format!("\nVersion {}\nApprove exactly this version? Type yes: ", &hash[..12])
 }
 
 /// `sarina forge-approve NAME`: everything the agent is, then the owner types yes at a terminal.
@@ -234,14 +253,7 @@ pub fn approve_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         }
     };
     let hash = hash_of(&m, &files);
-    let mut out = format!("Agent {} [{}]\nPurpose: {}\nStarts with: {}\n\n", m.name, m.language, m.purpose, m.command).into_bytes();
-    for (k, body) in &files {
-        out.extend_from_slice(format!("===== {k} =====\n").as_bytes());
-        out.extend_from_slice(body);
-        out.push(b'\n');
-    }
-    out.extend_from_slice(format!("\nVersion {}\nApprove exactly this version? Type yes: ", &hash[..12]).as_bytes());
-    env.stdout.extend_from_slice(&out);
+    env.stdout.extend_from_slice(approval_text(&m, &files, &hash).as_bytes());
     env.flush();
     let mut line = Vec::new();
     {

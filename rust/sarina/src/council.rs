@@ -756,8 +756,31 @@ fn remote_lines(cfg: &Config) -> Vec<String> {
 }
 
 fn ask_handler(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
+    ask_tool(args, tc, os_getenv())
+}
+
+/// What the operator is asked before a question leaves the machine: who would get it, and the text. Not Go's (it wrote
+/// the text as it came): the question is a model's, so it is shown through [`gotext::visible`]. An escape sequence in
+/// it cannot clear the screen, move the cursor or hide a part and so show another question than the one approved; the
+/// operator is told when something was written out.
+pub fn confirm_prompt(remote: &[String], question: &str) -> String {
+    let shown = gotext::visible(question);
+    let note = if shown == question {
+        ""
+    } else {
+        "(The text holds characters that do not show on a terminal. They are written out here, as \\x1b or \\u{202e}, and would be sent as they are.)\n"
+    };
+    format!(
+        "Sarina wants to ask other models for advice. This exact text would be sent to:\n{}\n---\n{shown}\n---\n{note}Send it? [y/N] ",
+        remote.join("\n")
+    )
+}
+
+/// council_ask on a given environment (the tests': a made-up council file).
+pub fn ask_tool(args: &BTreeMap<String, Any>, tc: &Context, g: Getenv) -> Output {
     let q = match args.get("question") {
-        Some(Any::String(s)) => gotext::trim_space(s).to_owned(),
+        // a line ending of two characters is one line ending: the bare carriage return that is left is shown as one
+        Some(Any::String(s)) => gotext::trim_space(s).replace("\r\n", "\n"),
         _ => String::new(),
     };
     if q.is_empty() {
@@ -768,7 +791,6 @@ fn ask_handler(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
             "question is longer than {MAX_TOOL_QUESTION} characters; shorten it to the facts that matter"
         ));
     }
-    let g = os_getenv();
     let cfg = match load("", &*g) {
         Ok(c) => c,
         Err(e) => return crate::tools::files::fail(format!("council config: {e}")),
@@ -783,11 +805,7 @@ fn ask_handler(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
                 note = "Online members were not asked: there is no way to ask the operator in this session.";
             }
             Some(c) => {
-                let prompt = format!(
-                    "Sarina wants to ask other models for advice. This exact text would be sent to:\n{}\n---\n{q}\n---\nSend it? [y/N] ",
-                    remote.join("\n")
-                );
-                if !c(&prompt) {
+                if !c(&confirm_prompt(&remote, &q)) {
                     opt.local_only = true;
                     note = "Online members were not asked: the operator declined.";
                 }

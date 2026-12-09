@@ -225,6 +225,28 @@ pub fn is_format(c: char) -> bool {
     in_table(cf::CF, c)
 }
 
+/// Whether a character does not show as itself on a terminal: a control character other than a newline or a tab (ESC, a
+/// carriage return, DEL, the C1 block with its one-byte CSI), a format character (the direction overrides and isolates,
+/// the zero-width characters, the byte-order mark) or a line or paragraph separator.
+pub fn is_hidden(c: char) -> bool {
+    (c.is_control() && c != '\n' && c != '\t') || is_format(c) || c == '\u{2028}' || c == '\u{2029}'
+}
+
+/// Not Go's: text from a model or a file, for an operator to read on a terminal before a yes. Every character that
+/// [`is_hidden`] is written out (`\x1b`, `\u{202e}`), so an escape sequence cannot move the cursor, clear the screen,
+/// hide or reorder what is shown; newlines and tabs stay. What is shown is what is there.
+pub fn visible(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c as u32 {
+            _ if !is_hidden(c) => out.push(c),
+            u if u < 0x100 => out.push_str(&format!("\\x{u:02x}")),
+            u => out.push_str(&format!("\\u{{{u:04x}}}")),
+        }
+    }
+    out
+}
+
 /// [`lossy`] with where each part came from: the string, and for every byte offset of it that starts a character (and its
 /// end) the offset in `b` (the other offsets hold their character's), so a match in the string maps back to Go's bytes.
 pub fn lossy_with_offsets(b: &[u8]) -> (String, Vec<usize>) {

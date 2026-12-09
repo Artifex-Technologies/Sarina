@@ -977,6 +977,16 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   most 64 KiB, all servers' together 128 KiB; the tools past a bound are left out. Each of these is a line under
   `[mcp]` when a chat starts. The fixture's listings are small and plain and come out as before
   (`testdata/parity/mcpmanager.json`); `tests/mcp_schema.rs`.
+- **What I am asked to approve is shown with nothing hidden (2026-12-09).** Go wrote the model's question into the
+  confirmation for sending it to online council members as it came, and forge-approve wrote an agent's purpose,
+  command and files as they were: an escape sequence could clear the screen and draw another question, take lines of
+  code off the screen or reorder them. Both now go through `gotext::visible`: every control character but a newline
+  and a tab (ESC, a carriage return, DEL, the C1 block), every format character (direction overrides and isolates,
+  zero-width characters, the byte-order mark) and the line and paragraph separators are written out (`\x1b`,
+  `\u{202e}`), and the confirmation says so when it happened. The question is sent as it was shown (a `\r\n` is one
+  line ending; nothing else is taken out), and an agent's hash is of its files as they are. `forge-list` writes an
+  agent's purpose on its one line. Text without such characters is shown byte for byte as before.
+  `tests/confirm_text.rs`.
 - **Paths**: `realRoot` follows links with a port of Go's `EvalSymlinks` (not `std::fs::canonicalize`, which differs for
   relative paths and missing parts).
 
