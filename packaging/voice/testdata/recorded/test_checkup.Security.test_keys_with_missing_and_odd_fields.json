@@ -1,0 +1,100 @@
+{
+ "case": "test_checkup.Security.test_keys_with_missing_and_odd_fields",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    [
+     [
+      "security_keys",
+      [
+       [
+        [
+         "packages",
+         [
+          [
+           [
+            "package",
+            "x"
+           ]
+          ]
+         ]
+        ],
+        [
+         "kernels",
+         [
+          [
+           [
+            "kernel",
+            "k"
+           ],
+           [
+            "running",
+            true
+           ],
+           [
+            "count",
+            2
+           ]
+          ]
+         ]
+        ],
+        [
+         "hardening",
+         [
+          [
+           [
+            "id",
+            "h"
+           ]
+          ]
+         ]
+        ],
+        [
+         "held",
+         [
+          [
+           [
+            "sha256",
+            "ab"
+           ],
+           [
+            "original",
+            "/p"
+           ],
+           [
+            "reason",
+            "r"
+           ]
+          ]
+         ]
+        ]
+       ]
+      ],
+      [],
+      [
+       [
+        "pkg|x|None|None",
+        "x None:  vulnerability"
+       ],
+       [
+        "kernel|k|2",
+        "kernel k (running): 2 known holes"
+       ],
+       [
+        "hard|h|None",
+        ""
+       ],
+       [
+        "held|ab",
+        "Heimdall holds /p in quarantine (r)"
+       ]
+      ]
+     ]
+    ],
+    []
+   ]
+  }
+ ]
+}

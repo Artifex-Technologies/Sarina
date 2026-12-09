@@ -47,6 +47,9 @@ fn a_full_descriptor_table_is_waited_out() {
     for d in ["home", "ws"] {
         std::fs::create_dir_all(top.join(d)).unwrap();
     }
+    if !cfg!(feature = "testhook") {
+        panic!("this test gives Sarina a made-up Heimdall lock and signed list, which only a build with the test hooks reads: run the tests with `--features testhook` (rust/sarina/Cargo.toml)");
+    }
     let child = Command::new("/bin/sh")
         .args(["-c", &format!("ulimit -n {LIMIT} && exec \"$0\" \"$@\""), env!("CARGO_BIN_EXE_sarina-rs")])
         .args(["service", "--port", "0", "--session-dir"])

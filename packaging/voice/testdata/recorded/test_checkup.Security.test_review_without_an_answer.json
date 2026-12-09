@@ -1,0 +1,64 @@
+{
+ "case": "test_checkup.Security.test_review_without_an_answer",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    [
+     [
+      "security_review",
+      [
+       [
+        [
+         "PATH",
+         "<D>/t1:/usr/bin:/bin"
+        ],
+        [
+         "HOME",
+         "/home/tester"
+        ],
+        [
+         "USER",
+         "tester"
+        ],
+        [
+         "LOGNAME",
+         "tester"
+        ],
+        [
+         "LANG",
+         "C.UTF-8"
+        ],
+        [
+         "TZ",
+         "UTC"
+        ]
+       ],
+       "",
+       [
+        "a",
+        "b"
+       ]
+      ],
+      [],
+      "Heimdall found 2 new thing(s) (a; b); Sarina could not review them"
+     ]
+    ],
+    [
+     [
+      "t1/sarina",
+      "0o755",
+      {
+       "@lines": [
+        "#!/bin/sh",
+        "exit 0",
+        ""
+       ]
+      }
+     ]
+    ]
+   ]
+  }
+ ]
+}

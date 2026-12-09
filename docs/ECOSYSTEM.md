@@ -53,7 +53,7 @@ Checked against that recipe on 2026-11-26:
 
 | Path here | Used for |
 | --- | --- |
-| `rust/` | `cargo build --release --locked --bin sarina-rs --bin sarina-tone` → `/usr/bin/sarina`, `/usr/bin/sarina-tone`; `check()` runs `--test sarina_rs` and `--test parity_tone` |
+| `rust/` | `cargo build --release --locked --bin sarina-rs --bin sarina-tone` → `/usr/bin/sarina`, `/usr/bin/sarina-tone`; `check()` runs `--test sarina_rs` and `--test parity_tone`; no cargo feature, ever: `testhook` (the tests' own Heimdall lock and signed list) must not be in a build that is installed |
 | `packaging/helpers/` | `sarina-helpers` → `/usr/lib/sarina/sarina-helpers` (the ML/voice helper) |
 | `packaging/voice/` | `sarina-voice` → `/usr/bin/sarina-voice` (the spoken-question programs; the image's `labyrinth-ask-sarina` and friends link to it) |
 | `packaging/voiced/` | `sarina-voiced` → `/usr/bin/sarina-voiced` (the voice service) |

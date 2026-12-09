@@ -235,6 +235,26 @@ def enter_view(builds, out=None, recordings=ROOT):
     return inside
 
 
+def needs_test_hooks(rs):
+    """Stops the run when `rs` (a path inside the view) was built without the `testhook` feature: the cases point
+    Heimdall's lock and signed list at made-up files with SARINA_CONTAINED_PATH and SARINA_TRUST_DIR, which only such a
+    build reads (rust/sarina/src/trust.rs). Asked with a lock of the run's own and a word that is no command: a build
+    with the hooks stops at the lock (exit status 3), the build that is installed answers with the usage."""
+    import subprocess
+    lock = os.path.join(VIEW, ".hook-lock")
+    with open(lock, "w") as f:
+        f.write('{"reason":"the harness asks whether this build has the test hooks"}')
+    try:
+        code = subprocess.run([rs, "no-such-command"], env={"SARINA_CONTAINED_PATH": lock, "HOME": VIEW, "PATH": ""},
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60).returncode
+    finally:
+        os.unlink(lock)
+    if code != 3:
+        sys.exit("this sarina-rs was built without the test hooks (SARINA_CONTAINED_PATH and SARINA_TRUST_DIR do nothing in "
+                 "it, as in the installed build): the differentials need\n"
+                 "    (cd rust && cargo build --locked -p sarina --features testhook --bin sarina-rs)")
+
+
 def case_namespace(mounts=None):
     """A case's own network, mount and process namespace inside the view (the CLI differential: a child process a
     case): only loopback, only the case's own processes in /proc (cases run at the same time do not see each other's),

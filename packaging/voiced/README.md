@@ -7,6 +7,7 @@ and for the same seed the same speech, bit for bit (measured on the processor, b
 ```bash
 cd packaging/voiced
 cargo build --release                       # target/release/sarina-voiced
+cargo test --locked                         # the Rust against recorded answers of the Python (no Python, no model)
 cargo build --release --features parity     # also the side-by-side driver, sarina-voiced-parity (never installed)
 # from the repository root, on the processor only (the card is never touched), nothing played:
 CUDA_VISIBLE_DEVICES= nice -n 19 ~/.local/share/labyrinth/tts/cb-venv/bin/python -I packaging/voiced/tests/parity.py
@@ -57,6 +58,14 @@ below); `LABYRINTH_VOICE_PIPELINE=1` or `=0` decides instead. Whether it helps o
 a 0700 folder; `voiced-PID-N.wav` beside it; `LABYRINTH_VOICE_DIR`, `_DTYPE` (fp16 by default; the processor fallback uses
 fp32), `_IDLE` (600 s), `_REFERENCE`. The decoder stays fp32, the speech encoder runs once in fp32 on the processor when the
 fp32 file is there, as in the Python. New, for tests: `LABYRINTH_VOICE_SEED` (one fixed seed for every request).
+
+## Tests that run everywhere
+
+`cargo test` compares the Rust with answers the Python gave once (`testdata/recorded/`, written by `tests/record.py`, whose
+header says how): the text preparation of 400 texts and the dressing of 600 with five pronunciation files (`text.json`),
+numpy's `exp`, sums and seeded draws (`numpy.json`), and the reading of seven WAV files (`wav.json`). They need no Python,
+no speech model and no ONNX Runtime. The tokens, the audio and whole requests need the real voice files and stay with
+`tests/parity.py` below, run by hand.
 
 ## Proof: the same speech for the same seed
 

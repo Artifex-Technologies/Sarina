@@ -48,7 +48,7 @@ fn call(f: &str, a: &[Value], streamers: &mut HashMap<i64, Streamer>, next: &mut
         "laugh" => Value::Bool(ask::laugh(&arg_str(a, 0))),
         "drop_offers" => json::s(&ask::drop_offers(&arg_str(a, 0))),
         "flatten" => json::s(&ask::flatten(&arg_str(a, 0))),
-        "shorten" => json::s(&ask::shorten(&arg_str(a, 0), 75)),
+        "shorten" => json::s(&ask::shorten(&arg_str(a, 0), ask::SPOKEN_WORDS)),
         "clean_sentence" => json::s(&ask::clean_sentence(&arg_str(a, 0))),
         "keyword_topics" => strs(&ask::keyword_topics(&arg_str(a, 0))),
         "words_of" => {

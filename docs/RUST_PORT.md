@@ -183,7 +183,9 @@ deleted ("The Go side"). Their check() still runs `tests/sarina_rs.rs`.
 1. **Start, in Go's order** (`cmd/sarina/main.go`): the name it was started as picks the command (`sarina-service` is
    `service`, `sarina-gui` is `gui`: the lower-cased base name, `.exe` cut); then **Heimdall's containment lock**
    (`trust::contained`, already ported): while it is set, everything but `version`, `help` and `--help` prints Go's
-   message and exits 3, before any command runs or is handed over, so a contained Sarina starts neither build.
+   message and exits 3, before any command runs or is handed over, so a contained Sarina starts neither build. (Since
+   2026-12-09 the variable that names another lock, `SARINA_CONTAINED_PATH`, exists only in a build with the `testhook`
+   feature: "Differences from Go".)
 2. **Dispatch**: an argument that is not UTF-8, or a command not in the Rust table, is handed over; no command, `help`,
    `-h` and `--help` are handed over too until the whole table is Rust (the usage lists every command, and only the Go
    build knows them all). **Since 2026-11-18** the whole table is Rust: no command, help and an unknown command (a name
@@ -1007,6 +1009,87 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   at 240 characters at most, the length the talk log's writer cuts to. A line written by hand (it has no count and
   date) is written back as it was: Go wrote it as "- X — seen 1×, last .", which does not read back as a count and a
   date, so it grew by " — seen 1×, last ." with every write; such endings are taken off when the note is read.
+- **The variables that name another Heimdall lock and signed list are not in the installed build (2026-12-09).** Go
+  read `SARINA_CONTAINED_PATH` and `SARINA_TRUST_DIR` in every build ("tests"), so whoever started Sarina, a script or
+  Sarina's own shell tool starting a second Sarina, could switch off the containment lock and the check of the
+  behaviour files with one variable. They exist now only in a build with the cargo feature `testhook`
+  (`rust/sarina/Cargo.toml`, `trust.rs`), which nothing turns on by itself. The builds that have it: the tests'
+  (`cargo test --features testhook`) and the one the three differentials run (`cargo build -p sarina --features
+  testhook --bin sarina-rs`), on my PC and in CI. The builds that do not: every other one, so `cargo build --release`,
+  the package's build and its check (`cargo test --release --test sarina_rs`, into the same target folder as the
+  build) and `evals/install-dev.sh`, which also refuses to install a program that holds either name, however it came
+  to be in the target folder (`tests/install_dev.rs`). `rust/parity/shipped-build.py` shows it on a build (the names
+  are not in the program; a lock and an enforcing folder named by the variables change no answer) and, with
+  `--hooked`, the opposite on a build with the feature; CI runs both. On either build it also writes a lock and an
+  enforcing trust folder into the empty `/etc/heimdall` of its own view of the machine and shows that these,
+  Heimdall's own, do stop the program (the package's check no longer has a case with a lock, so this is where the
+  installed build's lock is tried). A differential started with a build without the feature stops at once and says how
+  to build it; a test that needs the hooks does the same. `tests/sarina_rs.rs` also runs without the feature, for the
+  package's check: its cases with a made-up lock are left out there.
+- **Guidance files keep to the folder they were found in (2026-12-09).** Go's `readGuidance` followed any link, so a
+  cloned repository with `CLAUDE.md -> /proc/self/environ` or `.claude/rules/a.md -> ../../../.ssh/id_ed25519` put
+  that file into the prompt and the session file with no tool call and no question, which `read_file` would have
+  refused. Now a file found in a folder (the workspace, a folder above it, an extra folder) is read only when, with
+  every link followed, it is still inside that folder and a regular file; where a link was followed, what it leads to
+  must not be a credentials file or in a folder I keep private. A link that stays inside (`CLAUDE.md -> AGENTS.md`, a
+  rules folder linked to another folder of the workspace) is read as before, under the name it was found by, and the
+  global `~/.claude/CLAUDE.md` may still be a link anywhere (it is mine; a dotfile manager keeps it so). A file in a
+  folder above the workspace is read only when its owner is the user or root and not everyone can write it: `/tmp` and
+  shared mounts are anyone's. A link on the way to it must be the user's or root's too: a link is its maker's, and in
+  `/tmp` another account could otherwise name a file of mine that lies there `CLAUDE.md`. A file that is a second name
+  of a credentials file beside it (a hard link) is not read, link or no link. A pipe in a guidance file's place is not
+  waited on. A name that was refused does not count as its file read: the folder the file belongs to still reads it.
+  The bounds stay (the first MiB, 40,000 characters). `tests/guidance_links.rs`.
+- **A tool server's input schema is bounded and scanned (2026-12-09).** Go cleaned and scanned a tool's description
+  and handed the server's input schema to the model as it came, with every request: an instruction in a property's
+  description never met the scan gate, and a schema of megabytes or thousands of tools filled the context so that
+  every turn ended as too long. Now a listing is bounded once, when the server is connected (`mcp/manager.rs`,
+  `bound_tools`): at most 64 tools a server; in a schema, each `description` and `title` cleaned like a tool's
+  description (scanned, 600 characters); every other text and every key (property names, `enum`, `const`, `default`,
+  `examples`, `pattern`, unknown keywords) scanned and checked for control characters, and a schema that fails, nests
+  deeper than 32 levels or is larger than 16 KiB is replaced by the empty object schema (a value is never rewritten:
+  that would change what the tool accepts); the tool stays callable and its description says the schema was withheld.
+  A tool whose own name fails the scan or is longer than 256 bytes is left out; a name, a tool's or a property's, is
+  scanned as it is and as its words (`ignore_previous_instructions` is four). The scan reads one text at a time and
+  knows a list of phrases: what it does not know, the bounds hold to 16 KiB a tool. One server's tools take at most 64
+  KiB, all servers' together 128 KiB; the tools past a bound are left out. Each of these is a line under `[mcp]` when
+  a chat starts. The fixture's listings are small and plain and come out as before
+  (`testdata/parity/mcpmanager.json`); `tests/mcp_schema.rs`.
+- **What I am asked to approve is shown with nothing hidden (2026-12-09).** Go wrote the model's question into the
+  confirmation for sending it to online council members as it came, and forge-approve wrote an agent's purpose,
+  command and files as they were: an escape sequence could clear the screen and draw another question, take lines of
+  code off the screen or reorder them. Both now go through `gotext::visible`: every control character but a newline
+  and a tab (ESC, a carriage return, DEL, the C1 block), every format character (direction overrides and isolates,
+  zero-width characters, the byte-order mark) and the line and paragraph separators are written out (`\x1b`,
+  `\u{202e}`), and the confirmation says so when it happened. So are the characters a terminal draws nothing for that
+  are no format characters: the variation selectors (a run of them carries any bytes unseen), the grapheme joiner and
+  the fillers. In a text where something was written out, a backslash of the text's own is shown twice, and the
+  confirmation names what was written out (forge-approve: which of the purpose, the command and the files), so a text
+  that only spells `\x1b` out and the text that holds the character never look the same. The question is sent as it
+  was shown (a `\r\n` is one line ending; nothing else is taken out), and an agent's hash is of its files as they are.
+  An agent's purpose and command have a line each: a line break in a purpose is written out (`\n`), in forge-approve
+  and in `forge-list`, so it cannot write a second "Starts with" line. The same holds for the two other places that
+  show a model's text before a decision: the plan a chat asks me to approve, and the talk-log lines `vault-tidy` would
+  remove. Text without such characters is shown byte for byte as before. What a chat prints of the model's answer
+  while it comes is not changed by this. `tests/confirm_text.rs`.
+- **A run in a Limbo guest can be interrupted (2026-12-09).** Go's `Validate` took no context and slept between its
+  status checks: Ctrl-C during `limbo_validate` or `forge_run` did nothing until Limbo answered, up to the run's time
+  limit and five minutes more. The wait now runs under the turn's context (`limbo.rs`, `gohttp::request_ctx`): a
+  cancel ends it at once, between two checks and in the middle of a request, and the tool's answer says the wait was
+  interrupted and that the guest goes on until Limbo ends it at the run's time limit. `sarina limbo-validate` is as
+  before (its Ctrl-C ends the process). `tests/limbo_interrupt.rs`.
+- **No agent of the forge runs unrecorded (2026-12-09).** Go wrote a run's line into the audit log after the run and
+  dropped every failure to write it, so with a log that could be read but not added to (one `chmod 400`, a full disk)
+  agents kept running with no record, and the limit of 20 an hour, which counts the log's lines, never came. Now a
+  line with the outcome `started` is written before the guest is asked for, under the same lock as the count, and a
+  run whose line cannot be written is refused before anything starts ("the forge's audit log cannot be written (...):
+  no agent runs until the owner looks at it"). When the line after a run cannot be written, the run's result says so
+  and that no further agent runs until Sarina is started again, and so does every refusal after it (mending the log
+  does not lift it). A run counts once towards the limit: by its `started` line, or, for a run an older build
+  recorded, by the line after it. A log whose last line was cut short (a crash, a full disk) gets that line's end
+  before the next line, so the next run's `started` line reads and counts. So a successful run is two lines
+  (`started`, then `ok`, `error` or `infrastructure`), which is what the regenerated forge cases show.
+  `tests/forge_audit.rs`.
 - **The bash guards see wrapped shells and changed folders (2026-12-09).** Go's guards (and the port, which answered
   as Go) let these through; each now gets the answer its plain form gets, from `check_privileged` and
   `check_destructive` alike:
@@ -1176,10 +1259,11 @@ UTC waits for it first. Every zone a case sets has its hours from UTC in `ZONE_H
 whose zone is not there, and a test checks the hours against the zone files): `Asia/Kolkata` was read as UTC, so its
 case named tomorrow's date `{DAY+1}` from 18:30 UTC to midnight.
 
-**The modes**, the same for the three scripts:
+**The modes**, the same for the three scripts (the build they run has the `testhook` feature, so that a case can name
+its own Heimdall lock and signed list; a build without it is refused at the start):
 
 ```bash
-RS=rust/target/debug/sarina-rs
+RS=rust/target/debug/sarina-rs   # cargo build -p sarina --features testhook --bin sarina-rs
 python3 -I rust/parity/cli-differential.py --rs $RS [--jobs N] [--only NAME] [--group GROUP] [--show]   # with the recordings
 python3 -I rust/parity/service-differential.py --rs $RS [--only NAME] [--show]
 python3 -I rust/parity/gui-differential.py --rs $RS [--only NAME] [--skip-slow] [--show]
@@ -1325,7 +1409,7 @@ argument; `version`, `note` with a vault Go writes into, `vault-init`, `chat` wi
 `--rs` naming the same file; sarina-rs has no way to reach a Go build, so the Go build is only ever the reference.
 
 ```bash
-(cd rust && cargo build -j4 --offline --bin sarina-rs)
+(cd rust && cargo build -j4 --offline -p sarina --features testhook --bin sarina-rs)
 python3 -I rust/parity/cli-differential.py --rs rust/target/debug/sarina-rs [--jobs N] [--only NAME] [--show]
 ```
 
@@ -1986,9 +2070,10 @@ took the editor with it):
 ```bash
 CAP="systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 nice -n 19"
 cd rust
-$CAP cargo test -j4 --offline                 # every fixture, the properties, the fuzz bodies
-$CAP cargo clippy -j4 --offline --all-targets -- -D warnings
-cd .. && RS="${CARGO_TARGET_DIR:-rust/target}/debug/sarina-rs"   # after: cargo build -j4 --offline --bin sarina-rs
+$CAP cargo test -j4 --offline --features testhook     # every fixture, the properties, the fuzz bodies
+$CAP cargo clippy -j4 --offline --all-targets --features testhook -- -D warnings   # and once without the feature
+$CAP cargo build -j4 --offline -p sarina --features testhook --bin sarina-rs       # the differentials' build
+cd .. && RS="${CARGO_TARGET_DIR:-rust/target}/debug/sarina-rs"
 $CAP python3 -I rust/parity/cli-differential.py --rs "$RS" --jobs 4      # against the recordings ("The recorded referee")
 $CAP python3 -I rust/parity/service-differential.py --rs "$RS"
 $CAP python3 -I rust/parity/gui-differential.py --rs "$RS"

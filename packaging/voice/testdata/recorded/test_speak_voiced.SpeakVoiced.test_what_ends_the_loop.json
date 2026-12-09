@@ -1,0 +1,192 @@
+{
+ "case": "test_speak_voiced.SpeakVoiced.test_what_ends_the_loop",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    1,
+    "",
+    "",
+    {
+     "changed": [
+      [
+       "service.log",
+       "0o644",
+       "request {\"op\": \"speak\", \"text\": \"Hi\"}\n"
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  },
+  {
+   "from": "python",
+   "result": [
+    1,
+    "",
+    "",
+    {
+     "changed": [
+      [
+       "service.log",
+       "0o644",
+       "request {\"op\": \"speak\", \"text\": \"Hi\"}\n"
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  },
+  {
+   "from": "python",
+   "result": [
+    0,
+    "",
+    "",
+    {
+     "changed": [
+      [
+       "played.log",
+       "0o644",
+       {
+        "@lines": [
+         "played <D>/run/labyrinth-sarina/a.wav",
+         "<ms>",
+         "22 50 75 53 0 100 92 74 51 22 0",
+         ""
+        ]
+       }
+      ],
+      [
+       "service.log",
+       "0o644",
+       "request {\"op\": \"speak\", \"text\": \"Hi\"}\n"
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  },
+  {
+   "from": "python",
+   "result": [
+    0,
+    "",
+    "",
+    {
+     "changed": [
+      [
+       "played.log",
+       "0o644",
+       {
+        "@lines": [
+         "played <D>/run/labyrinth-sarina/a.wav",
+         "<ms>",
+         "22 50 75 53 0 100 92 74 51 22 0",
+         ""
+        ]
+       }
+      ],
+      [
+       "service.log",
+       "0o644",
+       "request {\"op\": \"speak\", \"text\": \"Hi\"}\n"
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  },
+  {
+   "from": "python",
+   "result": [
+    1,
+    "",
+    "<crash>",
+    {
+     "changed": [
+      [
+       "service.log",
+       "0o644",
+       "request {\"op\": \"speak\", \"text\": \"Hi\"}\n"
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  },
+  {
+   "from": "python",
+   "result": [
+    1,
+    "",
+    "<crash>",
+    {
+     "changed": [
+      [
+       "service.log",
+       "0o644",
+       "request {\"op\": \"speak\", \"text\": \"Hi\"}\n"
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  },
+  {
+   "from": "python",
+   "result": [
+    1,
+    "",
+    "<crash>",
+    {
+     "changed": [
+      [
+       "service.log",
+       "0o644",
+       "request {\"op\": \"speak\", \"text\": \"Hi\"}\n"
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  },
+  {
+   "from": "python",
+   "result": [
+    1,
+    "",
+    "<crash>",
+    {
+     "changed": [
+      [
+       "service.log",
+       "0o644",
+       "request {\"op\": \"speak\", \"text\": \"Hi\"}\n"
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  },
+  {
+   "from": "python",
+   "result": [
+    1,
+    "",
+    "",
+    {
+     "changed": [
+      [
+       "service.log",
+       "0o644",
+       "request {\"op\": \"speak\", \"text\": \"Hi\"}\n"
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  }
+ ]
+}

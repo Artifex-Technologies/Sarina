@@ -1,0 +1,233 @@
+{
+ "case": "test_ask_programs.Programs.test_a_joke_that_is_a_repeat_is_asked_again_in_the_conversation",
+ "from": "sarina-voice",
+ "changed": "SAR-115: the spoken brief asks for one or two short sentences, about 30 words (changed on purpose after the switch, commit 6c3221e, 2026-11-11); the Python original asks for at most three, about 60",
+ "exchanges": [
+  {
+   "from": "sarina-voice",
+   "result": [
+    0,
+    "[joking] Why do printers never win?  They always jam under pressure.\n",
+    "",
+    {
+     "changed": [
+      [
+       "bin/calls.log",
+       "0o644",
+       {
+        "@jsonl": [
+         {
+          "prog": "sarina",
+          "args": [
+           "route",
+           "tell me a joke about printers"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_PRIVATE_DIRS": "~/.mozilla:~/.config/vivaldi:~/.config/chromium:~/.config/google-chrome:~/.local/share/keyrings:~/.password-store:~/.gnupg:~/.ssh",
+           "SARINA_REQUEST_MAX_TOKENS": "6000",
+           "SARINA_SEMANTIC": "on",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_TEMPERATURE": "0.6",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         },
+         {
+          "prog": "sarina-tone",
+          "args": [
+           "--pattern"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         },
+         {
+          "prog": "sarina",
+          "args": [
+           "vault-search",
+           "--path",
+           "<D>/vault",
+           "tell me a joke about printers"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_PRIVATE_DIRS": "~/.mozilla:~/.config/vivaldi:~/.config/chromium:~/.config/google-chrome:~/.local/share/keyrings:~/.password-store:~/.gnupg:~/.ssh",
+           "SARINA_REQUEST_MAX_TOKENS": "6000",
+           "SARINA_SEMANTIC": "on",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_TEMPERATURE": "0.6",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         },
+         {
+          "prog": "sarina",
+          "args": [
+           "chat",
+           "About this moment (for you, not to recite):\nIt is {WEEKDAY} {DAYPART}, {HH:MM}.\n\nYour inside jokes with them (they may be asking about one of these):\n- 2026-10-17: Slothmothra is Sloth plus Mothra.\n- 2026-10-18: the fan does cardio.\n\nWhat they said: tell me a joke about printers /no_think",
+           "--cwd",
+           "<D>",
+           "--session-dir",
+           "<D>/sessions",
+           "--tools",
+           "read_file,list_dir,glob_search,grep_search,vault_search,vault_read,vault_write,system_status,crash_detail,stage_binary,reverse_engineer,crypto_identify,crypto_decode,crypto_classic,crypto_hash,crypto_modern,stego_inspect",
+           "--allow-write",
+           "--append-system-prompt",
+           "How you talk (your Persona note):\nWarm, brief, a little dry.\nNever a help desk.\n\nYour answer is spoken aloud: one or two short sentences, about 30 words. Give the answer itself or the one thing to do; details, alternatives and background only when asked for them."
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_PRIVATE_DIRS": "~/.mozilla:~/.config/vivaldi:~/.config/chromium:~/.config/google-chrome:~/.local/share/keyrings:~/.password-store:~/.gnupg:~/.ssh",
+           "SARINA_REQUEST_MAX_TOKENS": "6000",
+           "SARINA_SEMANTIC": "on",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_TEMPERATURE": "0.6",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         },
+         {
+          "prog": "sarina",
+          "args": [
+           "resume",
+           "s00",
+           "You told that one before (Why did the printer go to the doctor? It had a paper cut.). Tell a different joke, a new one, about the same thing. Only the joke.",
+           "--cwd",
+           "<D>",
+           "--session-dir",
+           "<D>/sessions",
+           "--tools",
+           "read_file,list_dir,glob_search,grep_search,vault_search,vault_read,vault_write,system_status,crash_detail,stage_binary,reverse_engineer,crypto_identify,crypto_decode,crypto_classic,crypto_hash,crypto_modern,stego_inspect",
+           "--allow-write",
+           "--append-system-prompt",
+           "How you talk (your Persona note):\nWarm, brief, a little dry.\nNever a help desk.\n\nYour answer is spoken aloud: one or two short sentences, about 30 words. Give the answer itself or the one thing to do; details, alternatives and background only when asked for them."
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_PRIVATE_DIRS": "~/.mozilla:~/.config/vivaldi:~/.config/chromium:~/.config/google-chrome:~/.local/share/keyrings:~/.password-store:~/.gnupg:~/.ssh",
+           "SARINA_REQUEST_MAX_TOKENS": "6000",
+           "SARINA_SEMANTIC": "on",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_TEMPERATURE": "0.6",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         }
+        ]
+       }
+      ],
+      [
+       "bin/calls.log.sarina_chat.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.sarina_resume.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.sarina_route.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.sarina_vault-search.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "run/labyrinth-sarina/conv-c1.session",
+       "0o644",
+       "s00"
+      ],
+      [
+       "run/labyrinth-sarina/conv-c1.session.last",
+       "0o600",
+       {
+        "@lines": [
+         "tell me a joke about printers",
+         "[joking] Why do printers never win?  They always jam under pressure."
+        ]
+       }
+      ],
+      [
+       "run/labyrinth-sarina/route-cache.json",
+       "0o644",
+       "{\"tell me a joke about printers\": [\"chat\"]}"
+      ],
+      [
+       "sessions/s00.json",
+       "0o644",
+       "{}"
+      ],
+      [
+       "vault/Jokes/{MONTH}.md",
+       "0o644",
+       {
+        "@lines": [
+         "# Jokes {MONTH}",
+         "",
+         "Each line: when, what the owner said, what I said. I chose a joke because of what was said just before it.",
+         "",
+         "- {DAY} {HH:MM} | they said: tell me a joke about printers | I said: Why do printers never win?  They always jam under pressure.",
+         ""
+        ]
+       }
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  }
+ ]
+}

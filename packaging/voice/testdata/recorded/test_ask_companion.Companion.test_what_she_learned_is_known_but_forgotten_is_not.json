@@ -1,0 +1,172 @@
+{
+ "case": "test_ask_companion.Companion.test_what_she_learned_is_known_but_forgotten_is_not",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    [
+     [
+      "learned",
+      [
+       "<D>/t1/vault",
+       "2026-10-23"
+      ],
+      [],
+      [
+       "Sam has a cat named Pixel",
+       "Sam is learning to draw"
+      ]
+     ],
+     [
+      "companion",
+      [
+       "hello there friend",
+       [
+        [
+         "SARINA_VAULT",
+         "<D>/t1/vault"
+        ],
+        [
+         "PATH",
+         "<D>/t1/bin:/usr/bin:/bin"
+        ],
+        [
+         "LABYRINTH_TONE",
+         "0"
+        ],
+        [
+         "SARINA_EMBED_URL",
+         "http://127.0.0.1:9/none"
+        ]
+       ],
+       "2026-10-23T12:00:00"
+      ],
+      [],
+      {
+       "@lines": [
+        "About this moment (for you, not to recite):",
+        "It is Friday afternoon, 12:00.",
+        "",
+        "Earlier moments and inside jokes that may be about this (from your notes; use one only if it clearly is):",
+        "- 2026-10-20 21:00 | they said: my cat knocked the mug over | I said: Gravity tests.",
+        "- 2026-10-17: Slothmothra is Sloth plus Mothra.",
+        "",
+        "What they said: "
+       ]
+      }
+     ],
+     [
+      "companion",
+      [
+       "how is my cat doing, do you think",
+       [
+        [
+         "SARINA_VAULT",
+         "<D>/t1/vault"
+        ],
+        [
+         "PATH",
+         "<D>/t1/bin:/usr/bin:/bin"
+        ],
+        [
+         "LABYRINTH_TONE",
+         "0"
+        ],
+        [
+         "SARINA_EMBED_URL",
+         "http://127.0.0.1:9/none"
+        ]
+       ],
+       "2026-10-23T12:00:00"
+      ],
+      [],
+      {
+       "@lines": [
+        "About this moment (for you, not to recite):",
+        "It is Friday afternoon, 12:00.",
+        "",
+        "What you have learned about them that bears on this (your own note; you know it the way a friend does: use it only if it fits, never list it or say where it comes from):",
+        "- Sam has a cat named Pixel",
+        "",
+        "Earlier moments and inside jokes that may be about this (from your notes; use one only if it clearly is):",
+        "- 2026-10-20 21:00 | they said: my cat knocked the mug over | I said: Gravity tests.",
+        "- 2026-10-17: Slothmothra is Sloth plus Mothra.",
+        "",
+        "What they said: "
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      "t1/bin/sarina",
+      "0o744",
+      {
+       "@lines": [
+        "#!/bin/sh",
+        "printf 'Talks/2026-10.md  [meaning]\\n  - 2026-10-20 21:00 | they said: my cat knocked the mug over | I said: Gravity tests.\\nEntities/Inside jokes.md  [meaning]\\n  - 2026-10-17: Slothmothra is Sloth plus Mothra.\\nHome.md  [keywords]\\n  - 2026-10-01 not a moment\\n'",
+        ""
+       ]
+      }
+     ],
+     [
+      "t1/bin/sarina-tone",
+      "0o744",
+      {
+       "@lines": [
+        "#!/bin/sh",
+        "echo 'This week they have sounded low or tired in 5 of 12 questions.'",
+        ""
+       ]
+      }
+     ],
+     [
+      "t1/vault/Entities/About Sam.md",
+      "0o644",
+      {
+       "@lines": [
+        "# About Sam",
+        "",
+        "## Observations",
+        "",
+        "- Sam has a cat named Pixel \u2014 seen 3\u00d7, last 2026-10-01. Evidence: \"my cat Pixel\"",
+        "- Sam is learning to draw \u2014 seen 1\u00d7, last 2026-10-20. Evidence: \"picking up drawing\"",
+        "- Sam once mentioned rain \u2014 seen 1\u00d7, last 2026-09-01.",
+        "",
+        "## Forgotten",
+        "",
+        "- Sam's sister is called Ana \u2014 seen 4\u00d7, last 2026-10-21.",
+        ""
+       ]
+      }
+     ],
+     [
+      "t1/vault/Entities/Inside jokes.md",
+      "0o644",
+      {
+       "@lines": [
+        "# Inside jokes",
+        "",
+        "- 2026-10-17: Slothmothra is Sloth plus Mothra.",
+        ""
+       ]
+      }
+     ],
+     [
+      "t1/vault/Jokes/2026-10.md",
+      "0o644",
+      {
+       "@lines": [
+        "# Jokes",
+        "",
+        "- 2026-10-22 09:09 | they said: a printer joke | I said: It had a paper cut.",
+        ""
+       ]
+      }
+     ]
+    ]
+   ]
+  }
+ ]
+}

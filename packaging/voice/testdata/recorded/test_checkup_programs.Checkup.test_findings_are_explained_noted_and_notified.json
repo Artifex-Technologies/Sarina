@@ -1,0 +1,391 @@
+{
+ "case": "test_checkup_programs.Checkup.test_findings_are_explained_noted_and_notified",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    0,
+    "mytool crashed 1 time; spotify crashed 2 times; service bluetooth.service failed; service waybar.service failed (your session); /home is 93% full; /mnt/games is 100% full; 5 kernel errors\n",
+    "",
+    {
+     "changed": [
+      [
+       "bin/calls.log",
+       "0o644",
+       {
+        "@jsonl": [
+         {
+          "prog": "nvidia-smi",
+          "args": [
+           "--query-gpu=utilization.gpu",
+           "--format=csv,noheader,nounits"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "coredumpctl",
+          "args": [
+           "list",
+           "--no-pager",
+           "--no-legend",
+           "--since=2026-11-09 08:00:00"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "systemctl",
+          "args": [
+           "--failed",
+           "--no-legend",
+           "--plain",
+           "--no-pager"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "systemctl",
+          "args": [
+           "--user",
+           "--failed",
+           "--no-legend",
+           "--plain",
+           "--no-pager"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "df",
+          "args": [
+           "--output=pcent,target",
+           "-x",
+           "tmpfs",
+           "-x",
+           "devtmpfs",
+           "-x",
+           "efivarfs"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "journalctl",
+          "args": [
+           "-k",
+           "-p",
+           "err",
+           "--since=2026-11-09 08:00:00",
+           "--no-pager",
+           "-q",
+           "-o",
+           "cat"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "labyrinth-ask-sarina",
+          "args": [
+           "--voice",
+           "--cwd",
+           "<D>/home",
+           "Daily check-up. The computer reported: mytool crashed 1 time; spotify crashed 2 times; service bluetooth.service failed; service waybar.service failed (your session); /home is 93% full; /mnt/games is 100% full; 5 kernel errors. Look into these with your tools (crash_detail for a crash, system_status for the rest) and tell me in at most three plain sentences what matters and what I could do; do not change anything."
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "notify-send",
+          "args": [
+           "-a",
+           "Sarina",
+           "-i",
+           "dialog-information",
+           "Daily check-up",
+           "mytool crashed 1 time; spotify crashed 2 times; service bluetooth.service failed; service waybar.service failed (your session); /home is 93% full; /mnt/games is 100% full; 5 kernel errors\n\nSpotify crashed twice.\nRun it from a terminal."
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "sarina",
+          "args": [
+           "skill",
+           "run",
+           "security-advisor",
+           "new since the last check-up: /dev/kvm is 0666 (every account); Heimdall holds /home/u/.local/bin/mytool in quarantine (unsigned); Heimdall holds /gone in quarantine (new); kernel 6.18.55-2-cachyos-lts: 733 known holes; openssl 3.5.1-1: high vulnerability"
+          ],
+          "cwd": "<D>/home",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_SYSTEM": "on",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "notify-send",
+          "args": [
+           "-a",
+           "Sarina",
+           "-i",
+           "security-high",
+           "Security review",
+           "update openssl first.\n\nHer proposal: <D>/vault/Security/{DAY}.md"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "sarina",
+          "args": [
+           "daily-report",
+           "--path",
+           "<D>/vault"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         }
+        ]
+       }
+      ],
+      [
+       "bin/calls.log.coredumpctl.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.df.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.journalctl.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.labyrinth-ask-sarina.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.notify-send.n",
+       "0o644",
+       "2"
+      ],
+      [
+       "bin/calls.log.nvidia-smi.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.sarina_daily-report.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.sarina_skill.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.systemctl.n",
+       "0o644",
+       "2"
+      ],
+      [
+       "heimdall.log",
+       "0o644",
+       {
+        "@lines": [
+         "GET /v1/audit",
+         "GET /v1/quarantine",
+         ""
+        ]
+       }
+      ],
+      [
+       "state/sarina/checkup.json",
+       "0o644",
+       "{\"last\": \"{DAY} {HH:MM:SS}\", \"security_seen\": [\"hard|kvm-world-writable|/dev/kvm is 0666 (every account)\", \"held|abababababababababababababababababababababababababababababababab\", \"held|efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef\", \"kernel|6.18.55-2-cachyos-lts|733\", \"pkg|lua51|5.1.5-13.1|AVG-1302\", \"pkg|openssl|3.5.1-1|AVG-9\"], \"kept\": {\"x\": [1, 2.5]}}"
+      ],
+      [
+       "vault/Daily/{DAY}.md",
+       "0o644",
+       {
+        "@lines": [
+         "---",
+         "created: {DAY}",
+         "source: labyrinth-sarina-checkup",
+         "tags: [daily]",
+         "---",
+         "",
+         "# {DAY}",
+         "",
+         "- <hm> check-up: mytool crashed 1 time; spotify crashed 2 times; service bluetooth.service failed; service waybar.service failed (your session); /home is 93% full; /mnt/games is 100% full; 5 kernel errors. Spotify crashed twice. Run it from a terminal.",
+         "- <hm> check-up: security review of 5 new finding(s) saved in <D>/vault/Security/{DAY}.md",
+         ""
+        ]
+       }
+      ],
+      [
+       "vault/Security/{DAY}.md",
+       "0o644",
+       {
+        "@lines": [
+         "---",
+         "created: {DAY}",
+         "source: labyrinth-sarina-checkup (security-advisor)",
+         "tags: [security]",
+         "---",
+         "",
+         "# Security review {DAY} {HH:MM}",
+         "",
+         "Heimdall's new findings: /dev/kvm is 0666 (every account); Heimdall holds /home/u/.local/bin/mytool in quarantine (unsigned); Heimdall holds /gone in quarantine (new); kernel 6.18.55-2-cachyos-lts: 733 known holes; openssl 3.5.1-1: high vulnerability",
+         "",
+         "Summary: update openssl first.",
+         "Do now: 1. pacman -Syu",
+         ""
+        ]
+       }
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  }
+ ]
+}

@@ -575,8 +575,18 @@ pub fn model(answer: &str) -> String {
     addr
 }
 
+/// Stops a test that points Heimdall's lock or signed list at made-up files (SARINA_CONTAINED_PATH, SARINA_TRUST_DIR)
+/// when this build does not read those variables: without the `testhook` feature Sarina asks this computer's own
+/// /etc/heimdall, which no test may depend on.
+pub fn needs_test_hooks() {
+    if !cfg!(feature = "testhook") {
+        panic!("this test gives Sarina a made-up Heimdall lock and signed list, which only a build with the test hooks reads: run the tests with `--features testhook` (rust/sarina/Cargo.toml)");
+    }
+}
+
 /// `sarina-rs ARGS` with only the test's folders in its environment.
 pub fn sarina(top: &Top, args: &[&str], more: &[(&str, &str)]) -> Command {
+    needs_test_hooks();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_sarina-rs"));
     cmd.args(args)
         .current_dir(top.dir("ws"))

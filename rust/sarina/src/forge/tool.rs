@@ -3,6 +3,7 @@
 
 use super::{hash_of, Files, Manifest, Runner, Store};
 use crate::goany::Any;
+use crate::goctx::Ctx;
 use crate::gojson;
 use crate::gopath;
 use crate::tools::defs::tool;
@@ -42,9 +43,9 @@ fn profile() -> String {
 struct LimboRunner;
 
 impl Runner for LimboRunner {
-    fn run_bundle(&self, profile: &str, command: &str, bundle: &[u8], timeout: i64) -> Result<(String, bool), String> {
+    fn run_bundle(&self, ctx: &Ctx, profile: &str, command: &str, bundle: &[u8], timeout: i64) -> Result<(String, bool), String> {
         let getenv = |k: &str| std::env::var(k).unwrap_or_default();
-        let run = crate::limbo::Client::default().validate_bundle(profile, command, bundle, timeout, &getenv).map_err(|e| e.0)?;
+        let run = crate::limbo::Client::default().validate_bundle(ctx, profile, command, bundle, timeout, &getenv).map_err(|e| e.0)?;
         Ok((run.as_text(), run.infrastructure_failure()))
     }
 }
@@ -137,9 +138,9 @@ pub fn tools_with(store: Store) -> Vec<Tool> {
         ),
         tool(
             "forge_run",
-            Arc::new(move |a, _| {
+            Arc::new(move |a, tc| {
                 let name = arg_str(a, "name");
-                match s3.run_with_input(&LimboRunner, &name, &profile(), &arg_str(a, "input")) {
+                match s3.run_with_input(&tc.ctx, &LimboRunner, &name, &profile(), &arg_str(a, "input")) {
                     Err(e) => fail(e),
                     Ok(text) => Output { content: text, metadata: md(vec![("action", "forge_run"), ("agent", &name)]), error: None },
                 }
@@ -202,7 +203,10 @@ pub fn list_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     for n in names {
         match s.load(&n) {
             Err(e) => env.println(&format!("{n}: unusable ({e})")),
-            Ok((m, _)) => env.println(&format!("{n} [{}] approved={}: {}", m.language, s.approved(&n), m.purpose)),
+            // the purpose is a model's text: on its one line, with nothing hidden
+            Ok((m, _)) => {
+                env.println(&format!("{n} [{}] approved={}: {}", m.language, s.approved(&n), crate::gotext::visible_line(&m.purpose)))
+            }
         }
     }
     0
@@ -213,6 +217,45 @@ fn stdin_is_char_device() -> bool {
     // SAFETY: fstat on descriptor 0 into a zeroed stat buffer of the right type.
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
     (unsafe { libc::fstat(0, &mut st) }) == 0 && (st.st_mode & libc::S_IFMT) == libc::S_IFCHR
+}
+
+/// What forge-approve shows before the owner's yes: everything the agent is. Not Go's (it wrote the files as they
+/// were): the purpose, the command and every file are a model's text, so each goes through [`gotext::visible`] (the
+/// purpose and the command, which have a line each, through [`gotext::visible_line`]). An escape sequence in a file
+/// cannot take lines off the screen or reorder the code that is being approved, and a purpose cannot write a second
+/// "Starts with" line. Bytes that are not UTF-8 show as U+FFFD. Every part that is not shown as it is is named under
+/// the files, so code that spells `\x0d` out is not taken for code that holds the character. The hash is of the files
+/// as they are.
+pub fn approval_text(m: &Manifest, files: &Files, hash: &str) -> String {
+    use crate::gotext::{visible, visible_line};
+    let mut changed = Vec::new();
+    let mut part = |what: &str, text: &str, shown: String| {
+        if shown != text {
+            changed.push(what.to_owned());
+        }
+        shown
+    };
+    let purpose = part("the purpose", &m.purpose, visible_line(&m.purpose));
+    let command = part("the command", &m.command, visible_line(&m.command));
+    let mut out = format!("Agent {} [{}]\nPurpose: {purpose}\nStarts with: {command}\n\n", m.name, m.language);
+    let mut not_text = Vec::new();
+    for (k, body) in files {
+        let text = crate::gotext::lossy(body);
+        if std::str::from_utf8(body).is_err() {
+            not_text.push(k.as_str());
+        }
+        out += &format!("===== {k} =====\n{}\n", part(k, &text, visible(&text)));
+    }
+    if !changed.is_empty() {
+        out += &format!(
+            "\nCharacters that do not show on a terminal are written out above (as \\x1b or \\u{{202e}}; a backslash of the text's own is then shown twice) in: {}\n",
+            changed.join(", ")
+        );
+    }
+    if !not_text.is_empty() {
+        out += &format!("\nBytes that are not text are shown as U+FFFD in: {}\n", not_text.join(", "));
+    }
+    out + &format!("\nVersion {}\nApprove exactly this version? Type yes: ", &hash[..12])
 }
 
 /// `sarina forge-approve NAME`: everything the agent is, then the owner types yes at a terminal.
@@ -234,14 +277,7 @@ pub fn approve_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         }
     };
     let hash = hash_of(&m, &files);
-    let mut out = format!("Agent {} [{}]\nPurpose: {}\nStarts with: {}\n\n", m.name, m.language, m.purpose, m.command).into_bytes();
-    for (k, body) in &files {
-        out.extend_from_slice(format!("===== {k} =====\n").as_bytes());
-        out.extend_from_slice(body);
-        out.push(b'\n');
-    }
-    out.extend_from_slice(format!("\nVersion {}\nApprove exactly this version? Type yes: ", &hash[..12]).as_bytes());
-    env.stdout.extend_from_slice(&out);
+    env.stdout.extend_from_slice(approval_text(&m, &files, &hash).as_bytes());
     env.flush();
     let mut line = Vec::new();
     {

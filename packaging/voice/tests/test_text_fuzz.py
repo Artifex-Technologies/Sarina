@@ -7,7 +7,7 @@ import os
 import random
 import unittest
 
-from parity import Hook, load_py, skip_without_originals
+from parity import Hook, original
 
 TOKENS = ["the", "cat", "CPU", "drive", "proton drive", "Proton Drive", "my drive", "disk", "Let me check.", "I'll", "Okay,", "ok.",
           "Want me to", "help", "assist", "anything else", "Is there anything", "firewall", "disable", "turn off", "do not", "never",
@@ -25,13 +25,12 @@ def text(rng, n):
     return "".join(rng.choice(TOKENS) + (" " if rng.random() < 0.6 else "") for _ in range(n))
 
 
-@skip_without_originals
 class Fuzz(unittest.TestCase):
     maxDiff = None
 
     @classmethod
     def setUpClass(cls):
-        cls.py = load_py("labyrinth-ask-sarina", "ask_fuzz")
+        cls.py = original("labyrinth-ask-sarina", "ask_fuzz")
         cls.hook = Hook()
 
     @classmethod

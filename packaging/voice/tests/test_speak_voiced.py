@@ -11,7 +11,7 @@ import struct
 import threading
 import unittest
 
-from parity import run_both, skip_without_originals, write_exe
+from parity import run_both, write_exe
 
 PROG = "labyrinth-sarina-speak-voiced"
 PLAYER = """#!/bin/sh
@@ -85,7 +85,6 @@ class Voiced(threading.Thread):
         self.s.close()
 
 
-@skip_without_originals
 class SpeakVoiced(unittest.TestCase):
     maxDiff = None
 
@@ -104,16 +103,18 @@ class SpeakVoiced(unittest.TestCase):
             return {}
         env = {"PATH": "/usr/bin:/bin", "XDG_RUNTIME_DIR": "<D>/run", "LABYRINTH_PLAYER": "<D>/bin/player", "PLAYLOG": "<D>/played.log"}
         env.update(env_extra or {})
-        out = run_both(PROG, args, env, setup, compare_stderr=True)
+        # the start time in speech.env and the service's socket are the run's own; a crash is compared as a crash
+        blank = lambda files: [[f[0], f[1], re.sub(r"(?m)^\d{13}$", "<ms>", f[2])] for f in files if not f[0].endswith("voiced.sock")]
+        out = run_both(PROG, args, env, setup, compare_stderr=True, blank=blank,
+                       blank_stderr=lambda t: re.sub(r"(?s)Traceback.*", "<crash>", t))
         for v in servers:
             v.join(5)
-        blank = lambda files: [[f[0], f[1], re.sub(r"(?m)^\d{13}$", "<ms>", f[2])] for f in files if not f[0].endswith("voiced.sock")]
         py, rs = out["python"], out["rust"]
         self.assertEqual(py[0], rs[0], "exit status")
         self.assertEqual(py[1], rs[1], "output")
-        self.assertEqual(re.sub(r"(?s)Traceback.*", "<crash>", py[2]), re.sub(r"(?s)Traceback.*", "<crash>", rs[2]), "error output")
-        self.assertEqual(blank(py[3]), blank(rs[3]), "files")
-        return rs, blank(rs[3])
+        self.assertEqual(py[2], rs[2], "error output")
+        self.assertEqual(py[3], rs[3], "files")
+        return rs, rs[3]
 
     def test_sentences_are_played_with_their_loudness(self):
         script = [{"make": ("s1.wav", wav), "msg": {"pause_before_ms": 10, "pause_after_ms": "20"}},

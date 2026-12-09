@@ -13,7 +13,7 @@ it as `/usr/lib/sarina/sarina-helpers` (`SARINA_HELPERS_BIN` names another progr
 ```bash
 cd packaging/helpers
 cargo build --release                       # target/release/sarina-helpers (4.5 MB)
-cargo test                                  # the unit tests (no model, no ONNX Runtime needed)
+cargo test                                  # the unit tests and the recorded answers of the Python (below)
 cargo build --features parity               # also sarina-helpers-parity, the side-by-side driver (never installed)
 # from the repository root (full history: the Python is read from a pinned commit), on the processor, nothing recorded
 # or played, no model downloaded:
@@ -64,6 +64,16 @@ piper-tts calls `espeak_TextToPhonemesWithTerminator` in its own espeak-ng build
 same terminator for every one of 3,867 clauses of Sarina's docs), and espeak-ng's linking phoneme between a front vowel
 and the next vowel, which piper's build writes as "ʲ" and the system's as nothing, is put back. Phonemes are identical to
 piper's for 1,221 of 1,228 texts; the rest differ where the two espeak-ng builds pronounce differently ("has been").
+
+## Tests from recordings (`tests/recorded.rs`)
+
+`cargo test` runs the binary against answers the Python package gave once (`testdata/recorded/helpers.json`, written by
+`tests/record.py`): 11 runs of `serve` with 62 requests, 32 of `memory-search` and 6 of the command line, on the BERT-shaped
+stand-in model, which is in `testdata/recorded/bert/` (64 KB). Vector components and scores are compared with a tolerance
+of 1e-6, everything else byte for byte. The runs that load the model need ONNX Runtime on the computer (`ORT_DYLIB_PATH`
+or `libonnxruntime.so`); without it they are counted as not run and the rest still runs, and `SARINA_HELPERS_NEED_ORT=1`
+makes a missing library a failure (CI sets it). Speech, the voice loop and speech recognition need real voice files and
+stay with `tests/differential.py`, run by hand.
 
 ## How it was proved (`tests/differential.py`)
 

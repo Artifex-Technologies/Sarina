@@ -12,6 +12,12 @@ use std::process::Command;
 use sarina::cli::entry;
 use serde_json::json;
 
+/// Whether sarina-rs was built with the test hooks (`--features testhook`): only then does SARINA_CONTAINED_PATH name
+/// the lock. This file also runs without them, on the build that is installed (the package's check): the cases with a
+/// made-up lock are left out there (the installed build cannot be given one; rust/parity/shipped-build.py shows that),
+/// and every other case runs with Heimdall's own lock, which a machine that builds packages does not have.
+const HOOKS: bool = cfg!(feature = "testhook");
+
 #[test]
 fn sarina_rs_starts_as_go_does() {
     let mut check = common::Check::new();
@@ -36,6 +42,8 @@ fn sarina_rs_starts_as_go_does() {
                 let got = entry::alias_command(&common::bytes(&c["in"])).unwrap_or("");
                 check.eq(format!("alias {}", c["in"]), &json!(got), &c["out"]);
             }
+            // the lock is a made-up one, named by a variable only a build with the test hooks reads
+            "contained" if !HOOKS => {}
             "contained" => {
                 let name = c["in"]["name"].as_str().unwrap();
                 let args: Vec<Vec<u8>> =
@@ -95,11 +103,13 @@ fn sarina_rs_starts_as_go_does() {
     // nothing ran: the home the commands write to (the vault, ~/.sarina) is still empty
     check.eq("nothing written", &json!(std::fs::read_dir(&home).unwrap().count()), &json!(0));
     // Heimdall's lock comes first: a contained Sarina gives its own message, whatever the arguments
-    check.eq(
-        "contained first",
-        &ported("sarina", &[b"memory-show", b"\xff"], true),
-        &json!([3, "", entry::contained_message("a test lock: <b> & é")]),
-    );
+    if HOOKS {
+        check.eq(
+            "contained first",
+            &ported("sarina", &[b"memory-show", b"\xff"], true),
+            &json!([3, "", entry::contained_message("a test lock: <b> & é")]),
+        );
+    }
     // version and the usage are answered here; the CLI differential compares them with Go's byte for byte
     let usage = sarina::cli::usage();
     let b = sarina::cli::version::read_build();

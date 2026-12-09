@@ -1,0 +1,350 @@
+{
+ "case": "test_ask_programs.Programs.test_command_line_errors_and_help",
+ "from": "sarina-voice",
+ "changed": "SAR-115: the spoken brief asks for one or two short sentences, about 30 words (changed on purpose after the switch, commit 6c3221e, 2026-11-11); the Python original asks for at most three, about 60",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    0,
+    {
+     "@lines": [
+      "usage: labyrinth-ask-sarina [-h] [--cwd CWD] [--write] [--shell]",
+      "                            [--conversation CONVERSATION] [--voice]",
+      "                            question [question ...]",
+      "",
+      "labyrinth-ask-sarina [--cwd DIR] [--write] [--shell] QUESTION...",
+      "",
+      "Ask Sarina (the local agent) one thing, from a script or from Claude Code, and print her answer. She runs as you, in DIR",
+      "(default: the current folder), and can only read unless you pass --write or --shell for that one question.",
+      "",
+      "Her sessions go to /var/lib/sarina/sessions, the folder Heimdall watches, so what she does here is watched like everything",
+      "else. The model and server come from ~/.config/labyrinth/sarina.env (KEY=value lines), then the environment.",
+      "",
+      "positional arguments:",
+      "  question",
+      "",
+      "options:",
+      "  -h, --help            show this help message and exit",
+      "  --cwd CWD",
+      "  --write               let her write files for this question",
+      "  --shell               let her run shell commands for this question",
+      "  --conversation CONVERSATION",
+      "                        a conversation id: its turns share one session (kept",
+      "                        in $XDG_RUNTIME_DIR/labyrinth-sarina)",
+      "  --voice               a spoken question: reading tools and her vault only",
+      "                        (the vault is the one place it may write)",
+      ""
+     ]
+    },
+    "",
+    {
+     "changed": [],
+     "removed": []
+    }
+   ]
+  },
+  {
+   "from": "python",
+   "result": [
+    2,
+    "",
+    {
+     "@lines": [
+      "usage: labyrinth-ask-sarina [-h] [--cwd CWD] [--write] [--shell]",
+      "                            [--conversation CONVERSATION] [--voice]",
+      "                            question [question ...]",
+      "labyrinth-ask-sarina: error: the following arguments are required: question",
+      ""
+     ]
+    },
+    {
+     "changed": [],
+     "removed": []
+    }
+   ]
+  },
+  {
+   "from": "python",
+   "result": [
+    2,
+    "",
+    {
+     "@lines": [
+      "usage: labyrinth-ask-sarina [-h] [--cwd CWD] [--write] [--shell]",
+      "                            [--conversation CONVERSATION] [--voice]",
+      "                            question [question ...]",
+      "labyrinth-ask-sarina: error: ambiguous option: --c could match --cwd, --conversation",
+      ""
+     ]
+    },
+    {
+     "changed": [],
+     "removed": []
+    }
+   ]
+  },
+  {
+   "from": "python",
+   "result": [
+    2,
+    "",
+    {
+     "@lines": [
+      "usage: labyrinth-ask-sarina [-h] [--cwd CWD] [--write] [--shell]",
+      "                            [--conversation CONVERSATION] [--voice]",
+      "                            question [question ...]",
+      "labyrinth-ask-sarina: error: argument --cwd: expected one argument",
+      ""
+     ]
+    },
+    {
+     "changed": [],
+     "removed": []
+    }
+   ]
+  },
+  {
+   "from": "python",
+   "result": [
+    2,
+    "",
+    {
+     "@lines": [
+      "usage: labyrinth-ask-sarina [-h] [--cwd CWD] [--write] [--shell]",
+      "                            [--conversation CONVERSATION] [--voice]",
+      "                            question [question ...]",
+      "labyrinth-ask-sarina: error: argument --write: ignored explicit argument '1'",
+      ""
+     ]
+    },
+    {
+     "changed": [],
+     "removed": []
+    }
+   ]
+  },
+  {
+   "from": "python",
+   "result": [
+    2,
+    "",
+    {
+     "@lines": [
+      "usage: labyrinth-ask-sarina [-h] [--cwd CWD] [--write] [--shell]",
+      "                            [--conversation CONVERSATION] [--voice]",
+      "                            question [question ...]",
+      "labyrinth-ask-sarina: error: unrecognized arguments: q2",
+      ""
+     ]
+    },
+    {
+     "changed": [],
+     "removed": []
+    }
+   ]
+  },
+  {
+   "from": "python",
+   "result": [
+    2,
+    "",
+    {
+     "@lines": [
+      "usage: labyrinth-ask-sarina [-h] [--cwd CWD] [--write] [--shell]",
+      "                            [--conversation CONVERSATION] [--voice]",
+      "                            question [question ...]",
+      "labyrinth-ask-sarina: error: unrecognized arguments: -x",
+      ""
+     ]
+    },
+    {
+     "changed": [],
+     "removed": []
+    }
+   ]
+  },
+  {
+   "from": "python",
+   "result": [
+    2,
+    "",
+    {
+     "@lines": [
+      "usage: labyrinth-ask-sarina [-h] [--cwd CWD] [--write] [--shell]",
+      "                            [--conversation CONVERSATION] [--voice]",
+      "                            question [question ...]",
+      "labyrinth-ask-sarina: error: argument --conversation: expected one argument",
+      ""
+     ]
+    },
+    {
+     "changed": [],
+     "removed": []
+    }
+   ]
+  },
+  {
+   "from": "python",
+   "result": [
+    2,
+    "",
+    {
+     "@lines": [
+      "usage: labyrinth-ask-sarina [-h] [--cwd CWD] [--write] [--shell]",
+      "                            [--conversation CONVERSATION] [--voice]",
+      "                            question [question ...]",
+      "labyrinth-ask-sarina: error: unrecognized arguments: --bogus",
+      ""
+     ]
+    },
+    {
+     "changed": [],
+     "removed": []
+    }
+   ]
+  },
+  {
+   "from": "python",
+   "result": [
+    0,
+    {
+     "@lines": [
+      "usage: labyrinth-ask-sarina [-h] [--cwd CWD] [--write] [--shell]",
+      "                            [--conversation CONVERSATION] [--voice]",
+      "                            question [question ...]",
+      "",
+      "labyrinth-ask-sarina [--cwd DIR] [--write] [--shell] QUESTION...",
+      "",
+      "Ask Sarina (the local agent) one thing, from a script or from Claude Code, and print her answer. She runs as you, in DIR",
+      "(default: the current folder), and can only read unless you pass --write or --shell for that one question.",
+      "",
+      "Her sessions go to /var/lib/sarina/sessions, the folder Heimdall watches, so what she does here is watched like everything",
+      "else. The model and server come from ~/.config/labyrinth/sarina.env (KEY=value lines), then the environment.",
+      "",
+      "positional arguments:",
+      "  question",
+      "",
+      "options:",
+      "  -h, --help            show this help message and exit",
+      "  --cwd CWD",
+      "  --write               let her write files for this question",
+      "  --shell               let her run shell commands for this question",
+      "  --conversation CONVERSATION",
+      "                        a conversation id: its turns share one session (kept",
+      "                        in $XDG_RUNTIME_DIR/labyrinth-sarina)",
+      "  --voice               a spoken question: reading tools and her vault only",
+      "                        (the vault is the one place it may write)",
+      ""
+     ]
+    },
+    "",
+    {
+     "changed": [],
+     "removed": []
+    }
+   ]
+  },
+  {
+   "from": "sarina-voice",
+   "result": [
+    0,
+    "ok\n",
+    "",
+    {
+     "changed": [
+      [
+       "bin/calls.log",
+       "0o644",
+       {
+        "@jsonl": [
+         {
+          "prog": "sarina-tone",
+          "args": [
+           "--pattern"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         },
+         {
+          "prog": "sarina",
+          "args": [
+           "chat",
+           "About this moment (for you, not to recite):\nIt is {WEEKDAY} {DAYPART}, {HH:MM}.\n\nWhat they said: -5 /no_think",
+           "--cwd",
+           "<D>",
+           "--session-dir",
+           "<D>/sessions",
+           "--tools",
+           "read_file,list_dir,glob_search,grep_search,vault_search,vault_read,vault_write,system_status,crash_detail,stage_binary,reverse_engineer,crypto_identify,crypto_decode,crypto_classic,crypto_hash,crypto_modern,stego_inspect",
+           "--allow-write",
+           "--append-system-prompt",
+           "Your answer is spoken aloud: one or two short sentences, about 30 words. Give the answer itself or the one thing to do; details, alternatives and background only when asked for them.",
+           "-stream"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_PRIVATE_DIRS": "~/.mozilla:~/.config/vivaldi:~/.config/chromium:~/.config/google-chrome:~/.local/share/keyrings:~/.password-store:~/.gnupg:~/.ssh",
+           "SARINA_REQUEST_MAX_TOKENS": "6000",
+           "SARINA_SEMANTIC": "on",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_TEMPERATURE": "0.6",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         }
+        ]
+       }
+      ],
+      [
+       "bin/calls.log.sarina_chat.n",
+       "0o644",
+       "1"
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  },
+  {
+   "from": "python",
+   "result": [
+    2,
+    "",
+    {
+     "@lines": [
+      "usage: labyrinth-ask-sarina [-h] [--cwd CWD] [--write] [--shell]",
+      "                            [--conversation CONVERSATION] [--voice]",
+      "                            question [question ...]",
+      "labyrinth-ask-sarina: error: argument --voice: ignored explicit argument '1'",
+      ""
+     ]
+    },
+    {
+     "changed": [],
+     "removed": []
+    }
+   ]
+  }
+ ]
+}

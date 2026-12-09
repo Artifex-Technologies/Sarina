@@ -1,0 +1,47 @@
+{
+ "case": "test_ask_rules.VoiceRules.test_the_callers_rules_win",
+ "from": "sarina-voice",
+ "changed": "SAR-115: the spoken brief asks for one or two short sentences, about 30 words, and LABYRINTH_VOICE_THINK defaults to off, so this spoken question ends in /no_think (both changed on purpose after the switch, commit 6c3221e, 2026-11-11); the Python original asks for at most three sentences and thinks about a question on the computer",
+ "exchanges": [
+  {
+   "from": "sarina-voice",
+   "result": [
+    0,
+    "It crashed in its renderer.\n",
+    "",
+    {
+     "changed": [
+      [
+       "args.txt",
+       "0o644",
+       {
+        "@lines": [
+         "chat",
+         "The program game just crashed (SIGSEGV). Look into it. /no_think",
+         "--cwd",
+         "<D>",
+         "--session-dir",
+         "<D>/sessions",
+         "--tools",
+         "read_file,list_dir,glob_search,grep_search,vault_search,vault_read,vault_write,system_status,crash_detail,stage_binary,reverse_engineer,crypto_identify,crypto_decode,crypto_classic,crypto_hash,crypto_modern,stego_inspect",
+         "--allow-write",
+         "--append-system-prompt",
+         "Your answer is spoken aloud: one or two short sentences, about 30 words. Give the answer itself or the one thing to do; details, alternatives and background only when asked for them.",
+         "",
+         "Rules the caller passed.",
+         ""
+        ]
+       }
+      ],
+      [
+       "labyrinth-sarina/route-cache.json",
+       "0o644",
+       "{\"the program game just crashed sigsegv look into it\": [\"services\"]}"
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  }
+ ]
+}

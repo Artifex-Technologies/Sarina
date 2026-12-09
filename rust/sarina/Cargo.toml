@@ -21,6 +21,14 @@ path = "src/bin/sarina-rs.rs"
 name = "sarina-tone"
 path = "src/bin/sarina-tone.rs"
 
+# testhook: the two variables that point Heimdall's checks at made-up files (trust.rs: SARINA_TRUST_DIR and
+# SARINA_CONTAINED_PATH). Never a default, and nothing turns it on by itself: `cargo build --release` and `cargo test
+# --release --test sarina_rs` (the package's build and check, into one target folder) and evals/install-dev.sh build
+# without it, so the installed program cannot be told to look away from Heimdall's lock or signed list. The tests and
+# the differentials name it (`--features testhook`, docs/RUST_PORT.md); a test that needs it says so when it is missing.
+[features]
+testhook = []
+
 # Exact versions on purpose (the lock file pins the rest).
 [dependencies]
 # Go's regexp: \b \w \d \s are written out as Go's ASCII classes where a pattern uses them, so Unicode's Perl classes stay out;

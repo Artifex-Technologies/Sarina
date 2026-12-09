@@ -3895,6 +3895,8 @@ def main():
     os.umask(0o022)
     builds = rec.enter_view({k: os.path.abspath(v) for k, v in (("go", o.go), ("rs", o.rs)) if v}, out=o.out,
                             recordings=o.recordings or rec.ROOT)
+    if "rs" in builds:
+        rec.needs_test_hooks(builds["rs"])
     store = rec.Store("cli")
     paths = store.paths([(c["group"], c["name"]) for c in every])
     if mode == "regen":

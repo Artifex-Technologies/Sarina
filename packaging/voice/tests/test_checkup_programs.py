@@ -11,7 +11,8 @@ import sys
 import unittest
 
 import fakes
-from parity import HERE, run_both, skip_without_originals
+import parity
+from parity import run_both
 
 CHECKUP = "labyrinth-sarina-checkup"
 
@@ -38,7 +39,6 @@ CRASHES = ("Mon 2026-11-10 10:00:00 CET 1234 0 0 SIGSEGV present /usr/bin/spotif
 DF = "Use% Mounted on\n 45% /\n 93% /home\n100% /mnt/games\n"
 
 
-@skip_without_originals
 @unittest.skipUnless(namespaces_work(), "needs unshare -rn and ip (a network namespace of the test's own)")
 class Checkup(unittest.TestCase):
     maxDiff = None
@@ -66,17 +66,18 @@ class Checkup(unittest.TestCase):
         if vault:
             env["SARINA_VAULT"] = "<D>/vault"
         env.update(extra_env or {})
-        inside = [shutil.which("unshare"), "-rn", sys.executable, "-I", os.path.join(HERE, "heimdall_ns.py"), "<D>/audit.json", "<D>/quarantine.json",
-                  "<D>/heimdall.log", "--"]
-        out = run_both(CHECKUP, args, env, setup, inside=inside)
-        # the programs read the real clock: the moment (to the second) is blanked, the rest must be the same
-        when = lambda t: re.sub(r"(?m)^- \d\d:\d\d check-up", "- <hm> check-up", re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d)?", "<time>", t))
+        inside = [shutil.which("unshare"), "-rn", sys.executable, "-I", os.path.join(parity.LIB, "heimdall_ns.py"), "<D>/audit.json",
+                  "<D>/quarantine.json", "<D>/heimdall.log", "--"]
+        # the programs read the real clock: the time of day in the day's note is blanked (the dates are written by name), and
+        # the process id in a request's file name
+        when = lambda t: re.sub(r"(?m)^- \d\d:\d\d check-up", "- <hm> check-up", t)
         norm = lambda files: [[re.sub(r"-\d+\.json$", "-<pid>.json", f[0]), f[1], when(f[2])] for f in files]
+        out = run_both(CHECKUP, args, env, setup, inside=inside, blank=norm)
         py, rs = out["python"], out["rust"]
         self.assertEqual(py[0], rs[0], "exit status")
         self.assertEqual(py[1], rs[1], "output")
-        self.assertEqual(fakes.calls(norm(py[3])), fakes.calls(norm(rs[3])), "calls to the fakes")
-        self.assertEqual(norm(py[3]), norm(rs[3]), "files")
+        self.assertEqual(fakes.calls(py[3]), fakes.calls(rs[3]), "calls to the fakes")
+        self.assertEqual(py[3], rs[3], "files")
         return rs
 
     def quiet(self, **more):

@@ -259,9 +259,22 @@ fn lines_confirm(io: &Io, lines: &Arc<Lines>, ints: &Arc<Interrupts>) -> Arc<dyn
     })
 }
 
-/// Go's `askPlanDecision`: the plan shown, a decision read; no answer leaves the plan pending.
+/// What the operator is shown of a plan before the decision. Not Go's (it wrote the plan as it came): the plan is a
+/// model's text, so it goes through [`gotext::visible`]; an escape sequence in it cannot take a step off the screen
+/// that is then approved unseen, and the operator is told when something was written out.
+pub fn plan_shown(plan: &str) -> String {
+    let shown = gotext::visible(plan);
+    let note = if shown == plan {
+        ""
+    } else {
+        "(The plan holds characters that do not show on a terminal. They are written out above, as \\x1b or \\u{202e}; a backslash of the plan's own is shown twice.)\n"
+    };
+    format!("\n--- plan awaiting your decision ---\n{shown}\n-----------------------------------\n{note}")
+}
+
+/// Go's `askPlanDecision`: the plan shown ([`plan_shown`]), a decision read; no answer leaves the plan pending.
 fn ask_plan_decision(io: &Io, lines: &Lines, ints: &Interrupts, plan: &str) -> PlanDecision {
-    io.out(&format!("\n--- plan awaiting your decision ---\n{plan}\n-----------------------------------\n"));
+    io.out(&plan_shown(plan));
     let read = |prompt: &str| -> Option<String> {
         io.out(prompt);
         ints.asking.store(true, Ordering::SeqCst);
