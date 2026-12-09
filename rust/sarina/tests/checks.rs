@@ -493,6 +493,31 @@ fn a_copy_that_runs_out_of_time_is_not_a_passed_build() {
     assert_eq!(verify(&md), "timeout");
 }
 
+/// Only a cargo project's copy leaves folders out. In another project a folder named `target` may be a package the
+/// tests import, and the copy is the whole project, as the Go build's is.
+#[test]
+fn a_project_that_is_not_cargos_is_copied_whole() {
+    let lab = Lab::new("whole");
+    let ws = lab.ws();
+    lab.standin("python3", "exit 0");
+    lab.standin(
+        "bwrap",
+        "while [ $# -gt 1 ]; do [ \"$1\" = --chdir ] && dir=$2; shift; done\n\
+         for d in target/__init__.py .git/HEAD node_modules/x/index.js; do [ -f \"$dir/$d\" ] && echo \"copied: $d\"; done\n\
+         exit 0",
+    );
+    lab.write("ws/slug.py", "def slugify(s):\n    return s.lower()\n");
+    lab.write("ws/test_slug.py", "import unittest\nimport target\n");
+    lab.write("ws/target/__init__.py", "");
+    lab.write("ws/.git/HEAD", "ref: refs/heads/main\n");
+    lab.write("ws/node_modules/x/index.js", "\n");
+    let (note, md) = verify_run(&format!("{ws}/slug.py"), &lab.tc(), true, false, true, "");
+    assert_eq!(verify(&md), "ok", "{note}");
+    for d in ["target/__init__.py", ".git/HEAD", "node_modules/x/index.js"] {
+        assert!(note.contains(&format!("copied: {d}")), "{d}: {note}");
+    }
+}
+
 /// Whether bubblewrap can make the checks' sandbox here and cargo runs inside it with a home of its own (not in a
 /// container that forbids user namespaces, and not where cargo is a rustup link that needs the real home).
 fn cargo_runs_in_a_sandbox(lab: &Lab) -> bool {

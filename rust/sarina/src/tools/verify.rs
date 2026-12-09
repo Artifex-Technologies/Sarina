@@ -38,8 +38,9 @@ const VERIFY_TIMEOUT: Duration = Duration::from_secs(90);
 /// What is kept of a check's output at each end.
 pub const MAX_CHECK_OUTPUT: usize = 1 << 20;
 const SANDBOX_MAX_BYTES: u64 = 200 << 20;
-/// The folders at a project's top that are not copied into a sandbox (the size limit does not count them either): a
-/// repository's history, and build output and packages that can be many times the size of the project.
+/// The folders the size limit of a sandbox copy does not count, wherever they lie (Go's rule): a repository's history,
+/// and build output and packages that can be many times the size of the project. At the top of a cargo project they are
+/// not copied either. Only there: in a Go or Python project a folder named `target` may be a package the tests import.
 const SANDBOX_LEFT_OUT: &[&[u8]] = &[b".git", b"node_modules", b"target"];
 /// What a sandboxed step may use from the real home, which is otherwise hidden: cargo's registry and settings, rustup's
 /// toolchains, Go's folder, Python's user packages. Each is laid over itself (writes go to memory) and linked from the
@@ -371,12 +372,16 @@ struct Sandboxed {
     _guard: TempDir,
 }
 
-/// The arguments of the `cp` that copies `root` to `copy`. With nothing to leave out this is Go's `cp -a root copy`.
-/// Otherwise `copy` is made here and every entry at the top of `root` but SANDBOX_LEFT_OUT is copied into it: the build
-/// output of a cargo workspace can be gigabytes, and the temporary folder is often memory. (A name that is not UTF-8
-/// cannot be an argument here; with one, everything is copied as before.)
-fn copy_args(root: &str, copy: &str) -> Result<Vec<String>, String> {
+/// The arguments of the `cp` that copies `root` to `copy`. With nothing to leave out this is Go's `cp -a root copy`,
+/// and nothing is left out of a project that is not cargo's. Otherwise `copy` is made here and every entry at the top
+/// of `root` but SANDBOX_LEFT_OUT is copied into it: the build output of a cargo workspace can be gigabytes, and the
+/// temporary folder is often memory. (A name that is not UTF-8 cannot be an argument here; with one, everything is
+/// copied as before.)
+fn copy_args(root: &str, copy: &str, cargo: bool) -> Result<Vec<String>, String> {
     let whole = vec!["-a".to_owned(), root.to_owned(), copy.to_owned()];
+    if !cargo {
+        return Ok(whole);
+    }
     let Ok(entries) = gopath::read_dir(root.as_bytes()) else { return Ok(whole) };
     let left_out = |e: &gopath::DirEntry| e.kind == gopath::Kind::Dir && SANDBOX_LEFT_OUT.contains(&&e.name[..]);
     if !entries.iter().any(left_out) || entries.iter().any(|e| std::str::from_utf8(&e.name).is_err()) {
@@ -420,7 +425,8 @@ fn sandbox_step(root: &str, dir: &str, step: &[String], deadline: Instant, tc: &
     let guard = TempDir(tmp.clone());
     let copy = join(&tmp, "project");
     let mut out = HeadTail::new(MAX_CHECK_OUTPUT);
-    let args = copy_args(root, &copy).map_err(|e| format!("copying the project failed: {e}"))?;
+    let args =
+        copy_args(root, &copy, step.first().is_some_and(|s| s == "cargo")).map_err(|e| format!("copying the project failed: {e}"))?;
     let ok = match look_path_go("cp") {
         Err(_) => false,
         Ok(cp) => {
