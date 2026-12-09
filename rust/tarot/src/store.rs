@@ -336,7 +336,9 @@ mod tests {
         assert!(t.store.lock_within(std::time::Duration::from_millis(100)).is_none(), "two held it at once");
         assert!(start.elapsed() >= std::time::Duration::from_millis(100));
         drop(held);
-        assert!(t.store.lock_within(std::time::Duration::ZERO).is_some());
+        // had again, though not always at once: while another test's thread starts a program, the child of that start
+        // holds a copy of every descriptor of this process, the lock's too, until it runs its own program
+        assert!(t.store.lock_within(std::time::Duration::from_secs(5)).is_some());
         // a state folder that cannot be made: no lock, and no panic
         std::fs::write(t.root().join("file"), b"x").unwrap();
         let odd = Store { state: t.root().join("file").join("state"), ..t.store.clone() };
