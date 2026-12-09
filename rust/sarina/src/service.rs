@@ -33,6 +33,9 @@ const MAX_BODY: usize = 8 << 20;
 /// Go's `bodyReadTimeout`: a request's body must arrive within this (a read deadline set when a request with a body
 /// starts, cleared once the body is read).
 pub const BODY_READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// An answer must be taken by its client within this (not Go's, which sets no write timeout: a client that asks and
+/// never reads would hold its connection's thread, one of 256, for good; no token is needed for that).
+pub const ANSWER_WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Go's `Config`: the operator's configuration. Zero values mean "nothing granted".
 #[derive(Clone)]
@@ -772,7 +775,11 @@ fn invalid(field: &str, msg: &str, typ: &str) -> Response {
 /// Go's `Serve`: the server on `listener` until `stop` fires, then Go's `Shutdown` with 5 s of grace: no new
 /// connections, idle ones closed, the busy ones waited for.
 pub fn serve(server: Arc<Server>, listener: std::net::TcpListener, stop: Receiver<()>) {
-    let settings = Arc::new(gohttpd::Settings { read_header_timeout: Duration::from_secs(15), idle_timeout: Duration::from_secs(120) });
+    let settings = Arc::new(gohttpd::Settings {
+        read_header_timeout: Duration::from_secs(15),
+        idle_timeout: Duration::from_secs(120),
+        write_timeout: ANSWER_WRITE_TIMEOUT,
+    });
     let tracker = Arc::new(gohttpd::Tracker::default());
     let fd = std::os::fd::AsRawFd::as_raw_fd(&listener);
     let srv = server.clone();

@@ -9,7 +9,9 @@
 //! What is not Go's (docs/RUST_PORT.md "Differences"): the head's 1 MiB limit counts the head's own bytes where Go counts
 //! what its 4 KiB reads took from the socket (the same answer but within 4 KiB of the limit); a trailer after a chunked
 //! body must arrive with the last chunk; past [`MAX_CONNS`] connections a new one is closed at once (Go has no limit);
-//! the body of a request refused for its `Expect` header is left unread (Go drains it with no deadline). A connection
+//! the body of a request refused for its `Expect` header is left unread (Go drains it with no deadline); an answer the
+//! client does not take within [`Settings::write_timeout`] ends the connection (Go's service sets no `WriteTimeout`, so
+//! a client that asks and never reads holds its goroutine for good; here it would hold one of the threads). A connection
 //! is one descriptor, shared by its reader, the handler and the shutdown's list, so [`MAX_CONNS`] bounds the
 //! descriptors too (Go lifts the process's descriptor limit instead).
 
@@ -91,6 +93,8 @@ struct Conn {
     /// bytes the reader may still take from the socket (Go's `remain`)
     remain: i64,
     deadline: Option<Instant>,
+    /// how long one write of an answer may take ([`Settings::write_timeout`])
+    write_timeout: Duration,
     eof: bool,
 }
 
@@ -233,8 +237,24 @@ impl Conn {
         Ok(out)
     }
 
-    fn write_all(&mut self, b: &[u8]) -> bool {
-        (&*self.stream).write_all(b).is_ok()
+    /// The whole of `b` written within the write timeout; false when the client did not take it in that time (it asked
+    /// and does not read) or the socket is broken.
+    fn write_all(&mut self, mut b: &[u8]) -> bool {
+        let until = Instant::now() + self.write_timeout;
+        while !b.is_empty() {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            let _ = self.stream.set_write_timeout(Some(left));
+            match (&*self.stream).write(b) {
+                Ok(0) => return false,
+                Ok(n) => b = &b[n..],
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(_) => return false,
+            }
+        }
+        true
     }
 }
 
@@ -1025,6 +1045,10 @@ impl Tracker {
 pub struct Settings {
     pub read_header_timeout: Duration,
     pub idle_timeout: Duration,
+    /// How long the client may take to accept one write of an answer (the whole of an answer written in one piece, or
+    /// one piece of a streamed one). Not Go's: a thread per connection must not wait for good on a client that never
+    /// reads.
+    pub write_timeout: Duration,
 }
 
 /// Serves one connection until it ends (Go's `conn.serve`).
@@ -1033,7 +1057,15 @@ pub fn serve_conn(stream: TcpStream, settings: &Settings, handler: &Handler, tra
     let stream = Arc::new(stream);
     tracker.conns.lock().unwrap_or_else(|p| p.into_inner()).insert(id, (stream.clone(), State::New, Instant::now()));
     let _tracked = Tracked(tracker, id);
-    let mut c = Conn { stream, buf: Vec::new(), pos: 0, remain: INITIAL_READ_LIMIT, deadline: None, eof: false };
+    let mut c = Conn {
+        stream,
+        buf: Vec::new(),
+        pos: 0,
+        remain: INITIAL_READ_LIMIT,
+        deadline: None,
+        write_timeout: settings.write_timeout,
+        eof: false,
+    };
     serve_loop(&mut c, settings, handler, tracker, id);
 }
 
@@ -1536,10 +1568,19 @@ mod tests {
 
     /// A server with `handler` on a loopback port the kernel picks: its address and its tracker.
     fn server(handler: impl Fn(&mut Exchange) -> Response + Send + Sync + 'static) -> (SocketAddr, Arc<Tracker>) {
+        server_with(Duration::from_secs(30), handler)
+    }
+
+    /// The same with a write timeout of the test's choice.
+    fn server_with(
+        write_timeout: Duration,
+        handler: impl Fn(&mut Exchange) -> Response + Send + Sync + 'static,
+    ) -> (SocketAddr, Arc<Tracker>) {
         let ln = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = ln.local_addr().unwrap();
         let tracker = Arc::new(Tracker::default());
-        let settings = Arc::new(Settings { read_header_timeout: Duration::from_secs(15), idle_timeout: Duration::from_secs(120) });
+        let settings =
+            Arc::new(Settings { read_header_timeout: Duration::from_secs(15), idle_timeout: Duration::from_secs(120), write_timeout });
         let t = tracker.clone();
         std::thread::spawn(move || accept_loop(ln, settings, Arc::new(handler), t));
         (addr, tracker)
@@ -1614,7 +1655,7 @@ mod tests {
     const CHUNKED: &[u8] = b"POST /v1/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n";
 
     /// The reader itself: a megabyte without a newline never makes it hold more than two reads, and the limit is Go's
-    /// (a line that is 4096 bytes with its end is refused, one byte less is read).
+    /// (a line of 4096 bytes with its end is read, one byte more is refused).
     #[test]
     fn a_chunk_size_line_is_read_within_its_bound() {
         let conn = |bytes: Vec<u8>| {
@@ -1627,7 +1668,15 @@ mod tests {
                 std::thread::sleep(Duration::from_secs(20));
             });
             let deadline = Some(Instant::now() + Duration::from_secs(10));
-            Conn { stream: Arc::new(stream), buf: Vec::new(), pos: 0, remain: i64::MAX, deadline, eof: false }
+            Conn {
+                stream: Arc::new(stream),
+                buf: Vec::new(),
+                pos: 0,
+                remain: i64::MAX,
+                deadline,
+                write_timeout: Duration::from_secs(30),
+                eof: false,
+            }
         };
         let mut c = conn(vec![b'A'; 1 << 20]);
         assert_eq!(c.read_chunk_line(), Err(RErr::Other));
@@ -1649,7 +1698,15 @@ mod tests {
         let (stream, _) = ln.accept().unwrap();
         w.write_all(b"5").unwrap();
         drop(w);
-        let mut c = Conn { stream: Arc::new(stream), buf: Vec::new(), pos: 0, remain: i64::MAX, deadline: None, eof: false };
+        let mut c = Conn {
+            stream: Arc::new(stream),
+            buf: Vec::new(),
+            pos: 0,
+            remain: i64::MAX,
+            deadline: None,
+            write_timeout: Duration::from_secs(30),
+            eof: false,
+        };
         assert_eq!(c.read_chunk_line(), Err(RErr::Eof));
     }
 
@@ -1881,6 +1938,32 @@ mod tests {
         assert_eq!(count(&idle), vec![1; 8], "descriptors per connection that waits for a request");
         assert_eq!(count(&busy), vec![1; 2], "descriptors per connection inside a handler");
         drop(release_tx);
+    }
+
+    /// A client that asks and never reads: once the socket's buffers are full of answers, the write that waits for room
+    /// gives up at the write timeout and the connection's thread ends, with the client's end still open.
+    #[test]
+    fn an_answer_nobody_reads_does_not_hold_its_thread() {
+        let (addr, tracker) = server_with(Duration::from_millis(500), |_: &mut Exchange| {
+            let mut r = Response::new(200);
+            r.body = vec![b'x'; 1 << 20];
+            r
+        });
+        // needs no token: requests one after the other on one connection, their answers (a megabyte each) left unread
+        let mut c = TcpStream::connect(addr).unwrap();
+        c.set_write_timeout(Some(Duration::from_millis(500))).unwrap();
+        for _ in 0..512 {
+            if c.write_all(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n").is_err() {
+                break;
+            }
+        }
+        wait_for(|| tracker.live.load(Ordering::SeqCst) == 0, "the thread of a connection whose answers nobody reads");
+        assert!(tracker.conns.lock().unwrap().is_empty());
+        // what was written before the buffers filled is still the client's to read
+        let mut first = [0u8; 17];
+        c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        c.read_exact(&mut first).unwrap();
+        assert_eq!(&first, b"HTTP/1.1 200 OK\r\n");
     }
 
     #[test]

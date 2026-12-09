@@ -729,6 +729,12 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   them, 256 stalled bodies would have held the service for as long as a client cared to. The 417 is written, the
   writing side closed and the connection dropped after Go's 500 ms (so a body already sent does not turn the answer
   into a reset): the same bytes on the wire.
+- **An answer must be taken within 30 s** (`gohttpd.rs`, `Settings::write_timeout`). Go's service sets no
+  `WriteTimeout`: a client that sends requests one after the other and never reads fills the socket's buffers with
+  answers, and the write that waits for room waits for good. That needs no token (`/healthz`, a 401), and here each
+  such connection would hold one of the 256 threads. One write of an answer (the whole of an answer written in one
+  piece, or one piece of a streamed one) gives up after 30 s and the connection closes; a client that reads sees no
+  difference.
 - **`sarina service --host` takes a loopback address only** (`cli/servicecmd.rs`). Go allowed any address once a token
   was set, but its guard (and the port's) answers only a request whose `Host` is a loopback name, so such a listener
   could answer no one; docs/CONTRACTS.md says loopback only. Any other host is refused at start, with a token or
