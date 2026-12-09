@@ -639,9 +639,10 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   after the model call they happened in, and before the next streamed piece (Go appends them as they happen: the same
   order unless an escalation and a streamed reply interleave). The `agent` tool's handler hands the checked call to the
   loop, which runs the child (a handler cannot reach the agent that runs it); the registry's checks come first, as in
-  Go. Not in the Rust options yet: Go's `Confirm` (`tools.RuntimeOperatorConfirm`, for council_ask: no tool that asks
-  the operator per call is ported). A run returns its result and its error separately (Go: both from one call). The
+  Go. A run returns its result and its error separately (Go: both from one call). The
   reactive retry's halved tail (1 or 2 messages kept) is not told apart by the fixture (the one mutation it missed).
+  Go's loop switched the workspace when a tool's result carried `cwd_update`; no tool here produces it (Go's only one
+  was a test's), so the loop does not act on it.
 - **A tool call without an id runs on every turn (2026-12-09).** A backend whose template does not parse tool calls
   writes them in the text (`<tool_call>`, `<|python_tag|>`, bare JSON), and such a call has no id; nor has the old
   `function_call` form, nor a call a server sends with `""`. `Normalize` numbers these within their message (`call_0`),
@@ -674,8 +675,6 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   accepts them. A pattern Go refuses is refused here too, but the error after "invalid pattern: " is the regex crate's,
   not Go's ("error parsing regexp: missing closing ): `(`"); the fixture checks only that it is refused. A repeat count
   over 1,000 is accepted here (Go refuses it). Only what grep finds could differ, never what it may read.
-- **The checks of code files after a change (`verify.go`) are not ported yet**: a change to a `.go`, `.py`, `.sh`, `.js`
-  or `.rs` file says "the Rust port does not check code files yet, so the change was not verified" instead of a result.
 
 - **Map order.** Go walks the pipelines of a command line (`CheckDestructive`) and an object's properties
   (`ValidateArgs`) in map order, which is random: when two pipelines are refused for different reasons, or two properties

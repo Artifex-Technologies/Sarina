@@ -90,7 +90,7 @@ pub type EventHook = Arc<dyn Fn(&Event) + Send + Sync>;
 /// Go's `PlanDecider`: the operator's interactive answer to a submitted plan.
 pub type PlanDecider = Arc<dyn Fn(&str) -> PlanDecision>;
 
-/// Go's `agent.Options` (the parts ported so far).
+/// Go's `agent.Options`.
 #[derive(Clone)]
 pub struct Options {
     pub model: ModelConfig,
@@ -155,8 +155,6 @@ pub struct Agent {
     subagent_call: Arc<Mutex<Option<BTreeMap<String, Any>>>>,
     /// what the tier tracker emitted (during a model call), taken into the run's events in order
     tier_events: Arc<Mutex<Vec<Event>>>,
-    pub cumulative_usage: Usage,
-    pub cumulative_cost_usd: f64,
     /// the registry's tools as each rebuild leaves them, for a reader outside the loop ([`Agent::watch_registry`])
     registry_watch: Option<RegistryWatch>,
 }
@@ -223,7 +221,6 @@ struct Run {
     child_tool_calls: i64,
     base_turn: i64,
     turns_run: i64,
-    esc: i64,
     done: HashSet<String>,
     segments: Vec<String>,
     last_text: String,
@@ -325,8 +322,6 @@ impl Agent {
             decider: None,
             narrow: None,
             ctx_settings,
-            cumulative_usage: Usage::default(),
-            cumulative_cost_usd: 0.0,
             registry_watch: None,
             opts,
         };
@@ -855,7 +850,6 @@ impl Agent {
             child_tool_calls: 0,
             base_turn: 0,
             turns_run: 0,
-            esc: 0,
             done: HashSet::new(),
             segments: Vec::new(),
             last_text: String::new(),
@@ -880,7 +874,6 @@ impl Agent {
             r.usage = r.sess.usage;
             r.counts.tool_calls = r.sess.tool_calls;
             r.counts.model_calls = r.sess.budget_state.model_calls;
-            r.esc = r.sess.budget_state.escalations;
             r.base_turn = r.sess.turns;
             let delegations = || r.sess.file_history.iter().filter(|e| e.get("history_kind") == Some(&s_any("delegation")));
             // a count the file gives below zero would hand allowance out, so it counts as none
@@ -889,7 +882,6 @@ impl Agent {
             (r.child_model_calls, r.child_tool_calls) = (spent("child_model_calls"), spent("child_tool_calls"));
         }
         r.cost = cost(&self.opts.model.pricing, &r.usage);
-        let (start_usage, start_cost) = (r.usage, r.cost);
         let (n, src) = self.resolve_window();
         if src.starts_with("backend:") {
             self.emit(&mut r, ev(vec![("type", s("context_window")), ("tokens", i(n)), ("source", s(&src))]));
@@ -899,7 +891,7 @@ impl Agent {
 
         macro_rules! finish {
             ($stop:expr, $out:expr, $turns:expr) => {
-                return self.finish(r, $stop, $out, $turns, start_usage, start_cost)
+                return self.finish(r, $stop, $out, $turns)
             };
         }
 
@@ -1257,15 +1249,7 @@ impl Agent {
     }
 
     /// Go's `finish`: counters recorded, the session written, the result built.
-    fn finish(
-        &mut self,
-        mut r: Run,
-        stop: &str,
-        out: &str,
-        turns: i64,
-        start_usage: Usage,
-        start_cost: f64,
-    ) -> (Option<RunResult>, Option<String>) {
+    fn finish(&mut self, mut r: Run, stop: &str, out: &str, turns: i64) -> (Option<RunResult>, Option<String>) {
         if let Some(t) = &self.opts.tiers {
             if let Some(rec) = t.record(r.sess.plugin_state.get("compute_tiers")) {
                 r.sess.plugin_state.insert("compute_tiers".into(), Any::Object(rec));
@@ -1282,16 +1266,8 @@ impl Agent {
             session_turns: s.turns,
             tool_calls: r.counts.tool_calls,
             delegated_tasks: r.counts.delegated,
-            escalations: r.esc,
+            escalations: s.budget_state.escalations,
         };
-        self.cumulative_usage = self.cumulative_usage.add(&Usage {
-            input_tokens: r.usage.input_tokens - start_usage.input_tokens,
-            output_tokens: r.usage.output_tokens - start_usage.output_tokens,
-            cache_creation_input_tokens: r.usage.cache_creation_input_tokens - start_usage.cache_creation_input_tokens,
-            cache_read_input_tokens: r.usage.cache_read_input_tokens - start_usage.cache_read_input_tokens,
-            reasoning_tokens: r.usage.reasoning_tokens - start_usage.reasoning_tokens,
-        });
-        self.cumulative_cost_usd += r.cost - start_cost;
         let mut res = RunResult {
             final_output: out.to_owned(),
             turns,
@@ -1315,9 +1291,7 @@ impl Agent {
             Ok(d) => d,
             Err(e) => return (Some(res), Some(format!("saving session: {e}"))),
         };
-        let getenv = self.opts.getenv.clone();
         let real_env = |k: &str| std::env::var(k).unwrap_or_default();
-        let _ = getenv;
         match r.sess.save(&dir, &real_env) {
             Ok(p) => {
                 res.session_path = p;
@@ -1751,12 +1725,6 @@ impl Agent {
             if !plan_pending.is_empty() {
                 answer_pending(r, &calls[ci + 1..], "not run: the plan is waiting for the operator's decision");
                 return (STOP_PLAN_PENDING.into(), plan_pending);
-            }
-            if let Some(Any::String(cwd)) = res.metadata.get("cwd_update") {
-                if res.ok && !cwd.is_empty() && std::fs::metadata(cwd).is_ok_and(|m| m.is_dir()) && self.rebuild_tools(&cwd.clone()).is_ok()
-                {
-                    r.sess.runtime = self.opts.runtime.clone();
-                }
             }
         }
         (String::new(), String::new())
