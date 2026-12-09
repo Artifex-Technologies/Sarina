@@ -23,7 +23,7 @@ pub const MAX_ENTRY_CHARS: usize = 1500;
 pub const MAX_SCOPE_CHARS: usize = 4000;
 pub const DEFAULT_MAX_RELEVANT_ENTRIES: usize = 8;
 const ENTRY_DELIMITER: &str = "\n---\n";
-const MAX_MEMORY_FILE_BYTES: u64 = 1 << 20;
+pub(crate) const MAX_MEMORY_FILE_BYTES: u64 = 1 << 20;
 pub const SCOPES: &[&str] = &["agent", "user"];
 
 pub const PROMPT_HEADER: &str = "The entries below are notes you saved for yourself in earlier sessions (the \"agent\" scope) and notes \
@@ -55,7 +55,7 @@ pub struct Runtime {
     pub scanner: Option<Scanner>,
 }
 
-pub(crate) static WRITE: Mutex<()> = Mutex::new(());
+static WRITE: Mutex<()> = Mutex::new(());
 static WORD_RE: LazyLock<Regex> = LazyLock::new(|| goregexp::compile("[a-z0-9']+").expect("a fixed pattern"));
 
 fn join(a: &str, b: &str) -> String {
@@ -84,24 +84,47 @@ pub(crate) fn workspace_file(root: &str, p: &str) -> Result<String, String> {
     Ok(gotext::lossy(&resolved))
 }
 
+/// Why a state file was not read.
+#[derive(Debug)]
+pub(crate) enum StateErr {
+    /// the system would not show it (no permission, no descriptor left, a failing disk): the file may be a good one
+    System(String),
+    /// it is there and is not a file this program wrote: not a regular file, too large, not what it should hold
+    File(String),
+}
+
+impl StateErr {
+    pub(crate) fn text(self) -> String {
+        match self {
+            StateErr::System(t) | StateErr::File(t) => t,
+        }
+    }
+}
+
 /// Go's `readStateFile`: None for no file; an error for anything but a regular file of at most 1 MiB.
 pub(crate) fn read_state_file(p: &str) -> Result<Option<Vec<u8>>, String> {
+    read_state(p).map_err(StateErr::text)
+}
+
+/// [`read_state_file`] with the kind of failure told apart.
+pub(crate) fn read_state(p: &str) -> Result<Option<Vec<u8>>, StateErr> {
+    let system = |op: &str, e: &std::io::Error| StateErr::System(crate::goerr::path(op, p.as_bytes(), e));
     let st = match std::fs::metadata(p) {
         Ok(st) => st,
         Err(e) if e.raw_os_error() == Some(2) => return Ok(None),
-        Err(e) => return Err(crate::goerr::path("stat", p.as_bytes(), &e)),
+        Err(e) => return Err(system("stat", &e)),
     };
     if !st.is_file() {
-        return Err(format!("{p} is not a regular file"));
+        return Err(StateErr::File(format!("{p} is not a regular file")));
     }
     if st.len() > MAX_MEMORY_FILE_BYTES {
-        return Err(format!("{p} is larger than {MAX_MEMORY_FILE_BYTES} bytes"));
+        return Err(StateErr::File(format!("{p} is larger than {MAX_MEMORY_FILE_BYTES} bytes")));
     }
-    let f = std::fs::File::open(p).map_err(|e| crate::goerr::path("open", p.as_bytes(), &e))?;
+    let f = std::fs::File::open(p).map_err(|e| system("open", &e))?;
     let mut raw = Vec::new();
-    f.take(MAX_MEMORY_FILE_BYTES + 1).read_to_end(&mut raw).map_err(|e| crate::goerr::path("read", p.as_bytes(), &e))?;
+    f.take(MAX_MEMORY_FILE_BYTES + 1).read_to_end(&mut raw).map_err(|e| system("read", &e))?;
     if raw.len() as u64 > MAX_MEMORY_FILE_BYTES {
-        return Err(format!("{p} is larger than {MAX_MEMORY_FILE_BYTES} bytes"));
+        return Err(StateErr::File(format!("{p} is larger than {MAX_MEMORY_FILE_BYTES} bytes")));
     }
     Ok(Some(raw))
 }

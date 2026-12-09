@@ -1,6 +1,7 @@
 {
  "case": "vault tool tools offered",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-123: vault_read takes an offset, so its tool definition in the request gains \"offset\":{\"type\":\"integer\"}",
  "result": {
   "stdout": "Done.\n",
   "stderr": "",
@@ -61,7 +62,7 @@
      "authorization": "Bearer local-token",
      "x-api-key": null,
      "other headers": [],
-     "body": {"@shared": "text:43cff74ce712aae2"}
+     "body": {"@shared": "text:3e982545fa145bc6"}
     },
     {
      "method": "POST",
@@ -72,7 +73,7 @@
      "authorization": "Bearer local-token",
      "x-api-key": null,
      "other headers": [],
-     "body": {"@shared": "text:eab258a9f147e3ac"}
+     "body": {"@shared": "text:7894bb199b96b309"}
     }
    ]
   },

@@ -149,27 +149,34 @@ pub fn to_valid_utf8(b: &[u8]) -> String {
 /// Go's `strings.EqualFold`: equal under Unicode simple case folding (a character's one-character lower case, and the two
 /// folds to ASCII Go has besides: U+017F long s is s, U+212A Kelvin is k).
 pub fn equal_fold(a: &str, b: &str) -> bool {
-    let fold = |c: char| -> char {
-        match c {
-            '\u{17F}' => 's',
-            '\u{212A}' => 'k',
-            c => {
-                let mut l = c.to_lowercase();
-                match (l.next(), l.next()) {
-                    (Some(x), None) => x,
-                    _ => c,
-                }
-            }
-        }
-    };
     let (mut x, mut y) = (a.chars(), b.chars());
     loop {
         match (x.next(), y.next()) {
             (None, None) => return true,
-            (Some(p), Some(q)) if fold(p) == fold(q) => {}
+            (Some(p), Some(q)) if fold_char(p) == fold_char(q) => {}
             _ => return false,
         }
     }
+}
+
+/// What [`equal_fold`] compares of one character.
+fn fold_char(c: char) -> char {
+    match c {
+        '\u{17F}' => 's',
+        '\u{212A}' => 'k',
+        c => {
+            let mut l = c.to_lowercase();
+            match (l.next(), l.next()) {
+                (Some(x), None) => x,
+                _ => c,
+            }
+        }
+    }
+}
+
+/// A key for [`equal_fold`]: two strings are equal under it exactly when their keys are the same.
+pub fn fold(s: &str) -> String {
+    s.chars().map(fold_char).collect()
 }
 
 /// Go's `unicode.IsLetter`.

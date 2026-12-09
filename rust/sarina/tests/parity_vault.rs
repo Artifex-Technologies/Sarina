@@ -58,7 +58,7 @@ fn vault_matches_go() {
             }
             "resolve" => {
                 for r in &rows {
-                    d.eq(format!("resolve {}", r[0]), &json!([r[0], vault::resolve(&notes, r[0].as_str().unwrap())]), r);
+                    d.eq(format!("resolve {}", r[0]), &json!([r[0], vault::Resolver::new(&notes).resolve(r[0].as_str().unwrap())]), r);
                 }
             }
             "safepath" => {

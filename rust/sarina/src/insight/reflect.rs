@@ -1,6 +1,10 @@
 //! Go: `go/insight/insight.go` and `command.go`'s `reflect`: once a day the talk log since the last time is read, the model
 //! is asked what those lines show about the owner, and each answer whose quote really is in what they said is folded into
 //! one note, Entities/About <owner>.md (seen once more when already there; never again once moved under "Forgotten").
+//!
+//! Not as Go: the note is kept within what the vault lets a note hold ([`Note::fit`]). Go only ever added to it, so
+//! after some weeks of talk the write was refused, the place in the talk log was not moved on, and every day's run
+//! asked the model about the whole growing log again and learned nothing.
 
 use super::{capital, cut_bytes, local_time, norm, owner_from_env, replace_once, similar, Line};
 use crate::goctx::Ctx;
@@ -71,6 +75,16 @@ fn atoi_digits(d: &str) -> i64 {
     t.parse::<u64>().map_or(0, |n| i64::try_from(n).unwrap_or(i64::MAX))
 }
 
+/// A line written by hand as the owner wrote it: without the " — seen 1×, last ." endings earlier writes of the note
+/// put after it, one with every write ([`Observation::line`]).
+fn by_hand(item: &str) -> &str {
+    let mut t = trim_space(item);
+    while let Some(was) = t.strip_suffix(" — seen 1×, last .") {
+        t = trim_space(was);
+    }
+    t
+}
+
 /// Go's `ParseNote`.
 pub fn parse_note(text: &str) -> Note {
     let mut n = Note::default();
@@ -96,12 +110,9 @@ pub fn parse_note(text: &str) -> Note {
                 n.forgotten.push(t);
             }
             "observations" => match OBS_RE.captures(l) {
-                None => n.observations.push(Observation {
-                    text: trim_space(item).to_string(),
-                    seen: 1,
-                    kind: kind.into(),
-                    ..Default::default()
-                }),
+                None => {
+                    n.observations.push(Observation { text: by_hand(item).to_string(), seen: 1, kind: kind.into(), ..Default::default() })
+                }
                 Some(m) => {
                     let ev = m.get(4).map_or("", |x| x.as_str());
                     n.observations.push(Observation {
@@ -119,7 +130,66 @@ pub fn parse_note(text: &str) -> Note {
     n
 }
 
+/// What is kept of a quote: the length the talk log's writer cuts what was said to, so a line edited by hand cannot
+/// make one observation as long as the note may be.
+const MAX_QUOTE_CHARS: usize = 240;
+
+impl Observation {
+    /// The observation's line in the note, without its end. Not as Go: a line the owner wrote by hand (it has no
+    /// date) is written back as it was. Go gave it " — seen 1×, last ." too, which does not read back as a count
+    /// and a date, so the line grew by that much with every write of the note.
+    fn line(&self) -> String {
+        if self.last.is_empty() && self.evidence.is_empty() {
+            return format!("- {}", self.text);
+        }
+        let mut b = format!("- {} — seen {}×, last {}.", self.text, self.seen, self.last);
+        if !self.evidence.is_empty() {
+            let q: Vec<String> = self.evidence.iter().map(|e| format!("\"{e}\"")).collect();
+            b += &format!(" Evidence: {}", q.join("; "));
+        }
+        b
+    }
+}
+
 impl Note {
+    /// The weakest observations taken out until the note renders in at most `max` characters (the vault's measure),
+    /// and returned, weakest first: seen least often, then last seen longest ago. A line the owner wrote by hand (it
+    /// has no date) goes only after every other, and the Forgotten list never: it is the owner's instruction. Nothing
+    /// is taken out when that list and the heading alone are over `max`; the write then fails as it did.
+    pub fn fit(&mut self, max: usize) -> Vec<Observation> {
+        let size = self.render().chars().count();
+        if size <= max {
+            return Vec::new();
+        }
+        // each line's length is taken off once (a note may hold thousands: rendering after every one would not end)
+        let mut order: Vec<usize> = (0..self.observations.len()).collect();
+        order.sort_by(|&a, &b| {
+            let (x, y) = (&self.observations[a], &self.observations[b]);
+            (x.last.is_empty(), x.seen, x.last.as_bytes(), a).cmp(&(y.last.is_empty(), y.seen, y.last.as_bytes(), b))
+        });
+        let mut over = size - max;
+        let mut gone = vec![false; self.observations.len()];
+        let mut dropped = Vec::new();
+        for i in order {
+            if over == 0 {
+                break;
+            }
+            gone[i] = true;
+            over = over.saturating_sub(self.observations[i].line().chars().count() + 1);
+            dropped.push(self.observations[i].clone());
+        }
+        let mut g = gone.iter();
+        let kept: Vec<Observation> = self.observations.iter().filter(|_| !g.next().copied().unwrap_or(false)).cloned().collect();
+        let fitted = Note { observations: kept, forgotten: std::mem::take(&mut self.forgotten) };
+        // a heading whose observations all went is gone too, so the note is no longer than counted
+        if over > 0 && fitted.render().chars().count() > max {
+            self.forgotten = fitted.forgotten;
+            return Vec::new();
+        }
+        *self = fitted;
+        dropped
+    }
+
     /// Go's `Render`: the note's body (the vault adds the front matter).
     pub fn render(&self) -> String {
         let o = owner_from_env();
@@ -140,11 +210,7 @@ impl Note {
             }
             b += &format!("### {heading}\n\n");
             for o in these {
-                b += &format!("- {} — seen {}×, last {}.", o.text, o.seen, o.last);
-                if !o.evidence.is_empty() {
-                    let q: Vec<String> = o.evidence.iter().map(|e| format!("\"{e}\"")).collect();
-                    b += &format!(" Evidence: {}", q.join("; "));
-                }
+                b += &o.line();
                 b.push('\n');
             }
             b.push('\n');
@@ -168,7 +234,7 @@ impl Note {
                 dropped.push(format!("{}: its quote is not in what they said", quote(&text)));
                 continue;
             };
-            let q = trim_space(&p.quote).replace('"', "'");
+            let q: String = trim_space(&p.quote).replace('"', "'").chars().take(MAX_QUOTE_CHARS).collect();
             if let Some(g) = gate {
                 if g(&text) || g(&q) {
                     dropped.push(format!("{}: the vault's gate refused it", quote(&text)));
@@ -415,6 +481,11 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         }
     }
     env.println(&format!("{} talk lines read: {added} new observations, {refined} seen again", lines.len()));
+    if added + refined > 0 {
+        for o in n.fit(crate::vault::write::MAX_NOTE_CHARS) {
+            env.println(&format!("pruned (the note is full, and this was seen least or longest ago): {}", quote(&o.text)));
+        }
+    }
     if fs.is_true("dry-run") {
         env.stdout.extend_from_slice(format!("\n{}", n.render()).as_bytes());
         env.flush();

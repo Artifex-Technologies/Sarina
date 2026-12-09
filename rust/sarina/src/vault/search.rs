@@ -2,7 +2,7 @@
 //! the title and tags weighed up, the link graph around the best keyword hits, recency); backlinks; a likely meant note
 //! for a broken link.
 
-use super::{resolve, Note};
+use super::{Note, Resolver};
 use crate::gomath;
 use crate::gotext;
 use std::collections::{HashMap, HashSet};
@@ -99,12 +99,13 @@ pub fn search(notes: &[Note], query: &str, limit: usize) -> Vec<Hit> {
     let top: HashSet<usize> = kw.iter().take(5).copied().collect();
     let mut graph = vec![0.0f64; notes.len()];
     let hub = HUB_LINKS.max(notes.len() / 5);
+    let names = Resolver::new(notes);
     for (i, n) in notes.iter().enumerate() {
         if n.links.len() > hub {
             continue;
         }
         for l in &n.links {
-            let Some(&j) = index.get(resolve(notes, l).as_str()) else { continue };
+            let Some(&j) = index.get(names.resolve(l)) else { continue };
             if notes[j].links.len() > hub {
                 continue;
             }
@@ -184,8 +185,9 @@ fn cut(s: &str, n: usize) -> String {
 
 /// Go's `Backlinks`: the notes that link to path, by path.
 pub fn backlinks(notes: &[Note], path: &str) -> Vec<String> {
+    let names = Resolver::new(notes);
     let mut out: Vec<String> =
-        notes.iter().filter(|n| n.path != path && n.links.iter().any(|l| resolve(notes, l) == path)).map(|n| n.path.clone()).collect();
+        notes.iter().filter(|n| n.path != path && n.links.iter().any(|l| names.resolve(l) == path)).map(|n| n.path.clone()).collect();
     out.sort();
     out
 }

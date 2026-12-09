@@ -28,6 +28,11 @@ for, who writes it, who reads it. Audited 2026-10-25.
 Empty today and fine that way: `Decisions/`, `Projects/`, `Inbox/`, `Sources/`. She writes Decisions and Projects only from a
 working session with the vault tools, which the owner has not had many of yet.
 
+One writer at a time: whoever rewrites a file in `Daily/` or `Talks/` (`sarina daily-report`, the check-up's line, a
+vault write, `sarina vault-tidy`, the talk line `labyrinth-ask-sarina` adds) holds an exclusive `flock` on that folder
+from reading the file to putting the new one in place (`rust/sarina/src/dirlock.rs`, `py::lock_dir` in
+`packaging/voice`). A file edited by hand needs no lock: vault-tidy leaves a file alone that changed while it asked.
+
 What the owner never sees unless they look: `Daily/`, `Security/` (a notification names the note), `Talks/`, `Jokes/`. The
 README in the vault says so.
 
@@ -83,7 +88,13 @@ that crashed, the network, a disk) still gets its own report, and the model stil
 - `sarina vault-tidy [--older-than 30] [--yes] [--dry-run]` shows and, after a yes, removes from Talks: echoes (any age) and
   small talk older than the limit (greetings, thanks, acknowledgements, "how are things", "what time is it", a status check with
   a status answer). Never removed: a laugh, the owner's name, something they like or want, a decision or plan, people and pets,
-  anything said at length. The removal is one commit, so it can be undone.
+  anything said at length. The removal is one commit, so it can be undone. What is said while the question stands is
+  kept: after the yes each file is read again, and a file that changed in any way but by lines added at its end is left
+  alone and named.
+- The About note stays within the 12,000 characters a note may hold: when it is full, `sarina reflect` takes out the
+  weakest observations (seen least often, then last seen longest ago) and names each ("pruned ..."). Lines written by
+  hand go last, and the `## Forgotten` list is never touched. Where the vault is a git repository the lines taken out
+  are in its history.
 
 ## Lessons she always sees (2026-11-04)
 

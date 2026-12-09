@@ -386,6 +386,8 @@ pub fn note(vault: &str, text: &str) -> PyResult<()> {
     let today = now.date_iso();
     let p = py::join(&d, &format!("{}.md", today));
     let line = format!("- {} check-up: {}\n", now.hm(), text);
+    // `sarina daily-report` rewrites the same note: one of us at a time, from reading it to putting the new one in place
+    let _held = py::lock_dir(&d);
     let old = match py::read_text(&p) {
         Ok(t) => t,
         Err(py::ReadErr::Os) => format!("---\ncreated: {}\nsource: labyrinth-sarina-checkup\ntags: [daily]\n---\n\n# {}\n\n", today, today),
@@ -401,7 +403,9 @@ pub fn note(vault: &str, text: &str) -> PyResult<()> {
     if !head.ends_with('\n') {
         head.push('\n');
     }
-    py::write_text(&p, &format!("{}{}{}", head, line, &old[cut..])).map_err(|e| Crash::new(format!("OSError: {}", e)))?;
+    // the name `sarina daily-report` gives its own copies, so a copy left by a run that was stopped is cleared by either
+    let tmp = py::join(&d, &format!(".daily-{}.tmp", std::process::id()));
+    py::replace_text(&p, &tmp, &format!("{}{}{}", head, line, &old[cut..])).map_err(|e| Crash::new(format!("OSError: {}", e)))?;
     Ok(())
 }
 

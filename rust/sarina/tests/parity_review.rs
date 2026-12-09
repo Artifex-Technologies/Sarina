@@ -192,14 +192,20 @@ fn review_matches_go() {
                 };
                 let mut log: Vec<Value> = Vec::new();
                 let mut step = |what: &str, out: Value| log.push(json!([what, out, read()]));
-                step("load", props(&q.load()));
-                step("summary", json!(q.render_summary()));
-                step("add-none", json!(q.add(&[]).err().unwrap_or_default()));
-                step("add", json!(q.add(&fixed()).err().unwrap_or_default()));
-                step("pending", props(&q.pending()));
-                let g = q.get("mem_c");
+                // a queue file that cannot be used is an error for a reader (Go: an empty queue), shown as {"error": ...};
+                // the add that follows keeps it aside and says so (Go: wrote over it)
+                let listed = |r: Result<Vec<Proposal>, String>| match r {
+                    Ok(ps) => props(&ps),
+                    Err(e) => json!({ "error": hide(&e) }),
+                };
+                step("load", listed(q.load()));
+                step("summary", q.render_summary().map_or_else(|e| json!({ "error": hide(&e) }), |s| json!(s)));
+                step("add-none", json!(q.add(&[]).map_or_else(|e| e, |notes| notes.join("; "))));
+                step("add", json!(q.add(&fixed()).map_or_else(|e| e, |notes| hide(&notes.join("; ")))));
+                step("pending", listed(q.pending()));
+                let g = q.get("mem_c").unwrap();
                 step("get", json!([props(&[g.clone().unwrap_or_default()]), g.is_some()]));
-                step("get-missing", json!(q.get("nope").is_some()));
+                step("get-missing", json!(q.get("nope").unwrap().is_some()));
                 for id in ["mem_a", "mem_a", "mem_b", "mem_c", "mem_d", "mem_e", "mem_f", "mem_g", "mem_z", "nope"] {
                     let out = match q.approve(id, &rt) {
                         Ok(m) => json!([m.scope, m.action, m.before_count, m.after_count, ""]),
@@ -210,7 +216,7 @@ fn review_matches_go() {
                 for id in ["mem_e", "mem_e", "nope", "mem_a"] {
                     step(&format!("reject {id}"), json!(q.reject(id).err().unwrap_or_default()));
                 }
-                step("summary", json!(q.render_summary()));
+                step("summary", json!(q.render_summary().unwrap()));
                 let agent = String::from_utf8_lossy(&std::fs::read(&rt.agent_path).unwrap_or_default()).into_owned();
                 let user = String::from_utf8_lossy(&std::fs::read(&rt.user_path).unwrap_or_default()).into_owned();
                 json!([log, agent, user])
