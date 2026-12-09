@@ -11,7 +11,7 @@ and what the run did to the files. Recording (run.py --record) runs the same bod
 Every run lives in the view of the machine the core's recorded referee makes (rust/parity/recorded.py, `enter_view`: a user,
 mount, network and process namespace of its own, with empty /home, /tmp, /run and /var), so no path, name or service of the
 machine can reach a recording or be reached by a test. A date or time that comes from the clock is written by name ({DAY},
-{MONTH}, {HH:MM}), so a recording holds on another day.
+{MONTH}, {HH:MM}, {2 HOURS AGO}), so a recording holds on another day and at another hour.
 """
 import datetime
 import hashlib
@@ -584,13 +584,17 @@ def today():
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
-def clock_by_name(v, day):
+def clock_by_name(v, day, now=None):
     """Every text in `v` with what the clock of `day` put there written by name (the programs read the real clock): that day
     as {DAY}, the day before as {DAY-1} (the check-up looks back a day), a time of day after either as {HH:MM} or
     {HH:MM:SS}, the month as {MONTH}, and the moment a spoken turn is told ("It is Monday evening, 18:36.") as
-    {WEEKDAY} {DAYPART}, {HH:MM}. The tests' own dates are literals of other days and stay; what the moment's words are at
-    which hour is the function-level tests' to check, with a clock they give."""
+    {WEEKDAY} {DAYPART}, {HH:MM}. A moment a whole number of hours (1 to 23) before `now`, the run's start, is written
+    {2 HOURS AGO}: which day such a moment falls on depends on the hour the test runs at (two hours before 01:30 is
+    yesterday), so its date cannot be named. The tests' own dates are literals of other days and stay; what the moment's
+    words are at which hour is the function-level tests' to check, with a clock they give."""
     if isinstance(v, str):
+        if now is not None:
+            v = _STAMP.sub(lambda m: _hours_ago(m, now), v)
         for off, name in ((0, "{DAY}"), (-1, "{DAY-1}")):
             d = re.escape((day + datetime.timedelta(days=off)).isoformat())
             v = re.sub(r"(?<![0-9])%s([ T])\d\d:\d\d:\d\d(?![0-9])" % d, name + r"\1{HH:MM:SS}", v)
@@ -599,8 +603,26 @@ def clock_by_name(v, day):
         v = re.sub(r"It is %s [a-z]+(?: [a-z]+){0,2}, \d\d:\d\d\." % WEEKDAYS[day.weekday()], "It is {WEEKDAY} {DAYPART}, {HH:MM}.", v)
         return re.sub(r"(?<![0-9-])%s(?![0-9-])" % re.escape(day.strftime("%Y-%m")), "{MONTH}", v)
     if isinstance(v, (list, tuple)):
-        return [clock_by_name(x, day) for x in v]
+        return [clock_by_name(x, day, now) for x in v]
     return v
+
+
+_STAMP = re.compile(r"(?<![0-9])(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)(?![0-9])")
+LATE = 300   # seconds a program may read the clock after the run's start (a run may take a minute; then it is cut off)
+
+
+def _hours_ago(m, now):
+    """The match of a date and time, as {N HOURS AGO} when it is N whole hours (1 to 23) before a moment between `now` and
+    LATE seconds after it; else as it is."""
+    try:
+        t = datetime.datetime.strptime(m.group(1) + " " + m.group(2), "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return m.group(0)
+    ago = (now - t).total_seconds()
+    hours = int((ago + LATE) // 3600)
+    if 1 <= hours <= 23 and -LATE <= ago - hours * 3600 <= 2:
+        return "{%d HOURS AGO}" % hours
+    return m.group(0)
 
 
 HOME = "/home/tester"   # the harness's own made-up home inside the view (the function-level tests hand its environment on)
@@ -756,7 +778,8 @@ def run_both(name, args, env, setup=None, compare_stderr=False, stdin=None, time
     the files it starts from: the test makes those afresh for every run."""
     def run(impl):
         while True:
-            day = today()
+            now = datetime.datetime.now()
+            day = now.date()
             root = fresh_root()
             e = dict(env)
             e.setdefault("TZ", "UTC")  # the harness names the clock's dates in UTC
@@ -773,9 +796,9 @@ def run_both(name, args, env, setup=None, compare_stderr=False, stdin=None, time
             shutil.rmtree(root, ignore_errors=True)
             if today() == day:
                 break
-        norm = lambda b: clock_by_name(b.replace(root.encode(), b"<D>").decode("utf-8", "replace"), day)
+        norm = lambda b: clock_by_name(b.replace(root.encode(), b"<D>").decode("utf-8", "replace"), day, now)
         err = norm(r.stderr) if compare_stderr else ""
-        before, after = clock_by_name(before, day), clock_by_name(after, day)
+        before, after = clock_by_name(before, day, now), clock_by_name(after, day, now)
         if blank:
             before, after = blank(before), blank(after)
         before, after = _listing(before), _listing(after)

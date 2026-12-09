@@ -137,17 +137,20 @@ in Labyrinth_OS's history.
 
 The tests in `packaging/voice/tests` no longer need the originals: `tests/run.py --record --originals DIR` ran every test
 against the Python of Labyrinth_OS `1c905fe` once and wrote what it answered (results, output, exit status, every call to a
-stand-in program, every file left behind) to `testdata/recorded/`, one file per test, 70 for the 77 tests (five test a
-helper of the harness and two compare with Python's own library). `cargo test --features testhook` runs the tests against
+stand-in program, every file left behind) to `testdata/recorded/`, one file per test, 70 for the 81 tests (eleven need
+none: five check what only the port does, telling the core what was said; two compare with Python's own library; four
+are the harness's own, of the names the clock is written by). `cargo test --features testhook` runs the tests against
 the Rust and compares with the recordings; a test without a recording, or a recording without a test, fails. As in the
 core's recorded referee the run happens in a made-up view of the system (its own user, mount, network and process
 namespaces, a made-up home and PATH), so nothing of the computer reaches a recording, and the clock is written by name
-(`{DAY}`, `{HH:MM}`) where a program reads the real one.
+(`{DAY}`, `{HH:MM}`, `{2 HOURS AGO}`) where a program reads the real one, so a recording holds at any hour of any day.
+`cargo test` without the feature runs the plain Rust tests: the command line handed to the core (`tests/command.rs`)
+and the 75-word limit of a spoken answer (`tests/spoken_limit.rs`).
 
 Where the Rust now differs from the originals on purpose, the test's recording was written again from the Rust with the
 reason in it (`--regen TEST --why "..."`; `--list-changed` lists them): 25 tests, all for the two changes below (the
 wording of the spoken-answer rule, and thinking off unless `LABYRINTH_VOICE_THINK` asks for it). With those two changes
-made to a copy of the originals all 77 tests agree, so none of the 25 is a defect of the port.
+made to a copy of the originals every test agrees, so none of the 25 is a defect of the port.
 
 Found while measuring: on my PC `~/.local/bin` comes first in the desktop's PATH, and it still held a Python
 `labyrinth-ask-sarina` (and a dev `sarina`) from 2026-11-10. So Super+S ran those, not `/usr/bin/sarina-voice`: the voice test

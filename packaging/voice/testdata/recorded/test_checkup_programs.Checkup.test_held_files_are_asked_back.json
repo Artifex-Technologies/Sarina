@@ -127,7 +127,7 @@
            "list",
            "--no-pager",
            "--no-legend",
-           "--since={DAY} {HH:MM:SS}"
+           "--since={2 HOURS AGO}"
           ],
           "cwd": "<D>",
           "env": {
