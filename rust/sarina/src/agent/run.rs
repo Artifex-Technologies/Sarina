@@ -578,8 +578,14 @@ impl Agent {
         }
     }
 
-    /// Go's `Resume`.
+    /// Go's `Resume`. Not in Go: the stored session's id is checked first, as `save` checks it. It comes from the file's
+    /// content, not from the file's name, and names the scratchpad folder and the notes file, so an id such as `../x` would
+    /// lead both out of the session's folders long before `save` refused it.
     pub fn resume(&mut self, ctx: &Ctx, prompt: &str, mut stored: Session) -> (Option<RunResult>, Option<String>) {
+        if let Err(e) = crate::session::save::check_id(&stored.id) {
+            self.end_run();
+            return (None, Some(format!("cannot resume: {e}")));
+        }
         stored.migrate_retired_tools();
         stored.messages = crate::session::message::repair_pairing(&stored.messages);
         self.set_plan(stored.plan(), None);
@@ -2380,21 +2386,17 @@ mod confirm_tests {
         }
     }
 
-    /// Go's `TestSetConfirmAddsOnlyItsOwnRuntimeKey`.
-    #[test]
-    fn set_confirm_adds_only_its_own_channel() {
-        let dir = std::env::temp_dir().join(format!("sarina-confirm-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let d = dir.to_string_lossy().into_owned();
-        let opts = Options {
+    /// An agent's options for the workspace and home `d`, with no model behind them.
+    pub(super) fn options(d: &str) -> Options {
+        Options {
             model: ModelConfig { model: "test".into(), base_url: "http://127.0.0.1:1/v1".into(), ..ModelConfig::default() },
-            runtime: crate::config::default_runtime(&d),
+            runtime: crate::config::default_runtime(d),
             client: Arc::new(NoModel),
             tools: Builder::default(),
             prompt: PromptOptions::default(),
             context_window: 0,
             now: Arc::new(|| Time::from_unix(1_791_115_200, 0)),
-            home: d.clone(),
+            home: d.to_owned(),
             on_event: None,
             getenv: Arc::new(|_: &str| String::new()),
             discoverer: None,
@@ -2405,8 +2407,16 @@ mod confirm_tests {
             approver: None,
             confirm: None,
             subagents: None,
-        };
-        let mut a = Agent::new(opts).unwrap();
+        }
+    }
+
+    /// Go's `TestSetConfirmAddsOnlyItsOwnRuntimeKey`.
+    #[test]
+    fn set_confirm_adds_only_its_own_channel() {
+        let dir = std::env::temp_dir().join(format!("sarina-confirm-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = dir.to_string_lossy().into_owned();
+        let mut a = Agent::new(options(&d)).unwrap();
         assert!(a.tool_ctx.confirm.is_none(), "no confirm channel was installed, yet one is there");
         let asked = Arc::new(Mutex::new(Vec::<String>::new()));
         let log = asked.clone();
@@ -2425,5 +2435,58 @@ mod confirm_tests {
         a.rebuild_tools(&d).unwrap();
         assert!(a.tool_ctx.confirm.is_none(), "a rebuilt context brought the removed channel back");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod resume_id_tests {
+    use super::*;
+
+    /// Every path under `top`, sorted (folders and files).
+    fn tree(top: &std::path::Path) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut todo = vec![top.to_path_buf()];
+        while let Some(d) = todo.pop() {
+            for e in std::fs::read_dir(&d).unwrap().flatten() {
+                out.push(e.path().strip_prefix(top).unwrap().to_string_lossy().into_owned());
+                if e.file_type().unwrap().is_dir() {
+                    todo.push(e.path());
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// A session file's id comes from its content. One that could leave the session's folders is refused before a
+    /// folder is made or a notes file read or written; the workspace is two levels down, so `../x` has room to land.
+    #[test]
+    fn resume_refuses_an_id_that_cannot_name_a_file() {
+        let top = std::env::temp_dir().join(format!("sarina-resume-id-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        let ws = top.join("a").join("ws");
+        std::fs::create_dir_all(&ws).unwrap();
+        let d = ws.to_string_lossy().into_owned();
+        let abs = top.join("abs").to_string_lossy().into_owned();
+        let mut a = Agent::new(super::confirm_tests::options(&d)).unwrap();
+        let before = tree(&top);
+        for id in ["../x", "../../../x", abs.as_str(), "a/b", "x\0y", "..", ".", ""] {
+            a.narrow_tools(Some(vec!["read_file".into()]));
+            let stored = Session { id: id.to_owned(), ..Session::default() };
+            let (res, err) = a.resume(&Ctx::background(), "go on", stored);
+            assert!(res.is_none(), "{id:?} was resumed");
+            let err = err.unwrap();
+            assert!(err.starts_with("cannot resume: session id "), "{id:?}: {err}");
+            assert!(!err.contains('\0'), "the id is shown quoted: {err:?}");
+            assert_eq!(tree(&top), before, "{id:?} left something behind");
+            assert!(a.narrow.is_none(), "a refused resume kept the turn's tool narrowing");
+            assert_eq!(a.notes_path("ok"), format!("{d}/.port_sessions/agent/ok.notes.md"));
+        }
+        // an id that can name a file gets as far as the model, and its folder is the one under the scratchpad root
+        let (res, err) = a.resume(&Ctx::background(), "go on", Session { id: "ok".into(), ..Session::default() });
+        assert!(err.as_deref().is_none_or(|e| !e.starts_with("cannot resume")), "{err:?}");
+        assert_eq!(res.map(|r| r.scratchpad_directory), Some(format!("{d}/.port_sessions/scratchpad/ok")));
+        assert!(ws.join(".port_sessions/scratchpad/ok").is_dir());
+        let _ = std::fs::remove_dir_all(&top);
     }
 }

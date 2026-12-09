@@ -300,7 +300,7 @@ proptest! {
     }
 
     /// Whatever the session id (it comes from a file on disk), Save writes inside the folder it is given or nowhere, and
-    /// what it wrote reads back as the same session.
+    /// what it wrote reads back as the same session. It refuses only an id with a slash and the two names of folders.
     #[test]
     fn save_stays_in_its_folder(id in "[a-z./*é \\\\-]{1,10}") {
         let base = std::env::temp_dir().join(format!("sarina-save-prop-{}", std::process::id()));
@@ -320,7 +320,7 @@ proptest! {
             let back = sarina::session::parse(&std::fs::read(&p).unwrap()).unwrap();
             prop_assert_eq!(back.marshal().unwrap(), s.marshal().unwrap());
         } else {
-            prop_assert!(id.contains('/'), "{:?} refused: {:?}", id, r);
+            prop_assert!(id.contains('/') || id == "." || id == "..", "{:?} refused: {:?}", id, r);
         }
         let _ = std::fs::remove_dir_all(&base);
     }

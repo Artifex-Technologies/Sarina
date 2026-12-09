@@ -1052,6 +1052,11 @@ pub fn resume_command(env: &mut Env, args: &[String]) -> i32 {
             return c.finish(env, EXIT_FAILURE);
         }
     };
+    // the id inside the file names the scratchpad folder, the notes and the file the session is saved to
+    if let Err(e) = crate::session::save::check_id(&stored.id) {
+        c.io.errln(&format!("sarina: cannot resume session {id}: {e}"));
+        return c.finish(env, EXIT_FAILURE);
+    }
     c.auto_review = !c.o.fs.is_true("no-auto-memory-review");
     let mut a = match c.agent(Some(&stored)) {
         Ok(a) => a,

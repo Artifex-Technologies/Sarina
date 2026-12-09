@@ -580,9 +580,9 @@ CHAT_NORM = [(r"[0-9a-f]{32}", "SESSIONID"), (r"mem_[0-9a-f]{12}", "mem_ID"), (r
 def chat_cases():
     cs = []
 
-    def add(name, args, http=(), env=None, files=None, stdin=None, norm=(), limbo=()):
+    def add(name, args, http=(), env=None, files=None, stdin=None, norm=(), limbo=(), intended=None):
         c = C(name, args, files=files, env=dict(MODEL_ENV, **(env or {})), http=http, stdin=stdin, norm=CHAT_NORM + list(norm),
-              limbo=limbo)
+              limbo=limbo, intended=intended)
         c["model"] = True
         cs.append(c)
     add("chat one turn", ["chat", "hello there"], http=[completion("Hello!")])
@@ -697,6 +697,14 @@ def chat_cases():
     add("resume retired tools", ["resume", "r2", "x"], http=[completion("ok")], files=state(**{SESSIONS + "r2.json": session("r2", [
         u("plan"), call("c0", "task_get", '{"task_id":"a"}'), result("c0", "task_get", "done"), a("done")], **here)}))
     add("resume old server", ["resume", "r3", "x"], files=state(**{SESSIONS + "r3.json": session("r3", [u("q"), a("a")])}))
+    # a difference on purpose (2026-12-08): the id inside a session file names the scratchpad folder and the notes file.
+    # Go made both from it and refused the id only when saving; sarina-rs refuses it before anything is made or sent.
+    for n, (sid, why) in enumerate([("../../planted", "it holds a slash or a NUL byte"), ("{W}/planted", "it holds a slash or a NUL byte"),
+                                    ("..", "it names a folder")]):
+        add(f"resume id in the file {sid}", ["resume", f"odd{n}", "x"], http=[completion("ok")],
+            files=state(**{SESSIONS + f"odd{n}.json": session(sid, [u("q"), a("a")], **here)}), norm=[(r'"/[^"]*/planted"', '"W/planted"')],
+            intended={"stdout": "", "exit": 1, "stderr": 'sarina: cannot resume session odd%d: session id "%s" cannot name a file: %s\n'
+                      % (n, sid.replace("{W}", "W"), why)})
     for flag in (["--approve-plan"], ["--reject-plan"], ["--revise-plan", "smaller steps"], ["--revise-plan="]):
         add(f"resume plan {' '.join(flag)}", ["resume"] + flag + ["p1"], files=state(**{SESSIONS + "p1.json": planned}),
             http=[completion("Carrying on."), completion("ok")])
