@@ -1,12 +1,13 @@
 # Sarina's core (rust/, docs/RUST_PORT.md): format, lints, the tests (every fixture the Go code wrote compared with the
 # Rust code, the properties, the fuzz targets' bodies), and the CLI, service and console side by side with the Go sarina of
-# the pinned commit (rust/parity/go-sarina.sh), and a dependency audit.
+# the pinned commit (rust/parity/go-sarina.sh), and a dependency audit. The workspace has two members and every step
+# covers both: rust/sarina and rust/tarot (sarina-tarot, the Tarot add-on's program, whose tests read addons/tarot).
 name: rust
 on:
   push:
-    paths: ["rust/**", "testdata/**", "VERSION", ".github/workflows/rust.yml"]
+    paths: ["rust/**", "addons/**", "testdata/**", "VERSION", ".github/workflows/rust.yml"]
   pull_request:
-    paths: ["rust/**", "testdata/**", "VERSION", ".github/workflows/rust.yml"]
+    paths: ["rust/**", "addons/**", "testdata/**", "VERSION", ".github/workflows/rust.yml"]
   schedule:
     - cron: "29 5 * * 1" # the audit weekly, for advisories published after the last change
 permissions:
@@ -29,9 +30,15 @@ jobs:
       - working-directory: rust
         run: cargo fmt --all --check
       - working-directory: rust
-        run: cargo clippy --locked --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - working-directory: rust
-        run: cargo test --locked
+        run: cargo test --locked --workspace
+      # the add-on's program built on its own (as its package does), and that it starts and lists its tools
+      - name: the tarot add-on's program
+        working-directory: rust
+        run: |
+          cargo build --locked -p sarina-tarot
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | HOME="$RUNNER_TEMP/tarot-home" target/debug/sarina-tarot | grep -c '"name":"tarot_begin"'
       # both builds on the same command lines (rust/parity/cli-differential.py), the Go build only as the reference; each
       # case in a user and network namespace of its own, which Ubuntu's AppArmor keeps from unprivileged users by default
       - name: the CLI differential

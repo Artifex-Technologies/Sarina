@@ -285,6 +285,8 @@ instead of 52-80, a chat turn 24 ms instead of 68 (11 MB instead of 23). Every p
 ```text
 rust/             the agent (sarina-rs, installed as sarina; sarina-tone), its proofs against Go (rust/parity, testdata/parity;
                   the Go referee is built from the tag go-final)
+rust/tarot/       sarina-tarot (Rust): the Tarot add-on's program, an MCP server (its README; VIEW.md is the window's contract)
+addons/           what an add-on's package installs (README.md); addons/tarot: the add-on file, the skill, the menu entry
 docs/RUST_PORT.md the Rust port: what was proved, the differences on purpose
 docs/spec/        behaviour specs the Go core was built from
 docs/ECOSYSTEM.md cross-repo contract

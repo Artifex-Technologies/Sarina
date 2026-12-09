@@ -16,8 +16,9 @@ repository; the integration detail is [`docs/ECOSYSTEM.md`](docs/ECOSYSTEM.md).
 
 ## 2. Build and test
 
-The core is Rust (stable, 1.87 or newer), a cargo workspace in `rust/` with one crate, `rust/sarina`, and two binaries:
-`sarina-rs` (installed as `sarina`) and `sarina-tone`. Cargo goes through `rust/scripts/nicecargo.sh` (nice 15, so a build
+The core is Rust (stable, 1.87 or newer), a cargo workspace in `rust/` with two crates: `rust/sarina`, with two binaries,
+`sarina-rs` (installed as `sarina`) and `sarina-tone`; and `rust/tarot` (`sarina-tarot`, the Tarot add-on's program,
+which uses the `sarina` library and no other crate; `-p sarina-tarot` builds or tests it alone). Cargo goes through `rust/scripts/nicecargo.sh` (nice 15, so a build
 never competes with a game or the local model) and under a memory cap (a test run once took 26 GB):
 
 ```bash
@@ -117,7 +118,7 @@ that clean-room Go code, which is ours, never from ClawCode.
 
 - What other repositories rely on from Sarina, one section each: [`docs/CONTRACTS.md`](docs/CONTRACTS.md) (the package's
   inputs, session files, the integration service on 8899, ports, the agent fleet, menu categorisation, the voice socket,
-  the spoken-question programs, `sarina.env`, the decompile profile); the full wording in [`docs/ECOSYSTEM.md`](docs/ECOSYSTEM.md).
+  the spoken-question programs, `sarina.env`, the decompile profile, the Tarot add-on); the full wording in [`docs/ECOSYSTEM.md`](docs/ECOSYSTEM.md).
 - What Sarina uses from others: Argus_App's console API (`docs/SARINA_API.md` there), Limbo's agent socket
   (`docs/QUARANTINE.md` there), Heimdall's review, grant, rule-draft, containment and trust surfaces (its docs), and
   Labyrinth_OS's `sarina-git` recipe: the table at the end of `docs/CONTRACTS.md`.
@@ -166,6 +167,10 @@ rust/
   parity/            cli-, service-, gui- and tone-differential.py: the Go referee and Rust side by side; go-sarina.sh
                      builds the referee from the pinned commit (go-final)
   fuzz/              cargo-fuzz targets (nightly, not part of the normal build)
+  tarot/             sarina-tarot, the Tarot add-on's program (a crate of its own): the MCP server and its tools, the
+                     voice prefetch, the window's view file (VIEW.md); modules named after the Go files they came from
+addons/              what an add-on's package installs (README.md: the add-on file, the live marker, the prefetch);
+                     addons/tarot: tarot.json, the skill, the window's hidden menu entry
 packaging/helpers/   sarina-helpers (Rust): the ML and voice helper (serve, memory-search, voice-chat), PROTOCOL.md; its
                      differential against the Python it was ported from (read from a pinned commit)
 packaging/voice/     sarina-voice (Rust): labyrinth-ask-sarina, the check-up, the voice client

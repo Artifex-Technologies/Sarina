@@ -1,0 +1,31 @@
+{
+  "id": "tarot",
+  "name": "Tarot",
+  "description": "Readings, lessons and quizzes with a real deck",
+  "ask": "Is this about tarot: a reading, a card, a spread, a tarot lesson or quiz?",
+  "words": ["tarot", "arcana", "card of the day", "daily card", "celtic cross", "of wands", "of cups", "of swords", "of pentacles"],
+  "mcpServers": {
+    "tarot": { "command": "/usr/bin/sarina-tarot", "read_only_tools": ["tarot_state"], "timeout_seconds": 10 }
+  },
+  "enables": [],
+  "voice": {
+    "tools": [
+      "mcp__tarot__tarot_begin",
+      "mcp__tarot__tarot_card",
+      "mcp__tarot__tarot_state",
+      "mcp__tarot__tarot_finish",
+      "mcp__tarot__tarot_cancel",
+      "mcp__tarot__tarot_lesson",
+      "mcp__tarot__tarot_quiz",
+      "mcp__tarot__tarot_answer",
+      "mcp__tarot__tarot_progress",
+      "mcp__tarot__tarot_settings",
+      "mcp__tarot__tarot_daily",
+      "mcp__tarot__tarot_journal",
+      "mcp__tarot__tarot_show",
+      "mcp__tarot__tarot_hide"
+    ],
+    "prefetch": ["/usr/bin/sarina-tarot", "voice-prefetch"],
+    "rule": ""
+  }
+}

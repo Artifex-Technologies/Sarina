@@ -1,0 +1,22 @@
+[package]
+name = "sarina-tarot"
+version = "0.1.0"
+description = "Tarot readings, lessons and quizzes for Sarina: an MCP server on stdio (the Tarot add-on)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "sarina_tarot"
+path = "src/lib.rs"
+
+# installed as /usr/bin/sarina-tarot by the add-on's package
+[[bin]]
+name = "sarina-tarot"
+path = "src/main.rs"
+
+[dependencies]
+# Go's JSON, text, time and time-zone behaviour (gojson, gotext, gotime, tz): the state files were first written by a Go
+# program and are read and written the same way. No crate of its own: everything else is std.
+sarina = { path = "../sarina" }
