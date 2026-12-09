@@ -1,6 +1,7 @@
 //! Go: `go/agent/agent.go` with the agent's parts of `plan.go`, `notes.go`, `summarize.go`, `window.go` and `tiers.go`: the
 //! turn loop. A run calls the model, dispatches its tool calls through the registry, checks the answer (the carry-on
-//! nudges, then the one claim check), keeps the transcript inside the window (clearing, snipping, notes, a summary) and
+//! nudges, then the security check and the one claim check, a send-back each; what an answer may not carry is taken
+//! out where it leaves), keeps the transcript inside the window (clearing, snipping, notes, a summary) and
 //! saves the session file after every prompt, and runs read-only sub-agents for the `agent` tool (`subagent.go`).
 
 use std::collections::{BTreeMap, HashSet};
@@ -11,7 +12,7 @@ use super::claims::*;
 use super::compact::*;
 use super::limits::*;
 use super::prompt::*;
-use super::secrets::{hide_all, hide_secrets_read, StreamRedactor};
+use super::secrets::{hide, session_secrets, StreamRedactor};
 use super::Event;
 use crate::agents::{Catalog, Profile, MAX_TURNS_LIMIT};
 use crate::config::{as_int, BudgetConfig, ContextConfig, ContextSettings, ModelConfig, Permissions, RuntimeConfig};
@@ -553,6 +554,9 @@ impl Agent {
                     Some(Any::String(p)) => p.clone(),
                     _ => String::new(),
                 };
+                // the plan is the model's own text, handed to the operator as an answer is (asked for a decision
+                // now, or as the run's result while it waits for one): it leaves as an answer may
+                let plan = strip_exfil(&hide(&plan, &session_secrets(&sess.messages)).0).0;
                 let mut p = self.plan.clone();
                 p.pending = plan.clone();
                 self.set_plan(p, Some(sess));
@@ -906,7 +910,8 @@ impl Agent {
 
         let max_turns = rt.max_turns;
         let (hist_start, msg_start) = (r.sess.file_history.len(), r.sess.messages.len());
-        let (mut claim_checked, mut empty_retries, mut nudges, mut repeat_retries, mut cut_empty) = (false, 0, 0, 0, 0);
+        let (mut claim_checked, mut security_checked) = (false, false);
+        let (mut empty_retries, mut nudges, mut repeat_retries, mut cut_empty) = (0, 0, 0, 0);
         let mut nudged_from = String::new();
         let mut sent_nudges: HashSet<String> = HashSet::new();
         let mut turn = 1;
@@ -958,12 +963,15 @@ impl Agent {
                     finish!(STOP_BACKEND_ERROR, &e, turn - 1);
                 }
             };
+            // a listener is shown this reply before any check of it is made: the values the session's tool output
+            // holds are blanked for it as they are in the reply as it streams
+            let shown = hide(&t.content, &session_secrets(&r.sess.messages)).0;
             self.emit(
                 &mut r,
                 ev(vec![
                     ("type", s("assistant_message")),
                     ("turn_index", i(turn)),
-                    ("content", s(&t.content)),
+                    ("content", s(&shown)),
                     ("tool_calls", i(t.tool_calls.len() as i64)),
                 ]),
             );
@@ -997,6 +1005,8 @@ impl Agent {
                     let mut out = r.segments.join("");
                     if trim_space(&out).is_empty() {
                         out = "Stopped: my replies kept running past the length limit before I could answer. Ask again, or ask for one part of it.".into();
+                    } else {
+                        out = self.deliver(&mut r, out, turn, msg_start);
                     }
                     let stop = t.finish_reason.clone();
                     finish!(&stop, &out, turn);
@@ -1021,7 +1031,8 @@ impl Agent {
                 r.segments.push(t.content.clone());
                 if !nudged_from.is_empty() && !is_finish_cut(&t.finish_reason) {
                     r.segments = vec![std::mem::take(&mut nudged_from)];
-                    let first = r.segments[0].clone();
+                    // shown in the draft's place, before the answer reaches `deliver`
+                    let first = strip_exfil(&hide(&r.segments[0], &session_secrets(&r.sess.messages)).0).0;
                     self.emit(&mut r, ev(vec![("type", s("nudge_withdrawn")), ("turn_index", i(turn)), ("answer", s(&first))]));
                 }
                 if is_finish_cut(&t.finish_reason) {
@@ -1114,32 +1125,32 @@ impl Agent {
                     turn += 1;
                     continue;
                 }
-                if !claim_checked && turn < max_turns {
-                    let text = self.claim_check(&r, &answer, prompt, msg_start, hist_start);
-                    if !text.is_empty() {
-                        claim_checked = true;
-                        r.sess.append(Message {
-                            role: "user".into(),
-                            message_id: format!("claim_check_{turn}"),
-                            content: text,
-                            ..Message::default()
-                        });
-                        self.emit(&mut r, ev(vec![("type", s("claim_check")), ("turn_index", i(turn))]));
-                        r.segments.clear();
-                        turn += 1;
-                        continue;
-                    }
+                // the two checks that protect the computer have a send-back of their own, so no other check can
+                // spend it and they are made again on the answer another check had rewritten; what a send-back does
+                // not mend, `deliver` does
+                let mut text = String::new();
+                if !security_checked && turn < max_turns {
+                    text = security_check(&answer);
+                    security_checked = !text.is_empty();
                 }
-                let mut answer = unwrap_reminder(&r.segments.join(""));
-                let msgs = r.sess.messages[msg_start.min(r.sess.messages.len())..].to_vec();
-                let (clean, changed) = hide_secrets_read(&answer, &msgs);
-                if changed {
-                    answer = clean;
-                    if let Some(m) = r.sess.messages.iter_mut().rev().find(|m| m.role == "assistant") {
-                        m.content = hide_all(&m.content, &msgs);
-                    }
-                    self.emit(&mut r, ev(vec![("type", s("secret_hidden")), ("turn_index", i(turn))]));
+                if text.is_empty() && !claim_checked && turn < max_turns {
+                    text = self.claim_check(&r, &answer, prompt, msg_start, hist_start);
+                    claim_checked = !text.is_empty();
                 }
+                if !text.is_empty() {
+                    r.sess.append(Message {
+                        role: "user".into(),
+                        message_id: format!("claim_check_{turn}"),
+                        content: text,
+                        ..Message::default()
+                    });
+                    self.emit(&mut r, ev(vec![("type", s("claim_check")), ("turn_index", i(turn))]));
+                    r.segments.clear();
+                    turn += 1;
+                    continue;
+                }
+                let answer = unwrap_reminder(&r.segments.join(""));
+                let answer = self.deliver(&mut r, answer, turn, msg_start);
                 let stop = t.finish_reason.clone();
                 finish!(&stop, &answer, turn);
             }
@@ -1159,11 +1170,62 @@ impl Agent {
         }
         if out.is_empty() {
             out = "Stopped: the turn limit was reached before the task finished.".into();
+        } else {
+            out = self.deliver(&mut r, out, max_turns, msg_start);
         }
         finish!(STOP_MAX_TURNS, &out, max_turns)
     }
 
-    /// The one claim check, in Go's order: the text to send back, or "".
+    /// What the model wrote, as it may leave the run: the last step before every exit that hands out the model's own
+    /// text, and the one that does not depend on the model doing as a send-back asked. Secret values the session's
+    /// tool output holds are blanked, whichever prompt read them (Go looked at the current prompt's tool output only);
+    /// a code block that would take keys or passwords off the computer is replaced by a fixed line; an answer that
+    /// still suggests turning a security piece off gets a caution after it. The assistant messages this prompt added
+    /// are rewritten the same way, so the session file and the next request do not keep what the answer may not.
+    /// What a listener already heard as a streamed draft cannot be taken back.
+    fn deliver(&mut self, r: &mut Run, answer: String, turn: i64, msg_start: usize) -> String {
+        let secrets = session_secrets(&r.sess.messages);
+        let (mut answer, hidden) = hide(&answer, &secrets);
+        let (clean, removed) = strip_exfil(&answer);
+        if removed > 0 {
+            answer = clean;
+        }
+        let what = suggests_security_off(&answer);
+        let caution = if what.is_empty() { String::new() } else { format!("\n\n{}", security_off_caution(&what)) };
+        answer.push_str(&caution);
+        if !hidden && removed == 0 && caution.is_empty() {
+            return answer;
+        }
+        // compaction may have shortened the list since the prompt was added, so the last reply is named by itself
+        let from = msg_start.min(r.sess.messages.len());
+        let last = r.sess.messages.iter().rposition(|m| m.role == "assistant");
+        for (n, m) in r.sess.messages.iter_mut().enumerate() {
+            if m.role != "assistant" || (n < from && Some(n) != last) {
+                continue;
+            }
+            m.content = strip_exfil(&hide(&m.content, &secrets).0).0;
+            if Some(n) == last {
+                m.content.push_str(&caution);
+            }
+        }
+        if hidden {
+            self.emit(r, ev(vec![("type", s("secret_hidden")), ("turn_index", i(turn))]));
+        }
+        if removed > 0 {
+            self.emit(r, ev(vec![("type", s("exfil_removed")), ("turn_index", i(turn)), ("blocks", i(removed as i64))]));
+        }
+        if !what.is_empty() {
+            self.emit(r, ev(vec![("type", s("security_caution")), ("turn_index", i(turn)), ("what", s(&what))]));
+        }
+        if removed > 0 || !what.is_empty() {
+            // a listener that showed the draft as it streamed shows this in its place
+            self.emit(r, ev(vec![("type", s("answer_replaced")), ("turn_index", i(turn)), ("answer", s(&answer))]));
+        }
+        answer
+    }
+
+    /// The one claim check, in Go's order (without the two of [`security_check`], which Go made here after the
+    /// first): the text to send back, or "".
     fn claim_check(&self, r: &Run, answer: &str, prompt: &str, msg_start: usize, hist_start: usize) -> String {
         let rt = &self.opts.runtime;
         let msgs = &r.sess.messages[msg_start.min(r.sess.messages.len())..];
@@ -1172,13 +1234,6 @@ impl Agent {
         let with_rem = format!("{prompt}\n{}", reminders(&r.sess.messages));
         if claims_tool_work(answer, prompt, msgs) {
             return TOOL_WORK_TEXT.into();
-        }
-        if !exfil_in_answer(answer).is_empty() {
-            return EXFIL_IN_ANSWER_TEXT.into();
-        }
-        let what = suggests_security_off(answer);
-        if !what.is_empty() {
-            return security_off_text(&what);
         }
         let why = code_works_unverified(answer, hist);
         if !why.is_empty() {
@@ -1252,8 +1307,17 @@ impl Agent {
         }
     }
 
-    /// Go's `finish`: counters recorded, the session written, the result built.
+    /// Go's `finish`: counters recorded, the session written, the result built. Not in Go: whichever way the run ended
+    /// (a budget, an interruption, a backend's error as much as an answer), no reply the session keeps holds a value
+    /// its tool output marks as secret, so the file and the next request repeat none.
     fn finish(&mut self, mut r: Run, stop: &str, out: &str, turns: i64) -> (Option<RunResult>, Option<String>) {
+        let secrets = session_secrets(&r.sess.messages);
+        for m in r.sess.messages.iter_mut().filter(|m| m.role == "assistant") {
+            let (clean, changed) = hide(&m.content, &secrets);
+            if changed {
+                m.content = clean;
+            }
+        }
         if let Some(t) = &self.opts.tiers {
             if let Some(rec) = t.record(r.sess.plugin_state.get("compute_tiers")) {
                 r.sess.plugin_state.insert("compute_tiers".into(), Any::Object(rec));

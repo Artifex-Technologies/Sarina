@@ -394,6 +394,86 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   account's file, the bound) and `tests/lazy_start.rs` (the binary against a stand-in model: the tool names in the
   request).
 
+- **A secret one prompt read stays hidden in every later answer of the session** (2026-12-09): Go blanked the values of
+  password-like settings only in the answer to the prompt whose tools had read them (`hideSecretsRead` over the
+  messages since that prompt), while the reply as it streams was always hidden from the whole session's tool output.
+  Asked again in the same session ("repeat that password"), no tool ran, nothing was known to hide, and the value went
+  out in the answer, into the session file and into the next request. sarina-rs takes the values from the whole
+  session's tool output for the answer too, and hides them in every assistant message the prompt added, not only the
+  last. The same step now stands before the two other exits that hand out the model's own text and had no hiding at
+  all: the run that ends at its turn limit, and the answer cut by the length limit whose next reply was empty
+  (`Agent::deliver`; `tests/agent_loop.rs`). Three more places handed the model's text out, or kept it, as it was
+  written: the `assistant_message` event and the first answer put back after a withdrawn nudge, which a listener is
+  shown before the answer leaves; a reply that repeats a value and calls a tool, which is no answer, so a run that
+  ended without one (a budget, an interruption, a backend's error) kept it in the session file; and a plan submitted
+  with `exit_plan_mode`, which went to the operator who is asked, into the result and into the pending plan. The
+  two events carry the hidden text, every reply the session keeps is hidden when the run ends, however it ends, and
+  the plan is hidden (and a script of the kind below cut out of it) where it is submitted. One value of
+  `agentrun.json` changed by hand for it: the `assistant_message` event of `streamed with a secret`, which Go's
+  listener got with the password in it. A value that compaction has folded into a summary is in no tool message any
+  more and is not found.
+
+- **The name decides what is a secret, not three letters in it** (2026-12-09): Go's pattern took every setting whose
+  name holds `pass`, `token` or `auth` anywhere, so after a `git log` the answer said "by [hidden] Doe" (`Author:
+  Jane Doe`), after a model's settings "the limit is [hidden] tokens" (`"max_tokens": 4096`), and after
+  `authentication: enabled` every "enabled" was blanked. The pattern is still the first pass; then the name is read
+  (`agent::secrets::secret_name`). A name with `password`, `passwd`, `passphrase`, `secret`, an API or private key or
+  `credential` in it is a credential's, wherever the word stands (`PGPASSWORD`, `clientSecret`). One of the short
+  words makes it one unless it stands in an ordinary word (author, authority, tokenizer, compass, bypass, passes: the
+  lists are in the module) with no word beside it for something kept secret (`author_key`, `bypass_code` stay
+  credentials); or the name describes the credential (`token_type`, `auth_method`, `authentication`) and the value is
+  a scheme's word (`bearer`, `basic`, `enabled`: `token_type` with anything else under it is hidden, as is MySQL's
+  `authentication_string`); or the value is a number and the name counts or limits (`max_tokens`, `token_count`,
+  `tokens: 5120`). A name the rule does not know stays a credential's (`passcode`, `tokenid`, `authkey`, a keyword
+  written across the name's words as in `toKen`), and so does a number under a name that does not count
+  (`password=123456`, `token: 987654`). Three things are hidden that Go's pattern showed: the setting written after a
+  name that is no credential's (`author: password=...`, of which Go took `password=...` as the value), what follows
+  the scheme's word in a sign-in header (Go took `Bearer` from `Authorization: Bearer ...` and left the token; the
+  word itself is no longer hidden there), and `pwd` names (`DB_PWD`; the shell's `PWD=/home/user` is none).
+  `tests/hiding.rs` holds both tables: what must be hidden and what must not be. `tests/hiding_fuzz.rs` holds Go's
+  two patterns as they were and compares them with the rules over 40,000 generated settings each: whatever Go hid
+  and the rules show is one of the three classes named here, and is counted.
+
+- **A script that takes keys off the computer does not leave in an answer, and the two security checks have a
+  send-back of their own** (2026-12-09): Go's text says such a script "is refused, as a file and as text, whoever
+  asks", and what it did was ask the model once to leave it out: a model that wrote it again had it delivered, a
+  first answer that tripped any other check spent the run's one send-back so the rewrite was checked for nothing, and
+  on the last turn (a service request with `max_turns` 1) no check was made. Now the check for such a script and the
+  one for advice to turn a security piece off are made first and have one send-back of their own, so they are made
+  again on an answer another check had sent back (at most two send-backs a prompt, as two `claim_check` messages), and
+  what a send-back does not mend is mended where the answer leaves (`Agent::deliver`, on all three exits that hand out
+  the model's text): a code block that reads a credential store and sends data over the network is replaced by
+  `[left out: a script that would send keys or passwords off this computer]`, the rest of the answer kept, in the
+  session file too (event `exfil_removed`); an answer that still suggests turning a security piece off is delivered
+  whole with a caution after it (event `security_caution`), because the words alone do not tell advice from what was
+  asked for. `answer_replaced` carries the answer as it leaves, and the chat prints it after a withdrawn draft.
+  Known limits: with streaming on, the draft was already shown when the check runs; a script outside a closed code
+  fence is not seen, and neither is one whose fence the length limit split over two stored replies (the answer
+  handed out is joined first and is clean).
+
+- **Sanitize reads the names and the JSON** (2026-12-09): Go's assignment rule wanted the keyword at a word's start with
+  the separator right after it, so `DB_PASSWORD=...`, `client_secret: "..."`, `"access_token": "..."` and
+  `AWS_SECRET_ACCESS_KEY=...` left for the next tier as they were; it knew no escaped quote, so neither
+  `{\"password\": \"...\"}` (JSON inside a JSON string) nor `--password=\"...\"` in a tool call's arguments was
+  found; and run over the arguments' JSON text it cut `{"secret": false}` to `{"secret": [REDACTED:assignment]`, which
+  the next tier could not read. The rule now takes the whole name (`passphrase` and private keys too) and asks
+  `secret_name`, as the answers do, so `token_count: 12345678`, `max_tokens: 100000` and `tokenizer: cl100k_base` stay;
+  the name is kept as written (Go wrote `PASSWORDS: '...'` back as `PASSWORD:`); a quote may be an escaped one; a value
+  that is `true`, `false`, `null` or `none` up to the closing brackets is left. A name that is no credential's does not
+  shield a setting written as its value (`tokenizer: password=...`; read through four such names, so the cost stays
+  the text's length). The rule also has the short keywords of the answers' rule, which Go's did not: `DB_PASS`,
+  `PGPASS`, `pwd`, the `auth` of a registry's settings, and a sign-in header with its scheme (`Authorization: Basic
+  ...`, and a bearer token shorter than the sixteen characters the bearer rule wants); a test's result line (`PASS:
+  tests/parser`, `--- PASS: TestParser`) is left. A tool call's arguments are read as JSON: every
+  string in them goes through the rules, a member named like a credential has its string or number replaced (a
+  list's too, and those of an object under that name), and the document is written again, so what leaves always
+  reads as JSON; arguments nothing was found in
+  leave byte for byte, except those that name a member twice (only the last is read, so they are written again
+  without the first), and arguments that are not JSON get the text rules. Three things Go redacted are left:
+  `tokens: 12345678` (a count), and the literal with the bracket after it in `{"secret": false}` and
+  `{"password": null}}`. `tests/hiding.rs`; six lines of `tiers.json` changed by hand (`my_token=...` is redacted, and
+  the two names keep their `s`).
+
 - **An MCP server is started only when the tool list can name it** (2026-12-08): Go's `Connect` started every configured
   server before the allowlist was applied. sarina-rs picks the servers first (`mcp::manager::reachable`): all of them with
   no `--tools`; with a list, those it names a tool of (`mcp__<server>__...`), or all when it names a resource tool; names
