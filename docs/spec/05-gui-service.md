@@ -109,7 +109,7 @@ Request JSON:
 | Field | Type | Default | Notes |
 |---|---|---|---|
 | `cwd` | string | required | Workspace dir; `~` expanded; must exist and be a directory else 400 |
-| `model`, `base_url`, `api_key` | string or null | service defaults | Falsy value falls back to default |
+| `model`, `base_url`, `api_key` | string or null | service defaults | Falsy value falls back to default, except that a `base_url` other than the service's own never gets the service's default `api_key`: the session uses the key sent with it, or none |
 | `allow_shell` | bool | false | Permits shell-command tools |
 | `allow_write` | bool | false | Permits file-write tools |
 | `temperature` | number | 0.0 | |

@@ -2,7 +2,7 @@
 //! Heimdall and scripts use to run agent turns in pooled sessions. The wire contract is docs/spec/05-gui-service.md
 //! section 2: `tool_allowlist: []` means no tools and the create answer reports the real count; the pool is a bounded
 //! LRU and an evicted id is a 404 (the caller resumes from disk with `resume_session_id`); a caller can never be
-//! granted more than the operator's ceiling.
+//! granted more than the operator's ceiling, and the operator's API key is never sent to a `base_url` a caller chose.
 //!
 //! Each pooled session's agent lives on a thread of its own (the agent and its transport stay on one thread), which also
 //! serialises the session's turns as Go's per-entry mutex does. The HTTP side is `gohttpd` (Go's net/http server).
@@ -224,17 +224,25 @@ impl Server {
         if let Some(m) = opt_str(f("model")).filter(|m| !m.is_empty()) {
             model = m;
         }
+        let mut own_backend = false;
         if let Some(b) = opt_str(f("base_url")).filter(|b| !b.is_empty() && *b != self.cfg.base_url) {
             if !self.cfg.permit_backend_override {
                 return detail(403, "base_url is not permitted by this service's configuration");
             }
             base_url = b;
+            own_backend = true;
         }
-        if let Some(k) = opt_str(f("api_key")).filter(|k| !k.is_empty() && *k != self.cfg.api_key) {
+        let own_key = opt_str(f("api_key")).filter(|k| !k.is_empty());
+        if let Some(k) = own_key.as_ref().filter(|k| **k != self.cfg.api_key) {
             if !self.cfg.permit_backend_override {
                 return detail(403, "api_key is not permitted by this service's configuration");
             }
-            api_key = k;
+            api_key.clone_from(k);
+        }
+        // Not Go's: the service's own key is for the service's own backend. A caller that names another one gets the
+        // key it sent with it, or none; the operator's key never goes to an address a caller chose.
+        if own_backend && own_key.is_none() {
+            api_key.clear();
         }
         if !self.cfg.cwd_roots.is_empty() && !self.cfg.cwd_roots.iter().any(|root| inside(root, &cwd)) {
             return detail(403, "cwd is outside the directories this service may work in");
@@ -886,5 +894,200 @@ mod tests {
         server.stop_background();
         assert_eq!(pooled.snapshot().0, "killed");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ---- the service on a loopback port the kernel picks, against stand-ins for the model's server ----------------------
+
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::{TcpListener, TcpStream};
+
+    const TOKEN: &str = "made-up-service-token-0123";
+    const OPERATOR_KEY: &str = "sk-made-up-operator-key-456789";
+
+    /// What a stand-in backend was asked: each request's line and its `Authorization` header.
+    type Seen = Arc<Mutex<Vec<(String, String)>>>;
+
+    /// A stand-in for a model's server: every request's line and `Authorization` header kept; a chat completion is
+    /// answered with one sentence, anything else (the context-window probes) with 404.
+    fn backend() -> (String, Seen) {
+        let ln = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1", ln.local_addr().unwrap());
+        let seen: Seen = Arc::default();
+        let seen2 = seen.clone();
+        std::thread::spawn(move || {
+            for c in ln.incoming() {
+                let Ok(mut c) = c else { return };
+                let _ = c.set_read_timeout(Some(Duration::from_secs(10)));
+                let Ok(clone) = c.try_clone() else { continue };
+                let mut r = BufReader::new(clone);
+                let (mut line, mut auth, mut len) = (String::new(), String::new(), 0usize);
+                if r.read_line(&mut line).unwrap_or(0) == 0 {
+                    continue;
+                }
+                loop {
+                    let mut h = String::new();
+                    if r.read_line(&mut h).unwrap_or(0) == 0 || h == "\r\n" {
+                        break;
+                    }
+                    if let Some((k, v)) = h.split_once(':') {
+                        if k.eq_ignore_ascii_case("authorization") {
+                            auth = v.trim().to_owned();
+                        } else if k.eq_ignore_ascii_case("content-length") {
+                            len = v.trim().parse().unwrap_or(0);
+                        }
+                    }
+                }
+                let mut body = vec![0u8; len.min(4 << 20)];
+                let _ = r.read_exact(&mut body);
+                let chat = line.starts_with("POST ") && line.contains("/chat/completions");
+                seen2.lock().unwrap().push((line.trim().to_owned(), auth));
+                let answer = if chat {
+                    let b = r#"{"id":"c","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"Done."},"finish_reason":"stop"}],"usage":{"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}}"#;
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{b}",
+                        b.len()
+                    )
+                } else {
+                    "HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".to_owned()
+                };
+                let _ = c.write_all(answer.as_bytes());
+            }
+        });
+        (url, seen)
+    }
+
+    /// The service in a made-up home and workspace under `d`, on a loopback port the kernel picks, with a token and the
+    /// operator's key for `base_url`; its address and what stops it.
+    fn service_on_loopback(d: &str, base_url: &str) -> (std::net::SocketAddr, Sender<()>) {
+        std::fs::create_dir_all(format!("{d}/ws")).unwrap();
+        let server = Arc::new(Server::new(Config {
+            token: TOKEN.into(),
+            model: "made-up-model".into(),
+            base_url: base_url.to_owned(),
+            api_key: OPERATOR_KEY.into(),
+            session_dir: format!("{d}/sessions"),
+            scratchpad_root: format!("{d}/scratch"),
+            max_sessions: 4,
+            permit_shell: false,
+            permit_write: false,
+            permit_backend_override: true,
+            cwd_roots: vec![format!("{d}/ws")],
+            home: d.to_owned(),
+            getenv: Arc::new(|_: &str| String::new()),
+            discover: true,
+            escalation: None,
+        }));
+        let ln = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = ln.local_addr().unwrap();
+        let (stop, stopped) = channel();
+        std::thread::spawn(move || serve(server, ln, stopped));
+        (addr, stop)
+    }
+
+    /// One request with the token, on a connection of its own: the status and the body as it came.
+    fn post(addr: std::net::SocketAddr, method: &str, path: &str, body: &[u8]) -> (u16, String) {
+        let mut c = TcpStream::connect(addr).unwrap();
+        c.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+        let head = format!(
+            "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {TOKEN}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        // a refusal may come before the whole body is taken
+        let _ = c.write_all(head.as_bytes()).and_then(|()| c.write_all(body));
+        let mut got = Vec::new();
+        let _ = c.read_to_end(&mut got);
+        let text = String::from_utf8_lossy(&got).into_owned();
+        let status = text.split(' ').nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+        (status, text.split_once("\r\n\r\n").map(|(_, b)| b.to_owned()).unwrap_or_default())
+    }
+
+    /// A session created with `more` in its request, and one turn in it.
+    fn create_and_chat(addr: std::net::SocketAddr, d: &str, more: &str) {
+        let (status, body) = post(addr, "POST", "/v1/sessions", format!(r#"{{"cwd":"{d}/ws","tool_allowlist":[]{more}}}"#).as_bytes());
+        assert_eq!(status, 200, "{body}");
+        let id = body.split(r#""session_id":""#).nth(1).and_then(|r| r.split('"').next()).unwrap_or_default().to_owned();
+        let (status, body) = post(addr, "POST", &format!("/v1/sessions/{id}/chat"), br#"{"prompt":"hello"}"#);
+        assert_eq!(status, 200, "{body}");
+        assert!(body.contains("Done."), "{body}");
+    }
+
+    fn temp(name: &str) -> String {
+        let dir = std::env::temp_dir().join(format!("sarina-service-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.canonicalize().unwrap().to_string_lossy().into_owned()
+    }
+
+    /// The operator's API key goes to the operator's backend only: a caller that names another `base_url` gets the key
+    /// it sent with it, or none, in the chat's requests and in the context-window probes alike.
+    #[test]
+    fn the_operators_key_stays_with_the_operators_backend() {
+        let d = temp("key");
+        let (own_url, own) = backend();
+        let (other_url, other) = backend();
+        let (addr, stop) = service_on_loopback(&d, &own_url);
+        let keys = |seen: &Seen| -> Vec<String> {
+            let mut k: Vec<String> = std::mem::take(&mut *seen.lock().unwrap()).into_iter().map(|(_, auth)| auth).collect();
+            k.sort();
+            k.dedup();
+            k
+        };
+
+        // another backend, no key with it: nothing of the operator's key arrives there
+        create_and_chat(addr, &d, &format!(r#","base_url":"{other_url}""#));
+        let asked: Vec<(String, String)> = other.lock().unwrap().clone();
+        assert!(asked.iter().any(|(line, _)| line.contains("/chat/completions")), "{asked:?}");
+        assert!(asked.len() > 1, "the context-window probes go there too: {asked:?}");
+        assert_eq!(keys(&other), ["Bearer"]);
+        assert!(keys(&own).is_empty());
+        // the same with an empty or a null key
+        for key in [r#""""#, "null"] {
+            create_and_chat(addr, &d, &format!(r#","base_url":"{other_url}","api_key":{key}"#));
+            assert_eq!(keys(&other), ["Bearer"], "api_key {key}");
+        }
+        // another backend with a key of the caller's: that key
+        create_and_chat(addr, &d, &format!(r#","base_url":"{other_url}","api_key":"sk-made-up-caller-key-777777""#));
+        assert_eq!(keys(&other), ["Bearer sk-made-up-caller-key-777777"]);
+        // a caller that holds the operator's key may send it where it likes: it is the caller's to send
+        create_and_chat(addr, &d, &format!(r#","base_url":"{other_url}","api_key":"{OPERATOR_KEY}""#));
+        assert_eq!(keys(&other), [format!("Bearer {OPERATOR_KEY}")]);
+        assert!(keys(&own).is_empty());
+        // no other backend named (or the operator's own, spelled the same): the operator's key, to the operator's backend
+        create_and_chat(addr, &d, "");
+        assert_eq!(keys(&own), [format!("Bearer {OPERATOR_KEY}")]);
+        create_and_chat(addr, &d, &format!(r#","base_url":"{own_url}""#));
+        assert_eq!(keys(&own), [format!("Bearer {OPERATOR_KEY}")]);
+        assert!(keys(&other).is_empty());
+        let _ = stop.send(());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// JSON nested 5,000 deep, and deeper than the reader allows, in a request's body: an error for the caller, and the
+    /// service goes on answering.
+    #[test]
+    fn deeply_nested_json_is_an_error_not_the_end_of_the_service() {
+        let d = temp("deep");
+        let (addr, stop) = service_on_loopback(&d, "http://127.0.0.1:1/v1");
+        let nest = |open: &str, close: &str, n: usize| format!("{}1{}", open.repeat(n), close.repeat(n));
+        for n in [5_000, 9_990, 20_000] {
+            for (open, close) in [("[", "]"), (r#"{"a":"#, "}")] {
+                let deep = nest(open, close, n);
+                let bodies = [
+                    deep.clone(),
+                    format!(r#"{{"cwd":{deep}}}"#),
+                    format!(r#"{{"cwd":"{d}/ws","tool_allowlist":{deep}}}"#),
+                    format!(r#"{{"cwd":"{d}/ws","no_such_field":{deep},"tool_allowlist":7}}"#),
+                ];
+                for (i, body) in bodies.iter().enumerate() {
+                    let (status, answer) = post(addr, "POST", "/v1/sessions", body.as_bytes());
+                    assert_eq!(status, 422, "{n} levels of {open:?}, body {i}: {answer}");
+                }
+            }
+        }
+        let (status, answer) = post(addr, "GET", "/healthz", b"");
+        assert_eq!(status, 200, "{answer}");
+        assert!(answer.contains(r#""status":"ok""#), "{answer}");
+        let _ = stop.send(());
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

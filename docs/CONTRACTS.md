@@ -38,6 +38,8 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   count says how many it has; a session with `tool_allowlist: ["reverse_engineer"]` analyses a held file named as the
   sandbox sees it, `/quarantine/<sha256>.sample`, and its `similar` command searches the similarity library. Keep the
   allowlist's exact names, the `tools` count, `reverse_engineer`'s name, the `/quarantine` reading and `similar`'s name.
+  A session that names its own `base_url` uses the `api_key` sent with it, or none: the service's own key goes only to
+  the service's own backend.
 - **Who uses it:** Heimdall (advisories on a quarantined Limbo guest; `heimdalld immunity analyze --sarina`).
 - **Where:** `rust/sarina/src/service.rs`, `rust/sarina/src/reverse.rs`. ECOSYSTEM.md sections 4c and 4d.
 
