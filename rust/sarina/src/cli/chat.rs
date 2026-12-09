@@ -487,7 +487,16 @@ impl Chat {
     /// Go's `opts.agent`.
     fn agent(&mut self, stored: Option<&Session>) -> Result<Agent, String> {
         let tier = crate::config::access_tier_from_env(&|k: &str| std::env::var(k).unwrap_or_default());
-        let (m, mut rt, allow) = self.o.build(&*self.getenv, stored, tier)?;
+        let (m, mut rt, allow) = match stored {
+            Some(s) => {
+                let (m, rt, allow, notes) = self.o.resumed(&*self.getenv, s, tier)?;
+                for n in &notes {
+                    self.io.errln(&format!("[notice] {n}"));
+                }
+                (m, rt, allow)
+            }
+            None => self.o.build(&*self.getenv, None, tier)?,
+        };
         let base: Box<dyn Completer> = Box::new(crate::llm::client::Client::new(m.clone()));
         let mut client: Arc<dyn Completer> = Arc::new(crate::llm::client::Client::new(m.clone()));
         let mut tracker: Option<Arc<dyn crate::agent::run::TierTracker>> = None;
@@ -912,7 +921,13 @@ impl Chat {
             r.set_confirm(Some(Box::new(move |p: &str| c(p))));
         }
         a.set_event_hook(Some(event_hook(&self.io, &streamed)));
-        let mut current = stored;
+        // Not in Go: a session from a file names the workspace of the run that saved it, and the review when this
+        // conversation ends stages its proposals in the session's workspace. Until a turn of this run has saved the
+        // session, that is this run's workspace, never a folder of the file's choosing.
+        let mut current = stored.map(|mut s| {
+            a.workspace().clone_into(&mut s.runtime.cwd);
+            s
+        });
         let io = self.io.clone();
 
         let turn = |me: &mut Chat, a: &mut Agent, current: &mut Option<Session>, mut prompt: String| -> i32 {
@@ -1122,6 +1137,21 @@ pub fn resume_command(env: &mut Env, args: &[String]) -> i32 {
             return c.finish(env, EXIT_FAILURE);
         }
     };
+    // the id inside the file names the scratchpad folder, the notes and the file the session is saved to
+    if let Err(e) = crate::session::save::check_id(&stored.id) {
+        c.io.errln(&format!("sarina: cannot resume session {id}: {e}"));
+        return c.finish(env, EXIT_FAILURE);
+    }
+    if !c.o.foreign_loaded {
+        if let Some(server) = c.o.other_server(&stored) {
+            c.io.errln(&format!(
+                "sarina: session {id} was saved for another model server ({}), not this run's ({}); nothing was sent. Add --base-url to name the server it continues on",
+                gotext::quote(&server),
+                gotext::quote(&c.o.fs.str("base-url"))
+            ));
+            return c.finish(env, EXIT_FAILURE);
+        }
+    }
     c.auto_review = !c.o.fs.is_true("no-auto-memory-review");
     let mut a = match c.agent(Some(&stored)) {
         Ok(a) => a,

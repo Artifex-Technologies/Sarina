@@ -431,6 +431,13 @@ is not what the live Heimdall reads. Heimdall's `agentsource` is the reader; `sa
 The shape is Sarina's persistence format, kept stable on purpose because
 something outside the repo now reads it. A change to it needs a
 handoff note (docs/plans/LOG.md, private) and a matching change in Heimdall.
+
+A session file is a transcript, never a grant (2026-12-08). The permissions,
+folders, server and model in it record the run that wrote it; `sarina resume`
+runs with what a new `sarina chat` on the same command line gets now, refuses
+a file that names another model server unless `--base-url` is given, and
+refuses a `session_id` that cannot name a file. A program that continues a
+session passes its flags on every turn (docs/CONTRACTS.md, "Session files").
 (The legacy Python `session_store.py` layout, a flat `messages` list directly
 under `.port_sessions/`, is no longer what Heimdall reads.)
 
