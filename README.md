@@ -125,7 +125,7 @@ Read from the environment (Labyrinth keeps them in `~/.config/labyrinth/sarina.e
 | `SARINA_SEMANTIC=on` | find notes by meaning as well as by words (needs `nomic-embed-text`) |
 | `SARINA_SYSTEM=on` | the `system_status` and `crash_detail` tools (read-only), and `system_fix` (named, reversible user-level repairs; needs `--allow-shell`) |
 | `SARINA_REVERSE=on` | the sandboxed `reverse_engineer` and `stage_binary` tools (needs `labyrinth-rea`) |
-| `SARINA_CRYPTO=on` or `auto` | the `crypto_*` and `stego_*` tools; with `auto` only for a question that asks for them (the question's own words: never a flag's value or a session id; for a spoken question what was said, which the voice program passes in `SARINA_SAID`) |
+| `SARINA_CRYPTO=on` or `auto` | the `crypto_*` and `stego_*` tools; with `auto` only for a question that asks for them (the question's own words: never a flag's value or a session id; for a spoken question what was said, which the voice program passes in `SARINA_SAID`), and for a resumed conversation that already used them |
 | `SARINA_MATH=on` or `auto` | the `trachtenberg` tool; `auto` as above |
 | `SARINA_FORGE=on` | the agent forge tools (needs Limbo and its `agent-run` profile) |
 | `SARINA_LIMBO_SOCKET` | Limbo's agent socket (`/run/limbo/agent.sock`) |

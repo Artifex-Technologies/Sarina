@@ -246,6 +246,97 @@ fn auto_is_decided_from_the_question_alone() {
     assert!(!w.model.offered().contains(&"crypto_identify".to_owned()));
 }
 
+/// The tools of the two sets, in the order a conversation registers them; and the crypto set as a run that may not
+/// write is offered it (stego_clean writes a file).
+const CRYPTO_SET: [&str; 7] =
+    ["crypto_identify", "crypto_decode", "crypto_classic", "crypto_hash", "crypto_modern", "stego_clean", "stego_inspect"];
+const CRYPTO_READING: [&str; 6] = ["crypto_identify", "crypto_decode", "crypto_classic", "crypto_hash", "crypto_modern", "stego_inspect"];
+const MATH_SET: [&str; 1] = ["trachtenberg"];
+
+/// A follow-up seldom names its subject again ("and the next one"): a resumed session whose stored history calls a tool
+/// of a set on `auto` is offered that set, whatever the follow-up says (not Go's; docs/RUST_PORT.md). The sessions are
+/// the binary's own, written to a made-up folder.
+#[test]
+fn a_resumed_session_keeps_the_set_it_already_used() {
+    let w = World::new("used");
+    let dir = w.path("kept");
+    let auto = [("SARINA_CRYPTO", "auto"), ("SARINA_MATH", "auto")];
+    // a run with both switches on auto (and `more`): how it ended and the tools its first request offered
+    let run = |line: &[&str], more: &[(&str, &str)], answers: Vec<Value>| {
+        w.model.script(answers);
+        let env: Vec<(&str, &str)> = auto.iter().chain(more).copied().collect();
+        let out = w.run(line, &env);
+        (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned(), w.model.offered())
+    };
+    let ids = || -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(&dir) else { return Vec::new() };
+        entries.filter_map(|e| e.unwrap().file_name().to_str()?.strip_suffix(".json").map(str::to_owned)).collect()
+    };
+    // a conversation in the made-up folder; the id of the session it leaves
+    let talk = |question: &str, answers: Vec<Value>| {
+        let before = ids();
+        let (code, err, offered) = run(&["chat", "--session-dir", &dir, question], &[], answers);
+        assert_eq!(code, Some(0), "{question}: {err}");
+        let new: Vec<String> = ids().into_iter().filter(|id| !before.contains(id)).collect();
+        assert_eq!(new.len(), 1, "{question}: {new:?}");
+        (new[0].clone(), offered)
+    };
+    let of_sets = |offered: &[String]| -> Vec<String> {
+        offered.iter().filter(|t| CRYPTO_SET.contains(&t.as_str()) || MATH_SET.contains(&t.as_str())).cloned().collect()
+    };
+
+    // three conversations: one that used a crypto tool, one that used the math tool, one that used neither
+    let (crypto, offered) =
+        talk("what is this base64 aGVsbG8=", vec![calls("crypto_identify", json!({"text": "aGVsbG8="})), says("base64")]);
+    assert_eq!(of_sets(&offered), CRYPTO_READING);
+    assert!(std::fs::read_to_string(format!("{dir}/{crypto}.json")).unwrap().contains(r#""name": "crypto_identify""#));
+    let (math, offered) = talk("what is 23 x 45", vec![calls("trachtenberg", json!({"a": "23", "b": "45"})), says("1035")]);
+    assert_eq!(of_sets(&offered), MATH_SET);
+    let (plain, offered) = talk("hello there", vec![says("ok")]);
+    assert_eq!(of_sets(&offered), Vec::<String>::new());
+
+    // the follow-up names no cipher and no sum: the session without such a call is offered neither set
+    let resume = |id: &str, more: &[(&str, &str)]| {
+        let (code, err, offered) = run(&["resume", "--session-dir", &dir, id, "and", "the", "next", "one"], more, vec![says("ok")]);
+        assert_eq!(code, Some(0), "{id}: {err}");
+        offered
+    };
+    let base = resume(&plain, &[]);
+    assert_eq!(of_sets(&base), Vec::<String>::new());
+    // the others get the set they used, whole and after every other tool, and nothing else
+    let with = |set: &[&str]| -> Vec<String> { base.iter().cloned().chain(set.iter().map(|t| t.to_string())).collect() };
+    assert_eq!(resume(&crypto, &[]), with(&CRYPTO_READING));
+    assert_eq!(resume(&math, &[]), with(&MATH_SET));
+    // again: the call is still in the history after a follow-up
+    assert_eq!(resume(&crypto, &[]), with(&CRYPTO_READING));
+    // what was said (a spoken follow-up) does not take the set away, and still adds one
+    assert_eq!(resume(&crypto, &[("SARINA_SAID", "and the next one")]), with(&CRYPTO_READING));
+    assert_eq!(of_sets(&resume(&crypto, &[("SARINA_SAID", "what is 12 times 3")])), [&CRYPTO_READING[..], &MATH_SET[..]].concat());
+    // a switch that is off stays off, and on stays on
+    assert_eq!(resume(&crypto, &[("SARINA_CRYPTO", "off")]), base);
+    assert_eq!(resume(&math, &[("SARINA_MATH", "off")]), base);
+    assert_eq!(resume(&plain, &[("SARINA_CRYPTO", "on")]), with(&CRYPTO_READING));
+
+    // the session is looked for where `resume` reads it: the same file under another folder is not this run's
+    let (code, err, offered) = run(&["resume", &crypto, "and the next one"], &[], vec![says("ok")]);
+    assert_eq!((code, offered.len()), (Some(1), 0), "{err}");
+    assert!(err.contains("cannot load session"), "{err}");
+    std::fs::create_dir_all(w.top.join("ws/.port_sessions/agent")).unwrap();
+    std::fs::copy(format!("{dir}/{crypto}.json"), w.top.join(format!("ws/.port_sessions/agent/{crypto}.json"))).unwrap();
+    let (code, err, offered) = run(&["resume", &crypto, "and the next one"], &[], vec![says("ok")]);
+    assert_eq!((code, of_sets(&offered)), (Some(0), CRYPTO_READING.map(str::to_owned).to_vec()), "{err}");
+    // an id that points out of the folder is no history for the decision, whatever lies there
+    std::fs::copy(format!("{dir}/{crypto}.json"), w.top.join("x.json")).unwrap();
+    let (code, err, offered) = run(&["resume", "--session-dir", &dir, "../x", "and the next one"], &[], vec![says("ok")]);
+    assert_eq!(of_sets(&offered), Vec::<String>::new(), "{code:?}: {err}");
+
+    // the set is the whole set: a run that may write gets stego_clean with it, and the session that used none gets none
+    let writing = |id: &str| run(&["resume", "--session-dir", &dir, "--allow-write", id, "and the next one"], &[], vec![says("ok")]).2;
+    let base = writing(&plain);
+    assert!(base.contains(&"write_file".to_owned()) && of_sets(&base).is_empty(), "{base:?}");
+    assert_eq!(writing(&crypto), base.iter().cloned().chain(CRYPTO_SET.map(str::to_owned)).collect::<Vec<_>>());
+}
+
 // ---- MCP servers
 
 const INIT: &str = r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{}}}"#;
