@@ -1,6 +1,7 @@
 {
  "case": "odd requests",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-120: after the 417 for an unknown Expect the connection closes at once; the Go build waited, with no deadline, for a body that does not come",
  "result": {
   "responses": [
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"}, "OPEN"],
@@ -234,6 +235,98 @@
     "OPEN"
    ],
    [{"@lines": ["HTTP/1.1 417 Expectation Failed\r", "Connection: close\r", "Date: DATE\r", "Content-Length: 0\r", "\r", ""]}, "CLOSED"],
+   [{"@lines": ["HTTP/1.1 417 Expectation Failed\r", "Connection: close\r", "Date: DATE\r", "Content-Length: 0\r", "\r", ""]}, "CLOSED"],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Connection: close\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 44\r", "\r", ""]},
+     "@text": "{\"detail\":\"request body could not be read\"}\n"
+    },
+    "CLOSED"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 88\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"cwd\"],\"msg\":\"field required\",\"type\":\"value_error.missing\"}]}\n"
+    },
+    "OPEN"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Connection: close\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 44\r", "\r", ""]},
+     "@text": "{\"detail\":\"request body could not be read\"}\n"
+    },
+    "CLOSED"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Connection: close\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 44\r", "\r", ""]},
+     "@text": "{\"detail\":\"request body could not be read\"}\n"
+    },
+    "CLOSED"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Connection: close\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 44\r", "\r", ""]},
+     "@text": "{\"detail\":\"request body could not be read\"}\n"
+    },
+    "CLOSED"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Connection: close\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 44\r", "\r", ""]},
+     "@text": "{\"detail\":\"request body could not be read\"}\n"
+    },
+    "CLOSED"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Connection: close\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 44\r", "\r", ""]},
+     "@text": "{\"detail\":\"request body could not be read\"}\n"
+    },
+    "CLOSED"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 88\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"cwd\"],\"msg\":\"field required\",\"type\":\"value_error.missing\"}]}\n"
+    },
+    "OPEN"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 88\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"cwd\"],\"msg\":\"field required\",\"type\":\"value_error.missing\"}]}\n"
+    },
+    "OPEN"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Connection: close\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 44\r", "\r", ""]},
+     "@text": "{\"detail\":\"request body could not be read\"}\n"
+    },
+    "CLOSED"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 94\r", "\r", ""]},
+     "@text": "{\"detail\":[{\"loc\":[\"body\",\"\"],\"msg\":\"request body is not valid JSON\",\"type\":\"json_invalid\"}]}\n"
+    },
+    "OPEN"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 400 Bad Request\r", "Connection: close\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 44\r", "\r", ""]},
+     "@text": "{\"detail\":\"request body could not be read\"}\n"
+    },
+    "CLOSED"
+   ],
+   [
+    {
+     "@pre": {"@lines": ["HTTP/1.1 404 Not Found\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 23\r", "Connection: close\r", "\r", ""]},
+     "@text": "{\"detail\":\"not found\"}\n"
+    },
+    "CLOSED"
+   ],
    [
     {
      "@pre": {"@lines": ["HTTP/1.0 422 Unprocessable Entity\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 88\r", "\r", ""]},

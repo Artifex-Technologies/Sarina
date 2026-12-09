@@ -251,8 +251,9 @@ reports one.
 `sarina service` implements the integration contract other repos depend on
 (bearer auth, `/healthz`, `POST /v1/sessions`, `/chat`, `DELETE`); see
 `docs/spec/05-gui-service.md`. Callers cannot raise shell/write/backend
-permissions above what the operator allowed, and a non-loopback bind needs a
-token. `sarina gui` is loopback-only with Host/Origin checks and a per-launch
+permissions above what the operator allowed, and the service is loopback-only:
+a `--host` that is not a loopback address is refused, with a token or without
+one. `sarina gui` is loopback-only with Host/Origin checks and a per-launch
 token, streams events, supports cancel, and asks for approval before write or
 shell tools.
 
@@ -319,5 +320,5 @@ The current tree is a clean-room rewrite (see [NOTICE.md](NOTICE.md)).
 ## Disclaimer
 
 Sarina can run shell commands and edit files when you allow it. Review what it
-proposes, keep it away from systems you do not own, and do not expose the
-service beyond loopback without a token.
+proposes, and keep it away from systems you do not own. The service and the
+GUI answer on loopback only.

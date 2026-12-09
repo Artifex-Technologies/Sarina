@@ -510,6 +510,26 @@ def http_scenarios():
         raw(b"POST /v1/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nExpect: 100-continue\r\nContent-Length: 0\r\n\r\n"),
         raw(b"GET /nowhere HTTP/1.1\r\nHost: 127.0.0.1\r\nExpect: 100-continue\r\nContent-Length: 5\r\n\r\n", quiet=0.5),
         raw(b"POST /v1/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nExpect: something\r\nContent-Length: 2\r\n\r\n{}", quiet=0.5),
+        # an Expect the server does not know, with a body that never comes
+        raw(b"POST /v1/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nExpect: nope\r\nContent-Length: 100\r\n\r\n", quiet=0.5),
+        # a chunk-size line that never ends (Go reads it within 4096 bytes), and lines of 4096 and 4097 bytes
+        raw(b"POST /v1/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n" + b"A" * 8192, quiet=0.5),
+        raw(b"POST /v1/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n2;" + b"x" * 4092 + b"\r\n{}\r\n0\r\n\r\n"),
+        raw(b"POST /v1/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n2;" + b"x" * 4093 + b"\r\n{}\r\n0\r\n\r\n"),
+        # a chunk-size line's form: a bare newline, a carriage return inside, spaces and tabs around the size, 17 digits
+        raw(b"POST /v1/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n2\n{}\r\n0\r\n\r\n"),
+        raw(b"POST /v1/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n2\r;x\r\n{}\r\n0\r\n\r\n"),
+        raw(b"POST /v1/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n 2\r\n{}\r\n0\r\n\r\n"),
+        raw(b"POST /v1/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n2 ;x\r\n{}\r\n0\r\n\r\n"),
+        raw(b"POST /v1/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n2 \t\r\n{}\r\n0\r\n\r\n"),
+        raw(b"POST /v1/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n2;x \r\n{}\r\n0;last\r\n\r\n"),
+        raw(b"POST /v1/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n00000000000000002\r\n{}\r\n0\r\n\r\n"),
+        # a body spent on chunk lines: single bytes behind a kilobyte of extension each, 16 and 17 of them
+        raw(b"POST /v1/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n" + (b"1;" + b"x" * 1000 + b"\r\n \r\n") * 16 + b"0\r\n\r\n"),
+        raw(b"POST /v1/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n" + (b"1;" + b"x" * 1000 + b"\r\n \r\n") * 17 + b"0\r\n\r\n"),
+        # a broken body no handler reads: the connection closes, and what follows it is not read as a request
+        raw(b"POST /nope HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n"
+            b"DELETE /v1/sessions/ID HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n", quiet=0.5),
         raw(b"POST /v1/sessions HTTP/1.0\r\nHost: 127.0.0.1\r\nExpect: 100-continue\r\nContent-Length: 2\r\n\r\n{}"),
         ("conn", [b"GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n", b"GET /nowhere HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
                   b"HEAD /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"]),
