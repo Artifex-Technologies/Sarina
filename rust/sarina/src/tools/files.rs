@@ -1,6 +1,9 @@
 //! Go: `go/tools/readfile.go` and `writefile.go`: `read_file`, `list_dir`, `write_file`, `edit_file`, the per-context file
 //! state behind their guards (edit loops, summary churn, files she wrote, files read in this step), and the bounds on what
 //! they read (testdata/parity/files.json). The checks of code files after a change are `verify.rs`.
+//!
+//! Not as Go (docs/RUST_PORT.md): a read counts only once it gave its text, and the edit-loop guard counts the attempts
+//! on a file that failed one after another, not every change to it.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufRead, Read};
@@ -54,6 +57,7 @@ pub struct FileState {
 
 #[derive(Debug, Default)]
 struct StateInner {
+    /// per file: the attempts to change it since the last one that worked
     edits: HashMap<Vec<u8>, i64>,
     summary_writes: i64,
     authored: HashSet<Vec<u8>>,
@@ -141,6 +145,15 @@ impl FileState {
         *n += 1;
         (*n, *n > EDIT_LOOP_LIMIT)
     }
+
+    /// The attempt just counted changed the file. Unless the check that followed failed (`verify` in the answer's
+    /// metadata), the attempts before it were not a loop: the count starts again, so a long run of changes that work is
+    /// never refused. A change whose check failed stays counted, as a refused or failed call does.
+    fn changed(&self, path: &[u8], md: &BTreeMap<String, Any>) {
+        if !matches!(md.get("verify"), Some(Any::String(v)) if v == "failed") {
+            self.lock().edits.remove(path);
+        }
+    }
 }
 
 // ---- small argument helpers (the schema has already checked the types) ----
@@ -223,7 +236,6 @@ pub fn read_file(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
     if !st.is_file() {
         return fail(format!("{given} is not a regular file"));
     }
-    tc.state.mark_read(&path, tc.step);
     let whole = !args.contains_key("start_line") && !args.contains_key("end_line");
     let mut out;
     if whole {
@@ -251,6 +263,8 @@ pub fn read_file(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
             ));
         }
     }
+    // read only now that there is text to give: a read that failed must not let write_file replace the file unseen
+    tc.state.mark_read(&path, tc.step);
     if tc.state.is_authored(&path) {
         out = format!("{AUTHORED_BANNER}{out}");
     }
@@ -476,7 +490,8 @@ pub fn list_dir(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
 
 fn edit_loop_error(path: &str, n: i64) -> String {
     format!(
-        "refusing attempt {n} to change {path}: you have already tried more than {EDIT_LOOP_LIMIT} times in this session. Stop editing it. \
+        "refusing attempt {n} to change {path}: you have already tried more than {EDIT_LOOP_LIMIT} times in a row without a change that \
+         worked. Stop editing it. \
          Before touching it again, explain to the user what fundamentally different change or hypothesis you are testing and why the \
          earlier attempts did not work"
     )
@@ -698,6 +713,7 @@ pub fn write_file(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
     md.insert("verified_on_disk".into(), Any::Bool(true));
     let (note, vmd) = verify_code(&path, tc);
     md.extend(vmd);
+    st.changed(&path, &md);
     Output {
         content: format!("Wrote {rel} ({} characters). Read back from disk: it matches.{kept_eol}{note}", content.chars().count()),
         metadata: md,
@@ -738,7 +754,7 @@ pub fn edit_file(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
         return fail(e);
     }
     let st = &tc.state;
-    // counted before validation on purpose: failed edits are still attempts
+    // counted before validation on purpose: failed edits are still attempts (one that changes the file starts the count again)
     let (n, refused) = st.attempt(&path);
     if refused {
         return fail(edit_loop_error(&given, n));
@@ -817,6 +833,7 @@ pub fn edit_file(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
     md.insert("verified_on_disk".into(), Any::Bool(true));
     let (note, vmd) = verify_code(&path, tc);
     md.extend(vmd);
+    st.changed(&path, &md);
     let plural = if replaced == 1 { "" } else { "s" };
     Output {
         content: format!("Edited {rel} ({replaced} replacement{plural}). Read back from disk: it matches.{note}"),

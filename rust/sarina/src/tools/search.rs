@@ -1,7 +1,8 @@
 //! Go: `go/tools/search.go`: `glob_search` (path.Match per segment, `**` for any number of segments, links reported only
 //! when they stay in the workspace) and `grep_search` (Go's regexp syntax through `goregexp`, lines read as bufio.Scanner
 //! reads them: at most 1 MiB a line, files over 20 MiB, links, secret files and binary files skipped)
-//! (testdata/parity/files.json).
+//! (testdata/parity/files.json). Not in Go: grep_search's answer says when a file was left out for its size and when the
+//! search of a file stopped before its end, so "no matches" is never said of text that was not read.
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -26,6 +27,16 @@ const MAX_SCAN_TOKEN: usize = 1 << 20;
 
 const PRIVATE_NOTE: &str =
     "\n[a folder the owner keeps private was skipped: what is in it cannot be seen; say so rather than \"not found\"]";
+
+/// The note for files grep_search did not search, or not to their end: how many, and the first few by name.
+fn unread_note(files: &[String], what: &str) -> String {
+    if files.is_empty() {
+        return String::new();
+    }
+    let shown = files.iter().take(5).map(String::as_str).collect::<Vec<_>>().join(", ");
+    let more = if files.len() > 5 { format!(" and {} more", files.len() - 5) } else { String::new() };
+    format!("\n[{what}: {shown}{more}; a match there would not be shown, so do not report it as \"not found\"]")
+}
 
 /// Go's `splitGlob`.
 fn split_glob(pattern: &str) -> Result<Vec<&[u8]>, String> {
@@ -143,29 +154,35 @@ pub fn glob_search(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
 }
 
 /// bufio.Scanner with ScanLines over r: each line without its line break (and one carriage return before it), until the
-/// end, a read error, a line that does not fit in MAX_SCAN_TOKEN, or `f` answering false.
-fn scan_lines(mut r: impl Read, f: &mut dyn FnMut(&[u8]) -> bool) {
+/// end, a read error, a line that does not fit in MAX_SCAN_TOKEN, or `f` answering false. Not in Go: it answers false
+/// when it stopped at a line that does not fit or at a read error, with the rest of the input unread.
+fn scan_lines(mut r: impl Read, f: &mut dyn FnMut(&[u8]) -> bool) -> bool {
+    let mut whole = true;
     let mut pending: Vec<u8> = Vec::new();
     let mut chunk = vec![0u8; 64 * 1024];
     let mut from = 0; // where the search for the next line break starts
     loop {
         while let Some(i) = pending[from..].iter().position(|&c| c == b'\n').map(|i| i + from) {
             if i >= MAX_SCAN_TOKEN {
-                return;
+                return false;
             }
             let line = pending[..i].strip_suffix(b"\r").unwrap_or(&pending[..i]);
             if !f(line) {
-                return;
+                return true;
             }
             pending.drain(..=i);
             from = 0;
         }
         from = pending.len();
         if pending.len() >= MAX_SCAN_TOKEN {
-            return;
+            return false;
         }
         match r.read(&mut chunk) {
-            Ok(0) | Err(_) => break,
+            Ok(0) => break,
+            Err(_) => {
+                whole = false;
+                break;
+            }
             Ok(n) => pending.extend_from_slice(&chunk[..n]),
         }
     }
@@ -173,6 +190,7 @@ fn scan_lines(mut r: impl Read, f: &mut dyn FnMut(&[u8]) -> bool) {
         let line = pending.strip_suffix(b"\r").unwrap_or(&pending);
         f(line);
     }
+    whole
 }
 
 /// Go's `grep_search` handler.
@@ -219,8 +237,11 @@ pub fn grep_search(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
     let mut out: Vec<String> = Vec::new();
     let mut truncated = false;
     let mut skipped_private = 0;
+    // files left out for their size, and files whose search stopped before their end (workspace-relative names)
+    let mut too_large: Vec<String> = Vec::new();
+    let mut cut_short: Vec<String> = Vec::new();
 
-    let search_file = |p: &[u8], out: &mut Vec<String>, truncated: &mut bool| {
+    let search_file = |p: &[u8], out: &mut Vec<String>, truncated: &mut bool, cut_short: &mut Vec<String>| {
         let rel = gotext::lossy(&rel_path(&root_s, p));
         let Ok(mut f) = std::fs::File::open(gopath::os_path(p)) else { return };
         let mut head = Vec::with_capacity(8000);
@@ -229,7 +250,7 @@ pub fn grep_search(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
             return;
         }
         let mut ln = 0;
-        scan_lines(std::io::Cursor::new(head).chain(f), &mut |line| {
+        let whole = scan_lines(std::io::Cursor::new(head).chain(f), &mut |line| {
             ln += 1;
             if !re.is_match(&gotext::lossy(line)) {
                 return true;
@@ -246,10 +267,13 @@ pub fn grep_search(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
             }
             true
         });
+        if !whole {
+            cut_short.push(rel);
+        }
     };
 
     if !info.is_dir() {
-        search_file(&start, &mut out, &mut truncated);
+        search_file(&start, &mut out, &mut truncated, &mut cut_short);
     } else {
         let _ = gopath::walk_dir(&start, &mut |p, d, err| {
             if truncated {
@@ -274,22 +298,34 @@ pub fn grep_search(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
             if d.kind != Kind::Regular || secret_name(&d.name) {
                 return Walk::Continue;
             }
-            match std::fs::symlink_metadata(gopath::os_path(p)) {
-                Ok(m) if m.len() <= MAX_GREP_FILE_SIZE && !hard_linked_to_secret(p) => {}
-                _ => return Walk::Continue,
+            let Ok(m) = std::fs::symlink_metadata(gopath::os_path(p)) else { return Walk::Continue };
+            if m.len() > MAX_GREP_FILE_SIZE {
+                // named, unless it is another name of a secret file
+                if !hard_linked_to_secret(p) {
+                    too_large.push(gotext::lossy(&rel_path(&root_s, p)));
+                }
+                return Walk::Continue;
             }
-            search_file(p, &mut out, &mut truncated);
+            if hard_linked_to_secret(p) {
+                return Walk::Continue;
+            }
+            search_file(p, &mut out, &mut truncated, &mut cut_short);
             if truncated {
                 return Walk::SkipAll;
             }
             Walk::Continue
         });
     }
-    let note = if skipped_private > 0 { PRIVATE_NOTE } else { "" };
+    let mut note = if skipped_private > 0 { PRIVATE_NOTE.to_owned() } else { String::new() };
+    note.push_str(&unread_note(
+        &too_large,
+        &format!("not searched, larger than {} MiB (name one as the path to search it alone)", MAX_GREP_FILE_SIZE >> 20),
+    ));
+    note.push_str(&unread_note(&cut_short, "searched only up to a line longer than 1 MiB or a read error"));
     if out.is_empty() {
         return ok(format!("(no matches){note}"));
     }
-    let mut text = out.join("\n") + note;
+    let mut text = out.join("\n") + &note;
     if truncated {
         text.push_str(&format!("\n[stopped at {limit} matches; narrow the pattern or path]"));
     }
