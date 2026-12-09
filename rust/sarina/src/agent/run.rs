@@ -553,6 +553,9 @@ impl Agent {
                     Some(Any::String(p)) => p.clone(),
                     _ => String::new(),
                 };
+                // the plan is the model's own text, handed to the operator as an answer is (asked for a decision
+                // now, or as the run's result while it waits for one): it leaves as an answer may
+                let plan = strip_exfil(&hide(&plan, &session_secrets(&sess.messages)).0).0;
                 let mut p = self.plan.clone();
                 p.pending = plan.clone();
                 self.set_plan(p, Some(sess));
@@ -956,12 +959,15 @@ impl Agent {
                     finish!(STOP_BACKEND_ERROR, &e, turn - 1);
                 }
             };
+            // a listener is shown this reply before any check of it is made: the values the session's tool output
+            // holds are blanked for it as they are in the reply as it streams
+            let shown = hide(&t.content, &session_secrets(&r.sess.messages)).0;
             self.emit(
                 &mut r,
                 ev(vec![
                     ("type", s("assistant_message")),
                     ("turn_index", i(turn)),
-                    ("content", s(&t.content)),
+                    ("content", s(&shown)),
                     ("tool_calls", i(t.tool_calls.len() as i64)),
                 ]),
             );
@@ -1021,7 +1027,8 @@ impl Agent {
                 r.segments.push(t.content.clone());
                 if !nudged_from.is_empty() && !is_finish_cut(&t.finish_reason) {
                     r.segments = vec![std::mem::take(&mut nudged_from)];
-                    let first = r.segments[0].clone();
+                    // shown in the draft's place, before the answer reaches `deliver`
+                    let first = strip_exfil(&hide(&r.segments[0], &session_secrets(&r.sess.messages)).0).0;
                     self.emit(&mut r, ev(vec![("type", s("nudge_withdrawn")), ("turn_index", i(turn)), ("answer", s(&first))]));
                 }
                 if is_finish_cut(&t.finish_reason) {
@@ -1296,8 +1303,17 @@ impl Agent {
         }
     }
 
-    /// Go's `finish`: counters recorded, the session written, the result built.
+    /// Go's `finish`: counters recorded, the session written, the result built. Not in Go: whichever way the run ended
+    /// (a budget, an interruption, a backend's error as much as an answer), no reply the session keeps holds a value
+    /// its tool output marks as secret, so the file and the next request repeat none.
     fn finish(&mut self, mut r: Run, stop: &str, out: &str, turns: i64) -> (Option<RunResult>, Option<String>) {
+        let secrets = session_secrets(&r.sess.messages);
+        for m in r.sess.messages.iter_mut().filter(|m| m.role == "assistant") {
+            let (clean, changed) = hide(&m.content, &secrets);
+            if changed {
+                m.content = clean;
+            }
+        }
         if let Some(t) = &self.opts.tiers {
             if let Some(rec) = t.record(r.sess.plugin_state.get("compute_tiers")) {
                 r.sess.plugin_state.insert("compute_tiers".into(), Any::Object(rec));

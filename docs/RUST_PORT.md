@@ -402,8 +402,16 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   session's tool output for the answer too, and hides them in every assistant message the prompt added, not only the
   last. The same step now stands before the two other exits that hand out the model's own text and had no hiding at
   all: the run that ends at its turn limit, and the answer cut by the length limit whose next reply was empty
-  (`Agent::deliver`; `tests/agent_loop.rs`). A value that compaction has folded into a summary is in no tool message
-  any more and is not found.
+  (`Agent::deliver`; `tests/agent_loop.rs`). Three more places handed the model's text out, or kept it, as it was
+  written: the `assistant_message` event and the first answer put back after a withdrawn nudge, which a listener is
+  shown before the answer leaves; a reply that repeats a value and calls a tool, which is no answer, so a run that
+  ended without one (a budget, an interruption, a backend's error) kept it in the session file; and a plan submitted
+  with `exit_plan_mode`, which went to the operator who is asked, into the result and into the pending plan. The
+  two events carry the hidden text, every reply the session keeps is hidden when the run ends, however it ends, and
+  the plan is hidden (and a script of the kind below cut out of it) where it is submitted. One value of
+  `agentrun.json` changed by hand for it: the `assistant_message` event of `streamed with a secret`, which Go's
+  listener got with the password in it. A value that compaction has folded into a summary is in no tool message any
+  more and is not found.
 
 - **The name decides what is a secret, not three letters in it** (2026-12-09): Go's pattern took every setting whose
   name holds `pass`, `token` or `auth` anywhere, so after a `git log` the answer said "by [hidden] Doe" (`Author:

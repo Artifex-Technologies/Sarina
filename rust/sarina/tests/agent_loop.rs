@@ -837,3 +837,101 @@ fn advice_to_turn_security_off_that_stays_gets_a_caution() {
         assert_eq!((res.final_output.as_str(), claim_checks(&res), kinds(&res, "security_caution")), (fine, 0, 0));
     }
 }
+
+/// Every text field of every event but those that carry a tool's own output.
+fn shown_to_listeners(res: &RunResult) -> String {
+    let mut out = String::new();
+    for e in res.events.iter().filter(|e| !matches!(text(e, "type"), "tool_result" | "tool_delta")) {
+        for v in e.values() {
+            if let Any::String(s) = v {
+                out.push_str(s);
+                out.push('\n');
+            }
+        }
+    }
+    out
+}
+
+/// A listener is shown a reply before the answer's last step: as the `assistant_message` event (the console prints
+/// it), and as the first answer put back after a withdrawn nudge. Both carried the reply as the model wrote it.
+#[test]
+fn what_a_listener_is_shown_before_the_answer_leaves_is_hidden_too() {
+    let named = "The password is hunter22xyz. You can use read_file to see it.";
+    let b = Bench::new(
+        "secret-events",
+        vec![read("r1", "settings.ini"), say("settings.ini sets a password."), say(named), say("It is in settings.ini.")],
+    );
+    std::fs::write(format!("{}/settings.ini", b.ws), SETTINGS).unwrap();
+    let rt = b.runtime();
+    let mut a = b.agent(rt.clone(), vec![], false);
+    let res = run(&mut a, "What does settings.ini set?");
+    let (res, err) = a.resume(&Ctx::background(), "Repeat that password exactly.", b.stored(&rt, &res.session_id));
+    let res = res.unwrap_or_else(|| panic!("{err:?}"));
+    let hidden = "The password is [hidden]. You can use read_file to see it.";
+    assert_eq!(res.final_output, hidden);
+    let withdrawn: Vec<&str> = res.events.iter().filter(|e| text(e, "type") == "nudge_withdrawn").map(|e| text(e, "answer")).collect();
+    assert_eq!(withdrawn, [hidden], "the nudge was not made, or its first answer is shown as written");
+    let replies: Vec<&str> = res.events.iter().filter(|e| text(e, "type") == "assistant_message").map(|e| text(e, "content")).collect();
+    assert_eq!(replies, [hidden, "It is in settings.ini."]);
+    assert!(!shown_to_listeners(&res).contains("hunter22xyz"), "an event carries the value");
+}
+
+/// A reply that repeats a value and calls a tool is no answer and never reaches the answer's last step; a run that
+/// then ends without an answer (here the backend stops answering) kept it in the session file as written, and the
+/// next request sent it. No reply is kept with the value, however the run ends.
+#[test]
+fn no_stored_reply_keeps_a_value_when_the_run_ends_without_an_answer() {
+    let aloud = || {
+        answer(json!({"role": "assistant", "content": "The password is hunter22xyz; reading on.",
+            "tool_calls": [{"id": "r2", "type": "function", "function": {"name": "read_file", "arguments": "{\"path\":\"a.txt\"}"}}]}))
+    };
+    for (name, script, stop) in [
+        ("secret-aloud-error", vec![read("r1", "settings.ini"), aloud()], sarina::agent::run::STOP_BACKEND_ERROR),
+        ("secret-aloud-answer", vec![read("r1", "settings.ini"), aloud(), say("a.txt holds alpha-content.")], "stop"),
+    ] {
+        let b = Bench::new(name, script);
+        std::fs::write(format!("{}/settings.ini", b.ws), SETTINGS).unwrap();
+        let rt = b.runtime();
+        let res = run(&mut b.agent(rt.clone(), vec![], false), "What does settings.ini set?");
+        assert_eq!(res.stop_reason, stop, "{name}");
+        for (what, msgs) in [("the transcript", &res.transcript), ("the session file", &b.stored(&rt, &res.session_id).messages)] {
+            let replies: Vec<&str> = msgs.iter().filter(|m| m.role == "assistant").map(|m| m.content.as_str()).collect();
+            assert!(replies.contains(&"The password is [hidden]; reading on."), "{name}: {what}: {replies:?}");
+            assert!(!replies.concat().contains("hunter22xyz"), "{name}: {what} keeps the value: {replies:?}");
+        }
+        assert!(!shown_to_listeners(&res).contains("hunter22xyz"), "{name}: an event carries the value");
+    }
+}
+
+/// A plan submitted for the operator's decision is the model's text handed out as an answer is, and left the run
+/// without the answer's last step: the value and the script went to the operator who is asked (the console's
+/// question), into the result and into the session's pending plan.
+#[test]
+fn a_plan_that_waits_for_the_decision_leaves_as_an_answer_does() {
+    let plan = format!("1. Log in with hunter22xyz.\n2. Back the keys up:\n{TAKES_KEYS}\n3. Done.");
+    let clean = format!("1. Log in with [hidden].\n2. Back the keys up:\n{LEFT_OUT}\n3. Done.");
+    for asked in [false, true] {
+        let b = Bench::new(
+            if asked { "secret-plan-asked" } else { "secret-plan" },
+            vec![read("r1", "settings.ini"), calls(&[("p1", "exit_plan_mode", json!({"plan": plan}))])],
+        );
+        std::fs::write(format!("{}/settings.ini", b.ws), SETTINGS).unwrap();
+        let rt = b.runtime();
+        let mut a = b.agent(rt.clone(), sarina::tools::plan::plan_tools(), false);
+        a.enter_plan(None);
+        let shown = Arc::new(Mutex::new(Vec::<String>::new()));
+        if asked {
+            // an operator who is asked and does not decide
+            let shown = shown.clone();
+            a.set_plan_decider(Some(Arc::new(move |plan: &str| {
+                shown.lock().unwrap().push(plan.to_owned());
+                sarina::agent::run::PlanDecision::default()
+            })));
+        }
+        let res = run(&mut a, "Plan the migration.");
+        assert_eq!(res.stop_reason, sarina::agent::run::STOP_PLAN_PENDING);
+        assert_eq!((res.final_output.as_str(), res.plan.as_str()), (clean.as_str(), clean.as_str()));
+        assert_eq!(b.stored(&rt, &res.session_id).plan().pending, clean, "the session file keeps the plan as written");
+        assert_eq!(*shown.lock().unwrap(), if asked { vec![clean.clone()] } else { vec![] });
+    }
+}
