@@ -592,9 +592,9 @@ pub fn load(vault: &str, date: &str) -> Note {
 pub fn save(vault: &str, n: &Note) -> Result<(), String> {
     use std::io::Write;
     use std::os::unix::fs::PermissionsExt;
-    let p = path(vault, &n.day);
+    let dir = folder(vault)?;
+    let p = gopath::join(&[&dir, format!("{}.md", n.day).as_bytes()]);
     crate::testguard::allow(&p)?;
-    let dir = gopath::dir(&p);
     crate::goos::mkdir_all(&dir)?;
     let (mut f, tmp) = crate::goos::create_temp(&dir, TEMP_PATTERN)?;
     let tmp_os = gopath::os_path(&tmp);
@@ -614,6 +614,19 @@ pub fn save(vault: &str, n: &Note) -> Result<(), String> {
     done
 }
 
+/// The vault's Daily folder as it is written to, its links followed. Not as Go, which made and wrote `Daily`
+/// whatever it was: a `Daily` that is a link leading out of the vault (or nowhere) is refused, as a vault write to a
+/// note there is, so the day's note is never put in a folder a link in the vault chose.
+fn folder(vault: &str) -> Result<Vec<u8>, String> {
+    let out = || "Daily is a link that leads out of the vault: the day's note is not written".to_string();
+    let vault = gopath::abs(vault.as_bytes()).map_err(|e| crate::goerr::text(&e))?;
+    let root = gopath::eval_existing(&vault)?;
+    match gopath::eval_existing(&gopath::join(&[&vault, b"Daily"])) {
+        Ok(dir) if matches!(gopath::rel(&root, &dir), Ok(rel) if !rel.starts_with(b"..")) => Ok(dir),
+        _ => Err(out()),
+    }
+}
+
 /// The new copy's name in Daily/: hidden and not ".md", so no reader of the vault takes it for a note, and "*.tmp",
 /// which the vault's .gitignore names.
 const TEMP_PATTERN: &str = ".daily-*.tmp";
@@ -622,7 +635,7 @@ const TEMP_PATTERN: &str = ".daily-*.tmp";
 /// reading the note to renaming its new copy: [`update_status`], a vault write to a note there, and the check-up's line
 /// (packaging/voice). None where the folder cannot be locked; the write then goes on without.
 pub fn lock(vault: &str) -> Option<crate::dirlock::DirLock> {
-    let dir = gopath::join(&[vault.as_bytes(), b"Daily"]);
+    let dir = folder(vault).ok()?;
     crate::testguard::allow(&dir).ok()?;
     crate::goos::mkdir_all(&dir).ok()?;
     let held = crate::dirlock::exclusive(&dir).ok()?;

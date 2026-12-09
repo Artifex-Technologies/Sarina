@@ -126,6 +126,34 @@ fn a_report_writes_through_a_name_of_its_own_and_clears_what_a_stopped_one_left(
     assert!(std::fs::read_to_string(&file).unwrap().ends_with("\n\na line from a vault write\n"));
 }
 
+#[test]
+fn a_daily_folder_that_leads_out_of_the_vault_is_not_written_to() {
+    let top = Top::new("daily-link");
+    let day = "2026-12-09";
+    let outside = top.dir("outside");
+    for (vault, target) in [("out", outside.clone()), ("dead", top.0.join("not-there"))] {
+        std::os::unix::fs::symlink(&target, top.dir(vault).join("Daily")).unwrap();
+        let e = daily::update_status(&top.s(vault), day, &status(1)).unwrap_err();
+        assert_eq!(e, "Daily is a link that leads out of the vault: the day's note is not written", "{vault}");
+        assert!(daily::lock(&top.s(vault)).is_none());
+    }
+    assert!(names(&outside).is_empty(), "written through the link: {:?}", names(&outside));
+    assert!(std::fs::symlink_metadata(top.0.join("not-there")).is_err());
+    // a Daily that is a link to a folder inside the vault is that folder; a vault reached through a link is the vault
+    let inside = top.dir("in/Notes of the day");
+    std::os::unix::fs::symlink("Notes of the day", top.0.join("in/Daily")).unwrap();
+    std::os::unix::fs::symlink(top.0.join("in"), top.0.join("by-link")).unwrap();
+    for vault in ["in", "by-link"] {
+        let saved = daily::update_status(&top.s(vault), day, &status(2)).unwrap();
+        assert_eq!(std::fs::read_to_string(inside.join("2026-12-09.md")).unwrap(), saved.render(), "{vault}");
+    }
+    assert_eq!(names(&inside), ["2026-12-09.md"]);
+    // and one that is not there yet is made
+    top.dir("new");
+    daily::update_status(&top.s("new"), day, &status(3)).unwrap();
+    assert_eq!(names(&top.0.join("new/Daily")), ["2026-12-09.md"]);
+}
+
 // ---- vault-tidy: the talk log as it is after the question ----------------------------------------------------------
 
 const TALKS: &str = "# Talks 2020-01\n\n\
