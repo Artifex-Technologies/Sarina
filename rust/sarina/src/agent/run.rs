@@ -1791,7 +1791,9 @@ impl Agent {
             _ => None,
         };
         let has_cmd = matches!(res.metadata.get("command"), Some(Any::String(_)));
-        if path.is_none() && !has_cmd {
+        // Not in Go: a tool that wrote several files and says which (`changed_paths`: forge_write) has an entry too
+        let wrote = matches!(res.metadata.get("changed_paths"), Some(Any::Array(_)));
+        if path.is_none() && !has_cmd && !wrote {
             return;
         }
         let mut e = res.metadata.clone();
@@ -1815,8 +1817,11 @@ impl Agent {
                     }
                 }
             }
-            None => {
+            None if has_cmd => {
                 e.insert("history_kind".into(), s("shell"));
+            }
+            None => {
+                e.insert("history_kind".into(), s("files_written"));
             }
         }
         r.sess.file_history.push(e);

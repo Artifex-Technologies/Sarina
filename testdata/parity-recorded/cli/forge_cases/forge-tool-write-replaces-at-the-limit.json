@@ -1,6 +1,7 @@
 {
  "case": "forge tool write replaces at the limit",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-116: forge_write reports the files it wrote (changed_paths in its result) and the session's history keeps them (an entry of kind files_written), so the file-claim check knows them",
  "result": {
   "stdout": "Done.\n",
   "stderr": "[tool] forge_write\n",
@@ -107,12 +108,7 @@
           }
          ]
         },
-        {
-         "role": "tool",
-         "content": "{\n  \"tool\": \"forge_write\",\n  \"ok\": true,\n  \"content\": \"Agent a0 written (2 files, hash 09249c172925). It has not run anywhere. Run it with forge_run; the owner approves it with forge-approve.\",\n  \"metadata\": {\n    \"action\": \"forge_write\",\n    \"agent\": \"a0\",\n    \"hash\": \"SESSIONIDSESSIONID\"\n  }\n}",
-         "name": "forge_write",
-         "tool_call_id": "call_0"
-        }
+        {"role": "tool", "content": {"@shared": "text:67bb9ea6a9a01bfd"}, "name": "forge_write", "tool_call_id": "call_0"}
        ],
        "temperature": 0,
        "stream": false,
@@ -139,7 +135,7 @@
      "@text": "{\"action\":\"create\",\"agent\":\"a0\",\"detail\":\"2 files, Counts words.\",\"hash\":\"SESSIONIDSESSIONID\",\"outcome\":\"ok\",\"time\":\"TIME\"}\n"
     },
     "ws/.port_sessions/agent/SESSIONID.json": {
-     "@pre": "file 600 9809244bcfc0e545 ",
+     "@pre": "file 600 de83776c4217dcf6 ",
      "@text": {
       "@json": {
        "session_id": "SESSIONID",
@@ -190,20 +186,21 @@
         },
         {
          "role": "tool",
-         "content": "{\n  \"tool\": \"forge_write\",\n  \"ok\": true,\n  \"content\": \"Agent a0 written (2 files, hash 09249c172925). It has not run anywhere. Run it with forge_run; the owner approves it with forge-approve.\",\n  \"metadata\": {\n    \"action\": \"forge_write\",\n    \"agent\": \"a0\",\n    \"hash\": \"SESSIONIDSESSIONID\"\n  }\n}",
+         "content": {"@shared": "text:67bb9ea6a9a01bfd"},
          "name": "forge_write",
          "tool_call_id": "call_0",
-         "blocks": [
-          {
-           "name": "forge_write",
-           "text": "{\n  \"tool\": \"forge_write\",\n  \"ok\": true,\n  \"content\": \"Agent a0 written (2 files, hash 09249c172925). It has not run anywhere. Run it with forge_run; the owner approves it with forge-approve.\",\n  \"metadata\": {\n    \"action\": \"forge_write\",\n    \"agent\": \"a0\",\n    \"hash\": \"SESSIONIDSESSIONID\"\n  }\n}",
-           "tool_call_id": "call_0",
-           "type": "tool_result"
-          }
-         ],
+         "blocks": [{"name": "forge_write", "text": {"@shared": "text:67bb9ea6a9a01bfd"}, "tool_call_id": "call_0", "type": "tool_result"}],
          "message_id": "tool_4",
          "stop_reason": "tool_completed",
-         "metadata": {"action": "forge_write", "agent": "a0", "hash": "SESSIONIDSESSIONID", "phase": "completed", "tool_call_id": "call_0", "tool_name": "forge_write"}
+         "metadata": {
+          "action": "forge_write",
+          "agent": "a0",
+          "changed_paths": ["README", "main.py"],
+          "hash": "SESSIONIDSESSIONID",
+          "phase": "completed",
+          "tool_call_id": "call_0",
+          "tool_name": "forge_write"
+         }
         },
         {
          "role": "assistant",
@@ -218,7 +215,22 @@
        "tool_calls": 1,
        "usage": {"input_tokens": 24, "output_tokens": 10, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 34},
        "total_cost_usd": 0,
-       "file_history": [],
+       "file_history": [
+        {
+         "action": "forge_write",
+         "agent": "a0",
+         "changed_paths": ["README", "main.py"],
+         "hash": "SESSIONIDSESSIONID",
+         "history_entry_id": "1:call_0:forge_write",
+         "history_kind": "files_written",
+         "ok": true,
+         "result_preview": "Agent a0 written (2 files, hash 09249c172925). It has not run anywhere. Run it with forge_run; the owner approves it with forge-approve.",
+         "timestamp": "TIME",
+         "tool_call_id": "call_0",
+         "tool_name": "forge_write",
+         "turn_index": 1
+        }
+       ],
        "budget_state": {"model_calls": 2, "session_turns": 2, "tool_calls": 1, "delegated_tasks": 0, "escalations": 0},
        "plugin_state": {},
        "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/SESSIONID"

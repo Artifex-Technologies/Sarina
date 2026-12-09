@@ -661,6 +661,14 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   where the budgets are checked and where a helper's allowance is worked out. The numbers a session reports as its
   own (`tool_calls`, `budget_state`) are as before; a delegation's entry in `file_history` now holds the helper's
   `child_model_calls` and `child_tool_calls`, which a resumed session adds up again (a count below zero is none).
+- **The file-claim check knows a file a shell redirection or forge_write wrote (2026-12-09).** `unbackedFileClaim`
+  counted only the file tools' changes, so "I saved the list to services.txt" after `systemctl list-units >
+  services.txt` was sent back as untrue, on the run's one claim check. The port also counts the targets of output
+  redirections and `tee`'s operands that a successful command's text shows (`tools::destructive::write_targets`; not a
+  name built at run time, and not what a program writes by itself: `cp`, `sed -i`, a script), and the files
+  forge_write reports: its result carries `changed_paths`, and the session's history keeps them in an entry of kind
+  `files_written`. `taskInsteadOfFile` asked for a planning tool named `plan_write`, which no tool is called; the port
+  asks for `update_plan`.
 - **grep_search's patterns are read by `goregexp`.** Go's regexp syntax is translated to the regex crate's with Go's
   meaning, and constructs it does not translate (named groups, POSIX classes, `\pL`, `\Q...\E`) are refused; Go
   accepts them. A pattern Go refuses is refused here too, but the error after "invalid pattern: " is the regex crate's,

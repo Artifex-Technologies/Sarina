@@ -31,9 +31,11 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   names another model server than this run's (`--base-url` names the one to continue on) or when its `session_id` cannot
   name a file (a slash, a NUL byte, `.`, `..`). The model is this run's too (`OPENAI_MODEL` or `--model`).
 - **`file_history`:** one entry for each tool call whose result names a path, a command or a helper, told apart by
-  `history_kind`: `file_change` (a file tool; `path`, `changed_paths`), `shell` (`command`) and `delegation` (a
-  helper; since 2026-12-09 with `child_model_calls` and `child_tool_calls`, what the helper spent, which a resumed
-  session counts against its budgets). A reader must accept a kind or a key it does not know.
+  `history_kind`: `file_change` (a file tool; `path`, `changed_paths`), `shell` (`command`), `delegation` (a helper;
+  since 2026-12-09 with `child_model_calls` and `child_tool_calls`, what the helper spent, which a resumed session
+  counts against its budgets) and, since 2026-12-09, `files_written` (a tool that wrote several files and names them
+  in `changed_paths`: forge_write, whose result's metadata carries the same list). A reader must accept a kind or a
+  key it does not know.
 - **Where:** `rust/sarina/src/session/`, `rust/sarina/src/cli/chatopts.rs` (`resumed`),
   `rust/sarina/src/agent/run.rs` (`record_history`). ECOSYSTEM.md section 4a.
 

@@ -511,3 +511,66 @@ fn a_resumed_session_still_counts_what_its_helpers_spent() {
     let got = results(&res.transcript);
     assert!(got[1].content.contains("model-call budget exceeded: 4 used, limit 3"), "{}", got[1].content);
 }
+
+// ---- files written without the file tools ---------------------------------------------------------------------------
+
+/// The `claim_check` events of a run.
+fn claim_checks(res: &RunResult) -> usize {
+    res.events.iter().filter(|e| text(e, "type") == "claim_check").count()
+}
+
+fn history<'a>(res: &'a RunResult, kind: &str) -> Vec<&'a BTreeMap<String, Any>> {
+    res.file_history.iter().filter(|e| e.get("history_kind") == Some(&Any::String(kind.into()))).collect()
+}
+
+/// A shell command that writes a file through a redirection has changed it: the answer that says so stands. Go's check
+/// knew only the file tools and sent it back ("no file tool changed services.txt"), spending the run's one claim check
+/// on a true statement.
+#[test]
+fn a_file_a_shell_redirection_wrote_may_be_reported() {
+    let bash = |cmd: &str| calls(&[("s1", "bash", json!({"command": cmd}))]);
+    let claim = "I saved the list to services.txt.";
+    let b = Bench::new("shell-wrote", vec![bash("printf 'one\\ntwo\\n' > services.txt"), say(claim), say("sent back")]);
+    let mut rt = b.runtime();
+    rt.permissions.allow_shell_commands = true;
+    let shell: Vec<Tool> = sarina::tools::exec::shell_tools().into_iter().filter(|t| t.spec.name == "bash").collect();
+    let mut a = b.agent(rt, shell, false);
+    let res = run(&mut a, "Save the list of services to services.txt.");
+    assert_eq!(std::fs::read_to_string(format!("{}/services.txt", b.ws)).unwrap(), "one\ntwo\n");
+    assert_eq!((res.final_output.as_str(), claim_checks(&res), b.requests()), (claim, 0, 2));
+    assert_eq!(history(&res, "shell").len(), 1);
+
+    // a command that only read the file backs nothing: the claim is sent back once, as before
+    let b = Bench::new("shell-read", vec![bash("cat a.txt"), say("I saved the list to a.txt."), say("I did not change a.txt.")]);
+    let mut rt = b.runtime();
+    rt.permissions.allow_shell_commands = true;
+    let shell: Vec<Tool> = sarina::tools::exec::shell_tools().into_iter().filter(|t| t.spec.name == "bash").collect();
+    let mut a = b.agent(rt, shell, false);
+    let res = run(&mut a, "Save the list of services to a.txt.");
+    assert_eq!((res.final_output.as_str(), claim_checks(&res), b.requests()), ("I did not change a.txt.", 1, 3));
+}
+
+/// forge_write says which files it wrote, the session's history keeps them, and an answer that names them stands.
+#[test]
+fn the_files_forge_write_wrote_may_be_reported() {
+    let write = calls(&[(
+        "f1",
+        "forge_write",
+        json!({"name": "words", "purpose": "Counts words.", "language": "python", "command": "python3 main.py",
+            "files": [{"path": "main.py", "content": "print(1)\n"}, {"path": "lib/util.py", "content": "X = 1\n"}]}),
+    )]);
+    let claim = "I created main.py and lib/util.py for the words agent.";
+    let b = Bench::new("forge-wrote", vec![write, say(claim), say("sent back")]);
+    let store = sarina::forge::Store::new(&format!("{}/forge/agents", b.ws), &format!("{}/forge/state", b.ws));
+    let mut rt = b.runtime();
+    rt.permissions.allow_file_write = true;
+    let mut a = b.agent(rt, sarina::forge::tool::tools_with(store), false);
+    let res = run(&mut a, "Write an agent that counts words.");
+    assert_eq!((res.final_output.as_str(), claim_checks(&res), b.requests()), (claim, 0, 2));
+    let wrote = history(&res, "files_written");
+    assert_eq!(wrote.len(), 1, "{:?}", res.file_history);
+    let s = |v: &str| Any::String(v.to_owned());
+    assert_eq!(wrote[0].get("changed_paths"), Some(&Any::Array(vec![s("lib/util.py"), s("main.py")])));
+    assert_eq!((wrote[0].get("tool_name"), wrote[0].get("ok")), (Some(&s("forge_write")), Some(&Any::Bool(true))));
+    assert!(!wrote[0].contains_key("path") && !wrote[0].contains_key("command"), "{:?}", wrote[0]);
+}

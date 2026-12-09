@@ -66,7 +66,12 @@ pub fn tools() -> Vec<Tool> {
     if !enabled() {
         return Vec::new();
     }
-    let s = Arc::new(default_store());
+    tools_with(default_store())
+}
+
+/// The three forge tools on a given store (the tests': a made-up one).
+pub fn tools_with(store: Store) -> Vec<Tool> {
+    let s = Arc::new(store);
     let (s1, s2, s3) = (s.clone(), s.clone(), s);
     vec![
         tool(
@@ -111,16 +116,22 @@ pub fn tools() -> Vec<Tool> {
                 };
                 match s2.create(&m, &files) {
                     Err(e) => fail(e),
-                    Ok(h) => Output {
-                        content: format!(
-                            "Agent {} written ({} files, hash {}). It has not run anywhere. Run it with forge_run; the owner approves it with forge-approve.",
-                            m.name,
-                            files.len(),
-                            &h[..12]
-                        ),
-                        metadata: md(vec![("action", "forge_write"), ("agent", &m.name), ("hash", &h)]),
-                        error: None,
-                    },
+                    Ok(h) => {
+                        // Not in Go: the files written, as the agent's folder names them, so the session's history has
+                        // them and an answer that says "I created main.py" is known to be true
+                        let mut metadata = md(vec![("action", "forge_write"), ("agent", &m.name), ("hash", &h)]);
+                        metadata.insert("changed_paths".into(), Any::Array(files.keys().map(|p| Any::String(p.clone())).collect()));
+                        Output {
+                            content: format!(
+                                "Agent {} written ({} files, hash {}). It has not run anywhere. Run it with forge_run; the owner approves it with forge-approve.",
+                                m.name,
+                                files.len(),
+                                &h[..12]
+                            ),
+                            metadata,
+                            error: None,
+                        }
+                    }
                 }
             }),
         ),

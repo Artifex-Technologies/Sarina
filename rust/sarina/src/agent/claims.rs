@@ -16,6 +16,7 @@ use crate::goregexp;
 use crate::gostruct::{self, Field, Ty, Val};
 use crate::gotext::{fields, to_lower, trim_space};
 use crate::session::Message;
+use crate::tools::destructive::write_targets;
 
 /// One entry of a session's file history (Go's `map[string]any`).
 pub type Hist = BTreeMap<String, Any>;
@@ -116,7 +117,9 @@ fn is_regular(p: &str) -> bool {
 }
 
 /// Go's `unbackedFileClaim`: the first file the answer says it changed that no file-writing tool changed successfully in
-/// this task, or "".
+/// this task, or "". Not in Go: a file a shell command wrote through a redirection or `tee` that its text shows
+/// ([`write_targets`]) and the files `forge_write` reports count as changed too; Go knew neither, so a true "I saved the
+/// list to services.txt" after `systemctl list-units > services.txt` was sent back as false.
 pub fn unbacked_file_claim(answer: &str, history: &[Hist]) -> String {
     let mut written: HashSet<String> = HashSet::new();
     for e in history {
@@ -127,7 +130,13 @@ pub fn unbacked_file_claim(answer: &str, history: &[Hist]) -> String {
             written.insert(to_lower(&base(c)));
             continue;
         }
-        if !is_file_write_tool(name) || !ok {
+        if name == "bash" && ok {
+            for t in write_targets(hstr(e, "command").as_bytes()) {
+                written.insert(to_lower(&base(&String::from_utf8_lossy(&t))));
+            }
+            continue;
+        }
+        if !(is_file_write_tool(name) || name == "forge_write") || !ok {
             continue;
         }
         let p = hstr(e, "path");
@@ -359,8 +368,9 @@ pub fn claims_tool_work(answer: &str, prompt: &str, msgs: &[Message]) -> bool {
 
 pub const TOOL_WORK_TEXT: &str = "Check before you finish: your answer describes looking, checking or analysing, but you used no tool in this task, so none of that happened. Use the tools now, or write your answer again saying plainly that you have not looked.";
 
+/// Go listed `plan_write` here, which no tool was ever called; the plan tool is `update_plan`.
 fn is_planning_tool(name: &str) -> bool {
-    matches!(name, "task_create" | "task_update" | "todo_write" | "plan_write")
+    matches!(name, "task_create" | "task_update" | "todo_write" | "update_plan")
 }
 
 /// Go's `taskInsteadOfFile`: a file the prompt names (and that exists in the workspace) when a planning tool was used and no
@@ -1494,5 +1504,86 @@ mod tests {
         let plan = "The fix is to return early.";
         assert_eq!(fix_pending_after_failed_check(plan, &[changed("calc.py", "failed", false)]), "calc.py");
         assert_eq!(fix_pending_after_failed_check(plan, &[unfinished]), "");
+    }
+
+    /// One history entry of a shell command, as the loop records it.
+    fn shell(command: &str, ok: bool) -> Hist {
+        let s = |v: &str| Any::String(v.to_owned());
+        BTreeMap::from([
+            ("history_kind".to_owned(), s("shell")),
+            ("tool_name".to_owned(), s("bash")),
+            ("ok".to_owned(), Any::Bool(ok)),
+            ("command".to_owned(), s(command)),
+        ])
+    }
+
+    /// A file a shell command wrote through a redirection or `tee` its text shows is a file that was changed: saying so
+    /// is not sent back. A command that was refused or killed, one that only reads the file, and a redirection whose
+    /// target is built at run time back nothing.
+    #[test]
+    fn a_file_a_shell_redirection_wrote_backs_the_claim() {
+        let claim = "I saved the list to services.txt.";
+        let wrote = |cmd: &str| unbacked_file_claim(claim, &[shell(cmd, true)]);
+        assert_eq!(wrote("systemctl list-units > services.txt"), "");
+        assert_eq!(wrote("systemctl list-units >> out/Services.txt 2>&1"), "");
+        assert_eq!(wrote("systemctl list-units | tee -a services.txt | wc -l"), "");
+        assert_eq!(wrote("(cd /tmp && ls) > 'services.txt'; echo done"), "");
+        assert_eq!(unbacked_file_claim(claim, &[shell("systemctl list-units > services.txt", false)]), "services.txt");
+        assert_eq!(wrote("cat services.txt"), "services.txt");
+        assert_eq!(wrote("wc -l < services.txt"), "services.txt");
+        assert_eq!(wrote("echo 'x > services.txt'"), "services.txt");
+        assert_eq!(wrote("f=services.txt; ls > \"$f\""), "services.txt");
+        assert_eq!(wrote("ls > other.txt"), "services.txt");
+        assert_eq!(wrote("ls > 'unterminated"), "services.txt");
+        // the shell entry does not make the file one the file tools changed: nothing asks the answer to report it
+        assert_eq!(unreported_change("Done.", &[shell("ls > services.txt", true)]), "");
+    }
+
+    /// The files forge_write reports are files that were written; a refused write and a list that is not one of names
+    /// back nothing.
+    #[test]
+    fn the_files_forge_write_reports_back_the_claim() {
+        let s = |v: &str| Any::String(v.to_owned());
+        let entry = |ok: bool, paths: Any| -> Hist {
+            BTreeMap::from([
+                ("history_kind".to_owned(), s("files_written")),
+                ("tool_name".to_owned(), s("forge_write")),
+                ("ok".to_owned(), Any::Bool(ok)),
+                ("changed_paths".to_owned(), paths),
+            ])
+        };
+        let claim = "I created main.py and lib/util.py.";
+        let both = Any::Array(vec![s("lib/util.py"), s("main.py")]);
+        assert_eq!(unbacked_file_claim(claim, &[entry(true, both.clone())]), "");
+        assert_eq!(unbacked_file_claim(claim, &[entry(false, both)]), "main.py");
+        assert_eq!(unbacked_file_claim(claim, &[entry(true, Any::Array(vec![s("main.py")]))]), "util.py");
+        assert_eq!(unbacked_file_claim(claim, &[entry(true, Any::Array(vec![s("main.py"), Any::Int(1)]))]), "main.py");
+        assert_eq!(unbacked_file_claim(claim, &[entry(true, s("main.py lib/util.py"))]), "main.py");
+    }
+
+    /// The plan tool is a planning tool: using it alone on a task about a file that exists is answered as the to-do
+    /// tools are. (Go asked for `plan_write`, a name no tool has.)
+    #[test]
+    fn the_plan_tool_instead_of_the_file_is_sent_back() {
+        let dir = std::env::temp_dir().join(format!("sarina-claims-plan-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("todo.md"), "- one\n").unwrap();
+        let cwd = dir.to_string_lossy().into_owned();
+        let call = |name: &str| Message {
+            role: "assistant".into(),
+            tool_calls: vec![crate::llm::types::WireToolCall {
+                id: "c1".into(),
+                kind: "function".into(),
+                function: crate::llm::types::FunctionCall { name: name.into(), arguments: "{}".into() },
+            }],
+            ..Message::default()
+        };
+        let prompt = "Add a line about the release to todo.md";
+        assert_eq!(task_instead_of_file(prompt, &cwd, &[call("update_plan")], &[]), "todo.md");
+        assert_eq!(task_instead_of_file(prompt, &cwd, &[call("plan_write")], &[]), "", "no tool has that name");
+        assert_eq!(task_instead_of_file(prompt, &cwd, &[call("plan_get")], &[]), "", "reading the plan is not planning");
+        let edited = changed(&format!("{cwd}/todo.md"), "", false);
+        assert_eq!(task_instead_of_file(prompt, &cwd, &[call("update_plan")], &[edited]), "");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
