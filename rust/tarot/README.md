@@ -57,10 +57,30 @@ object on one line:
 ```
 
 `ran` is the tool as Sarina names it; `result` is that tool's whole answer. Otherwise it prints nothing, and the turn is
-handled as usual. It acts on: a request to pull cards (the spread menu goes up, or the reading starts when a spread was
-named with it), a spread named while the menu is up, "never mind" while the menu is up, a card named during a reading in
-read mode, and "stop" or "that's all" during a reading. It never acts on lessons, quizzes, the card of the day or
-questions, on more than 160 bytes, or on input that is not text.
+handled as usual. It acts on: a request to pull cards while no reading is open (the spread menu goes up, or the reading
+starts when a spread was named with it), a spread named while the menu is up, "never mind" while the menu is up, a drawn
+card told during a reading in read mode, and "stop" or "that's all" during a reading. It never acts on lessons, quizzes,
+the card of the day or questions, on more than 160 bytes, or on input that is not text. Words it does not act on change
+no file.
+
+Stopping, "never mind" and a spread are taken only when they are the whole of what was said: "stop", "okay, that's all",
+"finish the reading" end a reading and "done with the dishes", "end of the world" and "finish my coffee" do not; "let's
+do mind, body, spirit" and "the celtic cross please" choose a spread and "what does the future hold", "I'm thinking about
+my relationship" and "never mind" choose none. The menu's numbers ("number three") count only while the menu is up.
+
+A card is recorded only when every word of what was said belongs to the telling of one drawn card: words that lead in
+("okay", "and then"), optionally the telling ("I drew", "I've got", "it's", "the next card is", "card two is"), the
+card's name with "reversed", "upside down" or "upright" before or after it, and "please" or "this time" at the end. So
+"the tower", "death reversed", "I drew the Sun" and "the next card is the three of cups" are recorded, and "what's the
+temperature of the sun", "the sun is out today" and "I wish I drew the sun" are not. A major arcana's name with no draw
+told and nothing said of how it lies ("justice", "the world", "that's the tower", "I have the star") is an everyday word
+too, and a reading stays open for a day: it is a drawn card only in the ten minutes after the reading was started or
+given a card (the time `reading.json` was written), while Sarina waits for one. Left to Sarina, who asks or makes
+the `tarot_card` call: a question mark, a name that is only close ("towr", "the son"), a number or a rank alone
+("thirteen", "queen"), the suits of playing cards ("ace of spades"), two cards in one sentence, a card that is already
+in the reading, and everything in learn mode. Before "of" and a suit, "to", "too", "for", "ate" and "won" are the
+numbers they sound like ("to of cups" is the Two of Cups). The whole rule, with the sentences it is tested on, is at the
+head of `src/prefetch.rs`.
 
 Text kept from an earlier turn (the question asked of a reading) only ever appears inside `result`. The program writes
 no sentence of its own around it; the caller treats `result` as untrusted data.
@@ -76,6 +96,11 @@ no sentence of its own around it; the caller treats `result` as untrusted data.
 `SARINA_TAROT_STATE`, `SARINA_TAROT_DATA` and `SARINA_TAROT_CONFIG` name other folders; each must be an absolute path.
 Without a home folder the program refuses to run a command that needs a folder. Folders are created with mode 0700 and
 files with 0600.
+
+The server, the prefetch and the window's `begin` can run at the same moment, and each reads a file, changes it and
+writes it back. So whoever writes holds an exclusive `flock` on the state folder from before it reads to after it has
+written (it waits at most five seconds for another writer, then goes on without), and each file is written beside
+itself under a name of the writer's own before it is renamed into place.
 
 `active` is the live marker: a Unix time until which the next thing said belongs to tarot. Every tool but `tarot_state`,
 the prefetch when it acted, and `begin` write it: a day from the start of a reading while one is open, ten minutes from
@@ -101,6 +126,19 @@ shape of `view.json`, the pid file and the `begin` command are in [VIEW.md](VIEW
 - The window is found beside the executable only (the Go program looked in `PATH`, in `~/.local/bin` and at an
   environment variable), the pid check compares the whole path, and closing is a `close` view instead of a signal.
 - `voice-prefetch` reads standard input and prints the JSON object above instead of a sentence for the model.
+- `voice-prefetch` records a card only when the words tell of a drawn card (above). The Go program recorded the first
+  card whose name was anywhere in a sentence said while a reading was open.
+- `voice-prefetch` ends a reading, closes the menu or takes a spread only when that is the whole of what was said. The
+  Go program ended a reading on words that began with "done" or "end", closed the menu for "cancel" anywhere, and took
+  a spread from one word of it ("mind", "future", "relationship") anywhere in a sentence.
+- `tarot_card` reads "to", "too", "for", "ate" and "won" before "of" and a suit as the numbers they sound like.
+- While a reading is open, words about pulling cards ("let me draw a card") no longer put the spread menu up over it,
+  and a question about tarot ("how am I doing with tarot"), a sentence that says no, and "play cards" without the word
+  "tarot" never put it up.
+- `tarot_begin` (and the window's `begin`) no longer replaces a reading that has cards in it: the answer says one is
+  open, and Sarina asks whether to finish it, set it aside or carry on.
+- One writer at a time (the lock on the state folder), and no shared name for the file written beside the real one:
+  two programs at the same moment lose no card and no count.
 - The live marker `active` is new.
 - `deck_name` is a setting; the texts are general when it is empty.
 - `tarot_state` no longer rewrites `view.json`, so it writes nothing at all. `tarot_cancel` also closes the spread menu.

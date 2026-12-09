@@ -38,7 +38,8 @@ impl Home {
         std::fs::create_dir_all(root.join("home")).unwrap();
         let home = Home { root };
         if std::fs::hard_link(env!("CARGO_BIN_EXE_sarina-tarot"), home.program()).is_err() {
-            std::fs::copy(env!("CARGO_BIN_EXE_sarina-tarot"), home.program()).unwrap();
+            let built = std::fs::File::open(env!("CARGO_BIN_EXE_sarina-tarot")).unwrap();
+            write_program(&home.program(), Stdio::from(built), b"");
         }
         home
     }
@@ -357,8 +358,19 @@ fn begin_takes_one_spread_name_and_nothing_else() {
 /// A stand-in window program: it writes its process id and its process group next to itself and ends.
 fn plant(at: &Path) {
     std::fs::create_dir_all(at.parent().unwrap()).unwrap();
-    std::fs::write(at, "#!/bin/sh\nset -- $(cat /proc/$$/stat)\necho \"$1 $5\" > \"$0.ran\"\n").unwrap();
-    std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(at, Stdio::piped(), b"#!/bin/sh\nset -- $(cat /proc/$$/stat)\necho \"$1 $5\" > \"$0.ran\"\n");
+}
+
+/// Writes a program for a test to run, from `input` (a file, or a pipe that is given `body`), through a child process.
+/// A test must never write a file and then run it: while its own descriptor is open for writing, another test's thread
+/// can start a program, the child of that start holds a copy of the descriptor until it runs its own program, and
+/// running the new file in that moment fails with "Text file busy".
+fn write_program(at: &Path, input: Stdio, body: &[u8]) {
+    let mut child = Command::new("/bin/sh").args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"]).arg(at).stdin(input).spawn().unwrap();
+    if let Some(mut pipe) = child.stdin.take() {
+        pipe.write_all(body).unwrap();
+    }
+    assert!(child.wait().unwrap().success(), "could not write {}", at.display());
 }
 
 fn ran(at: &Path) -> Option<String> {
@@ -428,6 +440,52 @@ fn only_the_window_beside_the_program_is_started() {
     assert!(String::from_utf8(out.stdout).unwrap().starts_with("There is no screen to show the tarot window on"));
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(ran(&beside), None);
+}
+
+/// Several programs at the same moment, as a spoken turn's prefetch, the server of the turn before and the window's
+/// click can be: every card told is in the reading afterwards, and every count in the progress file.
+#[test]
+fn programs_at_the_same_moment_lose_no_update() {
+    const CARDS: [&str; 8] =
+        ["the sun", "the moon", "the star", "the tower", "death", "the fool", "three of cups", "queen of wands reversed"];
+    let home = Home::new("writers");
+    for round in 0..4 {
+        home.tool("tarot_cancel", "{}");
+        assert!(home.tool("tarot_begin", r#"{"spread":"free"}"#).starts_with("A tarot reading has started"));
+        let children: Vec<_> = CARDS
+            .iter()
+            .enumerate()
+            .map(|(n, card)| {
+                // half of them the prefetch, half a server with one tool call
+                let (args, input): (&[&str], String) = if n % 2 == 0 {
+                    (&["voice-prefetch"], format!("I drew {card}"))
+                } else {
+                    (&[], format!(r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"tarot_card","arguments":{{"card":"{card}"}}}}}}"#) + "\n")
+                };
+                let mut child = home.command(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+                child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+                child
+            })
+            .collect();
+        for child in children {
+            let out = child.wait_with_output().unwrap();
+            assert!(out.status.success() && out.stderr.is_empty() && !out.stdout.is_empty(), "{out:?}");
+        }
+        let reading = gojson::parse(&std::fs::read(home.state().join("reading.json")).unwrap()).unwrap();
+        let mut drawn: Vec<String> = json::list(&reading, "cards").iter().map(|c| json::text_or_empty(c, "id")).collect();
+        drawn.sort();
+        assert_eq!(
+            drawn,
+            ["death", "queen-of-wands", "the-fool", "the-moon", "the-star", "the-sun", "the-tower", "three-of-cups"],
+            "round {round}"
+        );
+    }
+    let progress = gojson::parse(&std::fs::read(home.state().join("progress.json")).unwrap()).unwrap();
+    let cards = json::members(json::member(&progress, "cards").unwrap());
+    assert_eq!(cards.len(), CARDS.len());
+    assert!(cards.iter().all(|(_, c)| json::int(c, "seen") == Some(4)), "a count was lost: {cards:?}");
+    let left: Vec<_> = std::fs::read_dir(home.state()).unwrap().flatten().map(|e| e.file_name()).collect();
+    assert!(left.iter().all(|n| !n.to_string_lossy().ends_with(".tmp")), "{left:?}");
 }
 
 #[test]

@@ -60,7 +60,12 @@ fn main() -> ExitCode {
             Ok(out) => print(&out),
             Err(usage_line) => usage(&usage_line),
         },
-        _ => print(tool_show(&st).0.split("\nNEXT STEP").next().unwrap_or_default()),
+        _ => {
+            // it may write the view file (a stale order to close): as the one writer, like a tool call
+            let _one_writer = st.lock();
+            let shown = tool_show(&st).0;
+            print(shown.split("\nNEXT STEP").next().unwrap_or_default())
+        }
     }
 }
 

@@ -602,8 +602,7 @@ mod tests {
         std::fs::create_dir_all(&bin).unwrap();
         let program = bin.join(crate::store::WINDOW_PROGRAM);
         let proof = t.root().join("window-ran");
-        std::fs::write(&program, format!("#!/bin/sh\necho ran > '{}'\n", proof.display())).unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::store::write_program(&program, format!("#!/bin/sh\necho ran > '{}'\n", proof.display()).as_bytes());
         t.store.window = crate::store::Window { program: Some(program), display: true, auto: true };
         (t, proof)
     }
@@ -716,10 +715,18 @@ mod tests {
         let elsewhere = t.root().join("elsewhere").join(crate::store::WINDOW_PROGRAM);
         std::fs::create_dir_all(elsewhere.parent().unwrap()).unwrap();
         std::fs::remove_file(&beside).unwrap();
-        std::fs::copy(&shell, &beside).unwrap();
-        std::fs::copy(&shell, &elsewhere).unwrap();
-        // the copy elsewhere runs, waiting for a line on its standard input
-        let mut child = Command::new(&elsewhere).args(["-c", "read line"]).stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();
+        // the two copies are written by a child process, never by this one: a file this process has just written can
+        // fail to run with "Text file busy" while another test's thread is starting a program
+        let bytes = std::fs::read(&shell).unwrap();
+        crate::store::write_program(&beside, &bytes);
+        crate::store::write_program(&elsewhere, &bytes);
+        // the copy elsewhere runs: it says a line, then waits for one on its standard input. Its line is waited for,
+        // because a program that was only just started can still show its parent's executable in /proc for a moment
+        let mut child =
+            Command::new(&elsewhere).args(["-c", "echo running; read line"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut said = String::new();
+        std::io::BufRead::read_line(&mut std::io::BufReader::new(child.stdout.take().unwrap()), &mut said).unwrap();
+        assert_eq!(said, "running\n");
         std::fs::write(t.store.state.join("window.pid"), child.id().to_string()).unwrap();
         t.store.window.program = Some(beside);
         let beside_says = window_pid(&t.store);
