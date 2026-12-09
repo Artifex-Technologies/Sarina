@@ -71,6 +71,39 @@ pub struct Command {
     pub func_name: Vec<u8>,
     /// a for/case word list: the words are data, not a command
     pub data: bool,
+    /// Not in Go. Non-zero for a command inside a subshell or a substitution (`( ... )`, `$( ... )`, backticks, a process
+    /// substitution): the index in the list just past the innermost one's last command. Those commands run in a shell of
+    /// their own, so what one of them changes (the folder) holds for the commands after it up to this index, and for none
+    /// outside.
+    pub subshell_end: usize,
+    /// Not in Go. Non-zero when the command's standard input is a pipe whose writer is a command of the list: that
+    /// command's index plus one. It is set for the pipeline's next member and, when that member is a subshell or a
+    /// compound command (`{ }`, `if`, `while`, `until`, `for`, `select`, `case`), for the commands inside it, which read
+    /// what it reads (`echo x | { a; sh; }`, `echo x | a $(sh)`); a pipeline inside it has its own writers. Where the
+    /// writer is itself a subshell or a compound command (`(a; b) | c`), it is the index just past its last command.
+    pub reads: usize,
+    /// Not in Go. With `reads`: the index of the writer's first command. One less than `reads` for a simple command; for
+    /// a subshell or a compound command every command from here up to `reads` is inside it.
+    pub reads_from: usize,
+    /// Not in Go. How the command follows the one before it in the list, where that says where the shell is.
+    pub after: After,
+}
+
+/// How a command follows the one before it in the list.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum After {
+    /// Nothing is known: it is inside a subshell, a substitution or a compound command, or a compound command, a
+    /// function, `!` or `coproc` came before it in the text (it may run more than once, later, or not at all).
+    #[default]
+    Unknown,
+    /// It is a command of the text's own list, and so is every command before it: the commands before it in the list
+    /// ran or were skipped before it, each at most once.
+    Plain,
+    /// `Plain`, and it runs only when the command before it in the list ended with status 0: that command is a simple
+    /// command of the same list (or the last member of a pipeline of them) and `&&` stands between the two.
+    And,
+    /// `Plain`, and it is the next member of the pipeline the command before it in the list is in.
+    Pipe,
 }
 
 /// Parses `src`. It fails on unterminated quotes and substitutions, which a shell would reject too. The commands come in
@@ -78,8 +111,28 @@ pub struct Command {
 pub fn parse(src: &[u8]) -> Result<Vec<Command>, String> {
     let mut shared = Shared::default();
     let mut cmds = Vec::new();
-    let mut p = Parser { src, pos: 0, out: &mut cmds, shared: &mut shared, depth: 0, here: Vec::new(), stash: Vec::new() };
+    let mut p = Parser {
+        src,
+        pos: 0,
+        out: &mut cmds,
+        shared: &mut shared,
+        depth: 0,
+        braces: 0,
+        subs: 0,
+        nest: 0,
+        reads: Vec::new(),
+        reads_floor: 0,
+        link: None,
+        here: Vec::new(),
+        stash: Vec::new(),
+    };
     p.parse_seq(0)?;
+    if shared.brace_command {
+        return Err("${ command; } runs a command where a parameter is expected".into());
+    }
+    if shared.case_in_sub {
+        return Err("a case inside $(...) or <(...) cannot be checked".into());
+    }
     Ok(cmds)
 }
 
@@ -106,6 +159,14 @@ enum Target {
 struct Shared {
     pipes: usize,
     serial: u64,
+    /// a compound command, a function definition, `!` or `coproc` was read: no command from here on is [`After::Plain`]
+    compound: bool,
+    /// a `${ command; }` was read: the line is refused once it is read to its end, so that a line Go's parser refused
+    /// keeps the reason it gave
+    brace_command: bool,
+    /// A `case` was read inside a `$(...)`, `<(...)` or `>(...)`. This reader ends the substitution at the `)` of the
+    /// first pattern and takes the rest for words or for quoted text, where bash runs it. Refused as `brace_command` is.
+    case_in_sub: bool,
 }
 
 struct Parser<'a, 'o> {
@@ -114,6 +175,20 @@ struct Parser<'a, 'o> {
     out: &'o mut Vec<Command>,
     shared: &'o mut Shared,
     depth: usize,
+    /// how many `${...}` are being read inside one another (through the quoted strings they hold)
+    braces: usize,
+    /// how many `$(...)`, `<(...)` and `>(...)` are being read inside one another
+    subs: usize,
+    /// how many compound commands and subshells are open around the command being read
+    nest: usize,
+    /// The pipes being read, innermost last: the `nest` the reading member started at, and its writer's index plus one
+    /// (0: not a command of the list) with its first command's index. Entries below `reads_floor` belong to the frames
+    /// around this one.
+    reads: Vec<(usize, usize, usize)>,
+    reads_floor: usize,
+    /// the command the last separator followed, when that was `&&` or `|` after a command of the list: its index and
+    /// the separator
+    link: Option<(usize, u8)>,
     here: Vec<Pending>,
     /// bodies read for a command not finished yet (an outer frame's), by its serial, in reading order
     stash: Vec<(u64, Vec<u8>)>,
@@ -138,6 +213,31 @@ fn reserved(t: &[u8]) -> bool {
             | b"coproc"
             | b"esac"
     )
+}
+
+/// What was read since an unquoted `time` at the start of a command: bash takes `-p` and then `--` as part of it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AfterTime {
+    No,
+    /// `time`
+    Time,
+    /// `time -p`
+    Posix,
+}
+
+/// Where a command is after an unquoted `coproc` at its start.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Coproc {
+    No,
+    /// `coproc` was the last word
+    Word,
+    /// one word followed it: the coprocess's name if a compound command comes next, else the program
+    Named,
+}
+
+/// The words that start a compound command after `coproc NAME` (a subshell's `(` is not a word).
+fn compound_opener(t: &[u8]) -> bool {
+    matches!(t, b"{" | b"if" | b"while" | b"until" | b"for" | b"select" | b"case" | b"[[")
 }
 
 fn is_assign(w: &Word) -> bool {
@@ -195,22 +295,71 @@ impl Parser<'_, '_> {
         }
     }
 
+    /// Reads a subshell or a substitution up to its ')' and marks its commands with where it ends.
+    fn subshell(&mut self) -> Result<(), String> {
+        let start = self.out.len();
+        self.nest += 1;
+        let r = self.parse_seq(b')');
+        self.nest -= 1;
+        self.mark_subshell(start);
+        r
+    }
+
+    /// A subshell whose text is part of a word: `$(...)`, `<(...)`, `>(...)`.
+    fn substitution(&mut self) -> Result<(), String> {
+        self.subs += 1;
+        let r = self.subshell();
+        self.subs -= 1;
+        r
+    }
+
+    fn mark_subshell(&mut self, start: usize) {
+        let end = self.out.len();
+        for c in &mut self.out[start..] {
+            if c.subshell_end == 0 {
+                c.subshell_end = end;
+            }
+        }
+    }
+
     /// parse_seq reads commands until EOF (term == 0) or the matching ')' (term == b')').
     fn parse_seq(&mut self, term: u8) -> Result<(), String> {
         self.depth += 1;
+        let (nest, floor) = (self.nest, self.reads_floor);
+        self.reads_floor = self.reads.len();
         let r = self.parse_seq_inner(term);
+        // compound commands and pipes left open end with the text
+        self.reads.truncate(self.reads_floor);
+        self.reads_floor = floor;
+        self.nest = nest;
         self.depth -= 1;
         r
     }
 
-    fn finish(&mut self, cur: &mut Current, pipe: &mut usize, sep: u8) {
+    /// Ends the command being read. `sep`: what ended it, `|` for a pipe, `&` for `&&`, 0 for anything else. `from`: the
+    /// length of the list when this member of the pipeline began.
+    fn finish(&mut self, cur: &mut Current, pipe: &mut usize, sep: u8, from: usize) {
         let cmd = std::mem::take(&mut cur.cmd);
+        let mut pushed = None;
+        let link = self.link.take();
         if !cmd.words.is_empty() || !cmd.assigns.is_empty() || !cmd.redirects.is_empty() || !cmd.func_name.is_empty() {
             if sep == b'|' && *pipe == 0 {
                 *pipe = self.next_pipe();
             }
             let mut cmd = cmd;
+            if !cmd.func_name.is_empty() {
+                self.shared.compound = true;
+            }
             cmd.pipe_id = *pipe;
+            if let Some(r) = self.reads.last() {
+                (cmd.reads, cmd.reads_from) = (r.1, r.2);
+            }
+            cmd.after = match link {
+                _ if self.shared.compound || self.nest != 0 => After::Unknown,
+                Some((before, b'&')) if before + 1 == self.out.len() => After::And,
+                Some((before, b'|')) if before + 1 == self.out.len() => After::Pipe,
+                _ => After::Plain,
+            };
             let serial = cur.serial;
             let mut i = 0;
             while i < self.stash.len() {
@@ -222,6 +371,7 @@ impl Parser<'_, '_> {
             }
             let idx = self.out.len();
             self.out.push(cmd);
+            pushed = Some(idx);
             // here-documents waiting for this command now point at its place in out
             for h in &mut self.here {
                 if let Target::Current(s) = h.cmd {
@@ -236,6 +386,31 @@ impl Parser<'_, '_> {
             *pipe = 0;
         }
         cur.serial = self.next_serial();
+        if let (Some(i), b'&' | b'|') = (pushed, sep) {
+            self.link = Some((i, sep));
+        }
+        // Who reads what: the member of a pipeline that started at this depth ends here. After a `|` the next member
+        // reads this command, or the commands of the subshell or compound command that ended here (none when it held
+        // no command).
+        let writer = match (sep, pushed) {
+            (b'|', Some(i)) => Some((i + 1, i)),
+            (b'|', None) if from < self.out.len() => Some((self.out.len(), from)),
+            (b'|', None) => Some((0, 0)),
+            _ => None,
+        };
+        let own = self.reads.len() > self.reads_floor && self.reads.last().is_some_and(|r| r.0 == self.nest);
+        match (own, writer) {
+            (true, Some(w)) => {
+                if let Some(top) = self.reads.last_mut() {
+                    (top.1, top.2) = w;
+                }
+            }
+            (true, None) => {
+                self.reads.pop();
+            }
+            (false, Some(w)) => self.reads.push((self.nest, w.0, w.1)),
+            (false, None) => {}
+        }
     }
 
     fn parse_seq_inner(&mut self, term: u8) -> Result<(), String> {
@@ -247,12 +422,22 @@ impl Parser<'_, '_> {
         let mut pipe = 0usize;
         let mut skip_next = 0; // words to ignore after for/select (the loop variable)
         let mut is_case = false;
+        let mut after_time = AfterTime::No;
+        let mut coproc = Coproc::No;
+        let nest_floor = self.nest; // a closing word with nothing open in this frame closes nothing
+                                    // where the pipeline's member being read began in the list, for each compound command open in this frame
+        let mut starts = vec![self.out.len()];
 
         macro_rules! finish {
             ($sep:expr) => {{
-                self.finish(&mut cur, &mut pipe, $sep);
+                let open = self.nest - nest_floor;
+                starts.resize(open + 1, self.out.len());
+                self.finish(&mut cur, &mut pipe, $sep, starts[open]);
+                starts[open] = self.out.len();
                 skip_next = 0;
                 is_case = false;
+                after_time = AfterTime::No;
+                coproc = Coproc::No;
             }};
         }
         let at_start = |c: &Command| c.words.is_empty() && c.assigns.is_empty();
@@ -270,7 +455,7 @@ impl Parser<'_, '_> {
                 }
             }
             if self.eof() {
-                self.finish(&mut cur, &mut pipe, 0);
+                self.finish(&mut cur, &mut pipe, 0, 0);
                 if term != 0 {
                     return Err("unterminated '(' in command".into());
                 }
@@ -308,8 +493,10 @@ impl Parser<'_, '_> {
                     self.pos += 1;
                     if self.peek() == b'&' {
                         self.pos += 1;
+                        finish!(b'&');
+                    } else {
+                        finish!(0);
                     }
-                    finish!(0);
                 }
                 b'|' => {
                     self.pos += 1;
@@ -332,6 +519,11 @@ impl Parser<'_, '_> {
                     // A stray ')' (a case pattern terminator) just ends a command.
                 }
                 b'(' => {
+                    if coproc == Coproc::Named {
+                        // "coproc NAME ( ... )": NAME names the coprocess, it is not a program
+                        cur.cmd.words.clear();
+                        coproc = Coproc::No;
+                    }
                     if cur.cmd.words.len() == 1 && cur.cmd.assigns.is_empty() && self.peek_at(1) == b')' && !cur.cmd.words[0].dynamic() {
                         // name() function definition
                         self.pos += 2;
@@ -341,7 +533,7 @@ impl Parser<'_, '_> {
                         continue;
                     }
                     self.pos += 1;
-                    self.parse_seq(b')')?;
+                    self.subshell()?;
                 }
                 b'<' | b'>' if self.peek_at(1) != b'(' => {
                     self.read_redirect(&mut cur, "")?;
@@ -366,19 +558,70 @@ impl Parser<'_, '_> {
                         skip_next -= 1;
                         continue;
                     }
+                    if coproc == Coproc::Named {
+                        // "coproc NAME compound-command": the word after `coproc` named the coprocess, and the compound
+                        // command's first word is read as the start of a command (bash takes NAME only before one)
+                        if !w.quoted && compound_opener(&w.text) {
+                            cur.cmd.words.clear();
+                        }
+                        coproc = Coproc::No;
+                    }
+                    if at_start(&cur.cmd) && after_time != AfterTime::No {
+                        // bash reads `time [-p] [--]` and then the pipeline it times
+                        let was = std::mem::replace(&mut after_time, AfterTime::No);
+                        if !w.quoted && w.text == b"-p" && was == AfterTime::Time {
+                            after_time = AfterTime::Posix;
+                            continue;
+                        }
+                        if !w.quoted && w.text == b"--" {
+                            continue;
+                        }
+                        if w.text.starts_with(b"-") && !w.text.iter().any(|c| [DYN, b'*', b'?', b'[', b'{'].contains(c)) {
+                            // Any other option: bash looks for a program of that name and fails, but a shell where `time`
+                            // is not a reserved word (dash, bash in POSIX mode) runs the time program with it. Read the
+                            // stricter way: `time` is the program, and the guards know which of its options take a value.
+                            // An option made at run time (a variable, a glob, a brace) stays the command's first word:
+                            // whether it takes a value, and so which word is the program, is not known.
+                            cur.cmd.words.push(Word { text: b"time".to_vec(), ..Word::default() });
+                            cur.cmd.words.push(w);
+                            continue;
+                        }
+                    }
                     if at_start(&cur.cmd) && !w.quoted && reserved(&w.text) {
+                        coproc = Coproc::No;
+                        self.shared.compound |= w.text != b"time";
+                        match w.text.as_slice() {
+                            b"time" => after_time = AfterTime::Time,
+                            b"coproc" => coproc = Coproc::Word,
+                            b"{" | b"if" | b"while" | b"until" => {
+                                self.nest += 1;
+                                starts.resize(self.nest - nest_floor + 1, self.out.len());
+                            }
+                            b"}" | b"fi" | b"done" | b"esac" if self.nest > nest_floor => self.nest -= 1,
+                            _ => {}
+                        }
                         continue;
                     }
+                    if coproc == Coproc::Word {
+                        let name = at_start(&cur.cmd) && !is_assign(&w) && !(!w.quoted && compound_opener(&w.text));
+                        coproc = if name { Coproc::Named } else { Coproc::No };
+                    }
                     if at_start(&cur.cmd) && !w.quoted {
+                        self.shared.compound |= matches!(w.text.as_slice(), b"for" | b"select" | b"case" | b"function" | b"[[");
                         match w.text.as_slice() {
                             b"for" | b"select" => {
                                 skip_next = 1;
                                 cur.cmd.data = true;
+                                self.nest += 1;
+                                starts.resize(self.nest - nest_floor + 1, self.out.len());
                                 continue;
                             }
                             b"case" => {
+                                self.shared.case_in_sub |= self.subs > 0;
                                 cur.cmd.data = true;
                                 is_case = true;
+                                self.nest += 1;
+                                starts.resize(self.nest - nest_floor + 1, self.out.len());
                                 continue;
                             }
                             b"function" => {
@@ -468,7 +711,7 @@ impl Parser<'_, '_> {
                     b.push(DYN);
                 }
                 b'$' => {
-                    self.read_dollar(&mut b, &mut w)?;
+                    self.read_dollar(&mut b, &mut w, false)?;
                 }
                 // glob characters stay visible; callers decide
                 _ => {
@@ -481,8 +724,9 @@ impl Parser<'_, '_> {
         Ok(w)
     }
 
-    /// read_dollar handles $ outside of single quotes.
-    fn read_dollar(&mut self, b: &mut Vec<u8>, w: &mut Word) -> Result<(), String> {
+    /// read_dollar handles $ outside of single quotes. `in_double`: inside double quotes or a here-document's body, where a
+    /// `${...}` reads quotes its own way.
+    fn read_dollar(&mut self, b: &mut Vec<u8>, w: &mut Word, in_double: bool) -> Result<(), String> {
         let next = self.peek_at(1);
         match next {
             b'\'' => {
@@ -514,13 +758,14 @@ impl Parser<'_, '_> {
             }
             b'(' => {
                 self.pos += 2;
-                self.parse_seq(b')')?;
+                self.substitution()?;
                 b.push(DYN);
                 return Ok(());
             }
             b'{' => {
                 self.pos += 2;
-                self.skip_brace_param()?;
+                self.brace_command();
+                self.skip_brace_param(in_double)?;
                 b.push(DYN);
                 return Ok(());
             }
@@ -639,7 +884,7 @@ impl Parser<'_, '_> {
                         continue;
                     }
                     let mut w = Word::default();
-                    self.read_dollar(b, &mut w)?;
+                    self.read_dollar(b, &mut w, true)?;
                 }
                 _ => {
                     b.push(c);
@@ -649,29 +894,108 @@ impl Parser<'_, '_> {
         }
     }
 
-    /// skip_brace_param skips ${...}, still parsing substitutions inside it.
-    fn skip_brace_param(&mut self) -> Result<(), String> {
+    /// skip_brace_param skips ${...}, still parsing substitutions inside it. A `}` inside quotes does not end it, and only
+    /// a nested `${` opens another level (a bare `{` is text), as bash reads it: ending early or late would hide the
+    /// commands that follow in a word, or read a word as commands.
+    ///
+    /// Outside double quotes, `'...'` and `$'...'` are skipped as text and `"..."` is read as a double-quoted string. Inside
+    /// double quotes (`in_double`; a here-document's body counts) bash and a POSIX shell disagree about a single quote:
+    /// bash lets it protect a `}`, sh takes it as a character. Both give the same reading only when the text up to the
+    /// next single quote holds nothing that either would act on, so anything else is refused rather than guessed at.
+    fn skip_brace_param(&mut self, in_double: bool) -> Result<(), String> {
+        // A quoted string inside it can hold another expansion, and that one a quoted string. Counted apart from
+        // `depth`, which Go's parser counts and the fixtures pin.
+        if self.braces >= MAX_DEPTH {
+            return Err("command nesting is too deep".into());
+        }
+        self.braces += 1;
+        let r = self.skip_brace_param_inner(in_double);
+        self.braces -= 1;
+        r
+    }
+
+    /// brace_command notes a `${ command; }` or `${| command; }`, which bash 5.3 runs in the shell itself: after
+    /// `${`, a blank, a newline or a `|` starts a command list, not a parameter name. Its end is a `}` where a
+    /// command may start, which this skipping reader does not find, so [`parse`] refuses the line.
+    fn brace_command(&mut self) {
+        let mut at = self.pos;
+        while self.src[at.min(self.src.len())..].starts_with(b"\\\n") {
+            at += 2;
+        }
+        if let Some(b' ' | b'\t' | b'\n' | b'|') = self.src.get(at) {
+            self.shared.brace_command = true;
+        }
+    }
+
+    fn skip_brace_param_inner(&mut self, in_double: bool) -> Result<(), String> {
         let mut depth = 1;
+        let mut sink = Vec::new();
         while !self.eof() {
             let c = self.peek();
-            if c == b'\\' {
-                self.pos += 2;
-                continue;
-            } else if c == b'$' && self.peek_at(1) == b'(' {
-                self.pos += 2;
-                self.parse_seq(b')')?;
-                continue;
-            } else if c == b'`' {
-                self.backtick()?;
-                continue;
-            } else if c == b'{' {
-                depth += 1;
-            } else if c == b'}' {
-                depth -= 1;
-                if depth == 0 {
-                    self.pos += 1;
-                    return Ok(());
+            match c {
+                b'\\' => {
+                    self.pos += 2;
+                    continue;
                 }
+                b'$' if self.peek_at(1) == b'(' => {
+                    self.pos += 2;
+                    self.substitution()?;
+                    continue;
+                }
+                b'$' if self.peek_at(1) == b'{' => {
+                    depth += 1;
+                    self.pos += 2;
+                    self.brace_command();
+                    continue;
+                }
+                b'$' if self.peek_at(1) == b'\'' && !in_double => {
+                    // $'...': a backslash escapes the next character, a quote too
+                    self.pos += 2;
+                    loop {
+                        match self.peek() {
+                            _ if self.eof() => return Err("unterminated $'...' quote".into()),
+                            b'\'' => break,
+                            b'\\' => self.pos += 2,
+                            _ => self.pos += 1,
+                        }
+                    }
+                    self.pos += 1;
+                    continue;
+                }
+                b'`' => {
+                    self.backtick()?;
+                    continue;
+                }
+                b'<' | b'>' if self.peek_at(1) == b'(' && !in_double => {
+                    // bash runs a process substitution in the word of an unquoted expansion
+                    self.proc_sub()?;
+                    continue;
+                }
+                b'"' => {
+                    self.pos += 1;
+                    self.read_double(&mut sink)?;
+                    sink.clear();
+                    continue;
+                }
+                b'\'' => {
+                    let Some(len) = self.src[self.pos + 1..].iter().position(|&x| x == b'\'') else {
+                        return Err("unterminated single quote in ${...}".into());
+                    };
+                    let inside = &self.src[self.pos + 1..self.pos + 1 + len];
+                    if in_double && inside.iter().any(|x| b"{}$`\"\\".contains(x)) {
+                        return Err("a single quote inside a double-quoted ${...} is read differently by bash and sh".into());
+                    }
+                    self.pos += len + 2;
+                    continue;
+                }
+                b'}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        self.pos += 1;
+                        return Ok(());
+                    }
+                }
+                _ => {}
             }
             self.pos += 1;
         }
@@ -716,18 +1040,27 @@ impl Parser<'_, '_> {
             out: &mut *self.out,
             shared: &mut *self.shared,
             depth: self.depth,
+            braces: self.braces,
+            subs: self.subs,
+            nest: self.nest + 1,
+            reads: self.reads.last().copied().into_iter().collect(),
+            reads_floor: 0,
+            link: None,
             here: Vec::new(),
             stash: Vec::new(),
         };
         // Go's sub-parser collects into its own list and appends it only on success; an error discards the whole parse, so
         // appending as it goes is the same
-        q.parse_seq(0)
+        let start = q.out.len();
+        let r = q.parse_seq(0);
+        self.mark_subshell(start);
+        r
     }
 
     /// proc_sub parses <(...) or >(...).
     fn proc_sub(&mut self) -> Result<(), String> {
         self.pos += 2;
-        self.parse_seq(b')')
+        self.substitution()
     }
 
     /// read_redirect reads a redirection operator and its target. prefix "&" means the leading '&' of &> or &>> was already
@@ -827,6 +1160,12 @@ impl Parser<'_, '_> {
             out: &mut *self.out,
             shared: &mut *self.shared,
             depth: self.depth,
+            braces: self.braces,
+            subs: self.subs,
+            nest: self.nest,
+            reads: self.reads.last().copied().into_iter().collect(),
+            reads_floor: 0,
+            link: None,
             here: Vec::new(),
             stash: Vec::new(),
         };
@@ -838,7 +1177,7 @@ impl Parser<'_, '_> {
                 b'$' => {
                     if q.peek_at(1) == b'(' || q.peek_at(1) == b'{' {
                         let mut w = Word::default();
-                        q.read_dollar(&mut sink, &mut w)?;
+                        q.read_dollar(&mut sink, &mut w, true)?;
                     } else {
                         q.pos += 1;
                     }
@@ -869,4 +1208,201 @@ fn rune_len(b: &[u8]) -> usize {
 
 fn hex_val(c: u8) -> Option<u64> {
     (c as char).to_digit(16).map(u64::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse;
+
+    /// The words of each command, joined, as a caller sees them (run-time parts as `?`).
+    fn words(src: &str) -> Vec<String> {
+        let show = |w: &super::Word| String::from_utf8_lossy(&w.text).replace('\0', "?");
+        parse(src.as_bytes()).unwrap().iter().map(|c| c.words.iter().map(show).collect::<Vec<_>>().join(" ")).collect()
+    }
+
+    /// `time [-p] [--]` is bash's reserved word and leaves the command; any other option makes it the time program.
+    #[test]
+    fn time_and_its_options() {
+        assert_eq!(words("time -p sudo x"), ["sudo x"]);
+        assert_eq!(words("time -- sudo x"), ["sudo x"]);
+        assert_eq!(words("time -p -- sudo x"), ["sudo x"]);
+        assert_eq!(words("time time -p ls"), ["ls"]);
+        assert_eq!(words("time -p { a; }; b"), ["a", "b"]);
+        assert_eq!(words("time -p if a; then b; fi"), ["a", "b"]);
+        assert_eq!(words("time -f %e sudo x"), ["time -f %e sudo x"]);
+        assert_eq!(words("time -p -p sudo x"), ["time -p sudo x"]);
+        assert_eq!(words("time '-p' sudo x"), ["time -p sudo x"]);
+        assert_eq!(words("time; -p x"), ["-p x"]);
+        assert_eq!(words("ls time -p"), ["ls time -p"]);
+        assert_eq!(words("X=1 time -p ls"), ["time -p ls"]);
+        // an option only known at run time is not read as the time program's: it stays the first word
+        assert_eq!(words("time -$o out sudo x"), ["-? out sudo x"]);
+        assert_eq!(words("time -${o}p sudo x"), ["-?p sudo x"]);
+        assert_eq!(words("time -[fo] out sudo x"), ["-[fo] out sudo x"]);
+    }
+
+    /// `coproc NAME` before a compound command names the coprocess; before anything else the word is the program.
+    #[test]
+    fn coproc_and_its_name() {
+        assert_eq!(words("coproc N { a; }"), ["a"]);
+        assert_eq!(words("coproc N if a; then b; fi"), ["a", "b"]);
+        assert_eq!(words("coproc N for i in 1 2; do a; done"), ["1 2", "a"]);
+        assert_eq!(words("coproc N (a; b)"), ["a", "b"]);
+        assert_eq!(words("coproc N [[ -n $(a) ]]"), ["a", "[[ -n ? ]]"]);
+        assert_eq!(words("coproc a b"), ["a b"]);
+        assert_eq!(words("coproc { a if; }"), ["a if"]);
+        assert_eq!(words("coproc a 'if' b"), ["a if b"]);
+    }
+
+    /// Inside `${...}` a quoted `}` and a bare `{` are text; where bash and sh would read on differently it is an error.
+    #[test]
+    fn quotes_inside_a_parameter_expansion() {
+        assert_eq!(words("echo ${x:-\"}\"}\nb"), ["echo ?", "b"]);
+        assert_eq!(words("echo ${x:-'$('}; b; echo ')'}"), ["echo ?", "b", "echo )}"]);
+        assert_eq!(words("echo ${x:-{}; b; echo }"), ["echo ?", "b", "echo }"]);
+        assert_eq!(words("echo ${x:-{a}}"), ["echo ?}"]);
+        assert_eq!(words("echo ${x:-${y:-'}'}} b"), ["echo ? b"]);
+        assert_eq!(words("echo ${x:-$'\\'}'} b"), ["echo ? b"]);
+        assert_eq!(words("echo ${x:-\"$(a)\"} b"), ["a", "echo ? b"]);
+        assert_eq!(words("echo \"${x:-\"}\"}\" b"), ["echo ? b"]);
+        assert_eq!(words("echo \"${x:-'a b'}\" c"), ["echo ? c"]);
+        // a process substitution runs inside an unquoted expansion, and is text inside a quoted one
+        assert_eq!(words("echo ${x:-<(a)} ${x:->(b; c)} d"), ["a", "b", "c", "echo ? ? d"]);
+        assert_eq!(words("echo \"${x:-<(a)}\" b"), ["echo ? b"]);
+        assert!(parse(b"echo \"${x:-'}\"; b; echo \"'}\"").is_err());
+        assert!(parse(b"echo \"${x:-it's}\"").is_err());
+        assert!(parse(b"echo ${x:-'}").is_err());
+        // quoted strings and expansions inside one another without end: an error, not a crash
+        let deep = ["\"${x:-".repeat(100_000), "ls".into(), "}\"".repeat(100_000)].concat();
+        assert_eq!(parse(deep.as_bytes()), Err("command nesting is too deep".into()));
+        assert_eq!(parse("\"${x:-".repeat(100_000).as_bytes()), Err("command nesting is too deep".into()));
+        assert_eq!(words(&["\"${x:-".repeat(15), "ls".into(), "}\"".repeat(15)].concat()), ["?"]);
+    }
+
+    /// `${ command; }` and `${| command; }` run the command: such a line is an error, a plain expansion is not.
+    #[test]
+    fn a_command_in_braces_is_not_an_expansion() {
+        let why = Err("${ command; } runs a command where a parameter is expected".to_string());
+        for src in [
+            "echo ${ a; }",
+            "echo ${\ta; }",
+            "echo ${\na\n}",
+            "echo ${| a; }",
+            "echo ${|a; }",
+            "echo \"${ a; }\"",
+            "echo ${x:-${ a; }}",
+            "echo \"${x:-${| a; }}\"",
+            "echo ${\\\n a; }",
+            "cat <<E\n${ a; }\nE",
+        ] {
+            assert_eq!(parse(src.as_bytes()), why, "{src}");
+        }
+        assert_eq!(words("echo ${x} ${x:- a} ${x:-|} '${ a; }' \\${ a\ncat <<'E'\n${ a; }\nE"), ["echo ? ? ? ${ a; } ${ a", "cat"]);
+    }
+
+    /// A `case` inside a substitution: the `)` of its first pattern would end the substitution here and not in bash,
+    /// so the line is an error. Where no substitution is around it, the commands of every clause are read.
+    #[test]
+    fn a_case_inside_a_substitution() {
+        let why = Err("a case inside $(...) or <(...) cannot be checked".to_string());
+        for src in [
+            "echo $(case x in y) a;; esac)",
+            "echo \"$(case x in y) a;; esac)\"",
+            "echo ${x:-$(case x in y) a;; esac)}",
+            "cat <(case x in y) a;; esac)",
+            "echo $( (case x in y) a;; esac) )",
+            "echo $(if b; then case x in y) a;; esac; fi)",
+            "echo $(ca\\\nse x in y) a;; esac)",
+            "cat <<E\n$(case x in y) a;; esac)\nE",
+            "echo `echo $(case x in y) a;; esac)`",
+        ] {
+            assert_eq!(parse(src.as_bytes()), why, "{src}");
+        }
+        assert_eq!(words("case x in y) a;; z) b;; esac"), ["x", "y", "a", "z", "b"]);
+        assert_eq!(words("(case x in y) a;; esac)"), ["x", "y", "a"]);
+        assert_eq!(words("echo `case x in y) a;; esac`"), ["x", "y", "a", "echo ?"]);
+        assert_eq!(
+            words("echo $(echo case) $(\\case) '$(case x in y) a;; esac)'"),
+            ["echo case", "case", "echo ? ? $(case x in y) a;; esac)"]
+        );
+    }
+
+    /// The commands of a subshell or a substitution carry the index just past it; those of the line itself carry none.
+    #[test]
+    fn subshell_ends() {
+        let ends = |src: &str| parse(src.as_bytes()).unwrap().iter().map(|c| c.subshell_end).collect::<Vec<_>>();
+        assert_eq!(ends("a; b"), [0, 0]);
+        assert_eq!(ends("(a; b); c"), [2, 2, 0]);
+        assert_eq!(ends("a $(b; (c)) d; e"), [2, 2, 0, 0]);
+        assert_eq!(ends("a `b` <(c); { d; }"), [1, 2, 0, 0]);
+    }
+
+    /// How each command follows the one before it, where the list alone says so.
+    #[test]
+    fn what_a_command_follows() {
+        use super::After::{And, Pipe, Plain, Unknown};
+        let after = |src: &str| parse(src.as_bytes()).unwrap().iter().map(|c| c.after).collect::<Vec<_>>();
+        assert_eq!(after("a && b && c; d"), [Plain, And, And, Plain]);
+        assert_eq!(after("a && b | c && d || e"), [Plain, And, Pipe, And, Plain]);
+        assert_eq!(after("a & b &&\\\n c"), [Plain, Plain, And]);
+        assert_eq!(after("time a && time -p b"), [Plain, And]);
+        // a line break after `&&`, a substitution or a subshell between the two: not said
+        assert_eq!(after("a &&\n b"), [Plain, Plain]);
+        assert_eq!(after("a && b $(c) && d"), [Plain, Unknown, Plain, And]);
+        assert_eq!(after("a && (b) && c"), [Plain, Unknown, Plain]);
+        assert_eq!(after("(a && b)"), [Unknown, Unknown]);
+        // from a compound command, a function, `!` or `coproc` on, nothing is said
+        assert_eq!(after("a && b; { c; }; d && e"), [Plain, And, Unknown, Unknown, Unknown]);
+        assert_eq!(after("a && ! b && c"), [Plain, Unknown, Unknown]);
+        assert_eq!(after("coproc a && b"), [Unknown, Unknown]);
+        assert_eq!(after("a; f() { b; }; c && d"), [Plain, Unknown, Unknown, Unknown, Unknown]);
+        assert_eq!(after("[[ a && b ]] && c"), [Unknown, Unknown, Unknown]);
+        assert_eq!(after("a; for i in 1; do b && c; done; d && e"), [Plain, Unknown, Unknown, Unknown, Unknown, Unknown]);
+        assert_eq!(after("a && if b; then c; fi"), [Plain, Unknown, Unknown]);
+        assert_eq!(after("case x in fi) a && b;; esac; c && d"), [Unknown, Unknown, Unknown, Unknown, Unknown]);
+    }
+
+    /// Whose output each command reads through a pipe (the writer's index plus one): the next member of the pipeline,
+    /// and the commands inside it when it is a subshell or a compound command.
+    #[test]
+    fn who_reads_a_pipe() {
+        let reads = |src: &str| parse(src.as_bytes()).unwrap().iter().map(|c| c.reads).collect::<Vec<_>>();
+        let from = |src: &str| parse(src.as_bytes()).unwrap().iter().map(|c| c.reads_from).collect::<Vec<_>>();
+        assert_eq!(reads("a | b; c"), [0, 1, 0]);
+        assert_eq!(reads("a | b | c"), [0, 1, 2]);
+        assert_eq!(reads("a |& b && c || d"), [0, 1, 0, 0]);
+        assert_eq!(reads("a |\n b\n c"), [0, 1, 0]);
+        assert_eq!(reads("a | { b; c; }; d"), [0, 1, 1, 0]);
+        assert_eq!(reads("a | { b; c; }\n{ d; }"), [0, 1, 1, 0]);
+        assert_eq!(reads("a | (b; c); (d)"), [0, 1, 1, 0]);
+        assert_eq!(reads("a | (b; c) | d"), [0, 1, 1, 3]);
+        assert_eq!(from("a | (b; c) | d"), [0, 0, 0, 1]);
+        assert_eq!(reads("a | while b; do c; done; d"), [0, 1, 1, 0]);
+        assert_eq!(reads("a | if b; then c; else d; fi && e"), [0, 1, 1, 1, 0]);
+        assert_eq!(reads("a | for i in 1 2; do b; done; c"), [0, 1, 1, 0]);
+        // the word after `case` and each pattern are in the list too
+        assert_eq!(reads("a | case x in y) b;; esac; c"), [0, 1, 1, 1, 0]);
+        // the commands of a substitution in the reader's words come before it in the list
+        assert_eq!(reads("a | b $(c) `d`; e"), [0, 1, 1, 1, 0]);
+        assert_eq!(reads("a $(b) | c"), [0, 0, 2]);
+        // a pipeline inside the reader has its own writers, and its first member reads what the reader reads
+        assert_eq!(reads("a | { b | c; d; }; e"), [0, 1, 2, 1, 0]);
+        assert_eq!(reads("a | (b | (c; d) | e; f)"), [0, 1, 2, 2, 4, 1]);
+        assert_eq!(from("a | (b | (c; d) | e; f)"), [0, 0, 1, 1, 2, 0]);
+        // a subshell or a compound command that writes: its commands, from the first to just past the last
+        assert_eq!(reads("(a | b) | c; d"), [0, 1, 2, 0]);
+        assert_eq!(from("(a | b) | c; d"), [0, 0, 0, 0]);
+        assert_eq!((reads("x; { a; b; } | c"), from("x; { a; b; } | c")), (vec![0, 0, 0, 3], vec![0, 0, 0, 1]));
+        assert_eq!((reads("if a; then b; fi | c"), from("if a; then b; fi | c")), (vec![0, 0, 2], vec![0, 0, 0]));
+        assert_eq!(
+            (reads("x; while a; do b; done | { c; }"), from("x; while a; do b; done | { c; }")),
+            (vec![0, 0, 0, 3], vec![0, 0, 0, 1])
+        );
+        assert_eq!((reads("a | { b; } | c"), from("a | { b; } | c")), (vec![0, 1, 2], vec![0, 0, 1]));
+        assert_eq!((reads("x; () | c"), from("x; () | c")), (vec![0, 0], vec![0, 0]));
+        assert_eq!((reads("a; { { b; }; c; } | d"), from("a; { { b; }; c; } | d")), (vec![0, 0, 0, 3], vec![0, 0, 0, 1]));
+        // closing words with nothing open, and words that only look like them
+        assert_eq!(reads("a | b }; c | d fi; e"), [0, 1, 0, 3, 0]);
+        assert_eq!(reads("}; a | { b; }; }; c"), [0, 1, 0]);
+    }
 }
