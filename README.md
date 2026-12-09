@@ -3,7 +3,7 @@
 # Sarina
 
 [![rust](https://github.com/Artifex-Technologies/Sarina/actions/workflows/rust.yml/badge.svg)](https://github.com/Artifex-Technologies/Sarina/actions/workflows/rust.yml)
-[![helpers](https://github.com/Artifex-Technologies/Sarina/actions/workflows/helpers.yml/badge.svg)](https://github.com/Artifex-Technologies/Sarina/actions/workflows/helpers.yml)
+[![packaging](https://github.com/Artifex-Technologies/Sarina/actions/workflows/packaging.yml/badge.svg)](https://github.com/Artifex-Technologies/Sarina/actions/workflows/packaging.yml)
 [![License](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](LICENSE)
 
 ***S***ystemic ***A***rtificial ***R***easoning & ***I***ntelligent ***N***etworked ***A***ssistant

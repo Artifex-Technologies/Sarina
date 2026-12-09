@@ -14,7 +14,7 @@ is not quite 1:1 and how to switch: [docs/VOICE_RUST_PORT.md](../../docs/VOICE_R
 ```bash
 cd packaging/voice
 cargo build --release --locked --offline                       # target/release/sarina-voice
-python3 -m unittest discover -s packaging/voice/tests          # from the repository root: Python and Rust side by side
+cargo test --locked --features testhook                        # the Rust against the recorded answers of the Python
 ```
 
 ## Why Rust: measured
