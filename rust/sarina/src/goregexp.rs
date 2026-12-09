@@ -27,16 +27,22 @@
 //! has the meaning: `\C` (one byte; Go's parser refuses it too), a backreference (`\1`), lookahead and lookbehind,
 //! `(?x)` and other flags, `\Z \G \K \h \R \X \e \cA \N \u0041` (escapes of other dialects, which the regex crate would
 //! read with a meaning of its own or not at all), a POSIX class that is none (`[[:foo:]]`), a class as an end of a
-//! range (`[a-\d]`), a range written backwards, a Unicode class that is no category or script.
+//! range (`[a-\d]`), a range written backwards, a Unicode class that is no category or script (a script's four-letter
+//! code, `Grek`, is none in Go), a repetition of a repetition (`a**`, `a{2}{3}`, `a*??`), a count over 1,000.
 //!
-//! Where the two still differ, on purpose or by the tables they carry:
-//! - Go refuses a repetition of a repetition (`a**`, `a{2}{3}`) and a count over 1,000; here both are read as the regex
-//!   crate reads them (the repetition of the repetition; a count the compiled size allows).
-//! - Go accepts flags that stand before a repetition (`a(?i)*`); the regex crate refuses that.
+//! Where the two still differ, on purpose or by the tables they carry; none of it reads a pattern Go accepts with
+//! another meaning:
+//! - Go accepts flags that stand before a repetition (`a(?i)*`), and what writes nothing (`\Q\E`, `(?)`) between two
+//!   repetitions (`a*\Q\E?`, the repetition of the repetition); both are refused here.
+//! - Go lets groups nest 1,000 deep; the regex crate 250.
+//! - Go also refuses counts that multiply to more than 1,000 through groups (`((a{100}){10}){2}`); here such a pattern
+//!   is read, as long as what it compiles to is within the bound.
 //! - The regex crate carries Unicode 16 and Go 1.27 Unicode 17: a code point assigned since is in no category but `Cn`
-//!   here, and a script new in Unicode 17 is refused by name. A script's four-letter code (`Grek`) is accepted here.
-//! - A surrogate (`\x{D800}`), which no text holds, never matches here. Go 1.27 finds U+FFFD with one in a class behind
-//!   `^` and nothing with one elsewhere.
+//!   here, and a script new in Unicode 17 is refused by name.
+//! - A surrogate (`\x{D800}`), which no text holds, never matches here. Go 1.27 finds U+FFFD with one behind `^` or
+//!   `\A` and nothing with one elsewhere.
+//! - A pattern of more than 64 KiB, and one that compiles to more than the bound (`\pL{1000}`), is refused here; Go
+//!   has bounds of its own, much further out.
 //! - The error for a pattern neither reads is in this module's words or the regex crate's, not Go's.
 
 use regex::Regex;
@@ -57,20 +63,33 @@ pub fn translate(go: &str) -> Result<String, String> {
     let mut t = go;
     // no `:]` is left in the pattern: looked for once, so that a pattern of many `[:` is still read in one pass
     let mut no_posix_end = false;
+    // a repetition was the last thing read: Go refuses another one on it (`a**`, `a{2}*`, `a*??`)
+    let mut repeated = false;
     while let Some(c) = t.chars().next() {
+        let written = out.len();
+        let after_repeat = std::mem::take(&mut repeated);
         match c {
             '\\' => t = escape(t, &mut out)?,
             '[' => t = class(t, &mut out, &mut no_posix_end)?,
             '(' if t.starts_with("(?") => t = group(t, &mut out)?,
-            '{' => {
-                let n = repeat_len(t);
+            '*' | '+' | '?' | '{' => {
+                let n = if c == '{' { repeat_len(t)? } else { 1 };
                 if n == 0 {
                     // Go reads a brace that opens no repetition as the character; Rust refuses it
                     out.push_str(r"\{");
                     t = &t[1..];
                 } else {
+                    // the repetition and the ? that makes it lazy
+                    let n = n + usize::from(t[n..].starts_with('?'));
+                    if after_repeat {
+                        return Err(format!(
+                            "{} repeats a repetition, which RE2 refuses: put the first one in a group, (?:a*)*",
+                            shown(&t[..n], 24)
+                        ));
+                    }
                     out.push_str(&t[..n]);
                     t = &t[n..];
+                    repeated = true;
                 }
             }
             '}' | ']' => {
@@ -83,42 +102,69 @@ pub fn translate(go: &str) -> Result<String, String> {
                 t = &t[c.len_utf8()..];
             }
         }
+        if out.len() == written {
+            // what wrote nothing (`\Q\E`, `(?)`) stands between two repetitions in Go, which then reads the second as
+            // a repetition of the first (`a*\Q\E?`); written here they would touch and read as one lazy repetition
+            repeated = after_repeat;
+        }
     }
     Ok(out)
 }
 
+/// A piece of the pattern for an error's text: at most `most` characters, and one that would not stay on the line or
+/// would act on a terminal (a control character, a line separator, a character that reorders the line) as its escape.
+fn shown(piece: &str, most: usize) -> String {
+    let mut s = String::new();
+    for c in piece.chars().take(most) {
+        if c.is_control() || matches!(c, '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}') {
+            s.push_str(&format!(r"\x{{{:x}}}", c as u32));
+        } else {
+            s.push(c);
+        }
+    }
+    s
+}
+
+/// Go's largest count in a repetition (`a{1000}`).
+const MAX_REPEAT: u32 = 1000;
+
 /// The length of the counted repetition `t` starts with (`{2}`, `{2,}`, `{2,5}`), as Go's `parseRepeat` reads one: a
-/// number is `0` or starts with another digit. 0 when it starts with none.
-fn repeat_len(t: &str) -> usize {
-    fn number(b: &[u8]) -> usize {
+/// number is `0` or starts with another digit. 0 when it starts with none. A count over Go's 1,000 is refused, as in Go.
+fn repeat_len(t: &str) -> Result<usize, String> {
+    // the digits' length (0: no number) and whether the number is within Go's limit
+    fn number(b: &[u8]) -> (usize, bool) {
         let n = b.iter().take_while(|c| c.is_ascii_digit()).count();
         if n >= 2 && b[0] == b'0' {
-            return 0;
+            return (0, true);
         }
-        n
+        let v = b[..n].iter().fold(0u32, |v, d| v.saturating_mul(10).saturating_add(u32::from(d - b'0')));
+        (n, v <= MAX_REPEAT)
     }
     let b = t.as_bytes();
     let mut i = 1;
-    let n = number(&b[i..]);
+    let (n, mut within) = number(&b[i..]);
     if n == 0 {
-        return 0;
+        return Ok(0);
     }
     i += n;
     if b.get(i) == Some(&b',') {
         i += 1;
         if b.get(i) != Some(&b'}') {
-            let n = number(&b[i..]);
+            let (n, ok) = number(&b[i..]);
             if n == 0 {
-                return 0;
+                return Ok(0);
             }
+            within = within && ok;
             i += n;
         }
     }
-    if b.get(i) == Some(&b'}') {
-        i + 1
-    } else {
-        0
+    if b.get(i) != Some(&b'}') {
+        return Ok(0);
     }
+    if !within {
+        return Err(format!("{} repeats more than 1000 times, which RE2 refuses", shown(&t[..=i], 24)));
+    }
+    Ok(i + 1)
 }
 
 /// An escape outside a class (`t` starts with the backslash): what it stands for is written to `out`; the rest of the
@@ -220,7 +266,7 @@ fn escaped_char(t: &str) -> Result<(u32, &str), String> {
             'u' | 'U' => format!(r"\{e} is not RE2 (a code point is written \x{{1F600}})"),
             'e' => r"\e is not RE2 (the escape character is \x1b)".to_owned(),
             'h' => r"\h is not RE2 (a blank is [ \t])".to_owned(),
-            e => format!(r"the escape \{e} is not one RE2 has"),
+            e => format!(r"the escape \{} is not one RE2 has", shown(e.encode_utf8(&mut [0; 4]), 1)),
         }),
     }
 }
@@ -287,7 +333,7 @@ fn group<'a>(t: &'a str, out: &mut String) -> Result<&'a str, String> {
                         "this group syntax is not RE2 (a named group is (?P<name>...), and there are no backreferences)".to_owned()
                     }
                     _ => {
-                        let shown: String = t.chars().take((i + 3).min(12)).collect();
+                        let shown = shown(t, (i + 3).min(12));
                         format!("the group {shown} is not RE2: the flags are i, m, s and U, as (?i) or (?i:...)")
                     }
                 })
@@ -343,15 +389,16 @@ fn class<'a>(t: &'a str, out: &mut String, no_posix_end: &mut bool) -> Result<&'
         }
         first = false;
         if t.starts_with("[:") && !*no_posix_end {
-            match t.find(":]") {
+            // the `:]` is looked for after the `[:`, as in Go: `[[:]]` is the class of `[` and `:`, then a `]`
+            match t[2..].find(":]").map(|i| i + 2) {
                 None => *no_posix_end = true,
                 Some(end) => {
-                    let name = t.get(2..end).unwrap_or_default();
+                    let name = &t[2..end];
                     let (name, not) = name.strip_prefix('^').map_or((name, false), |n| (n, true));
                     let Some((_, set)) = POSIX.iter().find(|(n, _)| *n == name) else {
-                        let shown: String = t[..end + 2].chars().take(24).collect();
                         return Err(format!(
-                            "{shown} is no POSIX class (alnum, alpha, ascii, blank, cntrl, digit, graph, lower, print, punct, space, upper, word, xdigit)"
+                            "{} is no POSIX class (alnum, alpha, ascii, blank, cntrl, digit, graph, lower, print, punct, space, upper, word, xdigit)",
+                            shown(&t[..end + 2], 24)
                         ));
                     };
                     push_set(set, not, &mut body);
@@ -452,6 +499,32 @@ const CATEGORIES: [(&str, &str); 80] = [
     ("zs", "Zs"), ("spaceseparator", "Zs"),
 ];
 
+/// The scripts by their names (Scripts.txt), lower case without `_`, in order: those of Go 1.27's `unicode.Scripts`
+/// (Unicode 17) that the regex crate's tables (Unicode 16) have. The four that are new in Unicode 17 are not here
+/// (Beria_Erfe, Sidetic, Tai_Yo, Tolong_Siki).
+#[rustfmt::skip]
+const SCRIPTS: [&str; 170] = [
+    "adlam", "ahom", "anatolianhieroglyphs", "arabic", "armenian", "avestan", "balinese", "bamum", "bassavah", "batak",
+    "bengali", "bhaiksuki", "bopomofo", "brahmi", "braille", "buginese", "buhid", "canadianaboriginal", "carian",
+    "caucasianalbanian", "chakma", "cham", "cherokee", "chorasmian", "common", "coptic", "cuneiform", "cypriot",
+    "cyprominoan", "cyrillic", "deseret", "devanagari", "divesakuru", "dogra", "duployan", "egyptianhieroglyphs",
+    "elbasan", "elymaic", "ethiopic", "garay", "georgian", "glagolitic", "gothic", "grantha", "greek", "gujarati",
+    "gunjalagondi", "gurmukhi", "gurungkhema", "han", "hangul", "hanifirohingya", "hanunoo", "hatran", "hebrew",
+    "hiragana", "imperialaramaic", "inherited", "inscriptionalpahlavi", "inscriptionalparthian", "javanese", "kaithi",
+    "kannada", "katakana", "kawi", "kayahli", "kharoshthi", "khitansmallscript", "khmer", "khojki", "khudawadi",
+    "kiratrai", "lao", "latin", "lepcha", "limbu", "lineara", "linearb", "lisu", "lycian", "lydian", "mahajani",
+    "makasar", "malayalam", "mandaic", "manichaean", "marchen", "masaramgondi", "medefaidrin", "meeteimayek",
+    "mendekikakui", "meroiticcursive", "meroitichieroglyphs", "miao", "modi", "mongolian", "mro", "multani", "myanmar",
+    "nabataean", "nagmundari", "nandinagari", "newa", "newtailue", "nko", "nushu", "nyiakengpuachuehmong", "ogham",
+    "olchiki", "oldhungarian", "olditalic", "oldnortharabian", "oldpermic", "oldpersian", "oldsogdian",
+    "oldsoutharabian", "oldturkic", "olduyghur", "olonal", "oriya", "osage", "osmanya", "pahawhhmong", "palmyrene",
+    "paucinhau", "phagspa", "phoenician", "psalterpahlavi", "rejang", "runic", "samaritan", "saurashtra", "sharada",
+    "shavian", "siddham", "signwriting", "sinhala", "sogdian", "sorasompeng", "soyombo", "sundanese", "sunuwar",
+    "sylotinagri", "syriac", "tagalog", "tagbanwa", "taile", "taitham", "taiviet", "takri", "tamil", "tangsa", "tangut",
+    "telugu", "thaana", "thai", "tibetan", "tifinagh", "tirhuta", "todhri", "toto", "tulutigalari", "ugaritic", "vai",
+    "vithkuqi", "wancho", "warangciti", "yezidi", "yi", "zanabazarsquare",
+];
+
 /// A Unicode class (`t` starts with `\p` or `\P`), written for the regex crate: a general category as `\p{gc=L}`, a
 /// script as `\p{sc=Greek}`, so that a name is never read as a property Go does not have. Valid in and out of a class.
 fn unicode_class<'a>(t: &'a str, out: &mut String) -> Result<&'a str, String> {
@@ -472,7 +545,7 @@ fn unicode_class<'a>(t: &'a str, out: &mut String) -> Result<&'a str, String> {
         None => name,
     };
     let unknown = || {
-        let shown: String = name.chars().take(32).collect();
+        let shown = shown(name, 32);
         format!(r"\p{{{shown}}} is no Unicode general category (L, Lu, Nd, Letter, ...) or script (Greek, Han, ...) the tables here have")
     };
     if name.is_empty() || name.len() > 64 || !name.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b' ' | b'_' | b'-')) {
@@ -491,14 +564,9 @@ fn unicode_class<'a>(t: &'a str, out: &mut String) -> Result<&'a str, String> {
         }
         _ => match CATEGORIES.iter().find(|(n, _)| *n == key) {
             Some((_, short)) => format!("gc={short}"),
-            None => {
-                let script = format!("sc={key}");
-                // the regex crate's tables say what a script is (it compares names as loosely as Go does)
-                if Regex::new(&format!(r"\p{{{script}}}")).is_err() {
-                    return Err(unknown());
-                }
-                script
-            }
+            // a script by its name, as in Go; the regex crate would take its four-letter code too (`Grek`)
+            None if SCRIPTS.binary_search(&key.as_str()).is_ok() => format!("sc={key}"),
+            None => return Err(unknown()),
         },
     };
     out.push_str(if negated { r"\P{" } else { r"\p{" });
@@ -507,9 +575,18 @@ fn unicode_class<'a>(t: &'a str, out: &mut String) -> Result<&'a str, String> {
     Ok(rest)
 }
 
-/// Compiles a Go-syntax pattern with Go's meaning. The compiled program and its lazy automaton are bounded, so a
-/// pattern cannot take memory without end; a pattern that does not compile is refused with one line that says why.
+/// The longest pattern `compile` reads, in bytes. The regex crate's parser takes some 350 bytes of memory for each byte
+/// of a pattern before the bound on the compiled size is met (350 MB and three seconds for a megabyte of `a?`); the
+/// longest pattern of the port's own is under 2,000 bytes.
+const MAX_PATTERN: usize = 64 << 10;
+
+/// Compiles a Go-syntax pattern with Go's meaning. The pattern's length, the compiled program and its lazy automaton
+/// are bounded, so a pattern cannot take memory without end; a pattern that does not compile is refused with one line
+/// that says why.
 pub fn compile(go: &str) -> Result<Regex, String> {
+    if go.len() > MAX_PATTERN {
+        return Err(format!("the pattern is too long ({} bytes, over {MAX_PATTERN}); write a smaller pattern", go.len()));
+    }
     let rust = translate(go)?;
     regex::RegexBuilder::new(&rust).size_limit(4 << 20).dfa_size_limit(1 << 20).build().map_err(|e| match e {
         // the crate's text shows the translated pattern with a marker under it; its last line says what is wrong
@@ -702,6 +779,28 @@ mod tests {
         (r"#\s*x", &[("# x", Some((0, 3)))]),
         (r"a&&b", &[("a&&b", Some((0, 4)))]),
         (r"\x{D7FF}", &[("\u{d7ff}", Some((0, 3)))]),
+        // a `[:` with no `:]` after it is two characters of the class
+        (r"[[:]]", &[("[]", Some((0, 2))), (":]", Some((0, 2))), ("a]", None), ("a", None)]),
+        (r"[[:]+", &[("a:[b", Some((1, 3)))]),
+        (r"[a[:]b]", &[("[b]", Some((0, 3))), (":b]", Some((0, 3))), ("x", None)]),
+        // a repetition, lazy with a ?, and what stands between a character and its repetition without writing anything
+        (r"a*?", &[("aaa", Some((0, 0)))]),
+        (r"a+?", &[("aaa", Some((0, 1)))]),
+        (r"a??", &[("a", Some((0, 0)))]),
+        (r"a{2}?", &[("aaa", Some((0, 2)))]),
+        (r"a{2,}?b", &[("aaab", Some((0, 4)))]),
+        (r"a{0,1000}?b", &[("aab", Some((0, 3)))]),
+        (r"a\Q\E?", &[("ba", Some((0, 0)))]),
+        (r"x(?)*", &[("yxx", Some((0, 0)))]),
+        (r"a*\Q\Eb+", &[("aabb", Some((0, 4)))]),
+        // scripts by their names, loosely written, also those of four letters
+        (r"\p{old_italic}", &[("a\u{10300}", Some((1, 5)))]),
+        (r"\p{OLD ITALIC}+", &[("a\u{10300}\u{10301}", Some((1, 9)))]),
+        (r"\p{Thai}+", &[("ab\u{e01}\u{e02}", Some((2, 8)))]),
+        (r"\p{Common}+", &[("a1 .b", Some((1, 4)))]),
+        (r"\p{Inherited}", &[("e\u{301}", Some((1, 3)))]),
+        (r"\P{Cham}", &[("a", Some((0, 1)))]),
+        (r"[\p{Kawi}\p{Toto}a]+", &[("ba", Some((1, 2)))]),
     ];
 
     #[test]
@@ -715,7 +814,10 @@ mod tests {
                 texts += 1;
             }
         }
-        assert_eq!((GO_FINDS.len(), texts), (156, 177), "a case was lost");
+        assert_eq!((GO_FINDS.len(), texts), (175, 201), "a case was lost");
+        // the largest count Go takes
+        let re = compile("a{1000}").unwrap();
+        assert_eq!((re.is_match(&"a".repeat(1000)), re.is_match(&"a".repeat(999))), (true, false));
     }
 
     /// What Go refuses and is refused here: escapes and groups of other dialects, which the regex crate would read with
@@ -795,6 +897,36 @@ mod tests {
             ("\\p\u{e9}", "no Unicode general category"),
             (r"[\p{Nope}]", r"\p{Nope} is no Unicode general category"),
             ("a\\", "lone backslash"),
+            // a repetition of a repetition, which the regex crate would read as one, and a count over Go's 1,000
+            ("a**", "* repeats a repetition"),
+            ("a{2}{3}", "{3} repeats a repetition"),
+            ("a*??", "? repeats a repetition"),
+            ("a+*", "* repeats a repetition"),
+            ("a*+", "+ repeats a repetition"),
+            ("a{2}*", "* repeats a repetition"),
+            ("a?{2}", "{2} repeats a repetition"),
+            ("(a*)?*?", "*? repeats a repetition"),
+            ("a{1001}", "{1001} repeats more than 1000 times"),
+            ("a{2,1001}", "{2,1001} repeats more than 1000 times"),
+            ("a{1001,}", "{1001,} repeats more than 1000 times"),
+            ("a{99999999999999999999}", "repeats more than 1000 times"),
+            ("{1001}", "repeats more than 1000 times"),
+            // a script's four-letter code and other names the regex crate knows a script by
+            (r"\p{Grek}", "no Unicode general category"),
+            (r"\p{Latn}", "no Unicode general category"),
+            (r"\p{Zyyy}", "no Unicode general category"),
+            (r"\p{Qaai}", "no Unicode general category"),
+            (r"\p{Hrkt}", "no Unicode general category"),
+            (r"\p{Katakana_Or_Hiragana}", "no Unicode general category"),
+            (r"\p{Unknown}", "no Unicode general category"),
+            (r"[\p{Hani}]", "no Unicode general category"),
+            // what could not stay on one line, or would act on a terminal, is shown as its escape
+            ("(?\u{1b}[2J)", r"the group (?\x{1b} is not RE2"),
+            ("(?\n)", r"the group (?\x{a} is not RE2"),
+            ("[[:\u{202e}:]]", r"[:\x{202e}:] is no POSIX class"),
+            ("\\p{\u{7}}", r"\p{\x{7}} is no Unicode general category"),
+            ("\\\u{85}", r"the escape \\x{85} is not one RE2 has"),
+            ("[[:a\u{2028}\r\n:]]", r"[:a\x{2028}\x{d}\x{a}:] is no POSIX class"),
             // these the regex crate refuses: its reason, on one line, without its picture of the translated pattern
             ("(", "does not compile: unclosed group"),
             ("a)", "does not compile: unopened group"),
@@ -807,7 +939,10 @@ mod tests {
         for (pattern, why) in REFUSED {
             let e = compile(pattern).err().unwrap_or_else(|| panic!("{pattern:?} is accepted (as {:?})", translate(pattern)));
             assert!(e.contains(why), "{pattern:?}: {e:?} does not say {why:?}");
-            assert!(!e.contains('\n') && e.len() < 240, "{pattern:?}: not one short line: {e:?}");
+            assert!(
+                !e.contains(|c: char| c.is_control() || ('\u{2028}'..='\u{202e}').contains(&c)) && e.len() < 240,
+                "{pattern:?}: not one short line: {e:?}"
+            );
         }
     }
 
@@ -815,16 +950,34 @@ mod tests {
     /// shows.
     #[test]
     fn the_differences_from_go_that_stay() {
-        // Go refuses a repetition of a repetition and a count over 1,000
-        assert_eq!(compile("a**").unwrap().find("aaab").map(|m| m.range()), Some(0..3));
-        assert_eq!(compile("a{2}{2}").unwrap().find("aaaaa").map(|m| m.range()), Some(0..4));
-        assert!(compile("a{1001}").unwrap().is_match(&"a".repeat(1001)));
-        // Go knows a script by its name only
-        assert_eq!(compile(r"\p{Grek}+").unwrap().find("ab\u{3b1}\u{3b2}").map(|m| m.range()), Some(2..6));
         // Go reads flags before a repetition as nothing; the regex crate refuses them
         assert!(compile("a(?i)*").unwrap_err().starts_with("does not compile: "));
+        // Go reads these as the repetition of the repetition (it finds all of "aaa"); written out they would be one lazy
+        // repetition, which finds nothing of it, so they are refused
+        for go_accepts in [r"a*\Q\E?", "a*(?)?", "a+(?)*", r"a{2}\Q\E\Q\E{2}"] {
+            assert!(compile(go_accepts).unwrap_err().contains("repeats a repetition"), "{go_accepts}");
+        }
+        // Go lets groups nest 1,000 deep, the regex crate 250
+        assert!(compile(&format!("{}a{}", "(".repeat(250), ")".repeat(250))).is_ok());
+        assert!(compile(&format!("{}a{}", "(".repeat(251), ")".repeat(251))).unwrap_err().starts_with("does not compile: "));
+        // Go refuses counts that multiply to more than 1,000 through groups
+        assert!(compile("((a{100}){10}){2}").unwrap().is_match(&"a".repeat(2000)));
+        // scripts new in Unicode 17, which Go 1.27 has
+        assert!(compile(r"\p{Sidetic}").unwrap_err().contains("no Unicode general category"));
         // Go 1.27 finds U+FFFD with `^[\x{D800}]` and nothing with `\x{D800}`; here a surrogate never matches
         assert!(!compile(r"^[\x{D800}]").unwrap().is_match("\u{fffd}"));
+    }
+
+    /// The table of scripts is in order (it is searched as such), and each name is one the regex crate's tables have: a
+    /// name is passed on only from this table.
+    #[test]
+    fn the_scripts_are_the_regex_crates_by_name() {
+        assert!(super::SCRIPTS.windows(2).all(|w| w[0] < w[1]), "not in order");
+        for name in super::SCRIPTS {
+            assert!(regex::Regex::new(&format!(r"\p{{sc={name}}}")).is_ok(), "{name}");
+            assert_eq!(translate(&format!(r"\p{{{name}}}")), Ok(format!(r"\p{{sc={name}}}")));
+            assert!(!super::CATEGORIES.iter().any(|(n, _)| *n == name), "{name} is a category too");
+        }
     }
 
     /// A named group is a group: counted in Go's order, whatever its name.
@@ -869,7 +1022,7 @@ mod tests {
     /// and a pattern over the bound is refused in one line.
     #[test]
     fn the_work_and_the_compiled_size_are_bounded() {
-        for unit in ["[[:alpha:]]", r"\Q.\E", r"[\x{10FFFF}-\x{10FFFF}]", "(?i-i)", r"\pL", r"[^\W\D\S]", "{"] {
+        for unit in ["[[:alpha:]]", r"\Q.\E", r"[\x{10FFFF}-\x{10FFFF}]", "(?i-i)", r"\pL", r"\p{Greek}", r"[^\W\D\S]", "{"] {
             let go = unit.repeat(20_000);
             let rust = translate(&go).unwrap();
             assert!(rust.len() <= go.len() * 8, "{unit:?} grows {} times", rust.len() / go.len());
@@ -879,9 +1032,17 @@ mod tests {
         assert!(translate(&format!("[{}x]", "[:".repeat(300_000))).is_ok());
         assert!(translate(&"[[:x]".repeat(200_000)).is_ok());
         assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
-        // deep nesting and an unclosed class of a megabyte end at once
-        assert!(compile(&"(".repeat(100_000)).is_err());
-        assert!(compile(&format!("[{}", "a-".repeat(500_000))).is_err());
+        // deep nesting and an unclosed class end at once
+        assert!(compile(&"(".repeat(60_000)).is_err());
+        assert!(translate(&format!("[{}", "a-".repeat(500_000))).is_err());
+        // a pattern over 64 KiB is not read at all (a megabyte of `a?` took 350 MB in the regex crate's parser)
+        let started = std::time::Instant::now();
+        for long in ["a?".repeat(1 << 19), "(".repeat(1 << 20), "a".repeat((64 << 10) + 1)] {
+            let e = compile(&long).unwrap_err();
+            assert!(e.starts_with("the pattern is too long (") && e.len() < 100, "{e}");
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
+        assert!(compile(&"a".repeat(64 << 10)).is_ok());
         let e = compile(r"((((\pL{100}){100}){100}){100})").unwrap_err();
         assert!(e.starts_with("does not compile: it is too big") && !e.contains('\n'), "{e}");
         let e = compile(&r"\pL".repeat(20_000)).unwrap_err();
