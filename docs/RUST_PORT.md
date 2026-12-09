@@ -1048,10 +1048,16 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   own bytes where Go counts what its 4 KiB reads took from the socket, so the two may differ within 4 KiB of the limit
   (both answer 431 well past it); a trailer after a chunked body must already be buffered with the last chunk (Go waits
   for it within its buffer, the same in practice); at most 256 connections are served at once (a thread each;
-  Go has no limit). With every place taken, the connection that has waited longest for its next request (an idle
-  keep-alive connection, which holds no request and no answer) is closed for the new one, so a local client that keeps
-  256 idle connections open and renews them every 120 s cannot shut every other caller out; with no such connection
-  the new one is closed at once. A connection is one descriptor (its reader, the handler's hang-up
+  Go has no limit). With every place taken, one connection that is in no request is closed for the new one: first one
+  whose answer is written and that only waits Go's half second before it closes, then the one that has waited longest
+  for its next request (an idle keep-alive connection), then the one that has taken longest over a request's head
+  (nothing sent yet, or a head begun and not ended). So a local client cannot shut every other caller out with 256
+  idle connections renewed every 120 s, with 256 silent ones renewed every 15 s, or with requests whose broken body
+  ends in the wait before the close. A connection closed this way serves nothing its thread may have read in that
+  moment, so no request runs without its answer: the client finds the connection closed, as after the idle timeout,
+  and asks again. A connection in a request (its head read, its answer not yet written) is never closed for another;
+  with one in every place the new connection is closed at once, so a request whose body does not come still holds
+  its place for the 30 s the service gives a body. A connection is one descriptor (its reader, the handler's hang-up
   watch and the shutdown's list share it), so 256 connections stay far below the usual limit of 1024 descriptors, where
   Go lifts the process's limit instead (a lifted limit would be inherited by every tool Sarina starts); a failed accept
   is tried again after Go's pause (5 ms doubling to 1 s), and a handler's panic closes its connection and gives its
