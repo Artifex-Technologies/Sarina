@@ -1,9 +1,10 @@
 {
  "case": "test_ask_programs.Programs.test_a_long_answer_is_cleaned_and_shortened",
- "from": "python",
+ "from": "sarina-voice",
+ "changed": "SAR-115: the spoken brief asks for one or two short sentences, about 30 words (changed on purpose after the switch, commit 6c3221e, 2026-11-11); the Python original asks for at most three, about 60",
  "exchanges": [
   {
-   "from": "python",
+   "from": "sarina-voice",
    "result": [
     0,
     "Plan Check the tyres [gentle]. Pump them to 4 bar. Oil the chain. Sentence number 0 is here. Sentence number 1 is here. Sentence number 2 is here. Sentence number 3 is here. Sentence number 4 is here. Sentence number 5 is here. Sentence number 6 is here. Sentence number 7 is here. Sentence number 8 is here. Sentence number 9 is here. Sentence number 10 is here. Sentence number 11 is here.\n",
@@ -75,7 +76,7 @@
            "read_file,list_dir,glob_search,grep_search,vault_search,vault_read,vault_write,system_status,crash_detail,stage_binary,reverse_engineer,crypto_identify,crypto_decode,crypto_classic,crypto_hash,crypto_modern,stego_inspect",
            "--allow-write",
            "--append-system-prompt",
-           "Your answer is spoken aloud: at most three short sentences, about 60 words. Lead with the one thing to do or the answer itself; leave out alternatives and background unless asked, and offer more in a few words if there is more."
+           "Your answer is spoken aloud: one or two short sentences, about 30 words. Give the answer itself or the one thing to do; details, alternatives and background only when asked for them."
           ],
           "cwd": "<D>",
           "env": {

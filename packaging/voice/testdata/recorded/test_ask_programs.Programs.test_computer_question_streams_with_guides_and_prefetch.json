@@ -1,9 +1,10 @@
 {
  "case": "test_ask_programs.Programs.test_computer_question_streams_with_guides_and_prefetch",
- "from": "python",
+ "from": "sarina-voice",
+ "changed": "SAR-115: the spoken brief asks for one or two short sentences, about 30 words, and LABYRINTH_VOICE_THINK defaults to off, so this spoken question ends in /no_think (both changed on purpose after the switch, commit 6c3221e, 2026-11-11); the Python original asks for at most three sentences and thinks about a question on the computer",
  "exchanges": [
   {
-   "from": "python",
+   "from": "sarina-voice",
    "result": [
     0,
     {
@@ -197,7 +198,7 @@
           "prog": "sarina",
           "args": [
            "chat",
-           "From your guides about this computer (use them when they answer the question; prefer them to general Linux advice):\n\n[Guides/Sound]\n# Sound\n\nRestart it with systemctl --user restart pipewire.\n\n[Guides/Games]\n# Games\n\nProton-CachyOS is installed system-wide.\n\nWhat the computer reports right now (read-only, already looked up for you; call system_status for anything more):\n\n[performance]\nload 5.2\n\n[crashes]\nload 5.2\n\n[latest crash of game.exe]\nNote first: the newest crash recorded is of game.exe, a Steam, Proton or Wine program. Say which program this record is about.\nsignal 11 in libfoo\n\nThe question: why is the fan so loud while I play, is something crashing?",
+           "From your guides about this computer (use them when they answer the question; prefer them to general Linux advice):\n\n[Guides/Sound]\n# Sound\n\nRestart it with systemctl --user restart pipewire.\n\n[Guides/Games]\n# Games\n\nProton-CachyOS is installed system-wide.\n\nWhat the computer reports right now (read-only, already looked up for you; call system_status for anything more):\n\n[performance]\nload 5.2\n\n[crashes]\nload 5.2\n\n[latest crash of game.exe]\nNote first: the newest crash recorded is of game.exe, a Steam, Proton or Wine program. Say which program this record is about.\nsignal 11 in libfoo\n\nThe question: why is the fan so loud while I play, is something crashing? /no_think",
            "--cwd",
            "<D>/work",
            "--session-dir",
@@ -206,7 +207,7 @@
            "read_file,list_dir,glob_search,grep_search,vault_search,vault_read,vault_write,system_status,crash_detail,stage_binary,reverse_engineer,crypto_identify,crypto_decode,crypto_classic,crypto_hash,crypto_modern,stego_inspect",
            "--allow-write",
            "--append-system-prompt",
-           "How you talk (your Persona note):\nWarm, brief, a little dry.\nNever a help desk.\n\nYour answer is spoken aloud: at most three short sentences, about 60 words. Lead with the one thing to do or the answer itself; leave out alternatives and background unless asked, and offer more in a few words if there is more.\n\nRules for Sam. Also called S.",
+           "How you talk (your Persona note):\nWarm, brief, a little dry.\nNever a help desk.\n\nYour answer is spoken aloud: one or two short sentences, about 30 words. Give the answer itself or the one thing to do; details, alternatives and background only when asked for them.\n\nRules for Sam. Also called S.",
            "-stream"
           ],
           "cwd": "<D>",
