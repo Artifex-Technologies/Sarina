@@ -394,6 +394,19 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   account's file, the bound) and `tests/lazy_start.rs` (the binary against a stand-in model: the tool names in the
   request).
 
+- **The name decides what is a secret, not three letters in it** (2026-12-09): Go's pattern took every setting whose
+  name holds `pass`, `token` or `auth` anywhere, so after a `git log` the answer said "by [hidden] Doe" (`Author:
+  Jane Doe`), after a model's settings "the limit is [hidden] tokens" (`"max_tokens": 4096`), and after
+  `authentication: enabled` every "enabled" was blanked. The pattern is still the first pass; then the name is read
+  (`agent::secrets::secret_name`). A name with `password`, `passwd`, `passphrase`, `secret`, an API or private key or
+  `credential` in it is a credential's, wherever the word stands (`PGPASSWORD`, `clientSecret`). One of the three short
+  words makes it one unless it stands in an ordinary word (author, authority, authentication, tokenizer, compass,
+  bypass, passes: the lists are in the module), the name's last word says it describes the credential (`token_type`,
+  `auth_method`), or the value is a number and the name counts or limits (`max_tokens`, `token_count`, `tokens: 5120`).
+  A name the rule does not know stays a credential's (`passcode`, `tokenid`, `authkey`), and so does a number under a
+  name that does not count (`password=123456`, `token: 987654`). `tests/hiding.rs` holds both tables: what must be
+  hidden (every line of it was hidden by Go's pattern too) and what must not be.
+
 - **An MCP server is started only when the tool list can name it** (2026-12-08): Go's `Connect` started every configured
   server before the allowlist was applied. sarina-rs picks the servers first (`mcp::manager::reachable`): all of them with
   no `--tools`; with a list, those it names a tool of (`mcp__<server>__...`), or all when it names a resource tool; names
