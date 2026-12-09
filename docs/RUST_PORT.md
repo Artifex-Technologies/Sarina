@@ -532,7 +532,13 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   without any bound, line or total. Now an answer past `maxResponseBytes` (256 MiB) is refused, streamed or not ("the
   model's answer is larger than ... bytes; not read"), and so is a streamed line past `maxStreamLine` (16 MiB); the
   model-description probe (`discover.go`) treats an answer past 4 MiB as none. The MCP client was already bounded (a
-  line of at most `MaxLineBytes`, 2 KiB of stderr kept).
+  line of at most `MaxLineBytes`, 2 KiB of stderr kept). Since 2026-12-09 the Rust clients hold less at once: an
+  unstreamed answer is read to 16 MiB (`MAX_ANSWER_BYTES`; it is held whole and parsed whole, and a council asks up to
+  eight members at a time), one streamed event's data lines together to 16 MiB, and a streamed answer's tool-call
+  arguments together to 16 MiB ("the tool-call arguments in the model's streamed answer are longer than ... bytes; not
+  read"); 256 MiB stays the bound of a stream's total. Comparing two answer values (`goany`) no longer recurses, like
+  copying and dropping them, and a council member's thread has 8 MiB of stack, so an answer nested as deep as those
+  bounds allow cannot end the process (`tests/model_answers.rs`).
 - **The Anthropic client's errors never hold the API key, in Go and Rust (2026-11-12).** Go scrubbed the key from a
   transport error and an error status, but not from an error the server wrote in a 200 answer (`"type":"error"`, its
   message echoing the key) nor from the timeout's text (a base URL holding the key). Both now scrub every error text;
@@ -650,6 +656,42 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   (Go waits for its output without a limit).
 - **The claude CLI hand-off's answer is not redacted.** The previews in the session record are, as in Go; the answer text
   is the turn's content as the CLI wrote it (kept as Go; the session redactor applies to tool output, not to answers).
+- **The claude CLI is run with arguments it has (2026-12-09).** Go ran `claude -p PROMPT --output-format json --cwd DIR
+  --bare`. The CLI has no `--cwd` (it answers "unknown option" and exits 1), so no hand-off could run, and `--bare` reads
+  only an API key, never the CLI's own login, which is the only credential the hand-off's environment leaves. The
+  arguments are now `-p PROMPT --output-format json --safe-mode`, then `--add-dir` and the permission mode as before; the
+  folder is the process's working directory, as it always was. `--safe-mode` keeps what I wanted from `--bare`: the
+  workspace's CLAUDE.md, hooks, plugins and MCP servers are not loaded, so a cloned repository cannot steer the hand-off,
+  and the login works. A CLI too old to know the flag refuses to start with its own words, and nothing is run without it.
+  Three things follow from the same fault. A failed hand-off says why: the first line of the CLI's error output, at most
+  300 characters, follows "claude CLI exited N or returned no parseable JSON output". A hand-off the CLI never started
+  (it could not be launched, it exited with an error before writing anything, or it answered `is_error` with no turn and
+  no cost, as when it is not logged in) does not count against `max_escalations` and marks the tier unhealthy for the
+  probe cache's time, where Go counted it and went on offering the tier. And the tier's health check runs `claude
+  --version` (10 s at most, in the hand-off's environment) instead of only finding the file, so `sarina tiers` and the
+  check-up show a CLI that does not run. `tests/tier_router.rs` holds the arguments and the environment's names against
+  a stand-in, and with `SARINA_CLAUDE_HELP=1` reads the installed CLI's `--help` for every flag used.
+- **An unknown `allow_data` class refuses the tiers file (2026-12-09).** Go dropped a class it did not know with a
+  warning, and a list left with nothing restricted nothing: `["no_secret"]`, one letter short, sent secrets to a tier
+  off this computer unredacted. Now `tiers.json` and `council.json` are refused with `unknown allow_data class "x"`,
+  also beside `all`. An empty list still means "nothing restricted", and an absent one the tier's default.
+- **A tier's client keeps the fallback models only where they exist (2026-12-09).** Go gave every `openai_compat` tier
+  the base configuration's `fallback_models`, so a tier on another server asked that server for models only the first
+  one has, and a hand-off ended in its 404. Only the first tier keeps them, and only on the base configuration's own
+  server (or with no `base_url` of its own), without the tier's own model.
+- **The grant gate is asked about the session (2026-12-09).** Go passed no session id to `EscalationAllowed` and
+  `RequestGrant`, so an approval I gave for one session (`session_id` in `grants.json`) matched nothing and Heimdall's
+  request named no session. The router now holds the running session's id (`begin_turn`): an approval for a session is
+  good for that session only, one without a session for any, as Heimdall's `docs/GRANTS.md` says; a router that does not
+  know its session matches only the latter. A request already filed is filed again when the session changes.
+- **The Anthropic client streams (2026-12-09).** Go sent every Messages request unstreamed under the whole-call timer
+  and replayed the answer as events, so a long answer from the Claude tier (more than `timeout_seconds` to write) always
+  timed out, however fast it came. A chat that streams now sends `"stream": true` and reads the API's server-sent
+  events (text, thinking, tool calls with their arguments in fragments, usage, the stop reason, an `error` event as the
+  server's error), the timer reset by every line as in the OpenAI client; a stream that ends before its stop reason is
+  "unexpected EOF". A server that answers a streamed request with one JSON object is read as before and replayed. An
+  unstreamed request is allowed a second more per 40 tokens of `max_tokens`, as the OpenAI client always was (Go's
+  Anthropic client did not extend the timer; `per_40_tokens` is 0 in the Go fixture's scenarios).
 - **The review queue keeps two Go behaviours.** A queue file that does not read as JSON counts as empty, so the next
   proposal overwrites it (only proposals are lost; memory itself is never written over an unreadable file); and of two
   entries with the same id only the first can be approved or rejected (ids are 12 random hex digits).
@@ -786,6 +828,12 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   (`[::1]:9` here), where Go names its own resolver's first (`127.0.0.1:9`, from /etc/hosts' order); only the words of
   "does not answer" differ. An IPv4-mapped address (`[::ffff:127.0.0.1]`) is dialled as the IPv4 address it holds and
   named so, as Go does (fixed 2026-11-13; it was dialled over IPv6 and named as written).
+- **A name with several addresses is dialled as Go dials it (2026-12-09).** gohttp tried each address in turn with the
+  whole of the request's time, so a first address that drops packets (an IPv6 address with no route) used all of it and
+  the second was never tried: a tier or a council member behind such a name was unreachable. Now each address gets its
+  share of the time left (never under 2 s), the other family is started 300 ms after the first or when the first fails,
+  whichever connects first is used, and a dial ends after 30 s whatever the request allows, as Go's `net.Dialer` in
+  `http.DefaultTransport`. The error's words for a name nothing answers on are unchanged.
 - **sysinfo's summaries quote a command's text as UTF-8**: a byte that is not UTF-8 inside what the boot, gaming or crash
   summary quotes, or in a source line `crash_detail` shows, is one U+FFFD (three bytes) at once, where Go keeps the byte
   until the text is sent (where it becomes the same U+FFFD). The report itself and the prefetches keep Go's bytes, so the
@@ -1147,9 +1195,9 @@ separators cleaned, a local member with `no_secrets` (one secret removed and sai
 a key (scrubbed), an empty answer, one answer only, nobody answering, a Claude member (with and without its key), remote
 members at 192.0.2.1 (declined, no answer on standard input, approved and unreachable, a missing key, the
 `max_remote_members` cap), a named and a disabled synthesizer, `--context-file` (missing, past 64 KiB), no question, `-h`,
-an unknown flag, no council, SARINA_COUNCIL_FILE with spaces. 21 config files (invalid JSON, type errors, nine members,
+an unknown flag, no council, SARINA_COUNCIL_FILE with spaces. 22 config files (invalid JSON, type errors, nine members,
 negatives, duplicate names in other case, missing fields, unknown kinds, ftp and hostless URLs, a pasted key, remote or
-unknown synthesizers, bad and unknown allow_data, defaults and warnings, localhost and loopback spellings, all disabled,
+unknown synthesizers, bad and unknown allow_data (refused), a remote member with `all`, defaults and warnings, localhost and loopback spellings, all disabled,
 `null`, no members) each through `council status` and a question; a folder at the config's place; `status --probe`
 (reachable, 401, 503, unreachable, a Claude member, keys missing, a disabled member skipped). `council_ask` in a chat:
 local only, remote approved and declined on standard input, an empty question, 6,000 and 6,001 characters, all members
