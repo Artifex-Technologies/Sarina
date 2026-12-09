@@ -1,6 +1,7 @@
 {
  "case": "vault tool write {\"path\": \"Entities/Caps\", \"content\": \"more\", \"mode\": \"append\"}",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-123: vault_read takes an offset, so its tool definition in the request gains \"offset\":{\"type\":\"integer\"}",
  "result": {
   "stdout": "backend returned HTTP 599: no answer scripted\n",
   "stderr": "[tool] vault_write\n[stopped: backend_error]\n",
@@ -67,7 +68,7 @@
        "messages": [{"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}}, {"role": "user", "content": {"@shared": "text:2f34cef5a6d68131"}}, {"role": "user", "content": "notes"}],
        "temperature": 0,
        "stream": false,
-       "tools": {"@shared": "tools:94ee4254"},
+       "tools": {"@shared": "tools:53d9e9d8"},
        "tool_choice": "auto"
       },
       "@style": "go-plain+newline"
@@ -103,48 +104,7 @@
        ],
        "temperature": 0,
        "stream": false,
-       "tools": {"@shared": "tools:94ee4254"},
-       "tool_choice": "auto"
-      },
-      "@style": "go-plain+newline"
-     }
-    },
-    {
-     "method": "POST",
-     "target": "/v1/chat/completions",
-     "version": "HTTP/1.1",
-     "host": "127.0.0.1:39001",
-     "content-type": "application/json",
-     "authorization": "Bearer local-token",
-     "x-api-key": null,
-     "other headers": [],
-     "body": {
-      "@json": {
-       "model": "made-up-model",
-       "messages": [
-        {"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}},
-        {"role": "user", "content": {"@shared": "text:2f34cef5a6d68131"}},
-        {"role": "user", "content": "notes"},
-        {
-         "role": "assistant",
-         "content": "",
-         "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "vault_write", "arguments": "{\"content\":\"more\",\"mode\":\"append\",\"path\":\"Entities/Caps\"}"}}]
-        },
-        {
-         "role": "tool",
-         "content": "{\n  \"tool\": \"vault_write\",\n  \"ok\": true,\n  \"content\": \"Updated Entities/Caps.md.\",\n  \"metadata\": {\n    \"action\": \"vault_write\",\n    \"created\": false,\n    \"path\": \"Entities/Caps.md\"\n  }\n}",
-         "name": "vault_write",
-         "tool_call_id": "call_0"
-        },
-        {"role": "assistant", "content": "Done."},
-        {
-         "role": "user",
-         "content": "Check before you finish: in this task you changed Caps.md, but your answer does not say so. Write your whole answer again, complete, and say plainly what you changed in Caps.md and what it holds now."
-        }
-       ],
-       "temperature": 0,
-       "stream": false,
-       "tools": {"@shared": "tools:94ee4254"},
+       "tools": {"@shared": "tools:53d9e9d8"},
        "tool_choice": "auto"
       },
       "@style": "go-plain+newline"
@@ -185,7 +145,48 @@
        ],
        "temperature": 0,
        "stream": false,
-       "tools": {"@shared": "tools:94ee4254"},
+       "tools": {"@shared": "tools:53d9e9d8"},
+       "tool_choice": "auto"
+      },
+      "@style": "go-plain+newline"
+     }
+    },
+    {
+     "method": "POST",
+     "target": "/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer local-token",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "made-up-model",
+       "messages": [
+        {"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}},
+        {"role": "user", "content": {"@shared": "text:2f34cef5a6d68131"}},
+        {"role": "user", "content": "notes"},
+        {
+         "role": "assistant",
+         "content": "",
+         "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "vault_write", "arguments": "{\"content\":\"more\",\"mode\":\"append\",\"path\":\"Entities/Caps\"}"}}]
+        },
+        {
+         "role": "tool",
+         "content": "{\n  \"tool\": \"vault_write\",\n  \"ok\": true,\n  \"content\": \"Updated Entities/Caps.md.\",\n  \"metadata\": {\n    \"action\": \"vault_write\",\n    \"created\": false,\n    \"path\": \"Entities/Caps.md\"\n  }\n}",
+         "name": "vault_write",
+         "tool_call_id": "call_0"
+        },
+        {"role": "assistant", "content": "Done."},
+        {
+         "role": "user",
+         "content": "Check before you finish: in this task you changed Caps.md, but your answer does not say so. Write your whole answer again, complete, and say plainly what you changed in Caps.md and what it holds now."
+        }
+       ],
+       "temperature": 0,
+       "stream": false,
+       "tools": {"@shared": "tools:53d9e9d8"},
        "tool_choice": "auto"
       },
       "@style": "go-plain+newline"

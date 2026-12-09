@@ -371,8 +371,12 @@ impl Server {
             scopes.insert(sc.to_string(), Any::Object(entry));
         }
         let opt = |p: &Option<String>| p.as_ref().map_or(Any::Null, |t| s(&scrub(t)));
-        let pending: Vec<Any> = crate::memory::review::Queue::from_workspace(&st.cwd)
-            .pending()
+        // a queue file that cannot be used is said so (`pending_review_error`), not shown as an empty queue
+        let (waiting, queue_err) = match crate::memory::review::Queue::from_workspace(&st.cwd).pending() {
+            Ok(ps) => (ps, None),
+            Err(e) => (Vec::new(), Some(e)),
+        };
+        let pending: Vec<Any> = waiting
             .iter()
             .map(|p| {
                 obj(vec![
@@ -391,7 +395,11 @@ impl Server {
             ("entry_chars", Any::Int(crate::memory::MAX_ENTRY_CHARS as i64)),
             ("scope_chars", Any::Int(crate::memory::MAX_SCOPE_CHARS as i64)),
         ]);
-        write_json(w, 200, &obj(vec![("scopes", Any::Object(scopes)), ("pending_review", Any::Array(pending)), ("limits", limits)]));
+        let mut out = vec![("scopes", Any::Object(scopes)), ("pending_review", Any::Array(pending)), ("limits", limits)];
+        if let Some(e) = queue_err {
+            out.push(("pending_review_error", s(&scrub(&e))));
+        }
+        write_json(w, 200, &obj(out));
     }
 
     /// Go's `reviewMemory`: approving applies the proposal through the same scanned entry points a tool call uses.

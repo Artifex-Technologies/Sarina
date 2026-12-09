@@ -1,6 +1,7 @@
 {
  "case": "vault tool read {\"path\": \"Long\"}",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-123: vault_read takes an offset: the definition in the request gains it, and the cut line of a long note names the offset to read on with",
  "result": {
   "stdout": "Done.\n",
   "stderr": "[tool] vault_read\n",
@@ -67,7 +68,7 @@
        "messages": [{"role": "system", "content": {"@shared": "text:68745a2a2d7705be"}}, {"role": "user", "content": {"@shared": "text:2f34cef5a6d68131"}}, {"role": "user", "content": "notes"}],
        "temperature": 0,
        "stream": false,
-       "tools": {"@shared": "tools:94ee4254"},
+       "tools": {"@shared": "tools:53d9e9d8"},
        "tool_choice": "auto"
       },
       "@style": "go-plain+newline"
@@ -90,11 +91,11 @@
         {"role": "user", "content": {"@shared": "text:2f34cef5a6d68131"}},
         {"role": "user", "content": "notes"},
         {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "vault_read", "arguments": "{\"path\":\"Long\"}"}}]},
-        {"role": "tool", "content": {"@shared": "text:938fd75a7047b7c4"}, "name": "vault_read", "tool_call_id": "call_0"}
+        {"role": "tool", "content": {"@shared": "text:5c886b40c7d75cd0"}, "name": "vault_read", "tool_call_id": "call_0"}
        ],
        "temperature": 0,
        "stream": false,
-       "tools": {"@shared": "tools:94ee4254"},
+       "tools": {"@shared": "tools:53d9e9d8"},
        "tool_choice": "auto"
       },
       "@style": "go-plain+newline"
@@ -105,7 +106,7 @@
   "files": {
    "changed": {
     "ws/.port_sessions/agent/SESSIONID.json": {
-     "@pre": "file 600 9bb95f5adf7bbcee ",
+     "@pre": "file 600 f7c2f0a01e188f8a ",
      "@text": {
       "@json": {
        "session_id": "SESSIONID",
@@ -140,10 +141,10 @@
         },
         {
          "role": "tool",
-         "content": {"@shared": "text:938fd75a7047b7c4"},
+         "content": {"@shared": "text:5c886b40c7d75cd0"},
          "name": "vault_read",
          "tool_call_id": "call_0",
-         "blocks": [{"name": "vault_read", "text": {"@shared": "text:938fd75a7047b7c4"}, "tool_call_id": "call_0", "type": "tool_result"}],
+         "blocks": [{"name": "vault_read", "text": {"@shared": "text:5c886b40c7d75cd0"}, "tool_call_id": "call_0", "type": "tool_result"}],
          "message_id": "tool_4",
          "stop_reason": "tool_completed",
          "metadata": {"action": "vault_read", "path": "Long.md", "phase": "completed", "tool_call_id": "call_0", "tool_name": "vault_read"}

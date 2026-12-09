@@ -4,12 +4,15 @@
 //!
 //! A session id that cannot name a file (a slash, a NUL byte, empty, `.` or `..`) is refused by `save` before anything is
 //! written, and `migrate_dir` reports such a file (and any file it cannot write) and goes on with the rest. As Go: a
-//! `.bak` that exists as anything (a folder too) means no new backup, and a session file that is a link is replaced by a
-//! regular file.
+//! `.bak` that exists as a file or a folder means no new backup, and a session file that is a link is replaced by a
+//! regular file. Not as Go: the backup is never written through a link. A `.bak` that is a link to nothing would have
+//! been followed and its target made with the session's bytes (a cloned workspace can ship such a link, aimed at a
+//! file the owner's settings are read from), so the backup is opened as a new file only, and a session whose `.bak`
+//! is such a link is reported and left as it was.
 
 use super::{file_mode, parse_raw, path, Session};
 use crate::goerr;
-use crate::goos::{create_temp, mkdir_all, write_file};
+use crate::goos::{create_temp, mkdir_all};
 use crate::gopath;
 use crate::gotext;
 use std::io::Write;
@@ -132,11 +135,31 @@ pub fn migrate_dir(dir: &str, dry_run: bool, getenv: &dyn Fn(&str) -> String) ->
 }
 
 /// Go's `migrateFile`: the original kept as `<path>.bak` the first time, then the migrated session written over it.
+/// The backup is a new file or none: a name that is taken (a file, a folder, a link that leads somewhere) keeps what it
+/// holds, and a link that leads nowhere is an error, because the original would otherwise be replaced with no copy kept.
 fn migrate_file(p: &[u8], raw: &[u8], s: &Session, getenv: &dyn Fn(&str) -> String) -> Result<(), String> {
+    use std::os::unix::fs::OpenOptionsExt;
     let mut bak = p.to_vec();
     bak.extend_from_slice(b".bak");
-    if std::fs::metadata(gopath::os_path(&bak)).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
-        write_file(&bak, raw, 0o600)?;
+    let bak_os = gopath::os_path(&bak);
+    let dangling = || format!("{} is a link that leads nowhere; no backup can be kept there", String::from_utf8_lossy(&bak));
+    match std::fs::symlink_metadata(bak_os) {
+        Ok(st) if st.file_type().is_symlink() && std::fs::metadata(bak_os).is_err() => return Err(dangling()),
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // O_EXCL: the kernel refuses a name that exists by now, a link too, and follows nothing
+            match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(bak_os) {
+                Ok(mut f) => f.write_all(raw).map_err(|e| goerr::path("write", &bak, &e))?,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    if std::fs::metadata(bak_os).is_err() {
+                        return Err(dangling());
+                    }
+                }
+                Err(e) => return Err(goerr::path("open", &bak, &e)),
+            }
+        }
+        // as Go's os.Stat failing for another reason: no backup is tried
+        Err(_) => {}
     }
     let data = s.marshal().map_err(|e| e.0)?;
     write_atomic(p, &s.id, data.as_bytes(), getenv)
