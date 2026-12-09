@@ -180,6 +180,25 @@ impl Scratch {
     pub fn root(&self) -> &Path {
         &self.root
     }
+
+    /// Every file under the made-up folders with what it holds, in path order: to show that nothing was written.
+    pub fn files(&self) -> Vec<(PathBuf, Vec<u8>)> {
+        fn walk(dir: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
+            for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    out.push((p.clone(), Vec::new()));
+                    walk(&p, out);
+                } else {
+                    out.push((p.clone(), std::fs::read(&p).unwrap_or_default()));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.root, &mut out);
+        out.sort();
+        out
+    }
 }
 
 /// Writes a program for a test to run, through a child process. A test must never write a file and then run it: while

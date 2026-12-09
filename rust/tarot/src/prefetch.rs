@@ -1,17 +1,60 @@
 //! Go: `prefetch.go`: the tarot step a spoken turn plainly asks for, done before Sarina's model runs, so the model only
 //! has to speak (one pass instead of a tool call and a second pass). It acts on plain cases only: a spread named while
-//! the menu is up, "never mind", a request to pull cards, a card named during a reading, "that's all". Anything else it
-//! leaves alone, and Sarina handles the turn as usual.
+//! the menu is up, "never mind", a request to pull cards, a drawn card told during a reading, "that's all". Anything else
+//! it leaves alone, and Sarina handles the turn as usual, with the tarot tools at hand.
 //!
-//! What changed against the Go program, on purpose: it no longer writes a sentence of its own around the tool's answer.
-//! It reports which tool ran and that tool's text ([`Ran`]), and `sarina-tarot voice-prefetch` prints the two as one JSON
-//! object, `{"ran": "<tool>", "result": "<text>"}`, or nothing. Sarina's core, which runs the program, writes the
-//! sentence around it and treats the text as untrusted data: a tool's answer can carry text kept from an earlier turn (the
-//! question asked of a reading), and that must never reach the model as if the person had just said it.
+//! What changed against the Go program, on purpose:
+//!
+//! - It no longer writes a sentence of its own around the tool's answer. It reports which tool ran and that tool's text
+//!   ([`Ran`]), and `sarina-tarot voice-prefetch` prints the two as one JSON object, `{"ran": "<tool>", "result":
+//!   "<text>"}`, or nothing. Sarina's core, which runs the program, writes the sentence around it and treats the text as
+//!   untrusted data: a tool's answer can carry text kept from an earlier turn (the question asked of a reading), and that
+//!   must never reach the model as if the person had just said it.
+//! - It decides first and writes after (`decide`, then the step): words it does not act on change no file, and a step
+//!   runs as the one writer of the tarot files ([`Store::lock`]), on the state as it is then.
+//! - A card is recorded only when the words tell of a drawn card (below). The Go program recorded the first card whose
+//!   name was anywhere in a sentence, so with a reading open "what's the temperature of the sun" drew The Sun, and a
+//!   card once recorded cannot be taken back by voice.
+//! - While a reading is open, words about pulling cards ("let me draw a card") never put the spread menu up over it;
+//!   and words that ask about tarot instead of for a reading ("how am I doing with tarot") never put it up at all
+//!   ([`asks_about`]).
+//!
+//! # When a card was drawn
+//!
+//! A reading is open in read mode with a place free, and EVERY word of what was said belongs to one of these, in this
+//! order; one word over ("the sun is hot", "I wish I drew the sun", "not the tower") and nothing is recorded:
+//!
+//! 1. words that lead in: "okay", "um", "so", "and", "then", "now", "next", "well", "oh", "yes", "Sarina";
+//! 2. optionally, the telling of a draw: "I drew", "I've just pulled", "we got", "I have", "I turned over", "I
+//!    flipped"; "it's", "that was", "this is", "here's"; "the next card is", "my first one was", "the last one",
+//!    "card two is", "number three", "the card I drew is";
+//! 3. the card's name, with "the", "a" or "an" before it, and "reversed", "upside down", "inverted" or "upright" before
+//!    it or after it ("and it's reversed", "but upside down", "in reverse", "is reversed"): a major arcana by its name or
+//!    one of the other names the parser knows ("the Sun", "hangman", "wheel of fortune"), or a rank, "of" and a suit
+//!    ("three of cups", "3 of cups", "queen of the wands", "knight of coins"), and the word "card" after it;
+//! 4. words that trail: "please", "now", "this time", "Sarina".
+//!
+//! So a card's name alone counts ("the tower", "death reversed"): with a reading waiting for a card that is how a card is
+//! told. What does not count, each left to Sarina, who asks or makes the `tarot_card` call:
+//!
+//! - a question mark anywhere ("the sun?");
+//! - a name that is only close: the parser forgives a letter ("towr"), the prefetch does not, or "that's cool" would be
+//!   The Fool and "it's noon" The Moon. "The son" is not The Sun;
+//! - a number alone ("thirteen", "XIII"), a rank without a suit ("queen", "ace"), a suit without a rank;
+//! - the suits of playing cards (hearts, spades, clubs, diamonds), which the parser reads as cups, swords, wands and
+//!   pentacles: "ace of spades" is more often a song or a game than a tarot card;
+//! - "judgemental", which the parser takes for Judgement;
+//! - two cards in one breath ("the sun and the moon");
+//! - a card that is already in the reading, and anything said in learn mode (Sarina asks for their take first).
+//!
+//! Speech recognition writes small numbers as the words they sound like. Directly before "of" and a suit, where they can
+//! be nothing else, "to" and "too" are two, "for" is four, "ate" is eight and "won" is one (the ace): "to of cups" is
+//! the Two of Cups. The tool is handed the card's own name, not the words, so it records what was recognised here.
 
+use crate::deck::{deck, Card, RANKS};
 use crate::json;
-use crate::menu::{asks_for_reading, begin_picked, menu_title, not_a_reading, spread_said};
-use crate::parse::parse_card;
+use crate::menu::{asks_about, asks_for_reading, begin_picked, menu_title, not_a_reading, show_menu, spread_said};
+use crate::parse::{parse_card, MAJOR_NAMES, RANK_WORDS, SUIT_WORDS};
 use crate::reading::{mark_active, Reading};
 use crate::store::Store;
 use crate::tools::{tool_begin, tool_cancel, tool_card, tool_finish, Args, SERVER_NAME};
@@ -90,79 +133,279 @@ pub fn says_learn(said: &str) -> bool {
     words::has(&words::lower(said), &PHRASES)
 }
 
-/// Does the tarot step a spoken turn plainly asks for, and says which tool did it (None: nothing was done).
-pub fn voice_prefetch(st: &Store, said: &str) -> Option<Ran> {
-    let ran = act(st, sarina::gotext::trim_space(said));
-    if ran.is_some() {
-        mark_active(st);
-    }
-    ran
+/// The step a spoken turn plainly asks for.
+enum Step {
+    /// start a reading with this spread
+    Begin {
+        spread: &'static str,
+        mode: String,
+        question: String,
+        said: String,
+    },
+    /// the spread picked off the menu that is up
+    Picked(&'static str),
+    /// put the spread menu up, in this mode
+    Menu(&'static str),
+    Cancel,
+    Finish,
+    /// record this card (true: reversed)
+    Card(&'static Card, bool),
 }
 
-fn act(st: &Store, said: &str) -> Option<Ran> {
-    let begun = |result: String| Some(Ran { tool: "tarot_begin", result });
-    let mut r = Reading::load(st);
+/// Does the tarot step a spoken turn plainly asks for, and says which tool did it (None: nothing was done, and no file
+/// was written, made or locked).
+pub fn voice_prefetch(st: &Store, said: &str) -> Option<Ran> {
+    let said = sarina::gotext::trim_space(said);
     if said.is_empty() || said.len() > SAID_MAX {
         return None;
     }
+    decide(&Reading::load(st), said)?;
+    // there is something to do: as the one writer, on the state as it is now (a tool call may just have changed it)
+    let _one_writer = st.lock();
+    let step = decide(&Reading::load(st), said)?;
+    let (tool, result) = match step {
+        Step::Begin { spread, mode, question, said } => {
+            ("tarot_begin", tool_begin(st, &Args::of(&[("spread", spread), ("mode", &mode), ("question", &question), ("said", &said)])).0)
+        }
+        Step::Picked(spread) => ("tarot_begin", begin_picked(st, spread)),
+        Step::Menu(mode) => ("tarot_begin", show_menu(st, mode, "")),
+        Step::Cancel => ("tarot_cancel", tool_cancel(st).0),
+        Step::Finish => ("tarot_finish", tool_finish(st, &Args::none()).0),
+        Step::Card(card, reversed) => {
+            let told = if reversed { format!("{} reversed", card.name) } else { card.name.clone() };
+            ("tarot_card", tool_card(st, &Args::of(&[("card", &told)])).0)
+        }
+    };
+    mark_active(st);
+    Some(Ran { tool, result })
+}
+
+/// What the words ask for with the reading as it is; it reads nothing and writes nothing.
+fn decide(r: &Reading, said: &str) -> Option<Step> {
     // a reading started but no card drawn yet, and they name another spread: switch to it
     if r.active && r.cards.is_empty() && !asks_for_reading(said) {
         let sp = spread_said(said);
         if !sp.is_empty() && sp != r.spread && sp != "free" && parse_card(said).card.is_none() {
-            let args = Args::of(&[("spread", sp), ("mode", &r.mode), ("question", &r.question), ("said", menu_title(sp))]);
-            return begun(tool_begin(st, &args).0);
+            let (mode, question) = (r.mode.clone(), r.question.clone());
+            return Some(Step::Begin { spread: sp, mode, question, said: menu_title(sp).to_owned() });
         }
     }
     if r.choosing() {
         if says_stop(said) || says_never_mind(said) {
-            return Some(Ran { tool: "tarot_cancel", result: tool_cancel(st).0 });
+            return Some(Step::Cancel);
         }
         let sp = spread_said(said);
         if !sp.is_empty() {
-            return begun(begin_picked(st, sp));
+            return Some(Step::Picked(sp));
         }
     }
-    // "let's pull some cards": the menu goes up at once (or the reading starts, when they named a spread plainly)
-    if (!r.active || r.cards.is_empty()) && asks_for_reading(said) && !not_a_reading(said) {
+    if !r.active {
+        // "let's pull some cards": the menu goes up at once (or the reading starts, when they named a spread plainly).
+        // Never over an open reading, with or without cards: there "let me draw a card" is about the card to come
+        if !asks_for_reading(said) || not_a_reading(said) || asks_about(said) {
+            return None;
+        }
         let mode = if says_learn(said) { "learn" } else { "read" };
         let sp = spread_said(said);
         if !sp.is_empty() && sp != "three" && sp != "free" {
-            r.mode = mode.to_owned();
-            r.question = String::new();
-            let _ = r.save(st);
-            return begun(tool_begin(st, &Args::of(&[("spread", sp), ("mode", mode), ("said", said)])).0);
+            return Some(Step::Begin { spread: sp, mode: mode.to_owned(), question: String::new(), said: said.to_owned() });
         }
-        return begun(crate::menu::show_menu(st, mode, ""));
-    }
-    if !r.active {
-        return None;
+        return Some(Step::Menu(mode));
     }
     if says_stop(said) {
-        return Some(Ran { tool: "tarot_finish", result: tool_finish(st, &Args::none()).0 });
+        return Some(Step::Finish);
     }
-    // learn mode asks for their take before telling: those turns are left to Sarina
-    if r.mode == "learn" {
+    // learn mode asks for their take before telling: those turns are left to Sarina; so is a card for a full spread
+    if r.mode == "learn" || r.next_position().1 {
         return None;
     }
-    let p = parse_card(said);
-    let c = p.card?;
-    if r.has(&c.id) || !names_it(said, &c.name) || r.next_position().1 {
-        return None;
-    }
-    Some(Ran { tool: "tarot_card", result: tool_card(st, &Args::of(&[("card", said)])).0 })
+    let (card, reversed) = drawn_card(said)?;
+    (!r.has(&card.id)).then_some(Step::Card(card, reversed))
 }
 
-/// A word of the card's own name (not "the" or "of") is in what was said, so a sentence that only resembles a card is
-/// left to Sarina.
-fn names_it(said: &str, name: &str) -> bool {
-    let said = said.to_lowercase();
-    let spoken: Vec<&str> = said.split_whitespace().map(|w| w.trim_matches(|c| ".,!?'\"".contains(c))).collect();
-    name.to_lowercase().split_whitespace().any(|w| w != "the" && w != "of" && spoken.contains(&w))
+const LEAD_INS: &[&str] = &[
+    "ok", "okay", "um", "uh", "er", "hmm", "oh", "ah", "so", "and", "then", "now", "next", "well", "right", "alright", "yes", "yeah",
+    "sarina",
+];
+const TRAILING: &[&[&str]] = &[&["please"], &["now"], &["this", "time"], &["sarina"]];
+const ARTICLES: &[&str] = &["the", "a", "an"];
+/// How a card lies, said before its name ("a reversed tower"): true for reversed.
+const LIES_BEFORE: &[(&[&str], bool)] =
+    &[(&["reversed"], true), (&["inverted"], true), (&["upside", "down"], true), (&["upsidedown"], true), (&["upright"], false)];
+/// How a card lies, said after its name: the parser's words for it.
+const LIES_AFTER: &[(&[&str], bool)] = &[
+    (&["reversed"], true),
+    (&["reverse"], true),
+    (&["upside", "down"], true),
+    (&["upsidedown"], true),
+    (&["inverted"], true),
+    (&["flipped"], true),
+    (&["backwards"], true),
+    (&["upright"], false),
+    (&["right", "way", "up"], false),
+    (&["right", "side", "up"], false),
+    (&["straight"], false),
+];
+/// Between a card's name and how it lies: "and it's reversed", "but upside down", "is reversed", "in reverse".
+const JOINS: &[&str] = &["and", "but", "its", "it", "is", "was", "in"];
+const ORDINALS: &[&str] =
+    &["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "next", "last", "final"];
+const CARDINALS: &[&str] = &["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+/// A small number as speech recognition may write it, where only a number can stand: before "of" and a suit.
+const SOUND_ALIKES: &[(&str, usize)] = &[("won", 1), ("to", 2), ("too", 2), ("for", 4), ("ate", 8)];
+/// The parser's suit words that are the suits of playing cards: never recorded without Sarina asking.
+const PLAYING_SUITS: &[&str] = &["clubs", "hearts", "spades", "diamonds"];
+/// The parser's names for a major arcana that are not said to name a card.
+const NOT_A_NAME: &[&str] = &["judgemental"];
+
+/// The card the words tell was drawn, and whether reversed; None unless every word belongs to the telling of one card
+/// (the rule in this file's head).
+pub fn drawn_card(said: &str) -> Option<(&'static Card, bool)> {
+    if said.contains('?') {
+        return None;
+    }
+    // apostrophes go ("it's" is "its"), anything else that is not a letter or digit ends a word; a letter past ASCII
+    // stays in its word, which then is no word of the rule
+    let lowered = said.to_lowercase().replace(['\'', '\u{2019}'], "");
+    let t: Vec<&str> = lowered.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let lead_ins = t.iter().take_while(|w| LEAD_INS.contains(w)).count();
+    (0..=lead_ins).find_map(|start| telling_ends(&t, start).into_iter().find_map(|i| card_to_the_end(&t, i)))
+}
+
+fn word<'a>(t: &[&'a str], i: usize) -> &'a str {
+    t.get(i).copied().unwrap_or("")
+}
+
+/// The index after `phrase` when it stands at word `i`.
+fn after(t: &[&str], i: usize, phrase: &[&str]) -> Option<usize> {
+    t.get(i..i + phrase.len()).filter(|have| have == &phrase).map(|_| i + phrase.len())
+}
+
+fn small_number(w: &str) -> Option<usize> {
+    let n = CARDINALS.iter().position(|c| *c == w).map(|i| i + 1).or_else(|| w.parse().ok().filter(|_| w.len() <= 2))?;
+    (1..=10).contains(&n).then_some(n)
+}
+
+/// Where the card's name may begin after the telling of a draw that starts at word `i`: after each telling that fits,
+/// and at `i` itself (no telling, the name alone).
+fn telling_ends(t: &[&str], i: usize) -> Vec<usize> {
+    let mut ends = Vec::new();
+    let is_was = |j: usize| ["is", "was"].contains(&word(t, j));
+    // "I drew", "I've just pulled", "we got", "I have", "I turned over", "I flipped"
+    if ["i", "we", "ive", "weve"].contains(&word(t, i)) {
+        let mut j = i + 1;
+        while j < i + 3 && ["have", "just", "now", "then", "also"].contains(&word(t, j)) {
+            j += 1;
+        }
+        let over = usize::from(["over", "up"].contains(&word(t, j + 1)));
+        match word(t, j) {
+            "drew" | "draw" | "drawn" | "pulled" | "got" | "picked" | "chose" | "chosen" => ends.push(j + 1),
+            "flipped" => ends.push(j + 1 + over),
+            "turned" if over == 1 => ends.push(j + 2),
+            _ if j > i + 1 && word(t, j - 1) == "have" => ends.push(j),
+            _ => {}
+        }
+    }
+    // "it's", "that was", "this one is", "here's"
+    match (word(t, i), word(t, i + 1)) {
+        ("its" | "thats" | "heres", _) => ends.push(i + 1),
+        ("it" | "that" | "this" | "here", "is" | "was") => ends.push(i + 2),
+        ("this", "one") if is_was(i + 2) => ends.push(i + 3),
+        _ => {}
+    }
+    // "the next card is", "my first one was", "the last one", "card two is", "number three", "the card I drew is"
+    let mut j = i + usize::from(word(t, i) == "and");
+    j += usize::from(["the", "my"].contains(&word(t, j)));
+    let mut place = None;
+    if ORDINALS.contains(&word(t, j)) {
+        place = Some(j + 1 + usize::from(["card", "one"].contains(&word(t, j + 1))));
+    } else if word(t, j) == "card" {
+        let n = j + 1 + usize::from(word(t, j + 1) == "number");
+        if small_number(word(t, n)).is_some() {
+            place = Some(n + 1);
+        } else if is_was(j + 1) {
+            ends.push(j + 2);
+        } else if ["i", "we"].contains(&word(t, j + 1)) && ["drew", "pulled", "got", "picked"].contains(&word(t, j + 2)) && is_was(j + 3) {
+            ends.push(j + 4);
+        }
+    } else if word(t, j) == "number" && small_number(word(t, j + 1)).is_some() {
+        place = Some(j + 2);
+    }
+    if let Some(end) = place {
+        ends.push(end + usize::from(is_was(end) || word(t, end) == "its"));
+    }
+    ends.push(i);
+    ends
+}
+
+/// The card whose name, with how it lies and the trailing words, runs from word `i` to the last word.
+fn card_to_the_end(t: &[&str], mut i: usize) -> Option<(&'static Card, bool)> {
+    let article = |i: usize| i + usize::from(ARTICLES.contains(&word(t, i)));
+    let lies = |table: &[(&[&str], bool)], i: usize| table.iter().find_map(|(phrase, rev)| Some((*rev, after(t, i, phrase)?)));
+    i = article(i);
+    let mut before = None;
+    if let Some((reversed, end)) = lies(LIES_BEFORE, i) {
+        (before, i) = (Some(reversed), article(end));
+    }
+    names_at(t, i).into_iter().find_map(|(card, end)| {
+        let mut j = end + usize::from(word(t, end) == "card");
+        let mut reversed = before;
+        if reversed.is_none() {
+            let joined = (j..j + 3).find(|k| !JOINS.contains(&word(t, *k))).unwrap_or(j + 3);
+            if let Some((rev, end)) = lies(LIES_AFTER, joined) {
+                (reversed, j) = (Some(rev), end);
+            }
+        }
+        while let Some(end) = TRAILING.iter().find_map(|phrase| after(t, j, phrase)) {
+            j = end;
+        }
+        (j == t.len()).then_some((card, reversed.unwrap_or(false)))
+    })
+}
+
+/// The cards whose name begins at word `i`, each with the index after the name: a major arcana by one of the parser's
+/// names for it, word for word ("of" and "the" may stand between its words: "wheel of fortune"), or a rank, "of", and a
+/// tarot suit.
+fn names_at(t: &[&str], i: usize) -> Vec<(&'static Card, usize)> {
+    let d = deck();
+    let mut found = Vec::new();
+    for (id, names) in MAJOR_NAMES {
+        for name in names.iter().filter(|n| !NOT_A_NAME.contains(n)) {
+            let mut j = i;
+            let whole = name.split(' ').enumerate().all(|(k, w)| {
+                while k > 0 && word(t, j) != w && ["of", "the"].contains(&word(t, j)) {
+                    j += 1;
+                }
+                j += 1;
+                word(t, j - 1) == w
+            });
+            if let (true, Some(card)) = (whole, d.card(id)) {
+                found.push((card, j));
+            }
+        }
+    }
+    let w = word(t, i);
+    let rank = RANK_WORDS
+        .iter()
+        .find(|(k, _)| *k == w)
+        .map(|(_, rank)| *rank)
+        .or_else(|| small_number(w).or_else(|| SOUND_ALIKES.iter().find(|(k, _)| *k == w).map(|(_, n)| *n)).map(|n| RANKS[n - 1]));
+    if let (Some(rank), "of") = (rank, word(t, i + 1)) {
+        let s = i + 2 + usize::from(word(t, i + 2) == "the");
+        let suit = SUIT_WORDS.iter().find(|(k, _)| *k == word(t, s) && !PLAYING_SUITS.contains(k)).map(|(_, suit)| *suit);
+        if let Some(card) = suit.and_then(|suit| d.card(&format!("{rank}-of-{suit}"))) {
+            found.push((card, s + 1));
+        }
+    }
+    // the longest name first: "wheel of fortune" before "wheel"
+    found.sort_by_key(|(_, end)| std::cmp::Reverse(*end));
+    found
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::deck::deck;
     use crate::reading::{unix_now, ACTIVE_FILE, READING_OPEN_SECONDS, STEP_SECONDS};
     use crate::store::Scratch;
     use crate::tools::{args, tool_lesson};
@@ -294,11 +537,9 @@ mod tests {
     fn a_full_spread_and_look_alikes_are_left_alone() {
         let t = Scratch::new("prefetch-full");
         tool_begin(&t.store, &args(&[("spread", "yesno")]));
-        // words that only resemble a card (no word of the name "Death" was said) are left to Sarina
+        // a number alone is left to Sarina, though the parser reads it as Death
         assert!(parse_card("xiii").card.is_some_and(|c| c.id == "death"));
         assert_eq!(voice_prefetch(&t.store, "xiii"), None);
-        // "one of cups" is the Ace of Cups, and "cups" was said
-        assert!(names_it("one of cups", "Ace of Cups"));
         assert!(voice_prefetch(&t.store, "the sun").is_some());
         // the one card finished the reading; a free pull takes the next
         assert_eq!(voice_prefetch(&t.store, "the moon"), None);
@@ -425,11 +666,370 @@ mod tests {
         }
     }
 
+    /// The sentences that tell of a drawn card: the card, and whether reversed.
+    const DRAWN: [(&str, &str, bool); 76] = [
+        // the name alone, as typed and as speech recognition writes it
+        ("the sun", "the-sun", false),
+        ("sun", "the-sun", false),
+        ("The Sun.", "the-sun", false),
+        ("THE MOON", "the-moon", false),
+        ("The Moon!", "the-moon", false),
+        ("death", "death", false),
+        ("strength", "strength", false),
+        ("justice", "justice", false),
+        ("judgement", "judgement", false),
+        ("judgment", "judgement", false),
+        ("the wheel of fortune", "wheel-of-fortune", false),
+        ("the high priestess", "the-high-priestess", false),
+        ("hangman", "the-hanged-man", false),
+        ("the world", "the-world", false),
+        ("three of cups", "three-of-cups", false),
+        ("3 of cups", "three-of-cups", false),
+        ("Three of the cups", "three-of-cups", false),
+        ("10 of swords", "ten-of-swords", false),
+        ("one of cups", "ace-of-cups", false),
+        ("ace of pentacles", "ace-of-pentacles", false),
+        ("knight of coins", "knight-of-pentacles", false),
+        ("page of chalices", "page-of-cups", false),
+        ("king of rods", "king-of-wands", false),
+        ("queen of wands", "queen-of-wands", false),
+        ("the tower card", "the-tower", false),
+        // numbers as they sound
+        ("to of cups", "two-of-cups", false),
+        ("too of wands", "two-of-wands", false),
+        ("for of swords", "four-of-swords", false),
+        ("ate of wands", "eight-of-wands", false),
+        ("won of pentacles", "ace-of-pentacles", false),
+        // how it lies
+        ("the sun reversed", "the-sun", true),
+        ("sun upside down", "the-sun", true),
+        ("the tower reversed", "the-tower", true),
+        ("death reversed", "death", true),
+        ("reversed sun", "the-sun", true),
+        ("a reversed tower", "the-tower", true),
+        ("an upside down three of cups", "three-of-cups", true),
+        ("queen of wands reversed", "queen-of-wands", true),
+        ("the queen of wands, and it's reversed", "queen-of-wands", true),
+        ("the tower but upside down", "the-tower", true),
+        ("the tower in reverse", "the-tower", true),
+        ("the sun is reversed", "the-sun", true),
+        ("the hanged man upside-down", "the-hanged-man", true),
+        ("wheel of fortune inverted", "wheel-of-fortune", true),
+        ("ten of swords upright", "ten-of-swords", false),
+        ("the star, right way up", "the-star", false),
+        ("the upright emperor", "the-emperor", false),
+        // the telling of a draw
+        ("I drew the Sun", "the-sun", false),
+        ("i drew the sun", "the-sun", false),
+        ("I just drew the Tower!", "the-tower", false),
+        ("i pulled death", "death", false),
+        ("I got the three of cups", "three-of-cups", false),
+        ("I've got the moon", "the-moon", false),
+        ("i have the star", "the-star", false),
+        ("I have just pulled the hermit", "the-hermit", false),
+        ("we drew the lovers", "the-lovers", false),
+        ("I turned over the hermit", "the-hermit", false),
+        ("i flipped the devil", "the-devil", false),
+        ("i flipped over the chariot reversed", "the-chariot", true),
+        ("I drew a three of cups reversed", "three-of-cups", true),
+        ("it's the sun", "the-sun", false),
+        ("its the three of cups reversed", "three-of-cups", true),
+        ("that's the tower", "the-tower", false),
+        ("this one is the empress", "the-empress", false),
+        ("here's the magician", "the-magician", false),
+        ("the next card is the three of cups", "three-of-cups", false),
+        ("Next one is the Queen of Cups", "queen-of-cups", false),
+        ("The last one was three of wands", "three-of-wands", false),
+        ("my first card is the tower", "the-tower", false),
+        ("First, the tower.", "the-tower", false),
+        ("card two is the moon", "the-moon", false),
+        ("number three the star", "the-star", false),
+        ("the card I drew is the hanged man", "the-hanged-man", false),
+        // words that lead in and trail
+        ("okay, the world this time", "the-world", false),
+        ("um and then the moon please", "the-moon", false),
+        ("Sarina, I drew the fool", "the-fool", false),
+    ];
+
+    /// Ordinary sentences that have a card's name in them, and tellings too unsure to record without asking.
+    const NOT_DRAWN: [&str; 96] = [
+        // the weather and the sky
+        "what's the temperature of the sun",
+        "whats the temperature of the sun",
+        "the sun is out today",
+        "the sun is hot",
+        "is the sun out",
+        "the moon is full tonight",
+        "how far away is the moon",
+        "the star closest to earth is the sun",
+        "i saw the moon last night",
+        "i see the sun",
+        "the sun sets at five",
+        "the world is round",
+        "what a star",
+        "sunday",
+        "moonlight",
+        "death valley is the hottest place in the world",
+        // songs, films and games
+        "play here comes the sun",
+        "play ace of spades by motorhead",
+        "ace of spades",
+        "the queen of hearts",
+        "i drew the ace of spades",
+        "jack of diamonds",
+        "king of clubs reversed",
+        "put on dark side of the moon",
+        "play the fool on the hill",
+        "a star is born",
+        "the tower of london",
+        "the wheel of fortune is on tv",
+        "justice league",
+        "the emperor penguin",
+        "the hermit crab",
+        "the high priestess of soul",
+        "i played the king of cups",
+        "in the game you draw the tower",
+        "star wars",
+        "the world cup",
+        // talk with a card's word in it
+        "death is inevitable",
+        "death and taxes",
+        "strength training tomorrow",
+        "i need justice",
+        "that's justice for you",
+        "temperance is a virtue",
+        "fortune favours the bold",
+        "the devil is in the details",
+        "the lovers are fighting again",
+        "judgement day",
+        "that's judgemental",
+        "judgemental",
+        "i love the star",
+        "i had three cups of coffee",
+        "three cups",
+        "an ace up my sleeve",
+        "i feel like the fool",
+        "the sun and the moon",
+        "two of swords and three of cups",
+        // about a card, not a draw
+        "what does the tower mean",
+        "what does death mean",
+        "tell me about the star",
+        "the sun?",
+        "is it the sun?",
+        "did i draw the sun",
+        "i didn't draw the sun",
+        "i did not draw the sun",
+        "not the sun",
+        "i wish i drew the sun",
+        "i wish i had drawn the sun",
+        "i hope the next card is the sun",
+        "maybe the tower",
+        "i think it's the tower",
+        "the sun again",
+        "i already drew the sun",
+        "last time i drew the tower",
+        "if i draw the tower",
+        "i never get the sun",
+        "my card of the day is the star",
+        "the tower was my card of the day",
+        "the sun is reversed and the moon is not",
+        "i drew the sun yesterday",
+        "let me draw a card",
+        "i'm drawing the next card",
+        // too little, or only close
+        "xiii",
+        "thirteen",
+        "major arcana thirteen",
+        "queen",
+        "ace",
+        "three",
+        "3",
+        "of cups",
+        "to cups",
+        "reversed",
+        "the son",
+        "i drew the son",
+        "towr",
+        "that's cool",
+        "it's noon",
+        "i got food",
+    ];
+
     #[test]
-    fn a_word_of_the_cards_name_must_be_said() {
-        assert!(names_it("I drew the Tower!", "The Tower"));
-        assert!(names_it("'queen' of cups.", "Queen of Cups"));
-        assert!(!names_it("the of", "The Wheel of Fortune"));
-        assert!(!names_it("XIII", "Death"));
+    fn a_card_is_drawn_only_when_every_word_tells_of_it() {
+        for (said, id, reversed) in DRAWN {
+            assert_eq!(drawn_card(said).map(|(c, rev)| (c.id.as_str(), rev)), Some((id, reversed)), "{said:?}");
+        }
+        for said in NOT_DRAWN {
+            assert_eq!(drawn_card(said).map(|(c, rev)| (c.id.as_str(), rev)), None, "{said:?}");
+        }
+        // every card by its own name, alone and told, and the tool reads back the name it is handed
+        for c in &deck().cards {
+            for said in [c.name.clone(), format!("I drew {}", c.name), format!("the next card is {} reversed", c.name.to_lowercase())] {
+                assert_eq!(drawn_card(&said).map(|(c, _)| c.id.as_str()), Some(c.id.as_str()), "{said:?}");
+            }
+            let p = parse_card(&format!("{} reversed", c.name));
+            assert!(p.card.is_some_and(|x| x.id == c.id) && p.reversed, "{}", c.name);
+        }
+        // how a card lies after its name: the parser's words, all of them
+        let parsers: Vec<(Vec<&str>, bool)> = crate::parse::REVERSED
+            .iter()
+            .map(|p| (p.split(' ').collect(), true))
+            .chain(crate::parse::UPRIGHT.iter().map(|p| (p.split(' ').collect(), false)))
+            .collect();
+        assert_eq!(LIES_AFTER.iter().map(|(p, rev)| (p.to_vec(), *rev)).collect::<Vec<_>>(), parsers);
+        // hostile and odd words: nothing, and no panic
+        let long = "the tower ".repeat(5000);
+        for said in ["", " ", "'", "the", "the the the", "th\u{e9} sun", "the s\u{fc}n", "i", "i have", "card", "number", long.as_str()] {
+            assert_eq!(drawn_card(said).map(|(c, _)| c.id.as_str()), None, "{said:?}");
+        }
+    }
+
+    /// With a reading open and a card in it, ordinary sentences change no file, whatever card they name; and a card
+    /// that is told is recorded as the card and the way it lies.
+    #[test]
+    fn ordinary_sentences_change_no_file_and_a_told_card_is_recorded() {
+        let t = Scratch::new("prefetch-ordinary");
+        tool_begin(&t.store, &args(&[("spread", "free")]));
+        tool_card(&t.store, &args(&[("card", "the hermit")]));
+        mark_active(&t.store);
+        let before = t.files();
+        assert!(before.iter().any(|(p, _)| p.ends_with("reading.json")) && before.iter().any(|(p, _)| p.ends_with("active")));
+        for said in NOT_DRAWN {
+            assert_eq!(voice_prefetch(&t.store, said), None, "{said:?}");
+            assert!(t.files() == before, "{said:?} changed a file");
+        }
+        for (n, (said, id, reversed)) in
+            [("the sun reversed", "the-sun", true), ("I drew the star", "the-star", false), ("death", "death", false)]
+                .into_iter()
+                .enumerate()
+        {
+            let ran = voice_prefetch(&t.store, said).unwrap();
+            let r = Reading::load(&t.store);
+            assert!(ran.tool == "tarot_card" && r.cards.len() == n + 2, "{said:?}: {ran:?}");
+            assert_eq!((r.cards[n + 1].id.as_str(), r.cards[n + 1].reversed), (id, reversed), "{said:?}");
+        }
+        // every sentence of the table records its card in a reading of its own
+        for (said, id, reversed) in DRAWN {
+            tool_cancel(&t.store);
+            tool_begin(&t.store, &args(&[("spread", "free")]));
+            let ran = voice_prefetch(&t.store, said).unwrap_or_else(|| panic!("{said:?} was not recorded"));
+            let r = Reading::load(&t.store);
+            assert!(ran.tool == "tarot_card" && ran.result.starts_with("Card 1: "), "{said:?}: {ran:?}");
+            assert_eq!((r.cards[0].id.as_str(), r.cards[0].reversed), (id, reversed), "{said:?}");
+        }
+    }
+
+    /// With a reading open, words about pulling cards never put the menu up over it: reading.json stays as it is, with
+    /// cards and without (the Go program put the menu up over an open reading that had no card yet, and the reading
+    /// was gone).
+    #[test]
+    fn the_draw_phrases_leave_an_open_reading_alone() {
+        const PHRASES: [&str; 8] = [
+            "let me draw a card",
+            "okay let me pull a card",
+            "I'm drawing the next card",
+            "let's pull some cards",
+            "I was thinking of pulling some tarot cards",
+            "let me read the cards, a celtic cross",
+            "can we do a tarot reading",
+            "pull some tarot cards for me",
+        ];
+        let t = Scratch::new("prefetch-draw-phrases");
+        tool_begin(&t.store, &args(&[("spread", "horseshoe"), ("question", "the move")]));
+        for with_a_card in [false, true] {
+            if with_a_card {
+                tool_card(&t.store, &args(&[("card", "the hermit")]));
+            }
+            let before = t.files();
+            for said in PHRASES {
+                assert_eq!(voice_prefetch(&t.store, said), None, "{said:?}");
+                assert!(t.files() == before, "{said:?} changed a file");
+            }
+            let r = Reading::load(&t.store);
+            assert!(r.active && !r.choosing() && r.spread == "horseshoe" && r.question == "the move", "{r:?}");
+        }
+        // with no reading open the same words put the menu up
+        tool_cancel(&t.store);
+        assert!(result(&t.store, "let me draw a card").starts_with("NOT STARTED YET"));
+    }
+
+    /// Asking about tarot is not asking for a reading: the menu stays down and nothing is written.
+    #[test]
+    fn asking_about_tarot_puts_no_menu_up() {
+        let t = Scratch::new("prefetch-about");
+        for said in [
+            "how am I doing with tarot",
+            "how do I read tarot cards",
+            "what do tarot cards mean",
+            "do you know how to read tarot cards",
+            "I don't want to do tarot",
+            "no tarot cards today",
+            "stop the tarot reading",
+            "let's play cards",
+            "I was playing cards with friends",
+            "why do people read tarot cards",
+            "so, what are you doing with those cards",
+        ] {
+            assert!(asks_for_reading(said) && !not_a_reading(said), "{said:?} is not in the Go pattern's reach");
+            assert_eq!(voice_prefetch(&t.store, said), None, "{said:?}");
+        }
+        assert!(!t.store.state.exists(), "nothing was written");
+        for said in ["how about a tarot reading", "why don't we pull some cards", "can you do a tarot reading for me", "do a tarot reading"]
+        {
+            let ran = voice_prefetch(&t.store, said).unwrap_or_else(|| panic!("{said:?} put no menu up"));
+            assert!(ran.result.starts_with("NOT STARTED YET"), "{said:?}: {ran:?}");
+            tool_cancel(&t.store);
+        }
+    }
+
+    /// The prefetch decides again once it is the one writer. Here a tool call fills the one place of a yes-or-no
+    /// reading while the prefetch waits its turn with a card for it: the prefetch then does nothing, where the step it
+    /// had decided on would have started a free pull by itself with that card.
+    #[test]
+    fn a_step_is_decided_again_on_the_state_as_it_is_then() {
+        let t = Scratch::new("prefetch-again");
+        tool_begin(&t.store, &args(&[("spread", "yesno")]));
+        let held = t.store.lock().unwrap();
+        std::thread::scope(|s| {
+            let waiting = s.spawn(|| voice_prefetch(&t.store, "I drew the sun"));
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            assert!(tool_card(&t.store, &args(&[("card", "the moon")])).0.contains("the reading is complete"));
+            let finished = t.files();
+            drop(held);
+            assert_eq!(waiting.join().unwrap(), None);
+            assert!(t.files() == finished, "the prefetch wrote after all");
+        });
+        assert!(!Reading::load(&t.store).active);
+    }
+
+    /// The prefetch and tool calls at the same moment: every card is in the reading afterwards, and every count.
+    #[test]
+    fn a_step_runs_on_the_state_as_it_is_when_it_writes() {
+        const CARDS: [&str; 6] = ["the sun", "the moon", "the star", "the tower", "death", "the fool"];
+        let t = Scratch::new("prefetch-writers");
+        for round in 0..10 {
+            tool_cancel(&t.store);
+            tool_begin(&t.store, &args(&[("spread", "free")]));
+            let go = std::sync::Barrier::new(CARDS.len());
+            std::thread::scope(|s| {
+                for (n, card) in CARDS.into_iter().enumerate() {
+                    let (st, go) = (&t.store, &go);
+                    s.spawn(move || {
+                        go.wait();
+                        if n % 2 == 0 {
+                            assert!(voice_prefetch(st, &format!("I drew {card}")).is_some());
+                        } else {
+                            crate::tools::call(st, "tarot_card", &args(&[("card", card)])).unwrap();
+                        }
+                    });
+                }
+            });
+            let r = Reading::load(&t.store);
+            assert_eq!(r.cards.len(), CARDS.len(), "round {round}: a card was lost: {:?}", r.cards);
+        }
+        let seen: usize = crate::learn::Progress::load(&t.store).cards.values().map(|c| c.seen as usize).sum();
+        assert_eq!(seen, 10 * CARDS.len(), "a count in progress.json was lost");
     }
 }

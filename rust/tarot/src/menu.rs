@@ -325,6 +325,38 @@ pub fn not_a_reading(said: &str) -> bool {
     words::has(&words::lower(said), &WORDS)
 }
 
+/// Words that have "tarot" or "cards" after "do", "read" or "play" and still do not ask for a reading, so the menu
+/// must not go up for them (not in Go, whose pattern took "how am I doing with tarot" for a request): a question about
+/// tarot ("how do I read tarot cards", "what do the cards mean"), a sentence that says no ("I don't want to do tarot"),
+/// and a game of cards ("let's play cards": "play" counts only with the word "tarot"). "How about", "what about" and
+/// "why don't we" are ways of asking for one. The first words decide; a "let's" later in a sentence that began as a
+/// question is left to Sarina, who can still start the reading with `tarot_begin`.
+pub fn asks_about(said: &str) -> bool {
+    const OPENERS: [&str; 17] = [
+        "how", "hows", "what", "whats", "why", "when", "where", "who", "whos", "which", "whose", "is", "are", "was", "were", "does", "did",
+    ];
+    // "do a reading" and "have a reading" ask for one; "do you ...", "have I ..." ask about one
+    const ASKED_OF: [&str; 8] = ["you", "i", "we", "they", "people", "tarot", "the", "cards"];
+    const LEADS: [&str; 12] = ["ok", "okay", "so", "and", "um", "uh", "well", "hey", "oh", "sarina", "hmm", "but"];
+    const NO: [&str; 13] = ["not", "dont", "didnt", "doesnt", "never", "wont", "cant", "no", "isnt", "wasnt", "without", "stop", "neither"];
+    let s = words::lower(said).replace(['\'', '\u{2019}'], "");
+    let tokens: Vec<&str> = s.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let first = tokens.iter().position(|w| !LEADS.contains(w)).unwrap_or(tokens.len());
+    let t = &tokens[first..];
+    let suggests = matches!(t, ["how" | "what", "about", ..] | ["why", "dont", "we" | "you", ..] | ["why", "not", ..]);
+    if suggests {
+        return false;
+    }
+    let game = t.iter().any(|w| ["play", "playing", "played"].contains(w)) && !t.contains(&"tarot");
+    let question = match t {
+        ["do" | "have" | "has", second, ..] => ASKED_OF.contains(second),
+        ["tell", "me", "about" | "what" | "how" | "why", ..] | ["explain", ..] => true,
+        [first, ..] => OPENERS.contains(first),
+        [] => false,
+    };
+    question || t.iter().any(|w| NO.contains(w)) || game
+}
+
 /// Starts the reading for a spread picked off the menu (clicked or said): the mode and question kept with the menu.
 pub fn begin_picked(st: &Store, spread: &str) -> String {
     let r = Reading::load(st);
@@ -449,6 +481,58 @@ mod tests {
         let old = Reading { choosing: unix_now() - STEP_SECONDS - 1, ..Reading::default() };
         assert!(!old.choosing() && Reading { choosing: unix_now() - 5, ..Reading::default() }.choosing());
         assert!(!Reading { active: true, choosing: unix_now(), ..Reading::default() }.choosing());
+    }
+
+    #[test]
+    fn asking_about_tarot_is_not_asking_for_a_reading() {
+        for said in [
+            "how am I doing with tarot",
+            "How's my tarot going?",
+            "how do I read tarot cards",
+            "what do tarot cards mean",
+            "what's a tarot spread",
+            "why do people read tarot cards",
+            "who does tarot readings",
+            "is a tarot reading any use",
+            "do you know how to read tarot cards",
+            "do the cards ever lie",
+            "have you read tarot cards before",
+            "tell me about tarot cards",
+            "explain the tarot spread",
+            "okay so how am i doing with tarot",
+            "I don't want to do tarot",
+            "I didn't draw any cards",
+            "no tarot cards today",
+            "never mind the tarot reading",
+            "stop the tarot reading",
+            "let's play cards",
+            "I was playing cards with friends",
+            "we played cards all night",
+        ] {
+            assert!(asks_about(said), "{said:?}");
+        }
+        for said in [
+            "let's pull some cards",
+            "I was thinking of pulling some tarot cards",
+            "do a tarot reading",
+            "do a tarot reading for me please",
+            "have a tarot reading ready",
+            "can you do a tarot reading for me",
+            "could we do a tarot reading",
+            "shall we draw some cards",
+            "how about a tarot reading",
+            "what about pulling some cards",
+            "why don't we pull some cards",
+            "why not do a tarot reading",
+            "okay, let me draw a card",
+            "let's play tarot cards",
+            "I want a tarot reading",
+            "tarot reading please",
+            "",
+            "sarina",
+        ] {
+            assert!(!asks_about(said), "{said:?}");
+        }
     }
 
     /// Go: the click half of TestTheSpreadIsPickedByVoiceOrClick, with the hostile arguments a window could be made to pass.

@@ -9,8 +9,8 @@ use crate::deck::{deck, Card, RANKS, SUITS};
 use crate::words;
 use sarina::gotext;
 
-const REVERSED: &[&str] = &["reversed", "reverse", "upside down", "upsidedown", "inverted", "flipped", "backwards"];
-const UPRIGHT: &[&str] = &["upright", "right way up", "right side up", "straight"];
+pub(crate) const REVERSED: &[&str] = &["reversed", "reverse", "upside down", "upsidedown", "inverted", "flipped", "backwards"];
+pub(crate) const UPRIGHT: &[&str] = &["upright", "right way up", "right side up", "straight"];
 /// Words that say nothing about which card it is ("I just drew the ...").
 const FILLER: &[&str] = &[
     "i", "ive", "just", "drew", "draw", "drawn", "got", "get", "pulled", "pull", "have", "has", "it", "its", "is", "was", "card", "cards",
@@ -52,7 +52,7 @@ const NUMBER_WORDS: &[(&str, i64)] = &[
     ("tenth", 10),
 ];
 
-const SUIT_WORDS: &[(&str, &str)] = &[
+pub(crate) const SUIT_WORDS: &[(&str, &str)] = &[
     ("wands", "wands"),
     ("wand", "wands"),
     ("rods", "wands"),
@@ -80,7 +80,7 @@ const SUIT_WORDS: &[(&str, &str)] = &[
     ("diamonds", "pentacles"),
 ];
 
-const RANK_WORDS: &[(&str, &str)] = &[
+pub(crate) const RANK_WORDS: &[(&str, &str)] = &[
     ("ace", "ace"),
     ("aces", "ace"),
     ("page", "page"),
@@ -94,7 +94,7 @@ const RANK_WORDS: &[(&str, &str)] = &[
 ];
 
 /// Each major's spoken forms, in the deck's order.
-const MAJOR_NAMES: &[(&str, &[&str])] = &[
+pub(crate) const MAJOR_NAMES: &[(&str, &[&str])] = &[
     ("the-fool", &["fool"]),
     ("the-magician", &["magician", "magus", "juggler"]),
     ("the-high-priestess", &["high priestess", "priestess", "papess", "popess"]),

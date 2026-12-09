@@ -442,6 +442,52 @@ fn only_the_window_beside_the_program_is_started() {
     assert_eq!(ran(&beside), None);
 }
 
+/// Several programs at the same moment, as a spoken turn's prefetch, the server of the turn before and the window's
+/// click can be: every card told is in the reading afterwards, and every count in the progress file.
+#[test]
+fn programs_at_the_same_moment_lose_no_update() {
+    const CARDS: [&str; 8] =
+        ["the sun", "the moon", "the star", "the tower", "death", "the fool", "three of cups", "queen of wands reversed"];
+    let home = Home::new("writers");
+    for round in 0..4 {
+        home.tool("tarot_cancel", "{}");
+        assert!(home.tool("tarot_begin", r#"{"spread":"free"}"#).starts_with("A tarot reading has started"));
+        let children: Vec<_> = CARDS
+            .iter()
+            .enumerate()
+            .map(|(n, card)| {
+                // half of them the prefetch, half a server with one tool call
+                let (args, input): (&[&str], String) = if n % 2 == 0 {
+                    (&["voice-prefetch"], format!("I drew {card}"))
+                } else {
+                    (&[], format!(r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"tarot_card","arguments":{{"card":"{card}"}}}}}}"#) + "\n")
+                };
+                let mut child = home.command(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+                child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+                child
+            })
+            .collect();
+        for child in children {
+            let out = child.wait_with_output().unwrap();
+            assert!(out.status.success() && out.stderr.is_empty() && !out.stdout.is_empty(), "{out:?}");
+        }
+        let reading = gojson::parse(&std::fs::read(home.state().join("reading.json")).unwrap()).unwrap();
+        let mut drawn: Vec<String> = json::list(&reading, "cards").iter().map(|c| json::text_or_empty(c, "id")).collect();
+        drawn.sort();
+        assert_eq!(
+            drawn,
+            ["death", "queen-of-wands", "the-fool", "the-moon", "the-star", "the-sun", "the-tower", "three-of-cups"],
+            "round {round}"
+        );
+    }
+    let progress = gojson::parse(&std::fs::read(home.state().join("progress.json")).unwrap()).unwrap();
+    let cards = json::members(json::member(&progress, "cards").unwrap());
+    assert_eq!(cards.len(), CARDS.len());
+    assert!(cards.iter().all(|(_, c)| json::int(c, "seen") == Some(4)), "a count was lost: {cards:?}");
+    let left: Vec<_> = std::fs::read_dir(home.state()).unwrap().flatten().map(|e| e.file_name()).collect();
+    assert!(left.iter().all(|n| !n.to_string_lossy().ends_with(".tmp")), "{left:?}");
+}
+
 #[test]
 fn sarinas_own_client_talks_to_it() {
     let home = Home::new("mcp-client");
