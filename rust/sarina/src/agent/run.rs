@@ -114,6 +114,10 @@ pub struct Options {
     pub confirm: Option<Confirm>,
     /// read-only profiles the `agent` tool can run as bounded child agents (a child never gets the tool)
     pub subagents: Option<Arc<Catalog>>,
+    /// where this session's background processes live (None: the process-wide manager). It is the session's, not the
+    /// tool context's: a change of folder keeps it, and helpers share it. Whoever made it stops them when the session
+    /// ends.
+    pub procs: Option<Arc<crate::tools::exec::ProcManager>>,
 }
 
 /// Go's `Result`.
@@ -362,6 +366,7 @@ impl Agent {
             session_env: self.opts.session_env.clone(),
             approver: self.opts.approver.clone(),
             confirm: self.opts.confirm.clone(),
+            procs: self.opts.procs.clone(),
             plan_active: Some(Arc::new(move || plan_on.load(Ordering::SeqCst))),
             ..Context::default()
         };
@@ -2436,21 +2441,17 @@ mod confirm_tests {
         }
     }
 
-    /// Go's `TestSetConfirmAddsOnlyItsOwnRuntimeKey`.
-    #[test]
-    fn set_confirm_adds_only_its_own_channel() {
-        let dir = std::env::temp_dir().join(format!("sarina-confirm-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let d = dir.to_string_lossy().into_owned();
-        let opts = Options {
+    /// An agent's options for a made-up workspace that is also its home: no model, no tools.
+    fn options(d: &str) -> Options {
+        Options {
             model: ModelConfig { model: "test".into(), base_url: "http://127.0.0.1:1/v1".into(), ..ModelConfig::default() },
-            runtime: crate::config::default_runtime(&d),
+            runtime: crate::config::default_runtime(d),
             client: Arc::new(NoModel),
             tools: Builder::default(),
             prompt: PromptOptions::default(),
             context_window: 0,
             now: Arc::new(|| Time::from_unix(1_791_115_200, 0)),
-            home: d.clone(),
+            home: d.to_owned(),
             on_event: None,
             getenv: Arc::new(|_: &str| String::new()),
             discoverer: None,
@@ -2461,8 +2462,47 @@ mod confirm_tests {
             approver: None,
             confirm: None,
             subagents: None,
-        };
-        let mut a = Agent::new(opts).unwrap();
+            procs: None,
+        }
+    }
+
+    /// The session's process manager is the options', not one tool context's: a change of folder keeps it (a process
+    /// started before a `cd` can still be read and stopped), and a helper built from the same options shares it, so
+    /// what the helper started is the session's and outlives the helper.
+    #[test]
+    fn the_sessions_background_processes_outlive_a_tool_context() {
+        let dir = std::env::temp_dir().join(format!("sarina-procs-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let d = dir.to_string_lossy().into_owned();
+        let procs = Arc::new(crate::tools::exec::ProcManager::default());
+        let opts = Options { procs: Some(procs.clone()), ..options(&d) };
+        let mut a = Agent::new(opts.clone()).unwrap();
+        let same = |a: &Agent| a.tool_ctx.procs.as_ref().is_some_and(|p| Arc::ptr_eq(p, &procs));
+        assert!(same(&a), "the tool context does not use the session's manager");
+        let p = procs.start("exec sleep 300", &a.tool_ctx).unwrap();
+        a.rebuild_tools(&format!("{d}/sub")).unwrap();
+        assert!(same(&a), "a change of folder replaced the session's manager");
+        let helper = Agent::new(Options { parent_link: Some(BTreeMap::new()), ..opts }).unwrap();
+        assert!(same(&helper), "a helper has a manager of its own");
+        let q = procs.start("exec sleep 300", &helper.tool_ctx).unwrap();
+        drop(helper);
+        for x in [&p, &q] {
+            assert_eq!(a.tool_ctx.procs.as_ref().and_then(|m| m.get(&x.id)).map(|x| x.snapshot().0), Some("running"));
+        }
+        procs.stop_all();
+        assert_eq!((p.snapshot().0, q.snapshot().0), ("killed", "killed"));
+        // without one, the context falls back to the process-wide manager
+        assert!(Agent::new(options(&d)).unwrap().tool_ctx.procs.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Go's `TestSetConfirmAddsOnlyItsOwnRuntimeKey`.
+    #[test]
+    fn set_confirm_adds_only_its_own_channel() {
+        let dir = std::env::temp_dir().join(format!("sarina-confirm-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = dir.to_string_lossy().into_owned();
+        let mut a = Agent::new(options(&d)).unwrap();
         assert!(a.tool_ctx.confirm.is_none(), "no confirm channel was installed, yet one is there");
         let asked = Arc::new(Mutex::new(Vec::<String>::new()));
         let log = asked.clone();

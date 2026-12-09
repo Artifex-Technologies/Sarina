@@ -72,6 +72,9 @@ pub struct Inner {
 pub struct Server {
     pub cfg: Config,
     pub token: String,
+    /// the background processes the console's runs start (every run gets a new agent, so they live here): stopped
+    /// when the conversation is cleared and when the console ends
+    pub(crate) procs: Arc<crate::tools::exec::ProcManager>,
     inner: Mutex<Inner>,
     /// woken on every event (Go's `notify` channel, closed and remade)
     notify: Condvar,
@@ -88,6 +91,7 @@ impl Server {
         Server {
             cfg,
             token,
+            procs: Arc::default(),
             inner: Mutex::new(Inner { st, run: None, seq: 0, events: VecDeque::new(), approvals: BTreeMap::new(), next_app: 0 }),
             notify: Condvar::new(),
         }
@@ -223,6 +227,9 @@ impl Server {
             PostState => self.post_state(ex, w),
             Clear => {
                 self.lock().st.active_session_id.clear();
+                // what the conversation left running goes with it (the next one has no ids for it); not waited for
+                let procs = self.procs.clone();
+                std::thread::spawn(move || procs.stop_all());
                 write_json(w, 200, &self.snapshot());
             }
             Backend => self.backend(w),
@@ -797,6 +804,7 @@ pub fn serve(server: Arc<Server>, listener: std::net::TcpListener, stop: std::sy
         wait = (wait * 2).min(Duration::from_millis(500));
     }
     drop(accept);
+    server.procs.stop_all();
 }
 
 #[cfg(test)]
@@ -813,6 +821,35 @@ mod tests {
         assert_eq!(media_type(b"application/json, text/plain"), "");
         assert_eq!(media_type(b"text/plain"), "text/plain");
         assert_eq!(media_type(b""), "");
+    }
+
+    /// What the console's runs started in the background is stopped when the console ends.
+    #[test]
+    fn the_consoles_background_processes_end_with_it() {
+        let dir = std::env::temp_dir().join(format!("sarina-gui-procs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = dir.to_string_lossy().into_owned();
+        let server = Arc::new(Server::new(Config {
+            initial: Default::default(),
+            token: String::new(),
+            home: d.clone(),
+            getenv: Arc::new(|_: &str| String::new()),
+            discover: false,
+            approval_timeout: Duration::ZERO,
+            escalation: None,
+        }));
+        let path = format!("PATH={}", std::env::var("PATH").unwrap_or_default()).into_bytes();
+        let tc = crate::tools::registry::Context { root: d, environ: Some(Arc::new(move || vec![path.clone()])), ..Default::default() };
+        let p = server.procs.start("exec sleep 300", &tc).unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let (stop, stopped) = std::sync::mpsc::channel();
+        let srv = server.clone();
+        let serving = std::thread::spawn(move || serve(srv, listener, stopped));
+        assert_eq!(p.snapshot().0, "running");
+        stop.send(()).unwrap();
+        serving.join().unwrap();
+        assert_eq!(p.snapshot().0, "killed");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

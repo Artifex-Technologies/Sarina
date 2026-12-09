@@ -544,6 +544,7 @@ impl Chat {
             approver: None,
             confirm: None,
             subagents: Some(Arc::new(profiles)),
+            procs: None,
         })
     }
 }

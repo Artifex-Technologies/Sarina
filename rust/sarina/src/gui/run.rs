@@ -520,6 +520,7 @@ impl Server {
             subagents: true,
             builtins: None,
             trust: None,
+            procs: Some(self.procs.clone()),
         });
         let mut built = match built {
             Ok(b) => b,

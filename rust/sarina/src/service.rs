@@ -6,6 +6,9 @@
 //!
 //! Each pooled session's agent lives on a thread of its own (the agent and its transport stay on one thread), which also
 //! serialises the session's turns as Go's per-entry mutex does. The HTTP side is `gohttpd` (Go's net/http server).
+//!
+//! A session's background processes (bash with run_in_background) are its own: another session cannot read or stop
+//! them, they are stopped when the session leaves the pool, and none outlives the service.
 
 use std::collections::BTreeMap;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -23,6 +26,7 @@ use crate::gostruct::{self, Field, Ty, Val};
 use crate::gotext;
 use crate::runkit;
 use crate::tiers::config::EscalationOptions;
+use crate::tools::exec::ProcManager;
 
 /// Go's `maxBody`.
 const MAX_BODY: usize = 8 << 20;
@@ -64,6 +68,9 @@ struct Job {
 struct Entry {
     tx: Sender<Job>,
     used: u64,
+    /// the session's background processes: its thread stops them when the session leaves the pool, `stop_background`
+    /// when the service ends
+    procs: Arc<ProcManager>,
 }
 
 /// Go's `Server`: the session pool.
@@ -90,8 +97,19 @@ impl Server {
         self.lock().0.len()
     }
 
+    /// Stops the background processes of every session still in the pool (the service is ending: nothing a session
+    /// started outlives it).
+    pub fn stop_background(&self) {
+        let all: Vec<Arc<ProcManager>> = self.lock().0.values().map(|e| e.procs.clone()).collect();
+        std::thread::scope(|sc| {
+            for p in &all {
+                sc.spawn(|| p.stop_all());
+            }
+        });
+    }
+
     /// Go's `add`: the least recently used entries evicted while the pool is full.
-    fn add(&self, id: String, tx: Sender<Job>) {
+    fn add(&self, id: String, tx: Sender<Job>, procs: Arc<ProcManager>) {
         let mut g = self.lock();
         while g.0.len() as i64 >= self.cfg.max_sessions {
             let Some(oldest) = g.0.iter().min_by_key(|(_, e)| e.used).map(|(k, _)| k.clone()) else { break };
@@ -99,7 +117,7 @@ impl Server {
         }
         g.1 += 1;
         let used = g.1;
-        g.0.insert(id, Entry { tx, used });
+        g.0.insert(id, Entry { tx, used, procs });
     }
 
     /// Go's `get`: the entry's channel, marked used.
@@ -280,12 +298,12 @@ impl Server {
             build_scrub: runkit::scrubber(&[&api_key, &self.cfg.token]),
             scrub: runkit::scrubber(&[&api_key, &self.cfg.api_key, &self.cfg.token]),
         };
-        let (tools, tx) = match start_worker(spec) {
+        let (tools, tx, procs) = match start_worker(spec) {
             Ok(x) => x,
             Err(e) => return detail(400, &e),
         };
         let id = crate::agent::run::new_session_id();
-        self.add(id.clone(), tx);
+        self.add(id.clone(), tx, procs);
         json(200, &obj(vec![("session_id", s(&id)), ("tools", n(tools as f64))]))
     }
 
@@ -361,11 +379,14 @@ struct WorkerSpec {
     scrub: runkit::Scrub,
 }
 
-/// Builds the session's agent on a thread of its own, which then runs the session's turns one at a time; the tool count
-/// and the channel for turns, or the build's error (scrubbed).
-fn start_worker(spec: WorkerSpec) -> Result<(usize, Sender<Job>), String> {
+/// Builds the session's agent on a thread of its own, which then runs the session's turns one at a time and, when the
+/// channel for turns is closed (the session left the pool), stops the background processes the session started; the tool
+/// count, that channel and the session's process manager, or the build's error (scrubbed).
+fn start_worker(spec: WorkerSpec) -> Result<(usize, Sender<Job>, Arc<ProcManager>), String> {
     let (ready_tx, ready_rx) = channel::<Result<usize, String>>();
     let (tx, rx) = channel::<Job>();
+    let procs = Arc::new(ProcManager::default());
+    let session_procs = procs.clone();
     let spawned = std::thread::Builder::new().name("session".into()).stack_size(8 << 20).spawn(move || {
         let built = runkit::build(runkit::Spec {
             model: spec.model,
@@ -382,6 +403,7 @@ fn start_worker(spec: WorkerSpec) -> Result<(usize, Sender<Job>), String> {
             subagents: false,
             builtins: None,
             trust: None,
+            procs: Some(session_procs.clone()),
         });
         let mut agent = match built {
             Ok(b) => b.agent,
@@ -393,12 +415,13 @@ fn start_worker(spec: WorkerSpec) -> Result<(usize, Sender<Job>), String> {
         let _ = ready_tx.send(Ok(agent.tool_count()));
         let mut last = String::new();
         turns(&mut agent, rx, &spec.session_dir, &spec.scrub, &mut last);
+        session_procs.stop_all();
     });
     if let Err(e) = spawned {
         return Err(format!("cannot start the session: {e}"));
     }
     match ready_rx.recv() {
-        Ok(Ok(n)) => Ok((n, tx)),
+        Ok(Ok(n)) => Ok((n, tx, procs)),
         Ok(Err(e)) => Err(e),
         Err(_) => Err("cannot start the session".into()),
     }
@@ -765,6 +788,7 @@ pub fn serve(server: Arc<Server>, listener: std::net::TcpListener, stop: Receive
         wait = (wait * 2).min(Duration::from_millis(500));
     }
     drop(accept);
+    server.stop_background();
 }
 
 #[cfg(test)]
@@ -791,5 +815,76 @@ mod tests {
         );
         assert!(valid_id("abc_-1") && !valid_id("../x") && !valid_id(&"x".repeat(65)));
         assert!(is_loopback_host("[::1]") && is_loopback_host("LOCALHOST") && !is_loopback_host("0.0.0.0"));
+    }
+
+    /// A session of the service in a made-up home and workspace (no model is ever called), and a tool context for
+    /// starting a process on its manager as its bash tool would.
+    fn session(d: &str) -> (Sender<Job>, Arc<ProcManager>, crate::tools::registry::Context) {
+        let spec = WorkerSpec {
+            model: ModelConfig { model: "test".into(), base_url: "http://127.0.0.1:1/v1".into(), ..ModelConfig::default() },
+            runtime: default_runtime(d),
+            allowlist: Some(Vec::new()),
+            home: d.to_owned(),
+            getenv: Arc::new(|_: &str| String::new()),
+            discover: false,
+            escalation: None,
+            session_dir: format!("{d}/sessions"),
+            build_scrub: runkit::scrubber(&[]),
+            scrub: runkit::scrubber(&[]),
+        };
+        let (_, tx, procs) = start_worker(spec).unwrap();
+        let path = format!("PATH={}", std::env::var("PATH").unwrap_or_default()).into_bytes();
+        let tc = crate::tools::registry::Context {
+            root: d.to_owned(),
+            environ: Some(Arc::new(move || vec![path.clone()])),
+            ..Default::default()
+        };
+        (tx, procs, tc)
+    }
+
+    fn status_becomes(p: &crate::tools::exec::BackgroundProc, want: &str) -> bool {
+        let until = Instant::now() + Duration::from_secs(20);
+        while p.snapshot().0 != want && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        p.snapshot().0 == want
+    }
+
+    /// What a session started in the background is stopped when the session leaves the pool, and what the sessions
+    /// still pooled started is stopped when the service ends.
+    #[test]
+    fn a_sessions_background_processes_end_with_it() {
+        let dir = std::env::temp_dir().join(format!("sarina-service-procs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = dir.to_string_lossy().into_owned();
+        let server = Server::new(Config {
+            token: String::new(),
+            model: "test".into(),
+            base_url: "http://127.0.0.1:1/v1".into(),
+            api_key: String::new(),
+            session_dir: format!("{d}/sessions"),
+            scratchpad_root: String::new(),
+            max_sessions: 1,
+            permit_shell: false,
+            permit_write: false,
+            permit_backend_override: false,
+            cwd_roots: Vec::new(),
+            home: d.clone(),
+            getenv: Arc::new(|_: &str| String::new()),
+            discover: false,
+            escalation: None,
+        });
+        let (tx, procs, tc) = session(&d);
+        let evicted = procs.start("exec sleep 300", &tc).unwrap();
+        server.add("first".into(), tx, procs);
+        let (tx, procs, tc) = session(&d);
+        let pooled = procs.start("exec sleep 300", &tc).unwrap();
+        // the pool holds one session: adding the second evicts the first, whose thread then stops what it started
+        server.add("second".into(), tx, procs);
+        assert!(status_becomes(&evicted, "killed"), "an evicted session's process is {}", evicted.snapshot().0);
+        assert_eq!(pooled.snapshot().0, "running");
+        server.stop_background();
+        assert_eq!(pooled.snapshot().0, "killed");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

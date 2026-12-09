@@ -34,7 +34,8 @@ pub const DEFAULT_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 const BUFFER_CAP: usize = 2 << 20;
 const WAIT_DELAY: Duration = Duration::from_secs(2);
 const MAX_BACKGROUND_PROCS: usize = 16;
-
+/// How many finished background processes a manager remembers (each holds up to 2 MiB of output).
+const MAX_FINISHED_PROCS: usize = 16;
 /// What one look at a child's pipes reads from each at most. The timeout, a cancel and the wait for the child's end are
 /// checked between looks, so a child that writes faster than it is read (`yes`) cannot keep them from being seen.
 const STEP_BUDGET: usize = 256 * 1024;
@@ -684,6 +685,10 @@ struct ProcState {
     exit_code: i64,
     stopped: bool,
     done: bool,
+    /// when it ended (set with `done`)
+    ended: Option<Instant>,
+    /// its final state and output were handed out after it ended (TaskOutput or TaskStop)
+    reported: bool,
 }
 
 /// One process started with bash run_in_background.
@@ -692,7 +697,6 @@ pub struct BackgroundProc {
     pub id: String,
     pub command: String,
     pub pid: i32,
-    started: Instant,
     state: Mutex<ProcState>,
     cv: Condvar,
 }
@@ -702,9 +706,11 @@ impl BackgroundProc {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// The current state, exit code and output.
+    /// The current state, exit code and output. Once the process has ended this is its final report, and the manager
+    /// may forget it before one that was never asked about.
     pub fn snapshot(&self) -> (&'static str, i64, String) {
-        let st = self.lock();
+        let mut st = self.lock();
+        st.reported = st.done;
         (st.status, st.exit_code, st.out.text())
     }
 
@@ -726,7 +732,9 @@ impl BackgroundProc {
     }
 }
 
-/// The background processes of one agent (Go's ProcManager).
+/// The background processes of one session (Go's ProcManager): `sarina chat` uses the process-wide one, the integration
+/// service makes one for each of its sessions and the console one for itself, and each stops them when it ends. Running
+/// processes are never forgotten; of the finished ones the newest MAX_FINISHED_PROCS are remembered.
 #[derive(Debug, Default)]
 pub struct ProcManager {
     procs: Mutex<HashMap<String, Arc<BackgroundProc>>>,
@@ -734,7 +742,8 @@ pub struct ProcManager {
 
 static DEFAULT_PROCS: LazyLock<Arc<ProcManager>> = LazyLock::new(|| Arc::new(ProcManager::default()));
 
-/// Go's `StopAllBackground`: the background processes of the default manager stopped (they do not outlive a session).
+/// Go's `StopAllBackground`: the background processes of the process-wide manager stopped (they do not outlive a
+/// session).
 pub fn stop_all_background() {
     DEFAULT_PROCS.stop_all();
 }
@@ -766,6 +775,7 @@ impl ProcManager {
     /// Go's `Start`: the command detached, in its own group, its stdout and stderr in one pipe (in the order written), with
     /// the same environment as a foreground command; it outlives the call.
     pub fn start(&self, command: &str, tc: &Context) -> Result<Arc<BackgroundProc>, String> {
+        self.forget_finished();
         let running = self.lock().values().filter(|p| p.lock().status == PROC_RUNNING).count();
         if running >= MAX_BACKGROUND_PROCS {
             return Err(format!("{running} background processes are already running; stop some with TaskStop first"));
@@ -782,8 +792,15 @@ impl ProcManager {
             id: new_proc_id(),
             command: command.to_owned(),
             pid: child.id() as i32,
-            started: Instant::now(),
-            state: Mutex::new(ProcState { out: CapBuffer::default(), status: PROC_RUNNING, exit_code: 0, stopped: false, done: false }),
+            state: Mutex::new(ProcState {
+                out: CapBuffer::default(),
+                status: PROC_RUNNING,
+                exit_code: 0,
+                stopped: false,
+                done: false,
+                ended: None,
+                reported: false,
+            }),
             cv: Condvar::new(),
         });
         self.lock().insert(p.id.clone(), p.clone());
@@ -797,12 +814,24 @@ impl ProcManager {
         self.lock().get(id).cloned()
     }
 
-    /// The ids, oldest first.
-    pub fn ids(&self) -> Vec<String> {
-        let procs = self.lock();
-        let mut v: Vec<&Arc<BackgroundProc>> = procs.values().collect();
-        v.sort_by_key(|p| p.started);
-        v.iter().map(|p| p.id.clone()).collect()
+    /// Forgets finished processes, with the output they hold, until at most MAX_FINISHED_PROCS are left: first those
+    /// whose final report was already handed out, then the ones that ended longest ago. A running process stays.
+    fn forget_finished(&self) {
+        let mut procs = self.lock();
+        let mut done: Vec<(bool, Instant, String)> = procs
+            .values()
+            .filter_map(|p| {
+                let st = p.lock();
+                st.ended.map(|t| (!st.reported, t, p.id.clone()))
+            })
+            .collect();
+        if done.len() <= MAX_FINISHED_PROCS {
+            return;
+        }
+        done.sort();
+        for (_, _, id) in &done[..done.len() - MAX_FINISHED_PROCS] {
+            procs.remove(id);
+        }
     }
 
     /// Go's `Stop`: SIGTERM to the group, SIGKILL after 2 s, the final state.
@@ -824,9 +853,9 @@ impl ProcManager {
         Ok(p)
     }
 
-    /// Stops every running process (when the agent exits).
+    /// Stops every running process (when the session ends).
     pub fn stop_all(&self) {
-        let ids = self.ids();
+        let ids: Vec<String> = self.lock().values().filter(|p| p.lock().status == PROC_RUNNING).map(|p| p.id.clone()).collect();
         std::thread::scope(|sc| {
             for id in &ids {
                 sc.spawn(move || {
@@ -863,6 +892,7 @@ fn watch(mut child: Child, reader: std::fs::File, p: Arc<BackgroundProc>) {
         PROC_FAILED
     };
     st.done = true;
+    st.ended = Some(Instant::now());
     drop(st);
     p.cv.notify_all();
 }
@@ -1240,6 +1270,71 @@ mod tests {
             assert_eq!((r.exit_code, r.timed_out), (0, false));
             assert!(took >= WAIT_DELAY && took < Duration::from_secs(6), "streamed {streamed}: {took:?}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn ended(m: &ProcManager, tc: &Context, command: &str) -> Arc<BackgroundProc> {
+        let p = m.start(command, tc).unwrap();
+        assert!(p.wait_done(Duration::from_secs(20), None), "{command} did not end");
+        p
+    }
+
+    /// A manager forgets finished processes past its limit, the ones already reported first and then the oldest; one
+    /// that was never asked about keeps its output until then, and a running one is never forgotten.
+    #[test]
+    fn finished_background_processes_are_forgotten_past_the_limit() {
+        if look_path("bash").is_none() || look_path("sleep").is_none() {
+            return;
+        }
+        let (dir, tc) = test_ctx("bg-forget");
+        let m = ProcManager::default();
+        let running = m.start("exec sleep 300", &tc).unwrap();
+        let oldest = ended(&m, &tc, "echo oldest");
+        let reported = ended(&m, &tc, "echo reported");
+        assert_eq!(reported.snapshot(), (PROC_COMPLETED, 0, "reported\n".to_owned()));
+        let kept: Vec<_> = (0..MAX_FINISHED_PROCS - 1).map(|i| ended(&m, &tc, &format!("echo {i}"))).collect();
+        // one more than the limit has finished: nothing is forgotten before the next start
+        assert_eq!(m.lock().len(), MAX_FINISHED_PROCS + 2);
+        let next = ended(&m, &tc, "echo next");
+        assert!(m.get(&reported.id).is_none(), "the one already reported goes first");
+        assert!(m.get(&oldest.id).is_some());
+        let last = ended(&m, &tc, "echo last");
+        assert!(m.get(&oldest.id).is_none(), "then the one that ended longest ago");
+        assert!(m.get(&running.id).is_some() && m.get(&next.id).is_some() && m.get(&last.id).is_some());
+        for (i, p) in kept.iter().enumerate() {
+            let p = m.get(&p.id).expect("an unreported process within the limit");
+            assert_eq!(p.snapshot(), (PROC_COMPLETED, 0, format!("{i}\n")));
+        }
+        assert_eq!(m.lock().len(), MAX_FINISHED_PROCS + 2);
+        m.stop_all();
+        assert_eq!(running.snapshot().0, PROC_KILLED);
+        assert!(group_gone(running.pid));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A session's background processes are its own: a context with another manager can neither read nor stop them.
+    #[test]
+    fn another_sessions_background_processes_are_out_of_reach() {
+        if look_path("bash").is_none() || look_path("sleep").is_none() {
+            return;
+        }
+        let (dir, tc) = test_ctx("bg-sessions");
+        let mine = Context { procs: Some(Arc::default()), ..tc.clone() };
+        let theirs = Context { procs: Some(Arc::default()), ..tc.clone() };
+        let args = |pairs: &[(&str, Any)]| pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect::<BTreeMap<String, Any>>();
+        let started = bash(&args(&[("command", s("exec sleep 300")), ("run_in_background", Any::Bool(true))]), &mine, None);
+        let Some(Any::String(id)) = started.metadata.get("task_id") else { panic!("{started:?}") };
+        let ask = args(&[("task_id", s(id)), ("block", Any::Bool(false))]);
+        for other in [&theirs, &tc] {
+            assert_eq!(task_output(&ask, other).error, Some(ToolError::Failed(no_proc_error(id))));
+            assert_eq!(task_stop(&ask, other).error, Some(ToolError::Failed(no_proc_error(id))));
+        }
+        assert_eq!(task_output(&ask, &mine).metadata.get("status"), Some(&s(PROC_RUNNING)));
+        // the other session's end leaves it alone; its own ends it
+        proc_manager(&theirs).stop_all();
+        assert_eq!(task_output(&ask, &mine).metadata.get("status"), Some(&s(PROC_RUNNING)));
+        proc_manager(&mine).stop_all();
+        assert_eq!(task_output(&ask, &mine).metadata.get("status"), Some(&s(PROC_KILLED)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

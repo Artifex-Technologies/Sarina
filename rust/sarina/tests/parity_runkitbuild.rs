@@ -86,6 +86,7 @@ fn runkit_build_matches_go() {
             subagents: sc["subagents"].as_bool().unwrap(),
             builtins: Some(builtins),
             trust: None,
+            procs: None,
         });
         let clean = |s: &str| {
             let s = s.replace(&addr, "$ADDR").replace(&ws, "$W");
