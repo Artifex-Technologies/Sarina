@@ -859,6 +859,66 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   at 240 characters at most, the length the talk log's writer cuts to. A line written by hand (it has no count and
   date) is written back as it was: Go wrote it as "- X — seen 1×, last .", which does not read back as a count and a
   date, so it grew by " — seen 1×, last ." with every write; such endings are taken off when the note is read.
+- **The bash guards see wrapped shells and changed folders (2026-12-09).** Go's guards (and the port, which answered
+  as Go) let these through; each now gets the answer its plain form gets, from `check_privileged` and
+  `check_destructive` alike:
+  - *`time` with options.* The parser dropped the reserved word `time` and took `-p` for the program, so
+    `time -p sudo x` named no program the guards know. It now reads `time [-p] [--]` as bash does. Any other option
+    after `time` (`time -f %e sudo x`) makes `time` the program: bash fails on it, but dash and bash in POSIX mode run
+    the time program, and the guards' wrapper table finds the command behind it.
+  - *`coproc NAME`.* Before a compound command (`{`, `if`, `while`, `until`, `for`, `select`, `case`, `[[`, `(`) the
+    word after `coproc` names the coprocess; the parser took it for the program and the compound command's first
+    words for its arguments (`coproc N if sudo x; then :; fi`).
+  - *Quotes inside `${...}`.* A `}` in quotes ended the expansion early and the rest of the line was read as one
+    quoted word (`echo ${x:-"}"}`, a new line, `sudo x`, a new line, `#"`); a bare `{` opened a level bash does not
+    know, which swallowed commands up to the next `}`. Outside double quotes `'...'`, `$'...'` and `"..."` are now
+    skipped as bash skips them and only `${` nests. Inside double quotes (and in a here-document's body) bash and a
+    POSIX shell disagree about a single quote, and one of them runs what the other takes for text: such a line is
+    refused ("could not be parsed safely") unless the quoted text holds nothing either would act on.
+  - *A program on standard input.* A shell or an interpreter that reads its program from standard input was checked
+    only on a here-document. It is now checked on every text the command line shows: a here-string
+    (`bash <<< 'sudo x'`), standard input named as the script (`bash -`, `bash /dev/stdin`,
+    `source /dev/stdin`), and a pipe from `echo`, `printf` or a `cat` or `tee` that only passes text on
+    (`echo 'rm -rf ~' | sh`), also when the reader is a subshell or a compound command (`echo ... | { :; sh; }`) or a
+    `-c` string that starts a shell. `echo` and `printf` text is checked as written and with its backslash escapes
+    decoded. A text made at run time is refused as a command name made at run time is (`echo "$c" | sh`), and so is a
+    shell fed from a process substitution (`bash < <(...)`, as `bash <(...)` already was). `xargs` is checked with
+    the words it would append where the text is shown (`echo sudo x | xargs env`), and a `-I` mark counts as a
+    run-time part. A text that is data stays data: `echo 'sudo x' | grep sudo`, `python3 fmt.py <<< 'sudo x'`.
+  - *Folders.* A relative redirection or `tee` target was judged from the workspace root whatever the command did
+    before, so `cd /tmp && echo x > f` passed. A `cd` or `pushd` (after `command` or `builtin`, in `eval`, in a `-c`
+    string) now adds the folder it leads to, and a relative target must stay in the workspace from every folder the
+    shell may be in; the list of commands does not say whether a `cd` ran, so the folders before it stay
+    (`cd sub && make && cd .. && echo x > f` is refused: from the root, `..` leaves it). A `cd` inside a subshell or a
+    substitution ends with it, and a `bash -c` takes none back. A folder the command changes to is taken where its
+    links lead when it exists. A folder only known at run time (`cd "$dir"`, `cd ~`, `cd -`, a glob, `env -C`, a
+    relative `cd` on a line that names `CDPATH`) makes a relative target one that cannot be checked, which is the
+    stricter reading; an absolute target is judged as before.
+
+  The parser's `Command` has three fields Go's has not, which the fixtures do not hold (`subshell_end`, `reads`: whose
+  pipe a command reads, the commands inside a compound reader included). The fixtures' answers changed in 65 lines of
+  `destructive.json` and 60 of `shellparse.json`, edited by hand as "The recorded referee" describes. In
+  `shellparse.json` all 60 are generated lines with a `${` that Go read to a parse error or past a `}` (`${{}}`) and
+  that now read as bash reads them. In `destructive.json` 56 are those lines (48 are still refused, with the parse
+  error or the reason the line now gives; 8 are no longer refused by one guard or by both, because `${{}` is one
+  expansion, not an unterminated one, and nothing else in them is refused), 8 are `time -p` and `time -f` wrappers
+  that hid `rm`, `dd`, `sudo`, `su`, `chmod -R`, `crontab -r` and a power-off, and one is a `fish -` fed a
+  here-document that holds `sudo`. Tests: `shellparse::tests`, `tools::destructive::tests` (each form refused, and
+  the ordinary commands beside it not). The guards stay a guard-rail: a script file (`sh x.sh`), a text that went
+  through a program (`... | sed ... | sh`, `base64 -d`), a function called after the `cd` it was defined before, and
+  a wrapper the table does not know are not seen.
+- **The file tools: a failed read, the edit loop, what grep left out (2026-12-09).** Three answers differ from Go's:
+  - `read_file` marked the file as read before it read it, so a read that failed (a line range holding more than
+    the bound) let a later `write_file` replace the whole file unseen. The mark is set when the text is given.
+  - The edit-loop guard counted every `write_file` and `edit_file` on a path and never forgot one, so the sixth
+    change to a file in a session was refused for good, however well the first five went. It now counts the attempts
+    since the last change that worked (a change whose check failed does not count as one that worked): six failed
+    attempts in a row are refused as before, twelve edits that work are not. The fixture's two loop scenarios
+    (`files.json`, scenarios 4 and 5) hold the new answers: the sixth write and the sixth edit succeed.
+  - `grep_search` left out files over 20 MiB and stopped a file at a line over 1 MiB without a word, so a real match
+    could be answered with "(no matches)". The answer now names the files it did not search or did not finish.
+
+  Tests: `tests/tool_checks.rs`.
 - **Paths**: `realRoot` follows links with a port of Go's `EvalSymlinks` (not `std::fs::canonicalize`, which differs for
   relative paths and missing parts).
 
