@@ -653,7 +653,9 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   Now a file that is not a queue (not JSON, not an object, not a regular file, over the bound) is an error for
   `memory-review-list` (exit 1), approve and reject ("cannot use the review queue, so nothing was changed: ..."), and
   for the console's memory page (`pending_review_error`); the next review moves it to
-  `pending_review.json.unreadable-N`, starts a new queue and says so in its result line. The file never passes the
+  `pending_review.json.unreadable-N`, starts a new queue and says so in its result line (a file the system would not
+  show, for want of permission or after an error of the disk, may be a good queue: it stays where it is and the
+  review fails with "cannot use the review queue, so nothing was changed"). The file never passes the
   bound: when it would, the oldest entries go, those decided or blocked before those still waiting (the result line
   says how many waiting ones went), and a proposal's rationale is cut to 500 characters and a content or old text
   longer than a memory entry may be is queued as blocked, cut. Reading, changing and writing the queue happens under
@@ -797,6 +799,9 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
     whether it is hidden by the name the write asked for, so a folder link inside the vault (to `Playbooks`, to the
     vault itself, to `.git`) gave those files a name the rule did not know. The file's name with the links of its
     folder followed is now judged too.
+  - *`vault-init` makes nothing through a link.* Go asked whether `Home.md`, `.gitignore`, a starting folder and
+    `.git` were missing with `Stat` and wrote with `WriteFile`, so a name that was a link to nothing had its target
+    made. The name itself is asked about now, and the two files are opened as new files only.
 - **The day's note is saved under a lock, through a name of its own (2026-12-09).** Go's `daily-report` read the note,
   probed the computer for some seconds and wrote the note it had read, through the one name `<note>.tmp`: a check-up
   line added meanwhile was lost, and two reports at once could rename each other's half-written copy into place. Now
@@ -810,7 +815,8 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   lock on `Talks` (which the spoken-question program takes to add its line): unchanged, or with more after it, the
   kept lines are written with what was added, through a new file renamed over the name and with the file's own mode;
   changed in any other way, or no longer a regular file, it is left alone ("... changed while I was asking; left
-  alone, run vault-tidy again") and its lines are not counted as removed. The kept lines are the file's own bytes
+  alone, run vault-tidy again") and its lines are not counted as removed; so is a file whose `Talks` folder is by
+  then a link. The kept lines are the file's own bytes
   (the port had turned bytes that are not UTF-8 into U+FFFD, which Go did not).
 - **reflect keeps the About note within the vault's bound (2026-12-09).** Go only ever added observations, so after
   some weeks of talk the note passed the 12,000 characters a note may hold, the write failed, the place in the talk
