@@ -203,6 +203,27 @@ fn close_listing(want: &str, got: &str) -> bool {
         })
 }
 
+/// Whether `printed` is the whole message of a traceback's last line: the line itself, or what follows its exception class.
+fn is_the_message(last: &str, printed: &str) -> bool {
+    let class = |c: &str| !c.is_empty() && c.chars().all(|ch| ch.is_alphanumeric() || ch == '.' || ch == '_');
+    !printed.is_empty()
+        && last.strip_suffix(printed).is_some_and(|before| before.is_empty() || before.strip_suffix(": ").is_some_and(class))
+}
+
+#[test]
+fn only_the_whole_message_of_a_traceback_passes() {
+    let last = "onnxruntime.capi.InvalidProtobuf: [ONNXRuntimeError] : 7 : Load model from <D>/m failed:Protobuf parsing failed.";
+    assert!(is_the_message(last, "[ONNXRuntimeError] : 7 : Load model from <D>/m failed:Protobuf parsing failed."));
+    assert!(is_the_message(last, last));
+    assert!(is_the_message("ValueError: bad", "bad"));
+    // the end of the message alone, or nothing, is not the message
+    assert!(!is_the_message(last, "Protobuf parsing failed."));
+    assert!(!is_the_message(last, "7 : Load model from <D>/m failed:Protobuf parsing failed."));
+    assert!(!is_the_message(last, "failed."));
+    assert!(!is_the_message(last, ""));
+    assert!(!is_the_message(last, "another message"));
+}
+
 struct Tally {
     ran: usize,
     without_ort: usize,
@@ -247,9 +268,10 @@ fn replay(group: &str, name: &str) -> Tally {
             }
         }
         match c.get("traceback") {
-            // an exception the Python did not catch: its traceback ends in the message, which is all the port prints
+            // an exception the Python did not catch: its traceback ends in "the.exception.Class: the message", and the
+            // message, whole, is all the port prints
             Some(last) => {
-                if !st(last).ends_with(err.trim()) || err.trim().is_empty() {
+                if !is_the_message(st(last), err.trim()) {
                     problems.push(format!("{label}: stderr {err:?}, the Python's traceback ended in {:?}", st(last)));
                 }
             }
