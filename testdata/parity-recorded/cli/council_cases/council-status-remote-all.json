@@ -1,0 +1,6 @@
+{
+ "case": "council status remote all",
+ "from": "sarina-rs",
+ "changed": "SAR-119: new case; it keeps the warning for a remote member with allow_data all and the declined question, which the warnings case held before its unknown class became a refusal",
+ "result": {"stdout": {"@shared": "text:8bbca23107d4a393"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

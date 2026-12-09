@@ -598,12 +598,20 @@ impl Runner {
                 self.add(&id, PASS, format!("{wh}: claude executable {} found", gotext::quote(&s.cli_path)), "");
             } else if s.healthy {
                 self.add(&id, PASS, format!("{wh}: healthy"), "");
-            } else if s.kind == KIND_CLAUDE_CLI {
+            } else if s.kind == KIND_CLAUDE_CLI && !s.cli_found {
                 self.add(
                     &id,
                     WARN,
                     format!("{wh}: claude executable {} was not found on PATH", gotext::quote(&s.cli_path)),
                     "install the claude CLI or set cli_path in tiers.json; until then this tier is skipped",
+                );
+            } else if s.kind == KIND_CLAUDE_CLI {
+                // found, but its health check (`--version`) failed: the reason is the check's, not a missing program
+                self.add(
+                    &id,
+                    WARN,
+                    format!("{wh}: {}", s.why),
+                    "run the named executable with --version to see why it fails, or set cli_path in tiers.json; until then this tier is skipped",
                 );
             } else {
                 self.add(

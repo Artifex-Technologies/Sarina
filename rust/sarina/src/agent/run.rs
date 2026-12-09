@@ -77,7 +77,8 @@ pub trait WindowDiscoverer {
 
 /// Go's `TierTracker` (the tiers Router is one).
 pub trait TierTracker {
-    fn begin_turn(&self, emit: Box<dyn FnMut(Event)>);
+    /// `session_id`: the session the turn belongs to.
+    fn begin_turn(&self, session_id: &str, emit: Box<dyn FnMut(Event)>);
     fn record(&self, prev: Option<&Any>) -> Option<Event>;
 }
 
@@ -865,12 +866,15 @@ impl Agent {
         if let Some(t) = self.opts.tiers.clone() {
             let hook = self.opts.on_event.clone();
             let buf = self.tier_events.clone();
-            t.begin_turn(Box::new(move |e| {
-                if let Some(f) = &hook {
-                    f(&e);
-                }
-                buf.lock().unwrap_or_else(|p| p.into_inner()).push(e);
-            }));
+            t.begin_turn(
+                &r.sess.id,
+                Box::new(move |e| {
+                    if let Some(f) = &hook {
+                        f(&e);
+                    }
+                    buf.lock().unwrap_or_else(|p| p.into_inner()).push(e);
+                }),
+            );
             self.take_tier_events(&mut r);
         }
         self.refresh_registry();
@@ -2496,8 +2500,8 @@ pub fn write_file_atomic(path: &str, data: &[u8]) -> Result<(), String> {
 
 /// The tiers Router tells the loop where each turn runs (Go: the Router satisfies TierTracker).
 impl TierTracker for crate::tiers::router::Router {
-    fn begin_turn(&self, emit: Box<dyn FnMut(Event)>) {
-        crate::tiers::router::Router::begin_turn(self, Some(emit));
+    fn begin_turn(&self, session_id: &str, emit: Box<dyn FnMut(Event)>) {
+        crate::tiers::router::Router::begin_turn(self, session_id, Some(emit));
     }
 
     fn record(&self, prev: Option<&Any>) -> Option<Event> {
