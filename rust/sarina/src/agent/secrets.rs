@@ -1,10 +1,13 @@
 //! Go: `go/agent/secrets.go`. Secrets she read never come back out in an answer: values assigned to password-, secret-,
-//! token- and key-like names in this task's tool output are blanked in the final answer and in a reply as it streams.
+//! token- and key-like names in this session's tool output are blanked in every later answer of the session and in a reply
+//! as it streams.
 //!
-//! One departure from the Go code, on purpose. Go took every name that holds `pass`, `token` or `auth` anywhere for a
-//! credential, so `Author: Jane`, `"max_tokens": 4096` and `authentication: enabled` had "Jane", "4096" and "enabled"
-//! blanked wherever an answer used them; here the name decides ([`secret_name`]): an ordinary word that merely holds
-//! one of the short keywords is no credential, and everything else still is.
+//! Two departures from the Go code, both on purpose. Go looked only at the tool output of the prompt being answered, so
+//! a follow-up prompt could have a value repeated in clear; here the whole session's tool output counts. And Go took
+//! every name that holds `pass`, `token` or `auth` anywhere for a credential, so `Author: Jane`, `"max_tokens": 4096`
+//! and `authentication: enabled` had "Jane", "4096" and "enabled" blanked wherever an answer used them; here the name
+//! decides ([`secret_name`]): an ordinary word that merely holds one of the short keywords is no credential, and
+//! everything else still is.
 
 use std::sync::LazyLock;
 
@@ -160,23 +163,28 @@ fn tool_output_texts(msgs: &[Message]) -> Vec<String> {
     msgs.iter().filter(|m| m.role == "tool").flat_map(|m| tool_texts(&m.content)).collect()
 }
 
-/// Go's `hideSecretsRead`: secret values from this task's tool output blanked wherever they appear in the answer, and
-/// whether any was.
-pub fn hide_secrets_read(answer: &str, msgs: &[Message]) -> (String, bool) {
-    let mut answer = answer.to_owned();
+/// The secret values a session's tool output holds, longest first: what [`hide`] blanks.
+pub fn session_secrets(msgs: &[Message]) -> Vec<String> {
+    secret_values(&tool_output_texts(msgs))
+}
+
+/// `text` with every one of `secrets` blanked wherever it appears, and whether any was.
+pub fn hide(text: &str, secrets: &[String]) -> (String, bool) {
+    let mut text = text.to_owned();
     let mut changed = false;
-    for v in secret_values(&tool_output_texts(msgs)) {
-        if answer.contains(&v) {
-            answer = answer.replace(&v, "[hidden]");
+    for v in secrets {
+        if text.contains(v.as_str()) {
+            text = text.replace(v.as_str(), "[hidden]");
             changed = true;
         }
     }
-    (answer, changed)
+    (text, changed)
 }
 
-/// Go's `hideAll`.
-pub fn hide_all(text: &str, msgs: &[Message]) -> String {
-    hide_secrets_read(text, msgs).0
+/// Go's `hideSecretsRead`: secret values from the tool output in `msgs` blanked wherever they appear in the answer, and
+/// whether any was. The run passes the whole session, Go passed the messages of the prompt being answered.
+pub fn hide_secrets_read(answer: &str, msgs: &[Message]) -> (String, bool) {
+    hide(answer, &session_secrets(msgs))
 }
 
 /// Go's `toolTexts`: a tool result as the patterns can read it: the text itself, then, when it is JSON, every string inside
@@ -214,9 +222,9 @@ pub struct StreamRedactor {
 }
 
 impl StreamRedactor {
-    /// None when the task's tool output holds no secret values.
+    /// None when the session's tool output holds no secret values.
     pub fn new(msgs: &[Message]) -> Option<StreamRedactor> {
-        let vals = secret_values(&tool_output_texts(msgs));
+        let vals = session_secrets(msgs);
         let hold = vals.first()?.len() - 1;
         Some(StreamRedactor { secrets: vals, hold, pending: String::new() })
     }

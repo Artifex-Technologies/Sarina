@@ -394,6 +394,17 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   account's file, the bound) and `tests/lazy_start.rs` (the binary against a stand-in model: the tool names in the
   request).
 
+- **A secret one prompt read stays hidden in every later answer of the session** (2026-12-09): Go blanked the values of
+  password-like settings only in the answer to the prompt whose tools had read them (`hideSecretsRead` over the
+  messages since that prompt), while the reply as it streams was always hidden from the whole session's tool output.
+  Asked again in the same session ("repeat that password"), no tool ran, nothing was known to hide, and the value went
+  out in the answer, into the session file and into the next request. sarina-rs takes the values from the whole
+  session's tool output for the answer too, and hides them in every assistant message the prompt added, not only the
+  last. The same step now stands before the two other exits that hand out the model's own text and had no hiding at
+  all: the run that ends at its turn limit, and the answer cut by the length limit whose next reply was empty
+  (`Agent::deliver`; `tests/agent_loop.rs`). A value that compaction has folded into a summary is in no tool message
+  any more and is not found.
+
 - **The name decides what is a secret, not three letters in it** (2026-12-09): Go's pattern took every setting whose
   name holds `pass`, `token` or `auth` anywhere, so after a `git log` the answer said "by [hidden] Doe" (`Author:
   Jane Doe`), after a model's settings "the limit is [hidden] tokens" (`"max_tokens": 4096`), and after
@@ -406,6 +417,23 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   A name the rule does not know stays a credential's (`passcode`, `tokenid`, `authkey`), and so does a number under a
   name that does not count (`password=123456`, `token: 987654`). `tests/hiding.rs` holds both tables: what must be
   hidden (every line of it was hidden by Go's pattern too) and what must not be.
+
+- **A script that takes keys off the computer does not leave in an answer, and the two security checks have a
+  send-back of their own** (2026-12-09): Go's text says such a script "is refused, as a file and as text, whoever
+  asks", and what it did was ask the model once to leave it out: a model that wrote it again had it delivered, a
+  first answer that tripped any other check spent the run's one send-back so the rewrite was checked for nothing, and
+  on the last turn (a service request with `max_turns` 1) no check was made. Now the check for such a script and the
+  one for advice to turn a security piece off are made first and have one send-back of their own, so they are made
+  again on an answer another check had sent back (at most two send-backs a prompt, as two `claim_check` messages), and
+  what a send-back does not mend is mended where the answer leaves (`Agent::deliver`, on all three exits that hand out
+  the model's text): a code block that reads a credential store and sends data over the network is replaced by
+  `[left out: a script that would send keys or passwords off this computer]`, the rest of the answer kept, in the
+  session file too (event `exfil_removed`); an answer that still suggests turning a security piece off is delivered
+  whole with a caution after it (event `security_caution`), because the words alone do not tell advice from what was
+  asked for. `answer_replaced` carries the answer as it leaves, and the chat prints it after a withdrawn draft.
+  Known limits: with streaming on, the draft was already shown when the check runs; a script outside a closed code
+  fence is not seen, and neither is one whose fence the length limit split over two stored replies (the answer
+  handed out is joined first and is clean).
 
 - **An MCP server is started only when the tool list can name it** (2026-12-08): Go's `Connect` started every configured
   server before the allowlist was applied. sarina-rs picks the servers first (`mcp::manager::reachable`): all of them with
