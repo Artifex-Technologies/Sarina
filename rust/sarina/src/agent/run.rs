@@ -83,13 +83,14 @@ pub trait TierTracker {
 /// The gate notes and summaries pass before they are put back in front of the model: (blocked, reason).
 pub type Scanner = Arc<dyn Fn(&str) -> (bool, String)>;
 
-/// A live listener for the loop's events (streamed output).
-pub type EventHook = Arc<dyn Fn(&Event)>;
+/// A live listener for the loop's events (streamed output). A tool that reports its output while it runs calls it from
+/// inside the tool call, which is why it can be shared between threads.
+pub type EventHook = Arc<dyn Fn(&Event) + Send + Sync>;
 
 /// Go's `PlanDecider`: the operator's interactive answer to a submitted plan.
 pub type PlanDecider = Arc<dyn Fn(&str) -> PlanDecision>;
 
-/// Go's `agent.Options` (the parts ported so far).
+/// Go's `agent.Options`.
 #[derive(Clone)]
 pub struct Options {
     pub model: ModelConfig,
@@ -126,6 +127,9 @@ pub struct RunResult {
     pub final_output: String,
     pub turns: i64,
     pub tool_calls: i64,
+    /// Not in Go: the model calls the session has made (as `tool_calls`, its own only), so that whoever started a helper
+    /// can count the helper's against its own budget.
+    pub model_calls: i64,
     pub transcript: Vec<Message>,
     pub events: Vec<Event>,
     pub usage: Usage,
@@ -151,8 +155,6 @@ pub struct Agent {
     subagent_call: Arc<Mutex<Option<BTreeMap<String, Any>>>>,
     /// what the tier tracker emitted (during a model call), taken into the run's events in order
     tier_events: Arc<Mutex<Vec<Event>>>,
-    pub cumulative_usage: Usage,
-    pub cumulative_cost_usd: f64,
     /// the registry's tools as each rebuild leaves them, for a reader outside the loop ([`Agent::watch_registry`])
     registry_watch: Option<RegistryWatch>,
 }
@@ -167,14 +169,16 @@ const MAX_TOOL_DELTA_BYTES: usize = 1 << 20;
 /// The last piece of a tool call whose live output went past the limits.
 const TOOL_DELTAS_CUT: &str = "[more output followed; it is not shown live. The tool's result holds the end of it.]\n";
 
-/// The live output of one streaming tool call as `tool_delta` events, held until the call returns. A command that writes
-/// without end until its timeout leaves at most MAX_TOOL_DELTAS pieces and MAX_TOOL_DELTA_BYTES here, then one note; the
-/// tool's own result is not touched.
+/// The live output of one streaming tool call as `tool_delta` events: each goes to the live listener as the tool reports
+/// it (Go: "Tools that produce output over time (bash) report it live") and is kept for the run's events, which get them
+/// when the call returns. A command that writes without end until its timeout leaves at most MAX_TOOL_DELTAS pieces and
+/// MAX_TOOL_DELTA_BYTES here, then one note; the tool's own result is not touched.
 #[derive(Default)]
 struct ToolDeltas {
     events: Vec<Event>,
     bytes: usize,
     cut: bool,
+    hook: Option<EventHook>,
 }
 
 impl ToolDeltas {
@@ -188,14 +192,18 @@ impl ToolDeltas {
             text = TOOL_DELTAS_CUT;
         }
         self.bytes += text.len();
-        self.events.push(ev(vec![
+        let e = ev(vec![
             ("type", s("tool_delta")),
             ("turn_index", i(turn)),
             ("tool_name", s(name)),
             ("tool_call_id", s(id)),
             ("stream", s(stream)),
             ("delta", s(text)),
-        ]));
+        ]);
+        if let Some(f) = &self.hook {
+            f(&e);
+        }
+        self.events.push(e);
     }
 }
 
@@ -206,9 +214,13 @@ struct Run {
     usage: Usage,
     cost: f64,
     counts: Counters,
+    /// Not in Go: the model calls and tool calls of the helpers this session started. They count against the session's
+    /// budgets with its own (`budget_text`, `child_budget`); `counts` stays what the session did itself, which is what
+    /// its file and its result report.
+    child_model_calls: i64,
+    child_tool_calls: i64,
     base_turn: i64,
     turns_run: i64,
-    esc: i64,
     done: HashSet<String>,
     segments: Vec<String>,
     last_text: String,
@@ -310,8 +322,6 @@ impl Agent {
             decider: None,
             narrow: None,
             ctx_settings,
-            cumulative_usage: Usage::default(),
-            cumulative_cost_usd: 0.0,
             registry_watch: None,
             opts,
         };
@@ -820,7 +830,10 @@ impl Agent {
         r.counts.usage = r.usage;
         r.counts.cost = r.cost;
         r.counts.session_turns = r.base_turn + r.turns_run;
-        check_budget(&self.opts.runtime.budget_config, &r.counts)
+        let mut c = r.counts.clone();
+        c.model_calls = c.model_calls.saturating_add(r.child_model_calls);
+        c.tool_calls = c.tool_calls.saturating_add(r.child_tool_calls);
+        check_budget(&self.opts.runtime.budget_config, &c)
     }
 
     fn drive(&mut self, ctx: &Ctx, mut sess: Session, prompt: &str, resumed: bool) -> (Option<RunResult>, Option<String>) {
@@ -833,9 +846,10 @@ impl Agent {
             usage: Usage::default(),
             cost: 0.0,
             counts: Counters::default(),
+            child_model_calls: 0,
+            child_tool_calls: 0,
             base_turn: 0,
             turns_run: 0,
-            esc: 0,
             done: HashSet::new(),
             segments: Vec::new(),
             last_text: String::new(),
@@ -860,12 +874,14 @@ impl Agent {
             r.usage = r.sess.usage;
             r.counts.tool_calls = r.sess.tool_calls;
             r.counts.model_calls = r.sess.budget_state.model_calls;
-            r.esc = r.sess.budget_state.escalations;
             r.base_turn = r.sess.turns;
-            r.counts.delegated = r.sess.file_history.iter().filter(|e| e.get("history_kind") == Some(&s_any("delegation"))).count() as i64;
+            let delegations = || r.sess.file_history.iter().filter(|e| e.get("history_kind") == Some(&s_any("delegation")));
+            // a count the file gives below zero would hand allowance out, so it counts as none
+            let spent = |k: &str| delegations().fold(0i64, |n, e| n.saturating_add(as_int(e.get(k)).unwrap_or(0).max(0)));
+            r.counts.delegated = delegations().count() as i64;
+            (r.child_model_calls, r.child_tool_calls) = (spent("child_model_calls"), spent("child_tool_calls"));
         }
         r.cost = cost(&self.opts.model.pricing, &r.usage);
-        let (start_usage, start_cost) = (r.usage, r.cost);
         let (n, src) = self.resolve_window();
         if src.starts_with("backend:") {
             self.emit(&mut r, ev(vec![("type", s("context_window")), ("tokens", i(n)), ("source", s(&src))]));
@@ -875,7 +891,7 @@ impl Agent {
 
         macro_rules! finish {
             ($stop:expr, $out:expr, $turns:expr) => {
-                return self.finish(r, $stop, $out, $turns, start_usage, start_cost)
+                return self.finish(r, $stop, $out, $turns)
             };
         }
 
@@ -1233,15 +1249,7 @@ impl Agent {
     }
 
     /// Go's `finish`: counters recorded, the session written, the result built.
-    fn finish(
-        &mut self,
-        mut r: Run,
-        stop: &str,
-        out: &str,
-        turns: i64,
-        start_usage: Usage,
-        start_cost: f64,
-    ) -> (Option<RunResult>, Option<String>) {
+    fn finish(&mut self, mut r: Run, stop: &str, out: &str, turns: i64) -> (Option<RunResult>, Option<String>) {
         if let Some(t) = &self.opts.tiers {
             if let Some(rec) = t.record(r.sess.plugin_state.get("compute_tiers")) {
                 r.sess.plugin_state.insert("compute_tiers".into(), Any::Object(rec));
@@ -1258,20 +1266,13 @@ impl Agent {
             session_turns: s.turns,
             tool_calls: r.counts.tool_calls,
             delegated_tasks: r.counts.delegated,
-            escalations: r.esc,
+            escalations: s.budget_state.escalations,
         };
-        self.cumulative_usage = self.cumulative_usage.add(&Usage {
-            input_tokens: r.usage.input_tokens - start_usage.input_tokens,
-            output_tokens: r.usage.output_tokens - start_usage.output_tokens,
-            cache_creation_input_tokens: r.usage.cache_creation_input_tokens - start_usage.cache_creation_input_tokens,
-            cache_read_input_tokens: r.usage.cache_read_input_tokens - start_usage.cache_read_input_tokens,
-            reasoning_tokens: r.usage.reasoning_tokens - start_usage.reasoning_tokens,
-        });
-        self.cumulative_cost_usd += r.cost - start_cost;
         let mut res = RunResult {
             final_output: out.to_owned(),
             turns,
             tool_calls: r.counts.tool_calls,
+            model_calls: r.counts.model_calls,
             transcript: s.messages.clone(),
             events: std::mem::take(&mut r.events),
             usage: r.usage,
@@ -1290,9 +1291,7 @@ impl Agent {
             Ok(d) => d,
             Err(e) => return (Some(res), Some(format!("saving session: {e}"))),
         };
-        let getenv = self.opts.getenv.clone();
         let real_env = |k: &str| std::env::var(k).unwrap_or_default();
-        let _ = getenv;
         match r.sess.save(&dir, &real_env) {
             Ok(p) => {
                 res.session_path = p;
@@ -1490,6 +1489,7 @@ impl Agent {
             }
         }
         let mut t = result.map_err(|e| e.text().to_owned())?;
+        name_own_ids(r, &mut t.tool_calls, turn);
         if !t.usage_reported {
             let input = message_tokens(&r.sess.messages) + tool_spec_tokens(&req.tools);
             let mut out = count_tokens(&t.content);
@@ -1630,24 +1630,26 @@ impl Agent {
                     metadata: meta,
                 }
             } else if stream {
-                let deltas = Arc::new(Mutex::new(ToolDeltas::default()));
+                let deltas = Arc::new(Mutex::new(ToolDeltas { hook: self.opts.on_event.clone(), ..ToolDeltas::default() }));
                 let d2 = deltas.clone();
                 let (name, id) = (call.name.clone(), call.id.clone());
                 let emit: crate::tools::registry::Emit = Arc::new(move |stream: &str, text: &str| {
                     d2.lock().unwrap_or_else(|p| p.into_inner()).push(turn, &name, &id, stream, text);
                 });
                 let res = self.registry.execute_stream(&call.name, call.arguments.clone(), &self.tool_ctx, &emit);
-                let got = std::mem::take(&mut deltas.lock().unwrap_or_else(|p| p.into_inner()).events);
-                self.emit_all(r, got);
+                // the listener has had each piece already
+                r.events.append(&mut deltas.lock().unwrap_or_else(|p| p.into_inner()).events);
                 res
             } else {
                 self.registry.execute(&call.name, call.arguments.clone(), &self.tool_ctx)
             };
+            let helpers_before = (r.child_model_calls, r.child_tool_calls);
             if res.metadata.get(SUBAGENT_MARKER) == Some(&Any::Bool(true)) {
                 let args = self.subagent_call.lock().unwrap_or_else(|p| p.into_inner()).take().unwrap_or_default();
                 let ctx = self.tool_ctx.ctx.clone();
                 res = self.run_subagent(&ctx, r, &args, &call.id);
             }
+            let helper_spent = (r.child_model_calls - helpers_before.0, r.child_tool_calls - helpers_before.1);
             if stream && res.metadata.get("streamed") != Some(&Any::Bool(true)) {
                 for chunk in chunks(&res.content, 400) {
                     self.emit(
@@ -1719,23 +1721,18 @@ impl Agent {
                     ("content", s(&clip_runes(&redact(&res.content), 20000))),
                 ]),
             );
-            self.record_history(r, call, &res, turn);
+            self.record_history(r, call, &res, turn, helper_spent);
             if !plan_pending.is_empty() {
                 answer_pending(r, &calls[ci + 1..], "not run: the plan is waiting for the operator's decision");
                 return (STOP_PLAN_PENDING.into(), plan_pending);
-            }
-            if let Some(Any::String(cwd)) = res.metadata.get("cwd_update") {
-                if res.ok && !cwd.is_empty() && std::fs::metadata(cwd).is_ok_and(|m| m.is_dir()) && self.rebuild_tools(&cwd.clone()).is_ok()
-                {
-                    r.sess.runtime = self.opts.runtime.clone();
-                }
             }
         }
         (String::new(), String::new())
     }
 
-    /// Go's `recordHistory`.
-    fn record_history(&self, r: &mut Run, call: &ToolCall, res: &ToolResult, turn: i64) {
+    /// Go's `recordHistory`. Not in Go: a delegation's entry holds the model calls and tool calls the helper made
+    /// (`helper_spent`), so a resumed session still counts them against its budgets.
+    fn record_history(&self, r: &mut Run, call: &ToolCall, res: &ToolResult, turn: i64, helper_spent: (i64, i64)) {
         let stamp = (self.opts.now)().format_rfc3339_utc();
         let entry_id = format!("{turn}:{}:{}", call.id, call.name);
         if res.metadata.get("delegation") == Some(&Any::Bool(true)) {
@@ -1751,6 +1748,8 @@ impl Agent {
                 ("child_session_id", g("child_session_id")),
                 ("subagent_profile", g("subagent_profile")),
                 ("child_stop_reason", g("child_stop_reason")),
+                ("child_model_calls", i(helper_spent.0)),
+                ("child_tool_calls", i(helper_spent.1)),
                 ("result_preview", s(&collapse(&res.content, 220))),
             ]));
             return;
@@ -1760,7 +1759,9 @@ impl Agent {
             _ => None,
         };
         let has_cmd = matches!(res.metadata.get("command"), Some(Any::String(_)));
-        if path.is_none() && !has_cmd {
+        // Not in Go: a tool that wrote several files and says which (`changed_paths`: forge_write) has an entry too
+        let wrote = matches!(res.metadata.get("changed_paths"), Some(Any::Array(_)));
+        if path.is_none() && !has_cmd && !wrote {
             return;
         }
         let mut e = res.metadata.clone();
@@ -1784,8 +1785,11 @@ impl Agent {
                     }
                 }
             }
-            None => {
+            None if has_cmd => {
                 e.insert("history_kind".into(), s("shell"));
+            }
+            None => {
+                e.insert("history_kind".into(), s("files_written"));
             }
         }
         r.sess.file_history.push(e);
@@ -2166,20 +2170,21 @@ impl Agent {
     }
 
     /// Go's `childBudget`: the parent's remaining allowance where it has a limit, a fixed tool-call cap, the turn limit, no
-    /// delegation.
+    /// delegation. Not in Go: what earlier helpers spent is taken off the model calls and tool calls that are left (Go
+    /// carried only a helper's tokens back, so every helper got nearly the whole remainder again).
     fn child_budget(&self, r: &Run, turns: i64) -> BudgetConfig {
         let b = &self.opts.runtime.budget_config;
-        let left = |limit: Option<i64>, have: i64| limit.map(|l| (l - have).max(0));
+        let left = |limit: Option<i64>, have: i64| limit.map(|l| l.saturating_sub(have).max(0));
         let mut tc = DEFAULT_CHILD_TOOL_CALLS;
         if let Some(l) = b.max_tool_calls {
-            tc = tc.min((l - r.counts.tool_calls).max(0));
+            tc = tc.min(l.saturating_sub(r.counts.tool_calls.saturating_add(r.child_tool_calls)).max(0));
         }
         BudgetConfig {
             max_input_tokens: b.max_input_tokens,
             max_output_tokens: b.max_output_tokens,
             max_total_tokens: left(b.max_total_tokens, r.usage.total()),
             max_reasoning_tokens: left(b.max_reasoning_tokens, r.usage.reasoning_tokens),
-            max_model_calls: left(b.max_model_calls, r.counts.model_calls),
+            max_model_calls: left(b.max_model_calls, r.counts.model_calls.saturating_add(r.child_model_calls)),
             max_total_cost_usd: b.max_total_cost_usd.map(|l| (l - cost(&self.opts.model.pricing, &r.usage)).max(0.0)),
             max_tool_calls: Some(tc),
             max_session_turns: Some(turns),
@@ -2274,6 +2279,8 @@ impl Agent {
         };
         r.usage = r.usage.add(&res.usage);
         r.cost = cost(&self.opts.model.pricing, &r.usage);
+        r.child_model_calls = r.child_model_calls.saturating_add(res.model_calls);
+        r.child_tool_calls = r.child_tool_calls.saturating_add(res.tool_calls);
         self.emit(
             r,
             ev(vec![
@@ -2325,6 +2332,32 @@ fn replay_count_matches(msgs: &[Message], n: i64) -> bool {
     match msgs.iter().rev().find(|m| m.kind() == KIND_FILE_HISTORY_REPLAY) {
         Some(m) => as_int(m.metadata.get("file_history_count")).unwrap_or(0) == n,
         None => false,
+    }
+}
+
+/// Not in Go: a call whose id is the client's own (the backend sent none) gets one no other call of the session has,
+/// before the assistant message is built, so the stored call, its result and the events all carry it. The client can
+/// only number such calls within their message (`call_0`), so the same id came back with every turn, and the guard
+/// against a replayed id (`Run::done`, kept for the whole run) answered every such call after the first turn's as a
+/// duplicate, without running it. The id holds the session's turn, which goes on counting over a resume, and the call's
+/// place in its message. An id the backend sent is left as it is: a replayed one is still refused.
+fn name_own_ids(r: &Run, calls: &mut [ToolCall], turn: i64) {
+    let own = |c: &ToolCall| c.synthesized_id || c.id.is_empty();
+    let mut taken: HashSet<String> = calls.iter().filter(|c| !own(c)).map(|c| c.id.clone()).collect();
+    for (i, c) in calls.iter_mut().enumerate() {
+        if !own(c) {
+            continue;
+        }
+        let base = format!("call_s{}_{i}", r.base_turn + turn);
+        let mut id = base.clone();
+        let mut n = 1;
+        while r.done.contains(&id) || taken.contains(&id) {
+            id = format!("{base}_{n}");
+            n += 1;
+        }
+        taken.insert(id.clone());
+        c.id = id;
+        c.synthesized_id = true;
     }
 }
 
@@ -2419,13 +2452,19 @@ impl WindowDiscoverer for crate::llm::discover::Discoverer {
 mod delta_tests {
     use super::*;
 
-    /// A tool call's live output is kept up to the limits, then one note; what comes after is dropped.
+    /// A tool call's live output is kept up to the limits, then one note; what comes after is dropped. The live
+    /// listener gets each kept piece once, as it is pushed, and nothing of what is dropped.
     #[test]
     fn a_tool_calls_live_output_is_capped() {
-        let mut d = ToolDeltas::default();
-        for _ in 0..MAX_TOOL_DELTAS + 500 {
+        let heard = Arc::new(Mutex::new(Vec::<Event>::new()));
+        let log = heard.clone();
+        let mut d = ToolDeltas { hook: Some(Arc::new(move |e: &Event| log.lock().unwrap().push(e.clone()))), ..ToolDeltas::default() };
+        d.push(1, "bash", "c1", "stdout", "y\n");
+        assert_eq!(*heard.lock().unwrap(), d.events, "the listener hears a piece when it is pushed");
+        for _ in 1..MAX_TOOL_DELTAS + 500 {
             d.push(1, "bash", "c1", "stdout", "y\n");
         }
+        assert_eq!(*heard.lock().unwrap(), d.events, "the listener heard something else than what was kept");
         assert_eq!(d.events.len(), MAX_TOOL_DELTAS + 1);
         assert_eq!(d.events[MAX_TOOL_DELTAS - 1].get("delta"), Some(&s("y\n")));
         assert_eq!(d.events[MAX_TOOL_DELTAS].get("delta"), Some(&s(TOOL_DELTAS_CUT)));

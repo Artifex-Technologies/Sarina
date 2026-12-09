@@ -1,6 +1,7 @@
 {
  "case": "chat sub-agent",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-116: a delegation's history entry holds the model calls and tool calls the helper made (child_model_calls, child_tool_calls), so a resumed session still counts them against its budgets",
  "result": {
   "stdout": "The helper says blue.\n",
   "stderr": "[tool] agent\n",
@@ -161,7 +162,7 @@
   "files": {
    "changed": {
     "ws/.port_sessions/agent/SESSIONID.json": {
-     "@pre": "file 600 38b9d1d6cbc888cb ",
+     "@pre": "file 600 7902fa38c47fba83 ",
      "@text": {
       "@json": {
        "session_id": "SESSIONID",
@@ -229,8 +230,10 @@
        "total_cost_usd": 0,
        "file_history": [
         {
+         "child_model_calls": 2,
          "child_session_id": "SESSIONID",
          "child_stop_reason": "stop",
+         "child_tool_calls": 1,
          "history_entry_id": "1:call_0:agent",
          "history_kind": "delegation",
          "ok": true,

@@ -1,6 +1,7 @@
 {
  "case": "chat sub-agent operator profile",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-116: a delegation's history entry holds the model calls and tool calls the helper made (child_model_calls, child_tool_calls), so a resumed session still counts them against its budgets",
  "result": {
   "stdout": "Three.\n",
   "stderr": "[tool] agent\n",
@@ -130,7 +131,61 @@
   "files": {
    "changed": {
     "ws/.port_sessions/agent/SESSIONID.json": {
-     "@pre": "file 600 0a3ad2f2171b9123 ",
+     "@pre": "file 600 55a6bbbfc054c6ee ",
+     "@text": {
+      "@json": {
+       "session_id": "SESSIONID",
+       "model_config": {
+        "model": "made-up-model",
+        "base_url": "http://127.0.0.1:39001/v1",
+        "temperature": 0,
+        "timeout_seconds": 120,
+        "pricing": {
+         "input_cost_per_million_tokens_usd": 0,
+         "output_cost_per_million_tokens_usd": 0,
+         "cache_creation_input_cost_per_million_tokens_usd": 0,
+         "cache_read_input_cost_per_million_tokens_usd": 0
+        }
+       },
+       "runtime_config": {"@shared": "json:runtime_config@423da1da"},
+       "system_prompt_parts": ["Count the files.\n\nWorking directory: /tmp/parity/w/ws\nYour final message is returned to the agent that started you."],
+       "user_context": {
+        "currentDate": "Today's date is {DAY}.",
+        "scratchpad": "Scratch space for temporary working files you create yourself (use it instead of /tmp): /tmp/parity/w/ws/.port_sessions/scratchpad/SESSIONID. Files the user asks for belong in the workspace, not here."
+       },
+       "system_context": {},
+       "messages": [
+        {
+         "role": "system",
+         "content": "Count the files.\n\nWorking directory: /tmp/parity/w/ws\nYour final message is returned to the agent that started you.",
+         "blocks": [{"text": "Count the files.\n\nWorking directory: /tmp/parity/w/ws\nYour final message is returned to the agent that started you.", "type": "text"}],
+         "message_id": "system_0"
+        },
+        {"role": "user", "content": {"@shared": "text:57511c4f15e3c96d"}, "blocks": [{"text": {"@shared": "text:57511c4f15e3c96d"}, "type": "text"}], "message_id": "user_context_0"},
+        {"role": "user", "content": "count", "blocks": [{"text": "count", "type": "text"}], "message_id": "user_2"},
+        {
+         "role": "assistant",
+         "content": "3",
+         "blocks": [{"text": "3", "type": "text"}],
+         "message_id": "assistant_3",
+         "stop_reason": "stop",
+         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+        }
+       ],
+       "turns": 1,
+       "tool_calls": 0,
+       "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17},
+       "total_cost_usd": 0,
+       "file_history": [],
+       "budget_state": {"model_calls": 1, "session_turns": 1, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {"subagent": {"depth": 1, "parent_session_id": "SESSIONID", "parent_tool_call_id": "call_0", "profile": "counter"}},
+       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/SESSIONID"
+      },
+      "@style": "go-indent-plain"
+     }
+    },
+    "ws/.port_sessions/agent/SESSIONID.json (2)": {
+     "@pre": "file 600 a51ad53f94da8dd6 ",
      "@text": {
       "@json": {
        "session_id": "SESSIONID",
@@ -198,8 +253,10 @@
        "total_cost_usd": 0,
        "file_history": [
         {
+         "child_model_calls": 1,
          "child_session_id": "SESSIONID",
          "child_stop_reason": "stop",
+         "child_tool_calls": 0,
          "history_entry_id": "1:call_0:agent",
          "history_kind": "delegation",
          "ok": true,
@@ -213,60 +270,6 @@
        ],
        "budget_state": {"model_calls": 2, "session_turns": 2, "tool_calls": 1, "delegated_tasks": 1, "escalations": 0},
        "plugin_state": {},
-       "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/SESSIONID"
-      },
-      "@style": "go-indent-plain"
-     }
-    },
-    "ws/.port_sessions/agent/SESSIONID.json (2)": {
-     "@pre": "file 600 55a6bbbfc054c6ee ",
-     "@text": {
-      "@json": {
-       "session_id": "SESSIONID",
-       "model_config": {
-        "model": "made-up-model",
-        "base_url": "http://127.0.0.1:39001/v1",
-        "temperature": 0,
-        "timeout_seconds": 120,
-        "pricing": {
-         "input_cost_per_million_tokens_usd": 0,
-         "output_cost_per_million_tokens_usd": 0,
-         "cache_creation_input_cost_per_million_tokens_usd": 0,
-         "cache_read_input_cost_per_million_tokens_usd": 0
-        }
-       },
-       "runtime_config": {"@shared": "json:runtime_config@423da1da"},
-       "system_prompt_parts": ["Count the files.\n\nWorking directory: /tmp/parity/w/ws\nYour final message is returned to the agent that started you."],
-       "user_context": {
-        "currentDate": "Today's date is {DAY}.",
-        "scratchpad": "Scratch space for temporary working files you create yourself (use it instead of /tmp): /tmp/parity/w/ws/.port_sessions/scratchpad/SESSIONID. Files the user asks for belong in the workspace, not here."
-       },
-       "system_context": {},
-       "messages": [
-        {
-         "role": "system",
-         "content": "Count the files.\n\nWorking directory: /tmp/parity/w/ws\nYour final message is returned to the agent that started you.",
-         "blocks": [{"text": "Count the files.\n\nWorking directory: /tmp/parity/w/ws\nYour final message is returned to the agent that started you.", "type": "text"}],
-         "message_id": "system_0"
-        },
-        {"role": "user", "content": {"@shared": "text:57511c4f15e3c96d"}, "blocks": [{"text": {"@shared": "text:57511c4f15e3c96d"}, "type": "text"}], "message_id": "user_context_0"},
-        {"role": "user", "content": "count", "blocks": [{"text": "count", "type": "text"}], "message_id": "user_2"},
-        {
-         "role": "assistant",
-         "content": "3",
-         "blocks": [{"text": "3", "type": "text"}],
-         "message_id": "assistant_3",
-         "stop_reason": "stop",
-         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
-        }
-       ],
-       "turns": 1,
-       "tool_calls": 0,
-       "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17},
-       "total_cost_usd": 0,
-       "file_history": [],
-       "budget_state": {"model_calls": 1, "session_turns": 1, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
-       "plugin_state": {"subagent": {"depth": 1, "parent_session_id": "SESSIONID", "parent_tool_call_id": "call_0", "profile": "counter"}},
        "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/SESSIONID"
       },
       "@style": "go-indent-plain"
