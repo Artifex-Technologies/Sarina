@@ -675,7 +675,9 @@ fn event_hook(io: &Io, streamed: &Arc<AtomicBool>) -> crate::agent::run::EventHo
                         io.out(&format!("\n[{DRAFT_WITHDRAWN}]\n"));
                     }
                 }
-                "nudge_withdrawn" => {
+                // `answer_replaced`: the draft that streamed is not the answer, a script was cut out of it or a
+                // caution added
+                "nudge_withdrawn" | "answer_replaced" => {
                     if streamed.load(Ordering::SeqCst) {
                         io.out(&format!("\n[{DRAFT_WITHDRAWN}]\n{}", s("answer")));
                     }
