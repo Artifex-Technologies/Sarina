@@ -166,7 +166,7 @@ fn the_tools_hand_the_turns_context_on() {
     assert!(!r.ok && r.content.contains(INTERRUPTED), "{}", r.content);
     assert!(took < Duration::from_secs(1), "limbo_validate went on for {took:?} after the cancel");
 
-    // forge_run: the same wait
+    // forge_run: the same wait, and the run is in the forge's log as started and then as an error
     s.polls.store(0, Ordering::SeqCst);
     let store = Store::new(&top.s("agents"), &top.s("state"));
     let m = Manifest {
@@ -188,6 +188,22 @@ fn the_tools_hand_the_turns_context_on() {
     });
     assert!(!r.ok && r.content.contains(INTERRUPTED), "{}", r.content);
     assert!(took < Duration::from_secs(1), "forge_run went on for {took:?} after the cancel");
+    let log = std::fs::read_to_string(top.0.join("state/forge-audit.jsonl")).unwrap();
+    let outcomes: Vec<&str> = log
+        .lines()
+        .filter(|l| l.contains(r#""action":"run""#))
+        .map(|l| {
+            if l.contains(r#""outcome":"started""#) {
+                "started"
+            } else if l.contains(r#""outcome":"error""#) {
+                "error"
+            } else {
+                "other"
+            }
+        })
+        .collect();
+    assert_eq!(outcomes, ["started", "error"], "{log}");
+    assert!(log.contains("interrupted (context canceled)"), "{log}");
 }
 
 /// A loopback stand-in for the model: the first completion asks for limbo_validate, every later one says "done".

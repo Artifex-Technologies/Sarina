@@ -993,6 +993,16 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   cancel ends it at once, between two checks and in the middle of a request, and the tool's answer says the wait was
   interrupted and that the guest goes on until Limbo ends it at the run's time limit. `sarina limbo-validate` is as
   before (its Ctrl-C ends the process). `tests/limbo_interrupt.rs`.
+- **No agent of the forge runs unrecorded (2026-12-09).** Go wrote a run's line into the audit log after the run and
+  dropped every failure to write it, so with a log that could be read but not added to (one `chmod 400`, a full disk)
+  agents kept running with no record, and the limit of 20 an hour, which counts the log's lines, never came. Now a
+  line with the outcome `started` is written before the guest is asked for, under the same lock as the count, and a
+  run whose line cannot be written is refused before anything starts ("the forge's audit log cannot be written (...):
+  no agent runs until the owner looks at it"). When the line after a run cannot be written, the run's result says
+  so and that no further agent runs until Sarina is started again. A run counts once towards the limit: by its
+  `started` line, or, for a run an older build recorded, by the line after it. So a successful run is two lines
+  (`started`, then `ok`, `error` or `infrastructure`), which is what the regenerated forge cases show.
+  `tests/forge_audit.rs`.
 - **Paths**: `realRoot` follows links with a port of Go's `EvalSymlinks` (not `std::fs::canonicalize`, which differs for
   relative paths and missing parts).
 
