@@ -49,6 +49,8 @@ fn an_answer_that_is_not_streamed_keeps_its_reasoning_hidden_too() {
         // the model ran out of tokens while it was thinking: nothing of it is said
         ("It is fine. <think>The secret plan. It is", "It is fine.\n"),
         ("<think>The secret plan. It is", "\n"),
+        // the chat template opened the block: the reasoning comes without its opening tag
+        ("The secret plan. It is full. More.</think>\n\nIt is fine.", "It is fine.\n"),
     ] {
         let w = World::new("think-whole");
         w.sarina(&format!("route) printf 'disk\\n' ;;\n{}", chat_answers(reply)));

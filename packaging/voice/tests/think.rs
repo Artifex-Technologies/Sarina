@@ -3,7 +3,7 @@
 //! is cut into pieces on its way in. The Python original lost its place when a sentence of the answer also stood in the
 //! block and then spoke the rest of the reasoning; these cases are the port's own, so they run in a plain `cargo test`.
 
-use sarina_voice::ask::Streamer;
+use sarina_voice::ask::{outside_blocks, Streamer};
 
 /// What the Streamer speaks of `reply` when it arrives in these pieces, and the whole answer as it is kept afterwards
 /// (the conversation's last turn, the talk log).
@@ -103,6 +103,22 @@ fn a_block_that_opens_its_tag_again_ends_at_its_own_close() {
     // answer after it is lost with it; silence is the safe side)
     let reply = "<think>I must not write <think> again. Secret here. </think> It is fine. ";
     every_cut(reply, &[], &["secret", "fine"]);
+}
+
+#[test]
+fn reasoning_without_its_opening_tag_ends_at_its_close() {
+    // a chat template that opens the think block itself: the reply starts inside it, and only "</think>" shows where the
+    // reasoning ends. A whole reply (one that is not streamed) is cut there, as the core cuts it (the Python spoke all of
+    // it, the tag too). A stream cannot know it in time: docs/VOICE_RUST_PORT.md says when that can happen
+    for close in ["</think>", "</THINK>", "</Think>"] {
+        let reply = format!("The secret plan. It is fine. More of the plan{close}It is fine. You have used 80 percent.");
+        assert_eq!(outside_blocks(&reply), "It is fine. You have used 80 percent.");
+    }
+    // a block before the close goes with it; after a tag that is left open nothing is said, close or no close
+    assert_eq!(outside_blocks("Secret <b>one</b> two.</think>It is <b>x</b>fine.</think> Yes."), " Yes.");
+    assert_eq!(outside_blocks("It is fine. Press <enter> now. Secret.</think> No."), "It is fine. Press ");
+    // not a close of the think block: text
+    assert_eq!(outside_blocks("Close it with </div> or </thinking>."), "Close it with </div> or </thinking>.");
 }
 
 #[test]

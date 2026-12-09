@@ -197,7 +197,21 @@ port; the Python originals are history and stay as they were. Each has tests of 
   its block (`<Think>` ... `</think>`); and an answer that is not streamed (a joke, `LABYRINTH_VOICE_STREAM=0`) is cut at
   a tag that is never closed, as the streamed one always was (the Python spoke the unfinished reasoning there).
   `tests/think.rs` (every way of cutting the reply in two, a byte at a time, nested, unclosed, other casings, an answer
-  that quotes its reasoning), `tests/turns.rs`.
+  that quotes its reasoning), `tests/think_fuzz.rs` (thousands of generated replies, each arriving in several ways),
+  `tests/turns.rs`.
+
+  A block is `<name>` ... `</name>`, the name letters, digits and `_` (so `<thinking>` and `<reasoning>` are blocks
+  too); the tags are read as written. A tag with a space, a line break or an attribute in it (`<think >`), one written
+  with `&lt;`, and markers of another shape (`<|begin_of_thought|>`, `[THINK]`) are text, as they were in the Python.
+
+  One case is left, and only a reply that is not streamed is safe from it: reasoning that arrives without its opening
+  tag. A chat template that opens the think block itself (the block is already open when the model starts to write)
+  sends the reasoning, then `</think>`, then the answer. A whole reply is cut at that close, as the core cuts it. A
+  stream cannot tell such reasoning from an answer until the close arrives, and by then its finished sentences have
+  been spoken, up to the 75 words; `/no_think` (the default for a spoken question) does not help with a model that
+  cannot leave its reasoning out. It needs both: a model with such a template, and a model server that leaves the
+  reasoning in the reply's text. A server that hands the reasoning over apart from the text (`reasoning_content`), or a
+  model that writes its own `<think>`, does not have it.
 - **The 75-word limit ends the answer.** The Streamer left out a sentence that did not fit and went on, so a later,
   shorter sentence was spoken: "First ... . Second ... . Then format it." without the step before it. Now nothing is
   spoken after the first sentence that does not fit, as `shorten` does for an answer that is not streamed. A draft
@@ -209,8 +223,8 @@ port; the Python originals are history and stay as they were. Each has tests of 
   `tests/turns.rs` (a lookup of 6 s; a tone program that hangs).
 - **Stopping speech stops it.** `labyrinth-sarina-speak-voiced` is stopped with SIGTERM. The Python (and the port) died
   at once and left the player playing the sentence to its end, and the sentence files and `speech.env` in the run folder
-  until I logged out. Now the player runs in a process group of its own; on SIGTERM, SIGINT or SIGHUP the group is ended,
-  the files of the sentences already received and `speech.env` are removed, and the exit status is 128 + the signal. If
+  until I logged out. Now the player runs in a process group of its own; on SIGTERM, SIGINT or SIGHUP the group is ended
+  (and killed if it has not ended after two seconds), the files of the sentences already received and `speech.env` are removed, and the exit status is 128 + the signal. If
   the program is killed outright the kernel ends the player (the parent-death signal), and `sarina-voiced` removes what
   a caller left behind once it closes the connection, and at its start what an earlier run of the service left.
   `tests/speak_stop.rs`; `packaging/voiced/src/server.rs` (tests).

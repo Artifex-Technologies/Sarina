@@ -1388,11 +1388,12 @@ impl Streamer {
     }
 }
 
-/// A whole reply as the Streamer would speak it piece by piece: without its <tag>...</tag> blocks, and without what follows a
-/// tag that is never closed (a think block the model did not finish; the Python spoke that reasoning when the reply was
-/// not streamed).
-fn outside_blocks(reply: &str) -> String {
-    let mut text = rx::strip_tag_blocks(reply);
+/// A whole reply as it is spoken: without its <tag>...</tag> blocks, and without what follows a tag that is never closed
+/// (a think block the model did not finish; the Python spoke that reasoning when the reply was not streamed). A whole
+/// reply also shows what a stream cannot know in time: a `</think>` that closes nothing ends reasoning that began without
+/// its opening tag, and what stands before it is not spoken either.
+pub fn outside_blocks(reply: &str) -> String {
+    let mut text = rx::strip_tag_blocks_whole(reply);
     if let Some(i) = rx::open_tag(&text) {
         text.truncate(i);
     }
