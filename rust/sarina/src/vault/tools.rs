@@ -3,12 +3,12 @@
 
 use super::semantic::recall;
 use super::write::{local_now, FOLDERS, MAX_NOTE_CHARS};
-use super::{backlinks, digest, lint, resolve, suggest, Note, Vault};
+use super::{backlinks, digest, lint, suggest, Note, Resolver, Vault};
 use crate::goany::Any;
 use crate::goflag::{FlagSet, HELP};
 use crate::gotext::{self, quote};
 use crate::tools::defs::tool;
-use crate::tools::files::{arg_str, fail};
+use crate::tools::files::{arg_int, arg_str, fail};
 use crate::tools::registry::{Context, Output, Tool};
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
@@ -77,6 +77,9 @@ fn search_tool(a: &BTreeMap<String, Any>, tc: &Context) -> Output {
     ok(b, md(vec![("action", Any::String("vault_search".into())), ("hits", Any::Int(hits.len() as i64))]))
 }
 
+/// What one vault_read shows of a note's text.
+const READ_CHARS: usize = 6000;
+
 fn read_tool(a: &BTreeMap<String, Any>, tc: &Context) -> Output {
     let v = match vault_for(tc) {
         Ok(v) => v,
@@ -84,7 +87,8 @@ fn read_tool(a: &BTreeMap<String, Any>, tc: &Context) -> Output {
     };
     let notes = v.notes();
     let want = arg_str(a, "path");
-    let p = resolve(&notes, &want);
+    let names = Resolver::new(&notes);
+    let p = names.resolve(&want).to_string();
     if p.is_empty() {
         let near = near_names(&notes, &want);
         if !near.is_empty() {
@@ -97,20 +101,31 @@ fn read_tool(a: &BTreeMap<String, Any>, tc: &Context) -> Output {
         return fail(format!("no note called {} (use vault_search)", quote(&want)));
     }
     let note = notes.iter().rfind(|n| n.path == p).cloned().unwrap_or_default();
-    let mut body = note.body.clone();
-    if body.chars().count() > 6000 {
-        body = body.chars().take(6000).collect::<String>() + "\n[cut: the note is longer]";
+    // a call shows READ_CHARS characters of the note, from `offset` on (characters, so never inside one): the cut says
+    // how to ask for the rest, so a note of any length can be read whole. The line ends a note closes with are not a
+    // part to come back for: they follow the last part.
+    let text = note.body.trim_end_matches('\n');
+    let total = text.chars().count();
+    let offset = usize::try_from(arg_int(a, "offset", 0)).unwrap_or(0);
+    if offset > 0 && offset >= total {
+        return fail(format!("{p} has {total} characters: nothing at offset {offset}"));
     }
-    let mut b = format!("{p}\n\n{body}\n");
+    let mut body: String = text.chars().skip(offset).take(READ_CHARS).collect();
+    if total - offset > READ_CHARS {
+        body += &format!("\n[cut: the note is longer; read on with offset {}]", offset + READ_CHARS);
+    } else {
+        body += &note.body[text.len()..];
+    }
+    let mut b = if offset > 0 { format!("{p} (from character {offset})\n\n{body}\n") } else { format!("{p}\n\n{body}\n") };
     let out: Vec<String> = note
         .links
         .iter()
         .map(|l| {
-            let t = resolve(&notes, l);
+            let t = names.resolve(l);
             if t.is_empty() {
                 format!("{l} (no such note yet)")
             } else {
-                t
+                t.to_string()
             }
         })
         .collect();
@@ -154,11 +169,10 @@ fn write_tool(a: &BTreeMap<String, Any>, tc: &Context) -> Output {
         msg += &format!(" Linked {} (the notes that exist).", relinked.join(", "));
     }
     if !res.broken_links.is_empty() {
-        let notes = v.notes();
         let parts: Vec<String> = res
             .broken_links
             .iter()
-            .map(|l| match suggest(&notes, l) {
+            .map(|l| match suggest(&res.notes, l) {
                 s if s.is_empty() => format!("[[{l}]]"),
                 s => format!("[[{l}]] (did you mean [[{s}]]? fix it with mode replace)"),
             })
@@ -177,6 +191,7 @@ fn relink(v: &Vault, content: &str) -> (String, Vec<String>) {
         return (content.to_string(), Vec::new());
     }
     let mut changed = Vec::new();
+    let names = Resolver::new(&notes);
     let out = WIKI_LINK_RE.replace_all(content, |c: &regex::Captures| {
         let m = &c[0];
         let inner = &m[2..m.len() - 2];
@@ -184,7 +199,7 @@ fn relink(v: &Vault, content: &str) -> (String, Vec<String>) {
             Some(i) => (&inner[..i], &inner[i..]),
             None => (inner, ""),
         };
-        if !resolve(&notes, target).is_empty() {
+        if !names.resolve(target).is_empty() {
             return m.to_string();
         }
         let sug = suggest(&notes, target);

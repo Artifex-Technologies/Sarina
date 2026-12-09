@@ -1,6 +1,6 @@
 //! Go: `go/vault`: Sarina's linked notes, a folder of Markdown files with [[wikilinks]], #tags and a small front matter.
 //! Ported part by part, each proved against Go's own answers (testdata/parity/vault.json, ...): reading a vault
-//! ([`parse_note`], [`Vault::notes`], [`resolve`], [`Vault::safe_path`]), the keyword, link and recency search
+//! ([`parse_note`], [`Vault::notes`], [`Resolver`], [`Vault::safe_path`]), the keyword, link and recency search
 //! ([`search`], [`backlinks`], [`suggest`]), lessons and lint. A note's bytes that are not UTF-8 read as U+FFFD, one per
 //! byte, as the model is shown them by Go too.
 
@@ -11,13 +11,13 @@ pub mod write;
 
 use crate::gopath;
 use crate::gotext::{self, lossy};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::LazyLock;
 
 pub use search::{backlinks, search, suggest, Hit};
 
 /// Go's `Note`.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Note {
     /// relative to the vault, with forward slashes
     pub path: String,
@@ -112,7 +112,8 @@ impl Vault {
 
     /// Go's `SafePath`: a note name as a path inside the vault, ".md" added; hidden files and folders, "..", absolute
     /// paths and anything that is not a plain note name refused, and a linked folder that leads out of the vault. (relative,
-    /// absolute).
+    /// absolute). Not as Go: the folder is checked when it does not exist yet too ([`Vault::note_dir`]); Go checked only
+    /// a folder that existed, so a note in a new folder below a link was written wherever the link led.
     pub fn safe_path(&self, name: &str) -> Result<(String, String), String> {
         let name = gotext::trim_space(name);
         if name.is_empty() || name.starts_with('/') || name.contains(['\0', '\\']) || name.len() > 200 {
@@ -123,18 +124,27 @@ impl Vault {
         if clean.split('/').any(|part| part == ".." || part == "." || part.is_empty() || part.starts_with('.')) {
             return Err(ERR_OUTSIDE.into());
         }
-        let root = self.root.as_bytes();
-        let abs = gopath::join(&[root, clean.as_bytes()]);
-        let inside = |p: &[u8]| matches!(gopath::rel(root, p), Ok(rel) if !rel.starts_with(b".."));
-        if !inside(&abs) {
+        let abs = gopath::join(&[self.root.as_bytes(), clean.as_bytes()]);
+        if !self.inside(&abs) {
             return Err(ERR_OUTSIDE.into());
         }
-        if let Ok(dir) = gopath::eval_symlinks(&gopath::dir(&abs)) {
-            if !inside(&dir) {
-                return Err(ERR_OUTSIDE.into());
-            }
-        }
+        self.note_dir(&abs)?;
         Ok((clean, lossy(&abs)))
+    }
+
+    fn inside(&self, p: &[u8]) -> bool {
+        matches!(gopath::rel(self.root.as_bytes(), p), Ok(rel) if !rel.starts_with(b".."))
+    }
+
+    /// The folder a note at `abs` is written in, with the links of the part that exists followed: inside the vault, or
+    /// refused. The folders still to be made are below a folder that was resolved, and a note's name has no ".." in it,
+    /// so they cannot lead out; a part that exists and does not resolve (a link that leads nowhere) is refused, because
+    /// a folder made "below" it would be made wherever it points once that exists.
+    pub(crate) fn note_dir(&self, abs: &[u8]) -> Result<Vec<u8>, String> {
+        match gopath::eval_existing(&gopath::dir(abs)) {
+            Ok(dir) if self.inside(&dir) => Ok(dir),
+            _ => Err(ERR_OUTSIDE.into()),
+        }
     }
 
     /// Go's `Lessons`: the notes under Lessons/ with a rule in their front matter (status "proposed" when none), by name.
@@ -201,23 +211,42 @@ pub fn parse_note(rel: &str, text: &str, modified: i128) -> Note {
 }
 
 /// Go's `Resolve`: the note a [[link]] means, by path (or by file name, as Obsidian does), then by its title, ignoring
-/// case; "" when there is none. A leading "/" means the vault's top.
-pub fn resolve(notes: &[Note], target: &str) -> String {
-    let s = gotext::trim_space(target).trim_start_matches('/');
-    let t = gotext::to_lower(s.strip_suffix(".md").unwrap_or(s));
-    for n in notes {
-        let p = gotext::to_lower(n.path.strip_suffix(".md").unwrap_or(&n.path));
-        if p == t || p.ends_with(&format!("/{t}")) {
-            return n.path.clone();
+/// case; "" when there is none. A leading "/" means the vault's top. The two lookups are made once for all the links
+/// asked about (Go walked every note for every link, lower-casing each path again, which on a vault of some thousand
+/// notes took seconds for one search). The answers are Go's: the first note in the list's order whose path is the link
+/// or ends in "/" and the link, else the first whose title is the link under `strings.EqualFold`.
+pub struct Resolver<'a> {
+    notes: &'a [Note],
+    /// a path without ".md", lower-cased, and each of its endings after a "/": the first note that has it
+    by_path: HashMap<String, usize>,
+    /// a title, trimmed and folded as `EqualFold` compares: the first note that has it
+    by_title: HashMap<String, usize>,
+}
+
+impl<'a> Resolver<'a> {
+    pub fn new(notes: &'a [Note]) -> Resolver<'a> {
+        let (mut by_path, mut by_title) = (HashMap::new(), HashMap::new());
+        for (i, n) in notes.iter().enumerate() {
+            let p = gotext::to_lower(n.path.strip_suffix(".md").unwrap_or(&n.path));
+            for (at, _) in p.match_indices('/') {
+                by_path.entry(p[at + 1..].to_string()).or_insert(i);
+            }
+            by_path.entry(p).or_insert(i);
+            by_title.entry(gotext::fold(gotext::trim_space(&n.title))).or_insert(i);
+        }
+        Resolver { notes, by_path, by_title }
+    }
+
+    /// The path of the note `target` means, or "".
+    pub fn resolve(&self, target: &str) -> &'a str {
+        let s = gotext::trim_space(target).trim_start_matches('/');
+        let t = gotext::to_lower(s.strip_suffix(".md").unwrap_or(s));
+        let want = gotext::trim_space(target.strip_suffix(".md").unwrap_or(target));
+        match self.by_path.get(&t).or_else(|| self.by_title.get(&gotext::fold(want))) {
+            Some(&i) => &self.notes[i].path,
+            None => "",
         }
     }
-    let want = gotext::trim_space(target.strip_suffix(".md").unwrap_or(target));
-    for n in notes {
-        if gotext::equal_fold(gotext::trim_space(&n.title), want) {
-            return n.path.clone();
-        }
-    }
-    String::new()
 }
 
 /// Go's `Lesson`.
@@ -251,9 +280,10 @@ pub struct Problem {
 pub fn lint(notes: &[Note]) -> Vec<Problem> {
     let mut out = Vec::new();
     let mut linked = std::collections::HashSet::new();
+    let names = Resolver::new(notes);
     for n in notes {
         for l in &n.links {
-            let t = resolve(notes, l);
+            let t = names.resolve(l).to_string();
             if t.is_empty() {
                 out.push(Problem { path: n.path.clone(), what: format!("links to [[{l}]], which does not exist") });
             } else if t != n.path {

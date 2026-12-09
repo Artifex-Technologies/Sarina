@@ -1,7 +1,7 @@
 //! Go: `vault/write.go`: Sarina's writes to the vault (gated, bounded, never over the owner's notes, never through a link
 //! or onto a named pipe planted in the vault), a new vault's folders and Home note, and the vault's git commits.
 
-use super::{parse_note, resolve, Vault};
+use super::{parse_note, Note, Resolver, Vault};
 use crate::goerr;
 use crate::gopath;
 use crate::gotext::{self, lossy};
@@ -37,6 +37,8 @@ pub struct WriteResult {
     pub created: bool,
     /// [[links]] in the note that point at no note yet
     pub broken_links: Vec<String>,
+    /// the vault's notes as they are after the write (read for the links; a caller that needs them does not read again)
+    pub notes: Vec<Note>,
 }
 
 /// The gate a write passes (Go's `Scanner`): the reason it was blocked, or None.
@@ -53,6 +55,9 @@ impl Vault {
     /// date (Go's `now()`).
     pub fn write(&self, gate: Option<Gate>, name: &str, content: &str, mode: &str, today: &str) -> Result<WriteResult, String> {
         let (rel, abs) = self.safe_path(name)?;
+        // where the note's file is, the links of its folder followed: the write names no link again
+        let dir = self.note_dir(abs.as_bytes())?;
+        let abs = lossy(&gopath::join(&[&dir, &gopath::base(abs.as_bytes())]));
         crate::testguard::allow(abs.as_bytes())?;
         let low = gotext::to_lower(&rel);
         for p in PROTECTED {
@@ -71,6 +76,9 @@ impl Vault {
             return Err(format!("not saved: {reason}"));
         }
         let ab = abs.as_bytes();
+        // one writer at a time in the note's folder, from reading the note to renaming its new copy (the day's note
+        // and the talk log have other writers: crate::dirlock); a folder still to be made holds no note to read
+        let mut lock = crate::dirlock::exclusive(&dir).ok();
         let (mut old, mut exists) = (Vec::new(), false);
         if let Ok(st) = std::fs::symlink_metadata(gopath::os_path(ab)) {
             if !st.file_type().is_file() {
@@ -107,7 +115,10 @@ impl Vault {
             }
             _ => return Err("mode must be create, append or replace".into()),
         };
-        crate::goos::mkdir_all(&gopath::dir(ab))?;
+        if lock.is_none() {
+            self.make_folders(&dir)?;
+            lock = crate::dirlock::exclusive(&dir).ok();
+        }
         // the copy is made anew: whatever was left under its name (a link too) is removed, not written through
         let tmp = format!("{abs}.tmp");
         let _ = std::fs::remove_file(&tmp);
@@ -129,9 +140,32 @@ impl Vault {
             let _ = std::fs::remove_file(&tmp);
             return Err(format!("rename {tmp} {abs}: {}", goerr::text(&e)));
         }
+        drop(lock);
         let notes = self.notes();
-        let broken = parse_note(&rel, &lossy(&out), 0).links.into_iter().filter(|l| resolve(&notes, l).is_empty()).collect();
-        Ok(WriteResult { path: rel, created: !exists, broken_links: broken })
+        let names = Resolver::new(&notes);
+        let broken = parse_note(&rel, &lossy(&out), 0).links.into_iter().filter(|l| names.resolve(l).is_empty()).collect();
+        Ok(WriteResult { path: rel, created: !exists, broken_links: broken, notes })
+    }
+
+    /// The folders of a new note made one at a time below the vault (`dir` as [`Vault::note_dir`] gave it: every part
+    /// that existed then is a real folder). A part that is anything but a folder by the time it is reached (a link put
+    /// there meanwhile, too) is refused and nothing is made below it: Go's `MkdirAll` followed such a link.
+    fn make_folders(&self, dir: &[u8]) -> Result<(), String> {
+        use std::os::unix::fs::DirBuilderExt;
+        let rel = gopath::rel(self.root.as_bytes(), dir)?;
+        let mut at = self.root.as_bytes().to_vec();
+        for part in rel.split(|&c| c == b'/').filter(|p| !p.is_empty() && *p != b".") {
+            at = gopath::join(&[&at, part]);
+            let made = std::fs::DirBuilder::new().mode(0o755).create(gopath::os_path(&at));
+            match std::fs::symlink_metadata(gopath::os_path(&at)) {
+                Ok(st) if st.is_dir() => {}
+                Ok(st) if st.file_type().is_symlink() => return Err(super::ERR_OUTSIDE.into()),
+                // a file in the way, in the words Go's MkdirAll has for it
+                Ok(_) => return Err(goerr::path("mkdir", &at, &std::io::Error::from_raw_os_error(libc::ENOTDIR))),
+                Err(e) => return Err(goerr::path("mkdir", &at, &made.err().unwrap_or(e))),
+            }
+        }
+        Ok(())
     }
 
     /// Go's `Init`: the starting folders, Home.md, .gitignore and a git repository, each only when missing; what was made.
