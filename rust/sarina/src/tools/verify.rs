@@ -4,6 +4,19 @@
 //! that says which test failed and where its function is, and `check_code`, which runs the same checks on demand
 //! (testdata/parity/checks.json, against stand-ins for every program). Everything read from a check is bounded: the
 //! first and the last MiB of its output.
+//!
+//! The sandbox hides the home folder and gives the step a home of its own, the copy's temporary folder. What the step's
+//! tools keep under the real home (SANDBOX_HOME_DIRS) is laid over itself, so that writes go to memory, and linked from
+//! the sandbox's home, so cargo finds its registry and rustup its toolchains. A cargo package is copied with the
+//! workspace it belongs to and checked from its own folder in the copy; a failure of cargo to set the project up offline
+//! (a dependency that was never downloaded) is reported as not verified, not as a failure of the change.
+//!
+//! A check that was ended before it finished (its time ran out, or the call was cancelled) neither passed nor failed:
+//! it is reported as that (`verify` is "timeout"), not as a failure to fix.
+//!
+//! A check's output is untrusted: the project's own code writes it, and so does the file just changed (`bash -n` prints
+//! the line it cannot parse). The lines of a file it names are shown only where the file tools would read that file
+//! ([`Shown`]): inside the workspace after links are followed, never a secret-bearing or private path.
 
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
@@ -25,12 +38,38 @@ const VERIFY_TIMEOUT: Duration = Duration::from_secs(90);
 /// What is kept of a check's output at each end.
 pub const MAX_CHECK_OUTPUT: usize = 1 << 20;
 const SANDBOX_MAX_BYTES: u64 = 200 << 20;
+/// The folders the size limit of a sandbox copy does not count, wherever they lie (Go's rule): a repository's history,
+/// and build output and packages that can be many times the size of the project. At the top of a cargo project they are
+/// not copied either. Only there: in a Go or Python project a folder named `target` may be a package the tests import.
+const SANDBOX_LEFT_OUT: &[&[u8]] = &[b".git", b"node_modules", b"target"];
+/// What a sandboxed step may use from the real home, which is otherwise hidden: cargo's registry and settings, rustup's
+/// toolchains, Go's folder, Python's user packages. Each is laid over itself (writes go to memory) and linked from the
+/// sandbox's own home.
+const SANDBOX_HOME_DIRS: &[&str] = &[".cargo", ".rustup", "go", ".local/lib"];
 
 fn re(go: &str) -> Regex {
     goregexp::compile(go).expect("a fixed pattern")
 }
 
 static CARGO_MANIFEST_RE: LazyLock<Regex> = LazyLock::new(|| re(r"(?m)^\[package\]"));
+static CARGO_WORKSPACE_RE: LazyLock<Regex> = LazyLock::new(|| re(r"(?m)^\[workspace[\].]"));
+static CARGO_PACKAGE_TABLE_RE: LazyLock<Regex> = LazyLock::new(|| re(r"(?ms)^\[package\]$(.*?)(?:^\[|\z)"));
+static CARGO_PACKAGE_WORKSPACE_RE: LazyLock<Regex> = LazyLock::new(|| re(r#"(?m)^workspace\s*=\s*"([^"\n]+)""#));
+/// What cargo prints when it cannot set a project up offline: a dependency that was never downloaded or lies outside
+/// what the sandbox holds, a workspace it cannot find. The change under check did not cause these. Cargo's own lines
+/// only, as it writes them: its `error: ` at the start of a line, or a cause two spaces in beneath it. The same words
+/// in a source line that rustc quotes, or in what a test printed, are not cargo's.
+static CARGO_SETUP_RE: LazyLock<Regex> = LazyLock::new(|| {
+    re(concat!(
+        r"(?m)^(?:error: (?:no matching package (?:named|found)|failed to get `[^`\n]*` as a dependency",
+        r"|failed to load manifest for (?:workspace member|dependency)|failed to download)",
+        r"|  (?:failed to find a workspace root|failed to load source for dependency",
+        r"|.*(?:you are in the offline mode|but --offline was specified))).*$"
+    ))
+});
+/// What shows that cargo did set the project up: rustc pointing at a source line, the test harness's summary. A step
+/// that got this far failed on the code, whatever else its output says.
+static CARGO_RAN_RE: LazyLock<Regex> = LazyLock::new(|| re(r"(?m)^ *--> |^test result: "));
 static ERR_AT_RE: LazyLock<Regex> =
     LazyLock::new(|| re(r#"(?m)(?:^|[\s"(])((?:\.{0,2}/)?[\w./-]+\.(?:go|py|rs|sh|js|mjs)):(\d+)(?::\d+)?|File "([^"]+)", line (\d+)"#));
 static INNER_QUOTE_RE: LazyLock<Regex> = LazyLock::new(|| re(r#""[^"\\\n]*[A-Za-z:=] ?"[^",)\n]+"[^"\n]*%[a-z]"#));
@@ -118,12 +157,13 @@ pub fn clip_lines(s: &str, n: usize) -> String {
 
 // ---- the decisions --------------------------------------------------------------------------------------------------------
 
-/// Go's `verifyMode`: whether a change's tests run, on the project itself (trusted), in a sandbox. `tier` is asked only
-/// when the first two reasons to want tests are absent (it may read Heimdall's grants file).
-pub fn verify_mode_with(shell: bool, getenv: &dyn Fn(&str) -> String, bwrap: bool, tier: &dyn Fn() -> i64) -> (bool, bool, bool) {
-    let wanted = shell || getenv("SARINA_VERIFY_TESTS") == "on" || tier() >= 2;
+/// Go's `verifyMode`: whether a change's tests run, on the project itself (trusted), in a sandbox. In the sandbox
+/// whenever there is one, at every access tier; on the project itself only when shell commands are allowed and there is
+/// no sandbox (they run the project's own code); otherwise not at all. Go's function also read SARINA_VERIFY_TESTS and
+/// the access tier, and neither could change its answer (the fixture's 64 cases vary both).
+pub fn verify_mode_with(shell: bool, getenv: &dyn Fn(&str) -> String, bwrap: bool) -> (bool, bool, bool) {
     let sandbox = bwrap && getenv("SARINA_SANDBOX_TESTS") != "off";
-    let trusted = wanted && !sandbox && shell;
+    let trusted = shell && !sandbox;
     (trusted || sandbox, trusted, sandbox)
 }
 
@@ -137,8 +177,7 @@ fn have_bwrap() -> bool {
 
 /// Go's `verifyCode`: the checks for a changed file, in the mode this process's settings give.
 pub fn verify_code(path: &[u8], tc: &Context) -> (String, BTreeMap<String, Any>) {
-    let tier = || crate::config::access_tier_from_env(&getenv);
-    let (tests, trusted, sandbox) = verify_mode_with(tc.permissions.allow_shell_commands, &getenv, have_bwrap(), &tier);
+    let (tests, trusted, sandbox) = verify_mode_with(tc.permissions.allow_shell_commands, &getenv, have_bwrap());
     verify_run(&lossy(path), tc, tests, trusted, sandbox, "shell commands are off in this session")
 }
 
@@ -159,6 +198,38 @@ fn find_up(dir: &str, name: &str) -> Option<String> {
 
 fn dir_exists(p: &str) -> bool {
     std::fs::metadata(p).is_ok_and(|m| m.is_dir())
+}
+
+/// The folder of the cargo workspace the package in `pkg` belongs to, as cargo finds it: `pkg` itself when its manifest
+/// has a workspace table, else the folder its `package.workspace` names, else the nearest folder above whose manifest has
+/// one (`[workspace.package]` alone counts). `pkg` when there is none, or when the one named does not hold the package
+/// or has no workspace table itself: then there is nothing above `pkg` to copy (a package's manifest is the project's
+/// own text, and may not choose a folder above it to be copied by naming it). The manifests are read as lines, not as
+/// TOML: a wrong answer here costs a check that cargo then refuses, which is reported as not verified.
+fn cargo_workspace_root(pkg: &str) -> String {
+    let manifest = |dir: &str| read_bounded(join(dir, "Cargo.toml").as_bytes()).map(|d| lossy(&d)).unwrap_or_default();
+    let own = manifest(pkg);
+    if CARGO_WORKSPACE_RE.is_match(&own) {
+        return pkg.to_owned();
+    }
+    let holds_pkg = |root: &str| crate::tools::fsutil::within(root.as_bytes(), pkg.as_bytes());
+    let named = CARGO_PACKAGE_TABLE_RE.captures(&own).and_then(|t| CARGO_PACKAGE_WORKSPACE_RE.captures(&t[1]).map(|w| w[1].to_owned()));
+    if let Some(w) = named {
+        let root = if is_abs(&w) { lossy(&gopath::clean(w.as_bytes())) } else { join(pkg, &w) };
+        return if holds_pkg(&root) && CARGO_WORKSPACE_RE.is_match(&manifest(&root)) { root } else { pkg.to_owned() };
+    }
+    let mut dir = pkg.to_owned();
+    loop {
+        let parent = dir_of(&dir);
+        if parent == dir {
+            return pkg.to_owned();
+        }
+        match find_up(&parent, "Cargo.toml") {
+            Some(d) if CARGO_WORKSPACE_RE.is_match(&manifest(&d)) => return d,
+            Some(d) => dir = d,
+            None => return pkg.to_owned(),
+        }
+    }
 }
 
 /// Go's `hasPyTests`: a test_*.py in the folder.
@@ -205,7 +276,7 @@ pub fn sandbox_args(
             .iter()
             .map(|s| s.to_string())
             .collect();
-    for d in [".cargo", "go", ".local/lib"] {
+    for d in SANDBOX_HOME_DIRS {
         let p = join(home, d);
         if exists(&p) {
             bw.extend(["--overlay-src".to_owned(), p.clone(), "--tmp-overlay".to_owned(), p]);
@@ -292,16 +363,49 @@ fn mkdir_temp(pattern: &str) -> Result<String, String> {
     }
 }
 
-/// Go's `sandboxStep`: the project copied to a temporary folder, and the step to run there inside bubblewrap; Err is why
-/// there is no sandbox for it.
-fn sandbox_step(dir: &str, step: &[String], deadline: Instant, tc: &Context) -> Result<(String, Vec<String>, TempDir), String> {
+/// A step ready to run in a sandbox: the folder it runs in (inside the copy), the bubblewrap command line, the copy of
+/// the project (for mapping the files the step names back to the project's), and the temporary folder's guard.
+struct Sandboxed {
+    run_dir: String,
+    argv: Vec<String>,
+    copy: String,
+    _guard: TempDir,
+}
+
+/// The arguments of the `cp` that copies `root` to `copy`. With nothing to leave out this is Go's `cp -a root copy`,
+/// and nothing is left out of a project that is not cargo's. Otherwise `copy` is made here and every entry at the top
+/// of `root` but SANDBOX_LEFT_OUT is copied into it: the build output of a cargo workspace can be gigabytes, and the
+/// temporary folder is often memory. (A name that is not UTF-8 cannot be an argument here; with one, everything is
+/// copied as before.)
+fn copy_args(root: &str, copy: &str, cargo: bool) -> Result<Vec<String>, String> {
+    let whole = vec!["-a".to_owned(), root.to_owned(), copy.to_owned()];
+    if !cargo {
+        return Ok(whole);
+    }
+    let Ok(entries) = gopath::read_dir(root.as_bytes()) else { return Ok(whole) };
+    let left_out = |e: &gopath::DirEntry| e.kind == gopath::Kind::Dir && SANDBOX_LEFT_OUT.contains(&&e.name[..]);
+    if !entries.iter().any(left_out) || entries.iter().any(|e| std::str::from_utf8(&e.name).is_err()) {
+        return Ok(whole);
+    }
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new().mode(0o700).create(copy).map_err(|e| crate::goerr::path("mkdir", copy.as_bytes(), &e))?;
+    let mut args = vec!["-a".to_owned()];
+    args.extend(entries.iter().filter(|e| !left_out(e)).map(|e| join(root, &lossy(&e.name))));
+    args.push(copy.to_owned());
+    Ok(args)
+}
+
+/// Go's `sandboxStep`: the project (`root`) copied to a temporary folder, and the step to run inside bubblewrap in the
+/// copy of `dir` (root itself, or the package's folder inside a cargo workspace); Err is why there is no sandbox for
+/// it.
+fn sandbox_step(root: &str, dir: &str, step: &[String], deadline: Instant, tc: &Context) -> Result<Sandboxed, String> {
     let mut size: u64 = 0;
-    let _ = gopath::walk_dir(dir.as_bytes(), &mut |p, d, err| {
+    let _ = gopath::walk_dir(root.as_bytes(), &mut |p, d, err| {
         let Some(d) = d else { return gopath::Walk::Continue };
         if err.is_some() {
             return gopath::Walk::Continue;
         }
-        if d.kind == gopath::Kind::Dir && matches!(&d.name[..], b".git" | b"node_modules" | b"target") {
+        if d.kind == gopath::Kind::Dir && SANDBOX_LEFT_OUT.contains(&&d.name[..]) {
             return gopath::Walk::SkipDir;
         }
         if d.kind != gopath::Kind::Dir {
@@ -319,9 +423,10 @@ fn sandbox_step(dir: &str, step: &[String], deadline: Instant, tc: &Context) -> 
     }
     let tmp = mkdir_temp("sarina-sandbox-").map_err(|e| format!("no sandbox folder: {e}"))?;
     let guard = TempDir(tmp.clone());
-    let copy_dir = join(&tmp, "project");
+    let copy = join(&tmp, "project");
     let mut out = HeadTail::new(MAX_CHECK_OUTPUT);
-    let args = vec!["-a".to_owned(), dir.to_owned(), copy_dir.clone()];
+    let args =
+        copy_args(root, &copy, step.first().is_some_and(|s| s == "cargo")).map_err(|e| format!("copying the project failed: {e}"))?;
     let ok = match look_path_go("cp") {
         Err(_) => false,
         Ok(cp) => {
@@ -339,8 +444,21 @@ fn sandbox_step(dir: &str, step: &[String], deadline: Instant, tc: &Context) -> 
         use std::os::unix::fs::DirBuilderExt;
         let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(join(&gocache, sub));
     }
-    let argv = sandbox_args(dir, &copy_dir, &tmp, &home, &gocache, &getenv("PATH"), step, &dir_exists);
-    Ok((copy_dir, argv, guard))
+    // The sandbox's HOME is `tmp`, and cargo, rustup and Python look for their folders under HOME: a link there to each
+    // folder laid over the hidden home makes the two agree. (Without it cargo sees an empty registry and no settings,
+    // and a correct change fails its check.) The bubblewrap command line stays Go's.
+    if !home.is_empty() {
+        for d in SANDBOX_HOME_DIRS {
+            let (real, link) = (join(&home, d), join(&tmp, d));
+            if dir_exists(&real) && std::fs::create_dir_all(dir_of(&link)).is_ok() {
+                let _ = std::os::unix::fs::symlink(&real, &link);
+            }
+        }
+    }
+    let rel = lossy(&gopath::rel(root.as_bytes(), dir.as_bytes()).unwrap_or_default());
+    let run_dir = if rel.is_empty() || rel == "." { copy.clone() } else { join(&copy, &rel) };
+    let argv = sandbox_args(dir, &run_dir, &tmp, &home, &gocache, &getenv("PATH"), step, &dir_exists);
+    Ok(Sandboxed { run_dir, argv, copy, _guard: guard })
 }
 
 /// One run of a check's program: its output (both ends kept) and Go's error text, if it failed.
@@ -360,6 +478,59 @@ fn run_check(argv: &[String], dir: &str, env: &[Vec<u8>], deadline: Instant, tc:
     (trim_space(&to_valid_utf8(&out.bytes())).to_owned(), err)
 }
 
+/// How long a check may run: until when, and how long that was from its start (the 90 s of VERIFY_TIMEOUT, or less when
+/// the call's own context ends sooner).
+#[derive(Clone, Copy)]
+struct Limit {
+    until: Instant,
+    allowed: Duration,
+}
+
+impl Limit {
+    fn new(tc: &Context) -> Limit {
+        let start = Instant::now();
+        let mut until = start + VERIFY_TIMEOUT;
+        if let Some(d) = tc.ctx.deadline() {
+            until = until.min(d);
+        }
+        Limit { until, allowed: until.saturating_duration_since(start) }
+    }
+
+    /// Whether a step that just failed was ended from here (the time ran out or the call was cancelled) instead of
+    /// failing by itself.
+    fn ended(&self, tc: &Context) -> bool {
+        Instant::now() >= self.until || tc.ctx.err().is_some()
+    }
+
+    /// The answer for a step that was ended before it finished. It neither passed nor failed, so this is no CHECK
+    /// FAILED and asks for no fix (the code may be right and the build merely slow); it does say that nothing was
+    /// verified, and keeps what the step had printed.
+    fn unfinished(&self, tc: &Context, step: &[String], text: &str, mut md: BTreeMap<String, Any>) -> (String, BTreeMap<String, Any>) {
+        md.insert("verify".into(), s("timeout"));
+        if !text.is_empty() {
+            md.insert("verify_output".into(), s(&clip_text(text, 12000)));
+        }
+        let why = if tc.ctx.err() == Some(crate::goctx::CANCELED) {
+            "it was stopped".to_owned()
+        } else {
+            // whole seconds read better than Go's fractions; under a second, milliseconds
+            let t = self.allowed;
+            let t = if t.as_secs() > 0 { Duration::from_secs(t.as_secs()) } else { Duration::from_millis(t.as_millis() as u64) };
+            format!("it ran out of time after {}", go_duration(t))
+        };
+        let mut note = format!(
+            "\nCheck did not finish ({}): {why}, so it neither passed nor failed and the change was not verified. Do not say the code \
+             builds or that its tests pass. If what you changed could loop or wait for ever, look at that; otherwise do not change the \
+             code again because of this.",
+            step.join(" ")
+        );
+        if !text.is_empty() {
+            note.push_str(&format!("\nWhat it had printed:\n{}", clip_text(&clip_lines(text, 40), 3000)));
+        }
+        (note, md)
+    }
+}
+
 fn with_vars(mut env: Vec<Vec<u8>>, vars: &[&str]) -> Vec<Vec<u8>> {
     env.extend(vars.iter().map(|v| v.as_bytes().to_vec()));
     env
@@ -375,6 +546,8 @@ pub fn verify_run(path: &str, tc: &Context, tests: bool, trusted: bool, sandbox:
     let mut fail_key = String::new();
     let mut test_from = 1;
     let mut vet_fallback: Option<Vec<String>> = None;
+    // what a sandbox copies when that is more than `dir`: a cargo package's workspace
+    let mut project = None;
     let v = |a: &[&str]| a.iter().map(|x| x.to_string()).collect::<Vec<String>>();
     match ext.as_str() {
         ".go" => match find_up(&dir, "go.mod") {
@@ -440,6 +613,7 @@ pub fn verify_run(path: &str, tc: &Context, tests: bool, trusted: bool, sandbox:
                         steps.push(v(&["cargo", "test", "--offline", "--quiet"]));
                         label.push_str(" and cargo test");
                     }
+                    project = Some(cargo_workspace_root(&root));
                     dir = root;
                 }
             }
@@ -449,10 +623,11 @@ pub fn verify_run(path: &str, tc: &Context, tests: bool, trusted: bool, sandbox:
     if steps.is_empty() {
         return (String::new(), md);
     }
-    let mut deadline = Instant::now() + VERIFY_TIMEOUT;
-    if let Some(d) = tc.ctx.deadline() {
-        deadline = deadline.min(d);
-    }
+    // the project: what is copied into a sandbox, and what a relative path in a check's output is relative to (rustc
+    // names a workspace member's files from the workspace's folder)
+    let project = project.unwrap_or_else(|| dir.clone());
+    let limit = Limit::new(tc);
+    let deadline = limit.until;
     let mut out = String::new();
     for (i, step) in steps.iter().enumerate() {
         if look_path_go(&step[0]).is_err() {
@@ -471,20 +646,24 @@ pub fn verify_run(path: &str, tc: &Context, tests: bool, trusted: bool, sandbox:
                 md,
             );
         }
-        let mut _guard = None;
+        let mut sandboxed = None;
         if sandbox && (i >= test_from || builds) && step[0] != "shellcheck" {
-            match sandbox_step(&dir, step, deadline, tc) {
+            match sandbox_step(&project, &dir, step, deadline, tc) {
                 Err(why) => {
                     if let (Some(vf), 0) = (&vet_fallback, i) {
-                        return vet_only(tc, &dir, path, vf, &why, md, deadline);
+                        return vet_only(tc, &dir, path, vf, &why, md, limit);
+                    }
+                    // the time ran out while the project was being copied for the build: nothing was built
+                    if builds && i == 0 && limit.ended(tc) {
+                        return limit.unfinished(tc, step, "", md);
                     }
                     md.insert("verify".into(), s("ok"));
                     return (format!("\nCheck passed: the build. Tests were not run ({why}): do not say the tests pass."), md);
                 }
-                Ok((sd, sargv, guard)) => {
-                    run_dir = sd;
-                    argv = sargv;
-                    _guard = Some(guard);
+                Ok(sb) => {
+                    run_dir = sb.run_dir.clone();
+                    argv = sb.argv.clone();
+                    sandboxed = Some(sb);
                 }
             }
         }
@@ -495,8 +674,27 @@ pub fn verify_run(path: &str, tc: &Context, tests: bool, trusted: bool, sandbox:
             err = Some("syntax errors".into()); // gofmt -l -e prints the problems and exits 0 for some of them
         }
         if let Some(e) = err {
-            if Instant::now() >= deadline || tc.ctx.err().is_some() {
-                text = format!("the check ran out of time ({})", go_duration(VERIFY_TIMEOUT));
+            if limit.ended(tc) {
+                return limit.unfinished(tc, step, &text, md);
+            }
+            if let Some(why) = (builds && !CARGO_RAN_RE.is_match(&text)).then(|| CARGO_SETUP_RE.find(&text)).flatten() {
+                // not the change's doing, and nothing of it was built: no failure to fix
+                let why = clip_text(trim_space(why.as_str()), 200);
+                if i == 0 {
+                    return (
+                        format!("\nCheck skipped: cargo could not set the project up for an offline build ({why}): the change was not verified."),
+                        md,
+                    );
+                }
+                md.insert("verify".into(), s("ok"));
+                return (
+                    format!(
+                        "\nCheck passed: {}. Tests were not run (cargo could not set them up for an offline build: {why}): do not say the \
+                         tests pass.",
+                        steps[..i].iter().map(|s| s[..2].join(" ")).collect::<Vec<_>>().join(", ")
+                    ),
+                    md,
+                );
             }
             if text.is_empty() {
                 text = e;
@@ -505,9 +703,10 @@ pub fn verify_run(path: &str, tc: &Context, tests: bool, trusted: bool, sandbox:
             md.insert("verify_output".into(), s(&clip_text(&text, 12000)));
             let what = if i >= test_from && !GO_BUILD_BAD_RE.is_match(&text) { "tests" } else { "build" };
             md.insert("verify_kind".into(), s(what));
-            let (mut head, mut tail) = (String::new(), around(&text, &dir, path));
+            let shown = Shown { root: &tc.root, copy: sandboxed.as_ref().map(|sb| (sb.copy.as_str(), project.as_str())) };
+            let (mut head, mut tail) = (String::new(), around(&text, &project, path, &shown));
             if what == "tests" {
-                let (summary, lines) = localise(&text, &dir_of(path));
+                let (summary, lines) = localise(&text, &dir_of(path), &shown);
                 if !summary.is_empty() {
                     head = format!("{summary}\n");
                 }
@@ -567,11 +766,14 @@ fn vet_only(
     step: &[String],
     why: &str,
     mut md: BTreeMap<String, Any>,
-    deadline: Instant,
+    limit: Limit,
 ) -> (String, BTreeMap<String, Any>) {
     let env = with_vars(child_env(tc), &["GOPROXY=off", "GOFLAGS=-mod=mod", "GOTOOLCHAIN=local", "NO_COLOR=1"]);
-    let (mut text, err) = run_check(step, dir, &env, deadline, tc);
+    let (mut text, err) = run_check(step, dir, &env, limit.until, tc);
     if let Some(e) = err {
+        if limit.ended(tc) {
+            return limit.unfinished(tc, step, &text, md);
+        }
         if text.is_empty() {
             text = e;
         }
@@ -583,7 +785,7 @@ fn vet_only(
                 "\nCHECK FAILED (build, {}):\n{}{}\nFix this before you answer; do not say the code works.",
                 step.join(" "),
                 clip_text(&clip_lines(&text, 40), 3000),
-                around(&text, dir, path)
+                around(&text, dir, path, &Shown { root: &tc.root, copy: None })
             ),
             md,
         );
@@ -592,25 +794,62 @@ fn vet_only(
     (format!("\nCheck passed: the build ({}). Tests were not run ({why}): do not say the tests pass.", step.join(" ")), md)
 }
 
+/// Where the lines a failed check points at may be read from. The check's output names the files, and that output is
+/// written by the project's code and by the file just changed, so a named path gets what a path from the model gets in
+/// read_file and no more: it must resolve inside the workspace (links followed), must not be a secret-bearing or
+/// private path, and must be a regular file (opening a FIFO would wait for a writer). Anything else shows no lines.
+struct Shown<'a> {
+    /// the workspace
+    root: &'a str,
+    /// the sandbox copy the failed step ran in and the folder it is a copy of: the step names files under the copy
+    copy: Option<(&'a str, &'a str)>,
+}
+
+impl Shown<'_> {
+    /// A path the check printed, as the project's: one under the sandbox copy is the same file of the project.
+    fn project(&self, p: &str) -> String {
+        if let Some((copy, src)) = self.copy {
+            if let Some(rest) = p.strip_prefix(copy).filter(|r| r.is_empty() || r.starts_with('/')) {
+                return format!("{src}{rest}");
+            }
+        }
+        p.to_owned()
+    }
+
+    /// p as the file tools would read it, or None where they would refuse.
+    fn allowed(&self, p: &str) -> Option<Vec<u8>> {
+        let resolved = resolve_in_root(self.root, p).ok()?;
+        secret_guard(p, &resolved, "read").and_then(|_| private_guard(p, &resolved, "read")).ok()?;
+        std::fs::metadata(gopath::os_path(&resolved)).is_ok_and(|m| m.is_file()).then_some(resolved)
+    }
+
+    /// Lines start to end of p, numbered, or "" (refused, missing, too long).
+    fn lines(&self, p: &str, start: i64, end: i64) -> String {
+        self.allowed(p).and_then(|r| read_lines(&r, start, end).ok()).unwrap_or_default()
+    }
+
+    /// The whole of p (bounded), or None.
+    fn whole(&self, p: &str) -> Option<Vec<u8>> {
+        self.allowed(p).and_then(|r| read_bounded(&r).ok())
+    }
+}
+
 /// Go's `around`: the lines of the file the first error points at, as they are now.
-fn around(out: &str, dir: &str, edited: &str) -> String {
+fn around(out: &str, dir: &str, edited: &str, shown: &Shown) -> String {
     let Some(m) = ERR_AT_RE.captures(out) else { return String::new() };
     let (name, num) = match m.get(1) {
         Some(n) if !n.as_str().is_empty() => (n.as_str().to_owned(), m.get(2).map_or("", |x| x.as_str()).to_owned()),
         _ => (m.get(3).map_or("", |x| x.as_str()).to_owned(), m.get(4).map_or("", |x| x.as_str()).to_owned()),
     };
     let line = atoi(&num);
-    let mut p = name.clone();
+    let mut p = shown.project(&name);
     if !is_abs(&p) {
         p = join(dir, &p);
         if std::fs::metadata(&p).is_err() {
             p = join(&dir_of(edited), &name);
         }
     }
-    let text = match read_lines(p.as_bytes(), (line - 5).max(1), line.wrapping_add(3)) {
-        Ok(t) => t,
-        Err(_) => return String::new(),
-    };
+    let text = shown.lines(&p, (line - 5).max(1), line.wrapping_add(3));
     if text.is_empty() || line <= 0 {
         return String::new();
     }
@@ -632,11 +871,11 @@ fn around(out: &str, dir: &str, edited: &str) -> String {
 // ---- localise.go --------------------------------------------------------------------------------------------------------------
 
 /// Go's `localise`: the computed line that says which test failed and where, and the lines of the function under test.
-pub fn localise(out: &str, pkg_dir: &str) -> (String, String) {
+fn localise(out: &str, pkg_dir: &str, shown: &Shown) -> (String, String) {
     if out.contains("Traceback (most recent call last)") || PY_TEST_RE.is_match(out) {
-        return localise_python(out, pkg_dir);
+        return localise_python(out, pkg_dir, shown);
     }
-    localise_go(out, pkg_dir)
+    localise_go(out, pkg_dir, shown)
 }
 
 fn or_word(s: &str, alt: &str) -> String {
@@ -654,11 +893,7 @@ fn last_dot(s: &str) -> &str {
     }
 }
 
-fn lines_of(p: &str, start: i64, end: i64) -> String {
-    read_lines(p.as_bytes(), start, end).unwrap_or_default()
-}
-
-fn localise_go(out: &str, pkg_dir: &str) -> (String, String) {
+fn localise_go(out: &str, pkg_dir: &str, shown: &Shown) -> (String, String) {
     let mut test = GO_FAIL_RE.captures(out).map(|c| c[1].to_owned()).unwrap_or_default();
     if let Some(pm) = GO_PANIC_RE.captures(out) {
         let what = pm.get(1).map_or("", |x| x.as_str());
@@ -670,10 +905,10 @@ fn localise_go(out: &str, pkg_dir: &str) -> (String, String) {
                 }
                 continue;
             }
-            let p = project_file(file, pkg_dir);
+            let p = project_file(file, pkg_dir, shown);
             let line = atoi(num);
             let s = format!("{} panicked: {what}, in {} at {}:{line}.", or_word(&test, "A test"), last_dot(func), base_of(file));
-            return (s, lines_of(&p, (line - 3).max(1), line.wrapping_add(3)));
+            return (s, shown.lines(&p, (line - 3).max(1), line.wrapping_add(3)));
         }
         return (format!("{} panicked: {what}.", or_word(&test, "A test")), String::new());
     }
@@ -681,7 +916,7 @@ fn localise_go(out: &str, pkg_dir: &str) -> (String, String) {
     let mut m = None;
     for c in &all {
         let n = atoi(&c[2]);
-        if read_lines(join(pkg_dir, &c[1]).as_bytes(), n, n).is_ok_and(|src| GO_FAIL_CALL_RE.is_match(&src)) {
+        if GO_FAIL_CALL_RE.is_match(&shown.lines(&join(pkg_dir, &c[1]), n, n)) {
             m = Some(c);
             break;
         }
@@ -697,15 +932,15 @@ fn localise_go(out: &str, pkg_dir: &str) -> (String, String) {
     };
     let (file, line, msg) = (m[1].to_owned(), atoi(&m[2]), trim_space(&m[3]).to_owned());
     let s = format!("{} in {file}:{line} failed: {}", or_word(&test, "A test"), clip_text(&msg, 200));
-    let mut names = calls_before(&join(pkg_dir, &file), line, "func ");
+    let mut names = calls_before(&join(pkg_dir, &file), line, "func ", shown);
     names.extend(call_names(&msg));
-    if let Some((name, at, text)) = find_def(pkg_dir, &names, ".go") {
+    if let Some((name, at, text)) = find_def(pkg_dir, &names, ".go", shown) {
         return (format!("{s}; {name} is at {at}."), text);
     }
     (s, String::new())
 }
 
-fn localise_python(out: &str, pkg_dir: &str) -> (String, String) {
+fn localise_python(out: &str, pkg_dir: &str, shown: &Shown) -> (String, String) {
     let mut block = out;
     const TB: &str = "Traceback (most recent call last)";
     if let Some(i) = out.find(TB) {
@@ -742,12 +977,12 @@ fn localise_python(out: &str, pkg_dir: &str) -> (String, String) {
         s.push_str(&format!(": {}", clip_text(&err_line, 200)));
     }
     if !is_py_test_file(&base) {
-        let text = lines_of(&project_file(&file, pkg_dir), (line - 3).max(1), line.wrapping_add(3));
+        let text = shown.lines(&project_file(&file, pkg_dir, shown), (line - 3).max(1), line.wrapping_add(3));
         return (format!("{s}."), text);
     }
     let mut names = call_names(&src);
-    names.extend(calls_before(&project_file(&file, pkg_dir), line, "def "));
-    if let Some((name, at, text)) = find_def(pkg_dir, &names, ".py") {
+    names.extend(calls_before(&project_file(&file, pkg_dir, shown), line, "def ", shown));
+    if let Some((name, at, text)) = find_def(pkg_dir, &names, ".py", shown) {
         return (format!("{s}; {name} is at {at}."), text);
     }
     (format!("{s}."), String::new())
@@ -759,8 +994,11 @@ fn call_names(src: &str) -> Vec<String> {
 }
 
 /// Go's `callsBefore`: the names called on the failing line and the lines above it, up to the start of the test.
-fn calls_before(path: &str, line: i64, stop: &str) -> Vec<String> {
-    let Ok(text) = read_lines(path.as_bytes(), (line - 15).max(1), line) else { return Vec::new() };
+fn calls_before(path: &str, line: i64, stop: &str, shown: &Shown) -> Vec<String> {
+    let text = shown.lines(path, (line - 15).max(1), line);
+    if text.is_empty() {
+        return Vec::new();
+    }
     let mut out = Vec::new();
     for l in text.split('\n').rev() {
         let code = match l.find(": ") {
@@ -777,7 +1015,7 @@ fn calls_before(path: &str, line: i64, stop: &str) -> Vec<String> {
 
 /// Go's `findDef`: the first of names the project's non-test files with the extension define, "file:line", and the
 /// definition's first lines.
-fn find_def(dir: &str, names: &[String], ext: &str) -> Option<(String, String, String)> {
+fn find_def(dir: &str, names: &[String], ext: &str, shown: &Shown) -> Option<(String, String, String)> {
     let entries = gopath::read_dir(dir.as_bytes()).ok()?;
     let mut seen = std::collections::HashSet::new();
     for name in names {
@@ -796,11 +1034,11 @@ fn find_def(dir: &str, names: &[String], ext: &str) -> Option<(String, String, S
                 continue;
             }
             let p = join(dir, &fname);
-            // a planted file of gigabytes is skipped, not read
-            let Ok(data) = read_bounded(p.as_bytes()) else { continue };
+            // a planted file of gigabytes is skipped, not read; so is a link out of the workspace and a FIFO
+            let Some(data) = shown.whole(&p) else { continue };
             for (i, l) in lossy(&data).split('\n').enumerate() {
                 if re.is_match(l) {
-                    let text = lines_of(&p, i as i64 + 1, i as i64 + 12);
+                    let text = shown.lines(&p, i as i64 + 1, i as i64 + 12);
                     return Some((name.clone(), format!("{fname}:{}", i + 1), def_body(&text)));
                 }
             }
@@ -827,15 +1065,18 @@ fn def_body(text: &str) -> String {
     text.to_owned()
 }
 
-/// Go's `projectFile`: a path the check printed, mapped to the project (the sandbox copy is gone by now).
-fn project_file(p: &str, pkg_dir: &str) -> String {
+/// Go's `projectFile`: a path the check printed, mapped to the project: a relative one against the package's folder,
+/// one under the sandbox copy to the file it is a copy of, another absolute one as it is when it exists and else by its
+/// name in the package's folder.
+fn project_file(p: &str, pkg_dir: &str, shown: &Shown) -> String {
     if !is_abs(p) {
         return join(pkg_dir, p);
     }
-    if std::fs::metadata(p).is_ok() {
-        return p.to_owned();
+    let p = shown.project(p);
+    if std::fs::metadata(&p).is_ok() {
+        return p;
     }
-    join(pkg_dir, &base_of(p))
+    join(pkg_dir, &base_of(&p))
 }
 
 fn is_py_test_file(name: &str) -> bool {

@@ -114,6 +114,10 @@ pub struct Options {
     pub confirm: Option<Confirm>,
     /// read-only profiles the `agent` tool can run as bounded child agents (a child never gets the tool)
     pub subagents: Option<Arc<Catalog>>,
+    /// where this session's background processes live (None: the process-wide manager). It is the session's, not the
+    /// tool context's: a change of folder keeps it, and helpers share it. Whoever made it stops them when the session
+    /// ends.
+    pub procs: Option<Arc<crate::tools::exec::ProcManager>>,
 }
 
 /// Go's `Result`.
@@ -156,6 +160,44 @@ pub struct Agent {
 /// Go's `Registry()` read while the loop runs (the GUI names a starting tool's effect from the registry as it is then):
 /// each rebuilt registry's tools and what they need.
 pub type RegistryWatch = Arc<Mutex<BTreeMap<String, crate::tools::registry::Permission>>>;
+
+/// How many pieces of live output one tool call may leave in the run's events, and how many bytes of text.
+const MAX_TOOL_DELTAS: usize = 4096;
+const MAX_TOOL_DELTA_BYTES: usize = 1 << 20;
+/// The last piece of a tool call whose live output went past the limits.
+const TOOL_DELTAS_CUT: &str = "[more output followed; it is not shown live. The tool's result holds the end of it.]\n";
+
+/// The live output of one streaming tool call as `tool_delta` events, held until the call returns. A command that writes
+/// without end until its timeout leaves at most MAX_TOOL_DELTAS pieces and MAX_TOOL_DELTA_BYTES here, then one note; the
+/// tool's own result is not touched.
+#[derive(Default)]
+struct ToolDeltas {
+    events: Vec<Event>,
+    bytes: usize,
+    cut: bool,
+}
+
+impl ToolDeltas {
+    fn push(&mut self, turn: i64, name: &str, id: &str, stream: &str, text: &str) {
+        if self.cut {
+            return;
+        }
+        let mut text = text;
+        if self.events.len() >= MAX_TOOL_DELTAS || self.bytes + text.len() > MAX_TOOL_DELTA_BYTES {
+            self.cut = true;
+            text = TOOL_DELTAS_CUT;
+        }
+        self.bytes += text.len();
+        self.events.push(ev(vec![
+            ("type", s("tool_delta")),
+            ("turn_index", i(turn)),
+            ("tool_name", s(name)),
+            ("tool_call_id", s(id)),
+            ("stream", s(stream)),
+            ("delta", s(text)),
+        ]));
+    }
+}
 
 /// Go's `run`: one Run or Resume in progress.
 struct Run {
@@ -329,6 +371,7 @@ impl Agent {
             session_env: self.opts.session_env.clone(),
             approver: self.opts.approver.clone(),
             confirm: self.opts.confirm.clone(),
+            procs: self.opts.procs.clone(),
             plan_active: Some(Arc::new(move || plan_on.load(Ordering::SeqCst))),
             ..Context::default()
         };
@@ -1587,21 +1630,14 @@ impl Agent {
                     metadata: meta,
                 }
             } else if stream {
-                let deltas: Arc<Mutex<Vec<Event>>> = Arc::new(Mutex::new(Vec::new()));
+                let deltas = Arc::new(Mutex::new(ToolDeltas::default()));
                 let d2 = deltas.clone();
                 let (name, id) = (call.name.clone(), call.id.clone());
                 let emit: crate::tools::registry::Emit = Arc::new(move |stream: &str, text: &str| {
-                    d2.lock().unwrap_or_else(|p| p.into_inner()).push(ev(vec![
-                        ("type", s("tool_delta")),
-                        ("turn_index", i(turn)),
-                        ("tool_name", s(&name)),
-                        ("tool_call_id", s(&id)),
-                        ("stream", s(stream)),
-                        ("delta", s(text)),
-                    ]));
+                    d2.lock().unwrap_or_else(|p| p.into_inner()).push(turn, &name, &id, stream, text);
                 });
                 let res = self.registry.execute_stream(&call.name, call.arguments.clone(), &self.tool_ctx, &emit);
-                let got: Vec<Event> = deltas.lock().unwrap_or_else(|p| p.into_inner()).drain(..).collect();
+                let got = std::mem::take(&mut deltas.lock().unwrap_or_else(|p| p.into_inner()).events);
                 self.emit_all(r, got);
                 res
             } else {
@@ -2380,6 +2416,31 @@ impl WindowDiscoverer for crate::llm::discover::Discoverer {
 }
 
 #[cfg(test)]
+mod delta_tests {
+    use super::*;
+
+    /// A tool call's live output is kept up to the limits, then one note; what comes after is dropped.
+    #[test]
+    fn a_tool_calls_live_output_is_capped() {
+        let mut d = ToolDeltas::default();
+        for _ in 0..MAX_TOOL_DELTAS + 500 {
+            d.push(1, "bash", "c1", "stdout", "y\n");
+        }
+        assert_eq!(d.events.len(), MAX_TOOL_DELTAS + 1);
+        assert_eq!(d.events[MAX_TOOL_DELTAS - 1].get("delta"), Some(&s("y\n")));
+        assert_eq!(d.events[MAX_TOOL_DELTAS].get("delta"), Some(&s(TOOL_DELTAS_CUT)));
+        let mut d = ToolDeltas::default();
+        let piece = "x".repeat(64 * 1024);
+        for _ in 0..40 {
+            d.push(1, "bash", "c1", "stderr", &piece);
+        }
+        assert_eq!(d.events.len(), MAX_TOOL_DELTA_BYTES / piece.len() + 1);
+        assert_eq!(d.events.last().and_then(|e| e.get("delta")), Some(&s(TOOL_DELTAS_CUT)));
+        assert_eq!(d.events.last().and_then(|e| e.get("stream")), Some(&s("stderr")));
+    }
+}
+
+#[cfg(test)]
 mod confirm_tests {
     use super::*;
 
@@ -2391,7 +2452,7 @@ mod confirm_tests {
         }
     }
 
-    /// An agent's options for the workspace and home `d`, with no model behind them.
+    /// An agent's options for the made-up workspace and home `d`: no model behind them, no tools.
     pub(super) fn options(d: &str) -> Options {
         Options {
             model: ModelConfig { model: "test".into(), base_url: "http://127.0.0.1:1/v1".into(), ..ModelConfig::default() },
@@ -2412,7 +2473,38 @@ mod confirm_tests {
             approver: None,
             confirm: None,
             subagents: None,
+            procs: None,
         }
+    }
+
+    /// The session's process manager is the options', not one tool context's: a change of folder keeps it (a process
+    /// started before a `cd` can still be read and stopped), and a helper built from the same options shares it, so
+    /// what the helper started is the session's and outlives the helper.
+    #[test]
+    fn the_sessions_background_processes_outlive_a_tool_context() {
+        let dir = std::env::temp_dir().join(format!("sarina-procs-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let d = dir.to_string_lossy().into_owned();
+        let procs = Arc::new(crate::tools::exec::ProcManager::default());
+        let opts = Options { procs: Some(procs.clone()), ..options(&d) };
+        let mut a = Agent::new(opts.clone()).unwrap();
+        let same = |a: &Agent| a.tool_ctx.procs.as_ref().is_some_and(|p| Arc::ptr_eq(p, &procs));
+        assert!(same(&a), "the tool context does not use the session's manager");
+        let p = procs.start("exec sleep 300", &a.tool_ctx).unwrap();
+        a.rebuild_tools(&format!("{d}/sub")).unwrap();
+        assert!(same(&a), "a change of folder replaced the session's manager");
+        let helper = Agent::new(Options { parent_link: Some(BTreeMap::new()), ..opts }).unwrap();
+        assert!(same(&helper), "a helper has a manager of its own");
+        let q = procs.start("exec sleep 300", &helper.tool_ctx).unwrap();
+        drop(helper);
+        for x in [&p, &q] {
+            assert_eq!(a.tool_ctx.procs.as_ref().and_then(|m| m.get(&x.id)).map(|x| x.snapshot().0), Some("running"));
+        }
+        procs.stop_all();
+        assert_eq!((p.snapshot().0, q.snapshot().0), ("killed", "killed"));
+        // without one, the context falls back to the process-wide manager
+        assert!(Agent::new(options(&d)).unwrap().tool_ctx.procs.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Go's `TestSetConfirmAddsOnlyItsOwnRuntimeKey`.

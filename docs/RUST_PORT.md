@@ -543,6 +543,46 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   and `Cargo.toml` are read through the 32 MiB bound (a larger file is skipped). `sandboxStep`'s bubblewrap command line
   is a pure function now (`sandboxArgs`), so the fixture proves it without copying or running anything; behaviour
   unchanged.
+- **A command that keeps writing ends at its timeout and on a cancel (2026-12-08).** Go copied a command's output on
+  goroutines of their own, so its timer and a cancel never waited for the output. The port reads the pipes on the
+  calling thread and read each until it was empty before looking at the clock: `yes`, or a script stuck in a print loop,
+  held the call for ever (with `--stream` certainly), past its timeout and past a cancel. One look at the pipes now takes
+  at most 256 KiB from each (`STEP_BUDGET`). Two bounds Go does not have came with it: a streamed line longer than
+  64 KiB is handed on in pieces (Go gathers it whole), and one tool call leaves at most 4096 pieces or 1 MiB of live
+  output in the run's events, then one note. A tool's result is the same in both.
+- **Background processes belong to a session (2026-12-08).** In Go, and in the port until now, every agent of a process
+  shared one manager, a finished process stayed in it (with up to 2 MiB of output) for the life of the process, and only
+  `sarina chat` stopped what still ran at its end. The port's service gives each pooled session a manager of its own and
+  stops what the session started when it leaves the pool and when the service ends; the console has one, stopped when
+  the conversation is cleared, when a run takes up another conversation, and when the console ends; a manager remembers
+  the newest 16 finished processes, forgetting those already reported first. TaskOutput and TaskStop answer as Go's do (`bash.json`).
+- **The check after a change shows a named file's lines only where the file tools would read it (2026-12-08).** Go shows
+  the lines "as it is now" of whatever file a failed check's output names: any absolute path, a path through `..`, a
+  link out of the workspace, `.env`. The output is written by the project's code and by the file just changed (`bash -n`
+  prints the line it cannot parse), so a one-line script read any file the account can. The port resolves the named path
+  as read_file does (inside the workspace with links followed, the secret and private guards, a regular file) and shows
+  nothing otherwise; a sandboxed step's paths are mapped from its copy back to the project first. For a file inside the
+  workspace the answer is Go's (`checks.json`); the refusals are in `rust/sarina/tests/checks.rs`.
+- **A check that ran out of time is not a failed check (2026-12-08).** Go answers `CHECK FAILED ... the check ran out of
+  time (1m30s) ... Fix this before you answer` with `verify` "failed", so a slow build of correct code is answered with an
+  order to fix it. The port answers `Check did not finish (<step>): it ran out of time after <the time allowed>` (or `it
+  was stopped`), keeps what the step had printed, asks for no fix, and sets `verify` to "timeout", which the answer check
+  reads as "not verified" (an earlier check that passed no longer vouches for the code). The same when the time runs out
+  while a cargo project is being copied for its build, where Go answers `Check passed: the build`.
+- **`verifyMode` reads neither SARINA_VERIFY_TESTS nor the access tier (2026-12-08).** Go reads both and neither can
+  change its answer (since tests stopped leaving the sandbox, shell access alone decides the only place they were used).
+  The port's function takes shell access, SARINA_SANDBOX_TESTS and whether bubblewrap exists; the fixture's 64 cases
+  still vary the other two and still agree.
+- **The sandboxed cargo check (2026-12-08).** Go's sandbox sets HOME to its temporary folder while cargo's folder is laid
+  over the hidden real home, and copies only the folder of the nearest `[package]` manifest: cargo finds no registry and
+  no settings, and a workspace member cannot be parsed, so `cargo check` fails on correct code. The port links each
+  folder laid over the home (`.cargo`, `go`, `.local/lib`, and `.rustup`, which it adds to them) from the sandbox's home,
+  copies a package's whole workspace and runs the step in the package's folder inside the copy (a folder the package
+  names as its workspace only when that folder's manifest is a workspace's), leaves `.git`, `node_modules` and `target`
+  at the top of a cargo project out of the copy, and answers `Check skipped` instead of `CHECK FAILED` when cargo itself
+  says it cannot set the project up offline (its own `error:` lines, with no sign that anything was compiled or
+  tested). The bubblewrap command line is Go's for every case the fixture records (`sandboxArgs`); with nothing to leave
+  out, and for every project that is not cargo's, the copy is Go's `cp -a`.
 - **hasPyTests reads the folder, not a glob.** Go globs `<dir>/test_*.py`, so a folder whose name holds `*`, `?` or `[`
   is read as a pattern and its tests may be missed; the port lists the folder and matches the names. Same answer for
   every ordinary folder.

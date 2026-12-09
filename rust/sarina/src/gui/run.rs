@@ -189,6 +189,11 @@ fn opt_str(v: Option<&Val>) -> Option<String> {
     }
 }
 
+/// Whether a run that carries on `resume` (None: a new conversation) leaves the conversation the console has open.
+fn takes_up_another(open: &str, resume: Option<&str>) -> bool {
+    !open.is_empty() && resume != Some(open)
+}
+
 /// A run's start, what the HTTP side waits for: the run, or the error its request gets.
 type Started = Result<Arc<Run>, ApiErr>;
 
@@ -449,6 +454,9 @@ impl Server {
             self.finish_local(&r, &prompt, &text, stored.as_ref().map(|s| s.id.clone()));
             return Ok(r);
         }
+        if takes_up_another(&st.active_session_id, resume.as_deref()) {
+            self.leave_conversation();
+        }
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
         let srv = self.clone();
         let run = r.clone();
@@ -520,6 +528,7 @@ impl Server {
             subagents: true,
             builtins: None,
             trust: None,
+            procs: Some(self.procs.clone()),
         });
         let mut built = match built {
             Ok(b) => b,
@@ -803,5 +812,53 @@ mod tests {
         args.insert("b".to_owned(), Any::Number(5.0));
         args.insert("a".to_owned(), s("x"));
         assert_eq!(summarize("t", &args), "t(a=x, b=5)");
+    }
+
+    /// A run that takes up another conversation than the one the console has open (here a new one) stops what that
+    /// one left running in the background, as clearing it does: the new conversation has no ids for those processes. A
+    /// run that does not start, and one that carries the open conversation on, leave them running. Made-up home and
+    /// workspace; the model's address is one nothing listens on, so the run ends at its first request.
+    #[test]
+    fn taking_up_another_conversation_stops_what_the_last_one_left_running() {
+        assert!(takes_up_another("open", None) && takes_up_another("open", Some("other")));
+        assert!(!takes_up_another("open", Some("open")) && !takes_up_another("", None) && !takes_up_another("", Some("other")));
+        let dir = std::env::temp_dir().join(format!("sarina-gui-switch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = dir.to_string_lossy().into_owned();
+        let initial = super::super::state::State {
+            model: "test".into(),
+            base_url: "http://127.0.0.1:1/v1".into(),
+            cwd: d.clone(),
+            session_dir: format!("{d}/sessions"),
+            ..Default::default()
+        };
+        let server = Arc::new(Server::new(super::super::Config {
+            initial,
+            token: String::new(),
+            home: d.clone(),
+            getenv: Arc::new(|_: &str| String::new()),
+            discover: false,
+            approval_timeout: Duration::ZERO,
+            escalation: None,
+        }));
+        server.lock().st.active_session_id = "open".into();
+        let path = format!("PATH={}", std::env::var("PATH").unwrap_or_default()).into_bytes();
+        let tc = crate::tools::registry::Context { root: d, environ: Some(Arc::new(move || vec![path.clone()])), ..Default::default() };
+        let p = server.procs.start("exec sleep 300", &tc).unwrap();
+        let chat = |body: &str| server.start_run(&gostruct::unmarshal(&CHAT, body.as_bytes()).0);
+        // no such saved conversation: the run does not start, and nothing is stopped
+        assert_eq!(chat(r#"{"prompt":"hello","resume_session_id":"gone"}"#).err().map(|e| e.code), Some(404));
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(p.snapshot().0, "running");
+        let run = chat(r#"{"prompt":"hello"}"#).unwrap_or_else(|e| panic!("the run did not start: {}", e.msg));
+        let until = Instant::now() + Duration::from_secs(30);
+        assert!(run.wait(|| Instant::now() >= until), "the run did not end");
+        while p.snapshot().0 == "running" && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let state = p.snapshot().0;
+        server.procs.stop_all();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(state, "killed");
     }
 }

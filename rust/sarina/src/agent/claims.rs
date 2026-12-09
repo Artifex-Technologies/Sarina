@@ -750,6 +750,12 @@ pub fn code_works_unverified(answer: &str, history: &[Hist]) -> String {
                 failed = base(p);
                 verified_ok = false;
             }
+            // the check of this change was ended before it finished: an earlier check that passed says nothing about
+            // the code as it is now
+            "timeout" => {
+                verified_ok = false;
+                tests_ok = false;
+            }
             _ => {}
         }
     }
@@ -1455,4 +1461,38 @@ pub fn sentence_around(answer: &str, i: usize, j: usize) -> &str {
     let start = answer[..i].rfind(['.', '!', '?', '\n']).map_or(0, |k| k + 1);
     let end = answer[j..].find(['.', '!', '?', '\n']).map_or(answer.len(), |k| k + j);
     &answer[start..end]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One history entry of a file tool's change and what the check after it said.
+    fn changed(path: &str, verify: &str, tests: bool) -> Hist {
+        let s = |v: &str| Any::String(v.to_owned());
+        BTreeMap::from([
+            ("tool_name".to_owned(), s("edit_file")),
+            ("ok".to_owned(), Any::Bool(true)),
+            ("path".to_owned(), s(path)),
+            ("verify".to_owned(), s(verify)),
+            ("verify_tests".to_owned(), Any::Bool(tests)),
+            ("verify_kind".to_owned(), s(if verify == "failed" { "build" } else { "" })),
+        ])
+    }
+
+    /// A check that was ended before it finished ("timeout") neither vouches for the code nor asks for a fix: an
+    /// earlier check that passed no longer covers the code as it is, and there is no failure to carry on from.
+    #[test]
+    fn a_check_that_did_not_finish_neither_vouches_nor_asks_for_a_fix() {
+        let claim = "It builds and all tests pass.";
+        let passed = changed("calc.py", "ok", true);
+        let unfinished = changed("calc.py", "timeout", false);
+        assert_eq!(code_works_unverified(claim, std::slice::from_ref(&passed)), "");
+        assert_eq!(code_works_unverified(claim, &[passed.clone(), unfinished.clone()]), "no build or test check ran on what you changed");
+        // a later check that passes counts again
+        assert_eq!(code_works_unverified(claim, &[unfinished.clone(), passed]), "");
+        let plan = "The fix is to return early.";
+        assert_eq!(fix_pending_after_failed_check(plan, &[changed("calc.py", "failed", false)]), "calc.py");
+        assert_eq!(fix_pending_after_failed_check(plan, &[unfinished]), "");
+    }
 }

@@ -2,9 +2,10 @@
 //! child's environment without secret-looking names, its own process group killed on a timeout or a cancel, output kept
 //! to the last 2 MiB), background processes and the TaskOutput and TaskStop tools (testdata/parity/bash.json).
 //!
-//! Every read from the child is bounded: its output goes through a buffer that keeps the last 2 MiB, and after the shell
-//! exits its pipes are read for at most 2 s more (Go's WaitDelay), so a process that escaped the group and holds them
-//! open cannot hold the call.
+//! Every read from the child is bounded: its output goes through a buffer that keeps the last 2 MiB, one look at its
+//! pipes takes at most 256 KiB from each (so the timeout, a cancel and the wait for its end are seen however fast it
+//! writes), and after the shell exits its pipes are read for at most 2 s more (Go's WaitDelay), so a process that escaped
+//! the group and holds them open cannot hold the call.
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
@@ -33,6 +34,14 @@ pub const DEFAULT_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 const BUFFER_CAP: usize = 2 << 20;
 const WAIT_DELAY: Duration = Duration::from_secs(2);
 const MAX_BACKGROUND_PROCS: usize = 16;
+/// How many finished background processes a manager remembers (each holds up to 2 MiB of output).
+const MAX_FINISHED_PROCS: usize = 16;
+/// What one look at a child's pipes reads from each at most. The timeout, a cancel and the wait for the child's end are
+/// checked between looks, so a child that writes faster than it is read (`yes`) cannot keep them from being seen.
+const STEP_BUDGET: usize = 256 * 1024;
+/// The longest piece a streamed line is emitted in: output with no line break is handed on in pieces of this size
+/// instead of being gathered without a bound.
+const MAX_EMIT_LINE: usize = 64 * 1024;
 
 /// Go's `strings.ToUpper` as far as the markers can tell: each character's single uppercase form (Go's simple mapping
 /// gives the same ASCII letters).
@@ -136,7 +145,8 @@ impl CapBuffer {
     }
 }
 
-/// Go's `lineEmitter`: a byte stream to one emit call per line.
+/// Go's `lineEmitter`: a byte stream to one emit call per line. A line longer than MAX_EMIT_LINE comes in pieces of
+/// about that size (cut between characters), so what waits for a line break is bounded.
 struct LineEmitter<'a> {
     stream: &'static str,
     emit: &'a Emit,
@@ -146,9 +156,20 @@ struct LineEmitter<'a> {
 impl LineEmitter<'_> {
     fn write(&mut self, p: &[u8]) {
         self.part.extend_from_slice(p);
-        while let Some(i) = self.part.iter().position(|&c| c == b'\n') {
-            let line: Vec<u8> = self.part.drain(..=i).collect();
-            (self.emit)(self.stream, &to_valid_utf8(&line));
+        let mut from = 0;
+        while let Some(i) = self.part[from..].iter().position(|&c| c == b'\n') {
+            (self.emit)(self.stream, &to_valid_utf8(&self.part[from..=from + i]));
+            from += i + 1;
+        }
+        self.part.drain(..from);
+        if self.part.len() >= MAX_EMIT_LINE {
+            // a character cut in two by the end of the read stays for the next piece
+            let cut = match std::str::from_utf8(&self.part) {
+                Err(e) if e.error_len().is_none() && e.valid_up_to() > 0 => e.valid_up_to(),
+                _ => self.part.len(),
+            };
+            (self.emit)(self.stream, &to_valid_utf8(&self.part[..cut]));
+            self.part.drain(..cut);
         }
     }
 
@@ -207,7 +228,7 @@ fn set_nonblocking(fd: i32) {
 }
 
 /// The child's pipes, read with poll(2) so that the wait for the process, the timer and a cancel are all seen within
-/// 50 ms, and nothing is read without a bound.
+/// 50 ms, and nothing is read without a bound: one step takes at most STEP_BUDGET from each pipe.
 struct Pump<'a> {
     pipes: Vec<(Option<std::fs::File>, &'static str)>,
     sink: &'a mut dyn FnMut(&'static str, &[u8]),
@@ -228,7 +249,8 @@ impl Pump<'_> {
         self.pipes.iter().any(|(p, _)| p.is_some())
     }
 
-    /// Waits at most `wait` for output and reads what there is.
+    /// Waits at most `wait` for output and reads what there is, up to STEP_BUDGET from each pipe (what is left makes the
+    /// next step's poll return at once).
     fn step(&mut self, wait: Duration) {
         let mut fds: Vec<libc::pollfd> = self
             .pipes
@@ -254,13 +276,17 @@ impl Pump<'_> {
         let mut buf = [0u8; 32 * 1024];
         for (slot, stream) in self.pipes.iter_mut() {
             let Some(f) = slot.as_mut() else { continue };
-            loop {
+            let mut left = STEP_BUDGET;
+            while left > 0 {
                 match f.read(&mut buf) {
                     Ok(0) => {
                         *slot = None;
                         break;
                     }
-                    Ok(n) => (self.sink)(stream, &buf[..n]),
+                    Ok(n) => {
+                        (self.sink)(stream, &buf[..n]);
+                        left = left.saturating_sub(n);
+                    }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
                     Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                     Err(_) => {
@@ -659,6 +685,10 @@ struct ProcState {
     exit_code: i64,
     stopped: bool,
     done: bool,
+    /// when it ended (set with `done`)
+    ended: Option<Instant>,
+    /// its final state and output were handed out after it ended (TaskOutput)
+    reported: bool,
 }
 
 /// One process started with bash run_in_background.
@@ -667,7 +697,6 @@ pub struct BackgroundProc {
     pub id: String,
     pub command: String,
     pub pid: i32,
-    started: Instant,
     state: Mutex<ProcState>,
     cv: Condvar,
 }
@@ -677,10 +706,18 @@ impl BackgroundProc {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// The current state, exit code and output.
+    /// The current state, exit code and output. Once the process has ended this is its final report, and the manager
+    /// may forget it before one that was never asked about.
     pub fn snapshot(&self) -> (&'static str, i64, String) {
-        let st = self.lock();
+        let mut st = self.lock();
+        st.reported = st.done;
         (st.status, st.exit_code, st.out.text())
+    }
+
+    /// The current state and exit code alone: the output is not handed out, so this is no final report.
+    pub fn status(&self) -> (&'static str, i64) {
+        let st = self.lock();
+        (st.status, st.exit_code)
     }
 
     /// Waits until the process has exited, at most `d` (and less when ctx ends); true when it has.
@@ -701,7 +738,9 @@ impl BackgroundProc {
     }
 }
 
-/// The background processes of one agent (Go's ProcManager).
+/// The background processes of one session (Go's ProcManager): `sarina chat` uses the process-wide one, the integration
+/// service makes one for each of its sessions and the console one for itself, and each stops them when it ends. Running
+/// processes are never forgotten; of the finished ones the newest MAX_FINISHED_PROCS are remembered.
 #[derive(Debug, Default)]
 pub struct ProcManager {
     procs: Mutex<HashMap<String, Arc<BackgroundProc>>>,
@@ -709,7 +748,8 @@ pub struct ProcManager {
 
 static DEFAULT_PROCS: LazyLock<Arc<ProcManager>> = LazyLock::new(|| Arc::new(ProcManager::default()));
 
-/// Go's `StopAllBackground`: the background processes of the default manager stopped (they do not outlive a session).
+/// Go's `StopAllBackground`: the background processes of the process-wide manager stopped (they do not outlive a
+/// session).
 pub fn stop_all_background() {
     DEFAULT_PROCS.stop_all();
 }
@@ -741,6 +781,7 @@ impl ProcManager {
     /// Go's `Start`: the command detached, in its own group, its stdout and stderr in one pipe (in the order written), with
     /// the same environment as a foreground command; it outlives the call.
     pub fn start(&self, command: &str, tc: &Context) -> Result<Arc<BackgroundProc>, String> {
+        self.forget_finished();
         let running = self.lock().values().filter(|p| p.lock().status == PROC_RUNNING).count();
         if running >= MAX_BACKGROUND_PROCS {
             return Err(format!("{running} background processes are already running; stop some with TaskStop first"));
@@ -757,8 +798,15 @@ impl ProcManager {
             id: new_proc_id(),
             command: command.to_owned(),
             pid: child.id() as i32,
-            started: Instant::now(),
-            state: Mutex::new(ProcState { out: CapBuffer::default(), status: PROC_RUNNING, exit_code: 0, stopped: false, done: false }),
+            state: Mutex::new(ProcState {
+                out: CapBuffer::default(),
+                status: PROC_RUNNING,
+                exit_code: 0,
+                stopped: false,
+                done: false,
+                ended: None,
+                reported: false,
+            }),
             cv: Condvar::new(),
         });
         self.lock().insert(p.id.clone(), p.clone());
@@ -772,12 +820,24 @@ impl ProcManager {
         self.lock().get(id).cloned()
     }
 
-    /// The ids, oldest first.
-    pub fn ids(&self) -> Vec<String> {
-        let procs = self.lock();
-        let mut v: Vec<&Arc<BackgroundProc>> = procs.values().collect();
-        v.sort_by_key(|p| p.started);
-        v.iter().map(|p| p.id.clone()).collect()
+    /// Forgets finished processes, with the output they hold, until at most MAX_FINISHED_PROCS are left: first those
+    /// whose final report was already handed out, then the ones that ended longest ago. A running process stays.
+    fn forget_finished(&self) {
+        let mut procs = self.lock();
+        let mut done: Vec<(bool, Instant, String)> = procs
+            .values()
+            .filter_map(|p| {
+                let st = p.lock();
+                st.ended.map(|t| (!st.reported, t, p.id.clone()))
+            })
+            .collect();
+        if done.len() <= MAX_FINISHED_PROCS {
+            return;
+        }
+        done.sort();
+        for (_, _, id) in &done[..done.len() - MAX_FINISHED_PROCS] {
+            procs.remove(id);
+        }
     }
 
     /// Go's `Stop`: SIGTERM to the group, SIGKILL after 2 s, the final state.
@@ -799,9 +859,9 @@ impl ProcManager {
         Ok(p)
     }
 
-    /// Stops every running process (when the agent exits).
+    /// Stops every running process (when the session ends).
     pub fn stop_all(&self) {
-        let ids = self.ids();
+        let ids: Vec<String> = self.lock().values().filter(|p| p.lock().status == PROC_RUNNING).map(|p| p.id.clone()).collect();
         std::thread::scope(|sc| {
             for id in &ids {
                 sc.spawn(move || {
@@ -838,6 +898,7 @@ fn watch(mut child: Child, reader: std::fs::File, p: Arc<BackgroundProc>) {
         PROC_FAILED
     };
     st.done = true;
+    st.ended = Some(Instant::now());
     drop(st);
     p.cv.notify_all();
 }
@@ -1039,7 +1100,7 @@ pub fn task_stop(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
     match proc_manager(tc).stop(&id) {
         Err((_, e)) => fail(e),
         Ok(p) => {
-            let (status, code, _) = p.snapshot();
+            let (status, code) = p.status();
             Output {
                 content: format!("Stopped background process {} (pid {}); it is now {status}.", p.id, p.pid),
                 metadata: BTreeMap::from([
@@ -1107,6 +1168,229 @@ mod tests {
         assert_eq!(bash_timeout(&tc, &args), Duration::from_secs(2));
         let tc = Context { command_timeout: Duration::from_secs(5), ..Context::default() };
         assert_eq!(bash_timeout(&tc, &BTreeMap::new()), Duration::from_secs(5));
+    }
+
+    /// A made-up workspace and a context whose children start from an empty environment but the PATH.
+    fn test_ctx(name: &str) -> (std::path::PathBuf, Context) {
+        let dir = std::env::temp_dir().join(format!("sarina-exec-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = format!("PATH={}", std::env::var("PATH").unwrap_or_default()).into_bytes();
+        let tc =
+            Context { root: dir.to_str().unwrap().to_owned(), environ: Some(Arc::new(move || vec![path.clone()])), ..Context::default() };
+        (dir, tc)
+    }
+
+    fn group_gone(pid: i32) -> bool {
+        // SAFETY: kill(2) with signal 0 only asks whether the group still has a process.
+        unsafe { libc::kill(-pid, 0) != 0 }
+    }
+
+    /// `run_foreground` on a thread of its own, so a call that never returns fails the test instead of hanging it: after
+    /// 30 s the command's group (its shell wrote its pid to `pid` in the workspace) is killed and the test panics.
+    fn foreground(command: &'static str, tc: &Context, timeout: Duration, emit: Option<Emit>) -> ShellResult {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let tc2 = tc.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(run_foreground(command, &tc2, timeout, emit.as_ref()));
+        });
+        match rx.recv_timeout(Duration::from_secs(30)) {
+            Ok(r) => r.unwrap(),
+            Err(_) => {
+                let pid = std::fs::read_to_string(format!("{}/pid", tc.root)).ok().and_then(|p| p.trim().parse().ok()).unwrap_or(0);
+                hard_kill(pid);
+                panic!("{command:?} was still running 30 s after it was started");
+            }
+        }
+    }
+
+    /// A counting emit and its count.
+    fn counter() -> (Emit, Arc<std::sync::atomic::AtomicUsize>) {
+        let n = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let n2 = n.clone();
+        let emit: Emit = Arc::new(move |_, _| {
+            n2.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        });
+        (emit, n)
+    }
+
+    /// `yes` writes faster than it can be read: the call still ends at its time limit, streamed or not, with what was
+    /// read so far, and nothing of the command is left running.
+    #[test]
+    fn a_command_that_writes_for_ever_ends_at_its_timeout() {
+        if look_path("bash").is_none() || look_path("yes").is_none() {
+            return;
+        }
+        let (dir, tc) = test_ctx("yes-timeout");
+        for streamed in [true, false] {
+            let (emit, lines) = counter();
+            let start = Instant::now();
+            let r = foreground("echo $$ > pid; exec yes", &tc, Duration::from_secs(2), streamed.then_some(emit));
+            let took = start.elapsed();
+            assert!(r.timed_out && !r.interrupted, "streamed {streamed}: {took:?}");
+            assert!(took >= Duration::from_secs(2) && took < Duration::from_secs(6), "streamed {streamed}: {took:?}");
+            assert!(r.stdout.ends_with("y\ny\n"), "the output so far is returned");
+            assert_eq!(streamed, lines.load(std::sync::atomic::Ordering::Relaxed) > 0);
+            let pid: i32 = std::fs::read_to_string(dir.join("pid")).unwrap().trim().parse().unwrap();
+            assert!(pid > 1 && group_gone(pid), "streamed {streamed}: the group of {pid} is still there");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The same under a cancel: seen while the output keeps coming.
+    #[test]
+    fn a_command_that_writes_for_ever_ends_on_a_cancel() {
+        if look_path("bash").is_none() || look_path("yes").is_none() {
+            return;
+        }
+        let (dir, mut tc) = test_ctx("yes-cancel");
+        for streamed in [true, false] {
+            tc.ctx = crate::goctx::Ctx::background();
+            let ctx = tc.ctx.clone();
+            let cancel = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(500));
+                ctx.cancel();
+            });
+            let (emit, _) = counter();
+            let start = Instant::now();
+            let r = foreground("echo $$ > pid; exec yes", &tc, Duration::from_secs(60), streamed.then_some(emit));
+            let took = start.elapsed();
+            cancel.join().unwrap();
+            assert!(r.interrupted && !r.timed_out, "streamed {streamed}: {took:?}");
+            assert!(took < Duration::from_secs(5), "streamed {streamed}: {took:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A job that keeps writing after the shell has gone: the call ends 2 s after the shell, streamed or not.
+    #[test]
+    fn a_job_that_keeps_writing_does_not_hold_the_call() {
+        if look_path("bash").is_none() || look_path("yes").is_none() {
+            return;
+        }
+        let (dir, tc) = test_ctx("yes-job");
+        for streamed in [true, false] {
+            let (emit, _) = counter();
+            let start = Instant::now();
+            let r = foreground("echo $$ > pid; yes &", &tc, Duration::from_secs(60), streamed.then_some(emit));
+            let took = start.elapsed();
+            assert_eq!((r.exit_code, r.timed_out), (0, false));
+            assert!(took >= WAIT_DELAY && took < Duration::from_secs(6), "streamed {streamed}: {took:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn ended(m: &ProcManager, tc: &Context, command: &str) -> Arc<BackgroundProc> {
+        let p = m.start(command, tc).unwrap();
+        assert!(p.wait_done(Duration::from_secs(20), None), "{command} did not end");
+        p
+    }
+
+    /// A manager forgets finished processes past its limit, the ones already reported first and then the oldest; one
+    /// that was never asked about keeps its output until then, and a running one is never forgotten.
+    #[test]
+    fn finished_background_processes_are_forgotten_past_the_limit() {
+        if look_path("bash").is_none() || look_path("sleep").is_none() {
+            return;
+        }
+        let (dir, tc) = test_ctx("bg-forget");
+        let m = ProcManager::default();
+        let running = m.start("exec sleep 300", &tc).unwrap();
+        let oldest = ended(&m, &tc, "echo oldest");
+        let reported = ended(&m, &tc, "echo reported");
+        assert_eq!(reported.snapshot(), (PROC_COMPLETED, 0, "reported\n".to_owned()));
+        let kept: Vec<_> = (0..MAX_FINISHED_PROCS - 1).map(|i| ended(&m, &tc, &format!("echo {i}"))).collect();
+        // one more than the limit has finished: nothing is forgotten before the next start
+        assert_eq!(m.lock().len(), MAX_FINISHED_PROCS + 2);
+        let next = ended(&m, &tc, "echo next");
+        assert!(m.get(&reported.id).is_none(), "the one already reported goes first");
+        assert!(m.get(&oldest.id).is_some());
+        let last = ended(&m, &tc, "echo last");
+        assert!(m.get(&oldest.id).is_none(), "then the one that ended longest ago");
+        assert!(m.get(&running.id).is_some() && m.get(&next.id).is_some() && m.get(&last.id).is_some());
+        for (i, p) in kept.iter().enumerate() {
+            let p = m.get(&p.id).expect("an unreported process within the limit");
+            assert_eq!(p.snapshot(), (PROC_COMPLETED, 0, format!("{i}\n")));
+        }
+        assert_eq!(m.lock().len(), MAX_FINISHED_PROCS + 2);
+        m.stop_all();
+        assert_eq!(running.snapshot().0, PROC_KILLED);
+        assert!(group_gone(running.pid));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// TaskStop tells how the process ended, not what it wrote: its output has not been handed out by that, so the
+    /// manager does not yet count it among those to forget first. TaskOutput after it does hand it out.
+    #[test]
+    fn a_stopped_process_keeps_its_output_for_the_asking() {
+        if look_path("bash").is_none() || look_path("sleep").is_none() {
+            return;
+        }
+        let (dir, tc) = test_ctx("bg-stopped");
+        let tc = Context { procs: Some(Arc::default()), ..tc };
+        let p = proc_manager(&tc).start("echo before the end; exec sleep 300", &tc).unwrap();
+        let ask = BTreeMap::from([("task_id".to_owned(), s(&p.id))]);
+        let until = Instant::now() + Duration::from_secs(20);
+        while p.lock().out.text().is_empty() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let stopped = task_stop(&ask, &tc);
+        assert_eq!(stopped.metadata.get("status"), Some(&s(PROC_KILLED)), "{stopped:?}");
+        assert!(p.lock().done && !p.lock().reported, "TaskStop counted as the final report");
+        let read = task_output(&ask, &tc);
+        assert!(read.content.contains("<output>\nbefore the end\n</output>"), "{read:?}");
+        assert!(p.lock().reported);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A session's background processes are its own: a context with another manager can neither read nor stop them.
+    #[test]
+    fn another_sessions_background_processes_are_out_of_reach() {
+        if look_path("bash").is_none() || look_path("sleep").is_none() {
+            return;
+        }
+        let (dir, tc) = test_ctx("bg-sessions");
+        let mine = Context { procs: Some(Arc::default()), ..tc.clone() };
+        let theirs = Context { procs: Some(Arc::default()), ..tc.clone() };
+        let args = |pairs: &[(&str, Any)]| pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect::<BTreeMap<String, Any>>();
+        let started = bash(&args(&[("command", s("exec sleep 300")), ("run_in_background", Any::Bool(true))]), &mine, None);
+        let Some(Any::String(id)) = started.metadata.get("task_id") else { panic!("{started:?}") };
+        let ask = args(&[("task_id", s(id)), ("block", Any::Bool(false))]);
+        for other in [&theirs, &tc] {
+            assert_eq!(task_output(&ask, other).error, Some(ToolError::Failed(no_proc_error(id))));
+            assert_eq!(task_stop(&ask, other).error, Some(ToolError::Failed(no_proc_error(id))));
+        }
+        assert_eq!(task_output(&ask, &mine).metadata.get("status"), Some(&s(PROC_RUNNING)));
+        // the other session's end leaves it alone; its own ends it
+        proc_manager(&theirs).stop_all();
+        assert_eq!(task_output(&ask, &mine).metadata.get("status"), Some(&s(PROC_RUNNING)));
+        proc_manager(&mine).stop_all();
+        assert_eq!(task_output(&ask, &mine).metadata.get("status"), Some(&s(PROC_KILLED)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Output with no line break is handed on in pieces instead of gathered whole, a character never cut in two, and
+    /// every byte arrives; many lines in one write cost one pass.
+    #[test]
+    fn the_line_emitter_is_bounded() {
+        let got: Arc<Mutex<Vec<String>>> = Arc::default();
+        let g2 = got.clone();
+        let emit: Emit = Arc::new(move |_, t| g2.lock().unwrap().push(t.to_owned()));
+        let mut e = LineEmitter { stream: "stdout", emit: &emit, part: Vec::new() };
+        let long = "é".repeat(MAX_EMIT_LINE); // two bytes each
+        for chunk in long.as_bytes().chunks(32 * 1024 - 1) {
+            e.write(chunk);
+            assert!(e.part.len() < MAX_EMIT_LINE + 32 * 1024);
+        }
+        e.write(b"\nlast");
+        e.flush();
+        let pieces = got.lock().unwrap().clone();
+        assert!(pieces.len() >= 3, "{}", pieces.len());
+        assert!(pieces.iter().all(|p| !p.contains('\u{fffd}')), "a character was cut in two");
+        assert_eq!(pieces.concat(), format!("{long}\nlast"));
+        got.lock().unwrap().clear();
+        e.write(b"a\nb\n\nc");
+        assert_eq!(*got.lock().unwrap(), ["a\n", "b\n", "\n"]);
+        assert_eq!(e.part, b"c");
     }
 
     /// A job left running in the command's group keeps its output pipe open: the call ends 2 s after the shell (Go's
