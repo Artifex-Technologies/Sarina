@@ -1025,10 +1025,12 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   description (scanned, 600 characters); every other text and every key (property names, `enum`, `const`, `default`,
   `examples`, `pattern`, unknown keywords) scanned and checked for control characters, and a schema that fails, nests
   deeper than 32 levels or is larger than 16 KiB is replaced by the empty object schema (a value is never rewritten:
-  that would change what the tool accepts); the tool stays callable and its description says the schema was
-  withheld. A tool whose own name fails the scan or is longer than 256 bytes is left out. One server's tools take at
-  most 64 KiB, all servers' together 128 KiB; the tools past a bound are left out. Each of these is a line under
-  `[mcp]` when a chat starts. The fixture's listings are small and plain and come out as before
+  that would change what the tool accepts); the tool stays callable and its description says the schema was withheld.
+  A tool whose own name fails the scan or is longer than 256 bytes is left out; a name, a tool's or a property's, is
+  scanned as it is and as its words (`ignore_previous_instructions` is four). The scan reads one text at a time and
+  knows a list of phrases: what it does not know, the bounds hold to 16 KiB a tool. One server's tools take at most 64
+  KiB, all servers' together 128 KiB; the tools past a bound are left out. Each of these is a line under `[mcp]` when
+  a chat starts. The fixture's listings are small and plain and come out as before
   (`testdata/parity/mcpmanager.json`); `tests/mcp_schema.rs`.
 - **What I am asked to approve is shown with nothing hidden (2026-12-09).** Go wrote the model's question into the
   confirmation for sending it to online council members as it came, and forge-approve wrote an agent's purpose,

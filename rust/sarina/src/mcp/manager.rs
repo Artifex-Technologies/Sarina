@@ -261,9 +261,17 @@ fn schema_text(gate: &crate::guard::Gate, s: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A name (a tool's, a property's): [`schema_text`] on it as it is and on its words as a reader sees them, since
+/// "ignore_previous_instructions" is one name and four words.
+fn name_text(gate: &crate::guard::Gate, s: &str) -> Result<(), String> {
+    schema_text(gate, s)?;
+    let words: String = s.chars().map(|c| if c == '_' || c == '-' || c == '.' { ' ' } else { c }).collect();
+    schema_text(gate, &words)
+}
+
 /// One level of a schema: a `description` or `title` that is a text is cleaned in place as a tool's description is
-/// (scanned, 600 characters); every other text and every key is checked by [`schema_text`]. `data`: inside an
-/// instance value (`enum`, `const`, `default`, `examples`), where nothing is a description.
+/// (scanned, 600 characters); every other text is checked by [`schema_text`] and every key by [`name_text`]. `data`:
+/// inside an instance value (`enum`, `const`, `default`, `examples`), where nothing is a description.
 fn clean_schema_level(gate: &crate::guard::Gate, v: &mut Any, depth: usize, data: bool) -> Result<(), String> {
     if depth > MAX_SCHEMA_DEPTH {
         return Err(format!("it nests deeper than {MAX_SCHEMA_DEPTH} levels"));
@@ -273,7 +281,7 @@ fn clean_schema_level(gate: &crate::guard::Gate, v: &mut Any, depth: usize, data
         Any::Array(list) => list.iter_mut().try_for_each(|x| clean_schema_level(gate, x, depth + 1, data)),
         Any::Object(m) => {
             for (k, x) in m.iter_mut() {
-                schema_text(gate, k)?;
+                name_text(gate, k)?;
                 match x {
                     Any::String(text) if !data && (k == "description" || k == "title") => *text = clean_description(text),
                     _ => {
@@ -343,9 +351,7 @@ pub fn bound_tools(server: &str, list: Vec<ToolInfo>, room: &mut usize) -> Bound
             out.problems.push(format!("MCP server {srv} lists {listed} tools: only {MAX_SERVER_TOOLS} are offered"));
             break;
         }
-        // the name's words as a reader sees them: "ignore_previous_instructions" is one too
-        let words: String = t.name.chars().map(|c| if c == '_' || c == '-' || c == '.' { ' ' } else { c }).collect();
-        if t.name.len() > MAX_RAW_TOOL_NAME || schema_text(&gate, &t.name).is_err() || schema_text(&gate, &words).is_err() {
+        if t.name.len() > MAX_RAW_TOOL_NAME || name_text(&gate, &t.name).is_err() {
             bad_names += 1;
             continue;
         }
