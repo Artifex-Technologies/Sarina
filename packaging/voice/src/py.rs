@@ -664,13 +664,13 @@ impl LocalTime {
 }
 
 /// The test hook may fix the clock (SARINA_VOICE_TEST_NOW=YYYY-MM-DDTHH:MM:SS); the installed binary is built without it.
+#[cfg(feature = "testhook")]
 fn test_now() -> Option<LocalTime> {
-    #[cfg(feature = "testhook")]
-    {
-        let v = std::env::var("SARINA_VOICE_TEST_NOW").ok()?;
-        return parse_iso_datetime(&v);
-    }
-    #[cfg(not(feature = "testhook"))]
+    parse_iso_datetime(&std::env::var("SARINA_VOICE_TEST_NOW").ok()?)
+}
+
+#[cfg(not(feature = "testhook"))]
+fn test_now() -> Option<LocalTime> {
     None
 }
 
