@@ -665,8 +665,9 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   only an API key, never the CLI's own login, which is the only credential the hand-off's environment leaves. The
   arguments are now `-p PROMPT --output-format json --safe-mode`, then `--add-dir` and the permission mode as before; the
   folder is the process's working directory, as it always was. `--safe-mode` keeps what I wanted from `--bare`: the
-  workspace's CLAUDE.md, hooks, plugins and MCP servers are not loaded, so a cloned repository cannot steer the hand-off,
-  and the login works. A CLI too old to know the flag refuses to start with its own words, and nothing is run without it.
+  workspace's CLAUDE.md, hooks, plugins, skills and MCP servers are not loaded, and the login works. The CLI's help says
+  its permissions work as usual in that mode, so a permission rule in a settings file is still read: the hand-off is no
+  safer against a workspace's own settings than `claude -p` in that folder is. A CLI too old to know the flag refuses to start with its own words, and nothing is run without it.
   Three things follow from the same fault. A failed hand-off says why: the first line of the CLI's error output, at most
   300 characters, follows "claude CLI exited N or returned no parseable JSON output". A hand-off the CLI never started
   (it could not be launched, it exited with an error before writing anything, or it answered `is_error` with no turn and
