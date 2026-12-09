@@ -73,7 +73,7 @@ pub struct Server {
     pub cfg: Config,
     pub token: String,
     /// the background processes the console's runs start (every run gets a new agent, so they live here): stopped
-    /// when the conversation is cleared and when the console ends
+    /// when the conversation is cleared, when another one is taken up and when the console ends
     pub(crate) procs: Arc<crate::tools::exec::ProcManager>,
     inner: Mutex<Inner>,
     /// woken on every event (Go's `notify` channel, closed and remade)
@@ -199,6 +199,13 @@ impl Server {
         w
     }
 
+    /// The conversation is over (cleared, or another one taken up): what it left running in the background goes with
+    /// it, since the next one has no ids for those processes. Not waited for.
+    pub(crate) fn leave_conversation(&self) {
+        let procs = self.procs.clone();
+        std::thread::spawn(move || procs.stop_all());
+    }
+
     fn dispatch(self: &Arc<Self>, ex: &mut Exchange, w: &mut Response) {
         use Route::*;
         match route(&ex.req) {
@@ -227,9 +234,7 @@ impl Server {
             PostState => self.post_state(ex, w),
             Clear => {
                 self.lock().st.active_session_id.clear();
-                // what the conversation left running goes with it (the next one has no ids for it); not waited for
-                let procs = self.procs.clone();
-                std::thread::spawn(move || procs.stop_all());
+                self.leave_conversation();
                 write_json(w, 200, &self.snapshot());
             }
             Backend => self.backend(w),
