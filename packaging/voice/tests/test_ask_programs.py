@@ -255,9 +255,10 @@ class Programs(unittest.TestCase):
         """Three turns, each a separate run of the program in the same folder: the session is kept, a laugh makes an inside joke,
         her own voice coming back is not a question (exit 3)."""
         # "$@" is the program as it is started (the port's link; recording, the Python original under its interpreter). bash
-        # tells a program its own path in the variable "_" and dash does not: taken out, so the fakes see the same either way
+        # tells a program its own path in the variable "_" and counts its depth in SHLVL, and dash does neither: both are
+        # taken out, so the fakes see the same whichever shell /bin/sh is
         script = ("set -e\n"
-                  "run() { /usr/bin/env -u _ \"$@\"; }\n"
+                  "run() { /usr/bin/env -u _ -u SHLVL \"$@\"; }\n"
                   "run \"$@\" --voice --conversation t2 'why is the fan so loud tonight' > \"$OUT/1\"; echo $? >> \"$OUT/rc\"\n"
                   "run \"$@\" --voice --conversation t2 '(They laughed.) haha okay that was good' > \"$OUT/2\"; echo $? >> \"$OUT/rc\"\n"
                   "run \"$@\" --voice --conversation t2 'glad that landed with you, it really did' > \"$OUT/3\" || echo $? >> \"$OUT/rc\"\n")
