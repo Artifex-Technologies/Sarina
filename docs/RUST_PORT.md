@@ -1078,7 +1078,10 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   was set, but its guard (and the port's) answers only a request whose `Host` is a loopback name, so such a listener
   could answer no one; docs/CONTRACTS.md says loopback only. Any other host is refused at start, with a token or
   without one ("refusing to listen on HOST. The service answers only on a loopback address ..."), the flag's help says
-  so, and the banner's warning about a listener beyond loopback is gone with the case. The service differential asks
+  so, and the banner's warning about a listener beyond loopback is gone with the case. No name is looked up (only
+  `localhost` and a loopback address pass, however another host is spelled), and the one function that binds for the
+  service and the console (`cli/servicecmd.rs`, `listen`) refuses an address that is not loopback by itself, whatever
+  its caller checked. The service differential asks
   both ways ("non-loopback without a token", "non-loopback with a token"): asked with a token, Go listened on every
   address, answered 403 to a request whose `Host` was the address a caller from beyond would use and 200 to a loopback
   `Host`; sarina-rs's recording is the refusal, and nothing listens.

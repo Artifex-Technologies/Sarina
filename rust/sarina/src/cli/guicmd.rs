@@ -145,3 +145,25 @@ pub fn gui(env: &mut Env, args: &[String]) -> i32 {
     serve(server, ln, stop_rx);
     EXIT_OK
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The console listens on this computer only: a host that is not a loopback address is refused before anything
+    /// listens, a browser is opened or a workspace is read.
+    #[test]
+    fn a_host_beyond_loopback_is_refused() {
+        for host in ["0.0.0.0", "::", "[::]", "192.0.2.7", "2001:db8::7", "example.invalid", "localhost.example.invalid", ""] {
+            let mut env = Env { home: "/nonexistent".into(), getenv: Some(Arc::new(|_: &str| String::new())), ..Env::default() };
+            let args: Vec<String> =
+                ["--host", host, "--port", "0", "--no-browser", "--cwd", "/nonexistent"].iter().map(|s| s.to_string()).collect();
+            assert_eq!(gui(&mut env, &args), EXIT_USAGE, "--host {host:?}");
+            let err = String::from_utf8_lossy(&env.stderr).into_owned();
+            assert_eq!(
+                err,
+                format!("sarina gui: refusing to listen on {host}. The console has no accounts and may hold shell access, so it only binds to a loopback address.\n")
+            );
+        }
+    }
+}

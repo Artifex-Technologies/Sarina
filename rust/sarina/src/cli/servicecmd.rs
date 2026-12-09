@@ -28,7 +28,9 @@ fn resolve(fs: &FlagSet, name: &str, env: &str, def: bool) -> bool {
 
 /// Go's `net.Listen("tcp", JoinHostPort(host, port))` with its error texts, for the hosts the service and the console
 /// accept (a loopback address or `localhost`; both refuse any other before they listen): a port out of range, a host
-/// that is no address (a loopback address in brackets), the kernel's refusal to bind.
+/// that is no address (a loopback address in brackets), the kernel's refusal to bind. Not Go's: an address that is not
+/// a loopback one is refused here as well, whatever the caller checked, so nothing of Sarina's can listen beyond this
+/// computer through this function.
 pub(crate) fn listen(host: &str, port: i64) -> Result<TcpListener, String> {
     let ps = port.to_string();
     if !(0..=65535).contains(&port) {
@@ -41,6 +43,9 @@ pub(crate) fn listen(host: &str, port: i64) -> Result<TcpListener, String> {
     } else {
         return Err(format!("listen tcp: lookup {host}: no such host"));
     };
+    if !ip.is_loopback() {
+        return Err(format!("listen tcp: {host} is not a loopback address"));
+    }
     let addr = SocketAddr::new(ip, port as u16);
     TcpListener::bind(addr).map_err(|e| format!("listen tcp {addr}: bind: {}", crate::goerr::text(&e)))
 }
@@ -209,6 +214,11 @@ mod tests {
             assert!(ln.local_addr().unwrap().ip().is_loopback(), "{host}");
         }
         assert_eq!(listen("[::1]", 0).err().as_deref(), Some("listen tcp: lookup [::1]: no such host"));
+        // refused before anything is bound, also for a caller that did not ask `is_loopback_host` first
+        for host in ["0.0.0.0", "::", "192.0.2.7", "2001:db8::7", "::ffff:192.0.2.7"] {
+            assert_eq!(listen(host, 0).err(), Some(format!("listen tcp: {host} is not a loopback address")));
+        }
+        assert_eq!(listen("example.invalid", 0).err().as_deref(), Some("listen tcp: lookup example.invalid: no such host"));
         assert_eq!(listen("127.0.0.1", 70000).err().as_deref(), Some("listen tcp: address 70000: invalid port"));
     }
 }
