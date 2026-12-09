@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::secrets::tool_texts;
+use crate::config::as_int;
 use crate::goany::Any;
 use crate::gopath;
 use crate::goregexp;
@@ -118,8 +119,9 @@ fn is_regular(p: &str) -> bool {
 
 /// Go's `unbackedFileClaim`: the first file the answer says it changed that no file-writing tool changed successfully in
 /// this task, or "". Not in Go: a file a shell command wrote through a redirection or `tee` that its text shows
-/// ([`write_targets`]) and the files `forge_write` reports count as changed too; Go knew neither, so a true "I saved the
-/// list to services.txt" after `systemctl list-units > services.txt` was sent back as false.
+/// ([`write_targets`]), when the command ended with status 0, and the files `forge_write` reports count as changed too;
+/// Go knew neither, so a true "I saved the list to services.txt" after `systemctl list-units > services.txt` was sent
+/// back as false.
 pub fn unbacked_file_claim(answer: &str, history: &[Hist]) -> String {
     let mut written: HashSet<String> = HashSet::new();
     for e in history {
@@ -130,7 +132,12 @@ pub fn unbacked_file_claim(answer: &str, history: &[Hist]) -> String {
             written.insert(to_lower(&base(c)));
             continue;
         }
-        if name == "bash" && ok {
+        if name == "bash" {
+            // a command that ended with another status than 0 may have failed at the redirection itself (`ls >
+            // no-such-folder/services.txt`), and one sent to the background has no status yet: neither backs a claim
+            if !ok || as_int(e.get("exit_code")) != Some(0) {
+                continue;
+            }
             for t in write_targets(hstr(e, "command").as_bytes()) {
                 written.insert(to_lower(&base(&String::from_utf8_lossy(&t))));
             }
@@ -1506,7 +1513,7 @@ mod tests {
         assert_eq!(fix_pending_after_failed_check(plan, &[unfinished]), "");
     }
 
-    /// One history entry of a shell command, as the loop records it.
+    /// One history entry of a shell command that ended with status 0, as the loop records it.
     fn shell(command: &str, ok: bool) -> Hist {
         let s = |v: &str| Any::String(v.to_owned());
         BTreeMap::from([
@@ -1514,7 +1521,32 @@ mod tests {
             ("tool_name".to_owned(), s("bash")),
             ("ok".to_owned(), Any::Bool(ok)),
             ("command".to_owned(), s(command)),
+            ("exit_code".to_owned(), Any::Int(0)),
         ])
+    }
+
+    /// A shell command's result is "ok" whatever its exit status (only a refusal, a timeout or a cancel is not), so the
+    /// status decides: a command that failed, perhaps at the redirection itself, and one sent to the background, which
+    /// has no status yet, back nothing. A status read back from a session file (a number, not an integer) counts.
+    #[test]
+    fn a_failed_or_unfinished_shell_command_backs_no_claim() {
+        let claim = "I saved the list to services.txt.";
+        let with = |status: Option<Any>| {
+            let mut e = shell("systemctl list-units > no-such-folder/services.txt", true);
+            e.remove("exit_code");
+            if let Some(v) = status {
+                e.insert("exit_code".into(), v);
+            }
+            unbacked_file_claim(claim, &[e])
+        };
+        assert_eq!(with(Some(Any::Int(1))), "services.txt");
+        assert_eq!(with(Some(Any::Int(-1))), "services.txt");
+        assert_eq!(with(None), "services.txt", "a background command has no status");
+        assert_eq!(with(Some(Any::String("done".into()))), "services.txt");
+        assert_eq!(with(Some(Any::Int(0))), "");
+        assert_eq!(with(Some(Any::Number(0.0))), "");
+        // `>` that compares writes nothing
+        assert_eq!(unbacked_file_claim(claim, &[shell("[[ \"$a\" > services.txt ]] && echo later", true)]), "services.txt");
     }
 
     /// A file a shell command wrote through a redirection or `tee` its text shows is a file that was changed: saying so

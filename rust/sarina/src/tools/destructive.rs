@@ -46,8 +46,15 @@ pub fn check_privileged(command: &[u8]) -> Verdict {
 /// redirections and the operands of `tee`, in a subshell or a substitution too. For the answer checks, which must know
 /// that `systemctl list-units > services.txt` made services.txt. It is not a guard and refuses nothing: a target built
 /// at run time and a device are left out, a command the parser cannot read has none, and what a program writes by
-/// itself (`cp`, `sed -i`, a script) is not seen.
+/// itself (`cp`, `sed -i`, a script) is not seen. Where `>` compares instead of redirecting, nothing is named: the
+/// parser reads `[[ a > b ]]` as a command with a redirection and `(( a > b ))` as two subshells around one, so a `[[`
+/// command's redirections are left out and a command line that holds `((` anywhere has no targets at all. Whether the
+/// command that holds a redirection ran (`false && ls > x`, a function never called) the text does not say: the caller
+/// asks for the command's exit status too.
 pub fn write_targets(command: &[u8]) -> Vec<Vec<u8>> {
+    if command.windows(2).any(|w| w == b"((") {
+        return Vec::new();
+    }
     let Ok(cmds) = shellparse::parse(command) else { return Vec::new() };
     let mut out: Vec<Vec<u8>> = Vec::new();
     let mut add = |w: &Word| {
@@ -56,6 +63,9 @@ pub fn write_targets(command: &[u8]) -> Vec<Vec<u8>> {
         }
     };
     for cmd in cmds.iter().filter(|c| !c.data) {
+        if cmd.words.first().is_some_and(|w| w.text == b"[[") {
+            continue;
+        }
         for r in cmd.redirects.iter().filter(|r| r.writes()) {
             add(&r.target);
         }
@@ -974,6 +984,13 @@ mod tests {
         assert_eq!(t("ls > \"$out\"; ls > $(mktemp); ls | tee \"$log\""), [] as [&str; 0]);
         assert_eq!(t("cp a.txt b.txt; sed -i s/a/b/ c.txt; touch d.txt"), [] as [&str; 0], "a program's own writes are not seen");
         assert_eq!(t("ls > 'unterminated"), [] as [&str; 0]);
+        // a here-document's body and a comment are text, and an escaped `>` is an argument
+        assert_eq!(t("cat <<EOF > real.txt\nls > in-body.txt\nEOF\necho hi # > in-comment.txt"), ["real.txt"]);
+        assert_eq!(t("test 2 \\> one.txt; expr 2 \\> 1"), [] as [&str; 0]);
+        // `>` that compares: no file is made, so none is named
+        assert_eq!(t("[[ \"$a\" > services.txt ]] && echo later"), [] as [&str; 0]);
+        assert_eq!(t("if (( count > limit.txt )); then echo over; fi"), [] as [&str; 0]);
+        assert_eq!(t("echo $((a>services.txt)); ls > real.txt"), [] as [&str; 0], "arithmetic anywhere: the whole line is not read");
         assert_eq!(write_targets(b"ls > \xff.txt"), [b"\xff.txt".to_vec()]);
     }
 

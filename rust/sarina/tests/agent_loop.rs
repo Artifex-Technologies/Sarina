@@ -548,6 +548,17 @@ fn a_file_a_shell_redirection_wrote_may_be_reported() {
     let mut a = b.agent(rt, shell, false);
     let res = run(&mut a, "Save the list of services to a.txt.");
     assert_eq!((res.final_output.as_str(), claim_checks(&res), b.requests()), ("I did not change a.txt.", 1, 3));
+
+    // a command that failed at the redirection wrote nothing, though its text names the file and its result is "ok"
+    let b = Bench::new("shell-failed", vec![bash("echo one > no-such-folder/services.txt"), say(claim), say("It was not saved.")]);
+    let mut rt = b.runtime();
+    rt.permissions.allow_shell_commands = true;
+    let shell: Vec<Tool> = sarina::tools::exec::shell_tools().into_iter().filter(|t| t.spec.name == "bash").collect();
+    let mut a = b.agent(rt, shell, false);
+    let res = run(&mut a, "Save the list of services to services.txt.");
+    assert_eq!((res.final_output.as_str(), claim_checks(&res), b.requests()), ("It was not saved.", 1, 3));
+    let failed = history(&res, "shell");
+    assert_eq!((failed[0].get("ok"), failed[0].get("exit_code")), (Some(&Any::Bool(true)), Some(&Any::Int(1))));
 }
 
 /// forge_write says which files it wrote, the session's history keeps them, and an answer that names them stands.
