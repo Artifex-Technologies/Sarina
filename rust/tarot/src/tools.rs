@@ -3,13 +3,14 @@
 //!
 //! [`call`] is the one way in for a tool call: it runs the tool and then writes the live marker, for every tool but the
 //! ones in [`READ_ONLY_TOOLS`]. Those write nothing at all (no state, no view, no marker), which is what the add-on file
-//! says about them in `read_only_tools`; every other tool keeps state, changes what the window shows, or starts it.
+//! says about them in `read_only_tools`; every other tool keeps state, changes what the window shows, or starts it, and
+//! runs as the one writer ([`Store::lock`]), so what it read is still what is on disk when it writes.
 
 use crate::deck::{deck, sentences, Card};
 use crate::journal::{add_journal, load_journal, new_id, rfc3339, save_journal, tool_daily, tool_journal, JournalEntry};
 use crate::json;
 use crate::learn::{course, Progress, KNOWN_BOX};
-use crate::menu::show_menu;
+use crate::menu::{open_with_cards, show_menu};
 use crate::methods::{dignity, dignity_note, spread_about, tool_settings, yes_no, Settings};
 use crate::parse::parse_card;
 use crate::reading::{mark_active, positions, spread, spread_name, unix_now, Drawn, Reading};
@@ -272,6 +273,7 @@ pub const TOOLS: [ToolDef; 14] = [
 
 /// Runs the tool `name` (None: there is no such tool), and marks tarot as live after any tool that is not read-only.
 pub fn call(st: &Store, name: &str, args: &Args) -> Option<Reply> {
+    let _one_writer = if READ_ONLY_TOOLS.contains(&name) || !TOOLS.iter().any(|t| t.name == name) { None } else { st.lock() };
     let reply = match name {
         "tarot_begin" => tool_begin(st, args),
         "tarot_card" => tool_card(st, args),
@@ -304,8 +306,13 @@ fn names_three_kind(said: &str) -> bool {
     words::has(&words::lower(said), &WORDS)
 }
 
-/// `tarot_begin`: starts a reading with the spread the person chose, or puts the spread menu up when they have not.
+/// `tarot_begin`: starts a reading with the spread the person chose, or puts the spread menu up when they have not. A
+/// reading that is open with cards in it is never replaced (the Go program started over without a word, and the cards
+/// were gone): the answer says it is there, and Sarina asks what to do with it.
 pub fn tool_begin(st: &Store, args: &Args) -> Reply {
+    if let Some(asks) = open_with_cards(&Reading::load(st)) {
+        return (asks, false);
+    }
     let mode = if args.text("mode") == "learn" { "learn" } else { "read" };
     let (spread_id, question) = (args.text("spread"), args.text("question"));
     let three = THREE_KINDS.contains(&spread_id.as_str());
@@ -749,6 +756,85 @@ mod tests {
 
     fn view(st: &Store) -> Value {
         st.read_state("view.json").unwrap()
+    }
+
+    /// A reading with cards in it is never replaced by `tarot_begin`, with a spread or without: Sarina is told to ask.
+    #[test]
+    fn begin_asks_before_it_replaces_a_reading_with_cards() {
+        let t = Scratch::new("tools-begin-asks");
+        let st = &t.store;
+        tool_begin(st, &args(&[("spread", "three"), ("said", "past present future"), ("question", "work")]));
+        // no card yet: another spread may take its place
+        let (out, _) = tool_begin(st, &args(&[("spread", "horseshoe"), ("question", "work")]));
+        assert!(out.starts_with("A tarot reading has started: a horseshoe"), "{out}");
+        tool_card(st, &args(&[("card", "the tower")]));
+        tool_card(st, &args(&[("card", "three of cups reversed")]));
+        let before = std::fs::read(st.state.join("reading.json")).unwrap();
+        let view_before = std::fs::read(st.state.join("view.json")).unwrap();
+        for a in [
+            args(&[("spread", "celtic")]),
+            args(&[("spread", "free"), ("mode", "learn"), ("question", "another")]),
+            args(&[("spread", "three"), ("said", "past, present, future")]),
+            Args::none(),
+            args(&[("spread", "no such spread")]),
+        ] {
+            let (out, is_error) = call(st, "tarot_begin", &a).unwrap();
+            assert!(
+                !is_error && out.starts_with("NOT STARTED: a reading is already open with 2 card(s) in it (a horseshoe (seven cards))"),
+                "{out}"
+            );
+            assert!(out.contains("NEXT STEP: Ask the owner") && out.contains("tarot_finish") && out.contains("tarot_cancel"), "{out}");
+            assert_eq!(std::fs::read(st.state.join("reading.json")).unwrap(), before, "{a:?} changed the reading");
+            assert_eq!(std::fs::read(st.state.join("view.json")).unwrap(), view_before, "{a:?} changed what the window shows");
+        }
+        // set aside or finished, the next one starts
+        tool_cancel(st);
+        assert!(tool_begin(st, &args(&[("spread", "celtic")])).0.starts_with("A tarot reading has started: a Celtic Cross"));
+        tool_card(st, &args(&[("card", "the sun")]));
+        tool_finish(st, &Args::none());
+        assert!(tool_begin(st, &args(&[("spread", "free")])).0.starts_with("A tarot reading has started: a free pull"));
+    }
+
+    /// Tool calls at the same moment (two servers, or a server and the window's `begin`): no card, count or lesson is
+    /// lost, in the reading, the progress or the journal. Each call reads, changes and writes whole files, so without
+    /// the one writer's lock the later write would put back what the earlier one had read.
+    #[test]
+    fn writers_at_the_same_moment_lose_no_update() {
+        const CARDS: [&str; 5] = ["the sun", "the moon", "the star", "ace of cups", "ten of swords"];
+        let t = Scratch::new("tools-writers");
+        let st = &t.store;
+        for round in 0..8 {
+            tool_cancel(st);
+            tool_begin(st, &args(&[("spread", "free")]));
+            let go = std::sync::Barrier::new(CARDS.len() * 2);
+            std::thread::scope(|s| {
+                for card in CARDS {
+                    let go = &go;
+                    s.spawn(move || {
+                        go.wait();
+                        call(st, "tarot_card", &args(&[("card", card)])).unwrap();
+                    });
+                    s.spawn(move || {
+                        go.wait();
+                        call(st, "tarot_daily", &args(&[("card", card)])).unwrap();
+                    });
+                }
+            });
+            let r = Reading::load(st);
+            assert_eq!(r.cards.len(), CARDS.len(), "round {round}: a card was lost: {:?}", r.cards);
+        }
+        let p = Progress::load(st);
+        let seen: i64 = p.cards.values().map(|c| c.seen).sum();
+        assert_eq!(seen, 8 * 2 * CARDS.len() as i64, "a count in progress.json was lost");
+        // one card of the day a day (two when midnight fell in between)
+        assert!((1..=2).contains(&load_journal(st).iter().filter(|e| e.kind == "daily").count()));
+        let left: Vec<_> = std::fs::read_dir(&st.state)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .filter(|n| n.to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
     }
 
     /// Go: TestAReadingFromStartToFinish.

@@ -9,7 +9,10 @@ there and in `tests/program.rs` hold the shapes.
 
 The state folder is `$XDG_STATE_HOME/sarina-tarot`, or `~/.local/state/sarina-tarot` when the variable is unset or not
 an absolute path. `SARINA_TAROT_STATE` names another folder (tests use it). The folder has mode 0700 and every file in
-it 0600. A file is written beside itself and renamed, so a reader never sees half of one.
+it 0600. A file is written beside itself (under a name of the writer's own that ends in `.tmp`) and renamed, so a
+reader never sees half of one and needs no lock. A writer holds an exclusive `flock` on the state folder itself while it
+reads and writes: every tool call that is not read-only, the prefetch once it has a step to do, and `begin`. A program
+that only writes `window.pid` or reads `view.json`, as the window does, does not take it.
 
 | File | Written by | Read by |
 |---|---|---|
@@ -178,3 +181,6 @@ sarina-tarot begin SPREAD
 or a line end around it) prints a usage line on standard error, exits with status 2 and changes nothing. On success it
 starts the reading with the mode and question kept with the menu, writes a `reading` view and the live marker, prints
 what happened on standard output and exits with status 0.
+
+While a reading is open with cards in it, `begin` starts nothing and leaves the reading and the view as they are: it
+prints a line that begins `NOT STARTED: a reading is already open` and exits with status 0.
