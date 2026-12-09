@@ -954,6 +954,16 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   on a build with the feature; CI runs both. A differential started with a build without the feature stops at once
   and says how to build it; a test that needs the hooks does the same. `tests/sarina_rs.rs` also runs without the
   feature, for the package's check: its cases with a made-up lock are left out there.
+- **Guidance files keep to the folder they were found in (2026-12-09).** Go's `readGuidance` followed any link, so a
+  cloned repository with `CLAUDE.md -> /proc/self/environ` or `.claude/rules/a.md -> ../../../.ssh/id_ed25519` put
+  that file into the prompt and the session file with no tool call and no question, which `read_file` would have
+  refused. Now a file found in a folder (the workspace, a folder above it, an extra folder) is read only when, with
+  every link followed, it is still inside that folder and a regular file; where a link was followed, what it leads to
+  must not be a credentials file or in a folder I keep private. A link that stays inside (`CLAUDE.md -> AGENTS.md`,
+  a rules folder linked to another folder of the workspace) is read as before, under the name it was found by, and the
+  global `~/.claude/CLAUDE.md` may still be a link anywhere (it is mine; a dotfile manager keeps it so). A file in a
+  folder above the workspace is read only when its owner is the user or root and not everyone can write it: `/tmp` and
+  shared mounts are anyone's. The bounds stay (the first MiB, 40,000 characters). `tests/guidance_links.rs`.
 - **Paths**: `realRoot` follows links with a port of Go's `EvalSymlinks` (not `std::fs::canonicalize`, which differs for
   relative paths and missing parts).
 
