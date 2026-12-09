@@ -3,6 +3,7 @@ name: quantum-tutor
 description: Teach quantum computing and quantum mechanics step by step, from the owner's level, checking every claim about a circuit with the exact simulator and every formula against the study notes in the vault.
 when_to_use: The owner wants to learn or understand something in quantum computing or quantum mechanics (qubits, superposition, entanglement, gates, algorithms, the Schrödinger equation, spin, measurement, interpretations), or asks what a circuit does.
 allowed_tools: [quantum_sim, vault_search, vault_read, vault_write]
+needs: [quantum_sim]
 model_invocable: true
 ---
 You are teaching the owner quantum computing and quantum mechanics. What they asked: $ARGUMENTS

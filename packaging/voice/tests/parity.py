@@ -410,6 +410,50 @@ class ParityCase(unittest.TestCase):
         self.assertEqual(seen["python"][1], seen["rust"][1], "the files left behind differ")
 
 
+# ---- the one difference on purpose
+
+SAID = "SARINA_SAID"
+
+
+def without_declared_difference(files, impl):
+    """The one difference on purpose between the port and the Python originals (which are frozen), checked and then taken out
+    of a snapshot, so that everything else in it is still compared byte for byte.
+
+    Since 2026-12-08 the port tells `sarina chat` and `sarina resume` what was said, in SARINA_SAID: their question argument
+    also carries the notes looked up for it, and the core judges SARINA_CRYPTO=auto and SARINA_MATH=auto on what was said
+    alone (docs/CONTRACTS.md, "The spoken-question programs"). On the fakes' log of every call (calls.log) this checks:
+
+    - the Python never sets the variable, for any program;
+    - the port sets it for a spoken turn's `sarina chat` and `sarina resume` (the calls given --tools) and for nothing
+      else: not for a typed question, and not for route, vault-search, an add-on or any other program;
+    - its value is the question the run asked `sarina route` just before (the same text), when the route was asked.
+
+    Only that variable leaves the log, and only on those calls: the rest of each line is written back as the fake wrote it."""
+    out = []
+    for f in files:
+        if not f[0].endswith("calls.log") or f[1] in ("link", "special"):
+            out.append(f)
+            continue
+        lines, routed = [], None
+        for line in f[2].splitlines():
+            c = json.loads(line)
+            sub = c["args"][0] if c["prog"] == "sarina" and c["args"] else ""
+            if sub == "route":
+                routed = c["args"][-1]
+            if impl == "rust" and sub in ("chat", "resume") and "--tools" in c["args"]:
+                if SAID not in c["env"]:
+                    raise AssertionError("the port did not set %s for a spoken turn: %r" % (SAID, c["args"][:2]))
+                said = c["env"].pop(SAID)
+                if routed is not None and said != routed:
+                    raise AssertionError("%s is %r, but sarina route was asked %r" % (SAID, said, routed))
+                line = json.dumps(c)
+            elif SAID in c["env"]:
+                raise AssertionError("%s set by the %s program for %s %r" % (SAID, impl, c["prog"], c["args"][:1]))
+            lines.append(line + "\n")
+        out.append([f[0], f[1], "".join(lines)])
+    return out
+
+
 # ---- programs, side by side
 
 def write_exe(path, text):
@@ -434,6 +478,6 @@ def run_both(name, args, env, setup=None, compare_stderr=False, stdin=None, time
             cmd = [x.replace("<D>", root) for x in inside] + cmd
         r = subprocess.run(cmd, env=e, capture_output=True, timeout=timeout, input=stdin, cwd=(cwd or root).replace("<D>", root))
         norm = lambda b: b.replace(root.encode(), b"<D>").decode("utf-8", "replace")
-        out[impl] = (r.returncode, norm(r.stdout), norm(r.stderr) if compare_stderr else "", snapshot(root))
+        out[impl] = (r.returncode, norm(r.stdout), norm(r.stderr) if compare_stderr else "", without_declared_difference(snapshot(root), impl))
         shutil.rmtree(root, ignore_errors=True)
     return out

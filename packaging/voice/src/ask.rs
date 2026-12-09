@@ -1554,6 +1554,9 @@ pub fn command(
     Ok(cmd)
 }
 
+/// The variable that tells `sarina chat` and `sarina resume` what was said, without the notes put before it.
+pub const SAID: &str = "SARINA_SAID";
+
 /// LABYRINTH_VOICE_PREFETCH: an owner's add-on commands (';'-separated, absolute programs), each run with what was said as the
 /// last argument; what they print replaces the usual notes.
 pub fn addon_prefetch(ctx: &Ctx, said: &str, env: &Env) -> PyResult<String> {
@@ -1704,6 +1707,11 @@ fn run(ctx: &Ctx, prog: &str, args: &[String], timing: &mut Timing) -> PyResult<
     let rc;
     if a.voice {
         let said_q = spoken(&joined);
+        // not the Python's: `sarina chat` and `sarina resume` are told what was said (the text `sarina route` got). Their
+        // question argument also carries the notes looked up above, and the core judges SARINA_CRYPTO=auto and
+        // SARINA_MATH=auto on this text alone. Always set for a spoken turn, so one inherited from outside never stands.
+        let mut env = env.clone();
+        env.set(SAID, &said_q);
         let joke = chat && hit(&R_JOKE_ASK, &said_q);
         if !joke && env.get_or("LABYRINTH_VOICE_STREAM", "1") != "0" {
             let mut streamer = Streamer::new(&said_q, chat);

@@ -479,25 +479,122 @@ static CRYPTO_ASK_RE: LazyLock<regex::Regex> = LazyLock::new(|| {
     .expect("cryptoAskRE")
 });
 
-/// Go's `cli.Main` deciding SARINA_CRYPTO=auto and SARINA_MATH=auto from the command line's words (every argument after
-/// the command that starts with neither "-" nor "/"): "on" when the words ask for the set, else "off". What the process's
-/// environment should hold for each (None: left as it is). The caller sets it before anything else runs, as Go does
-/// with `os.Setenv`, so the commands' children see it too.
+/// What the process's environment should hold for SARINA_CRYPTO=auto and SARINA_MATH=auto (None: left as it is): "on" when
+/// the question asks for the set, else "off". The caller sets it before anything else runs, as Go's `cli.Main` does with
+/// `os.Setenv`, so the commands' children see it too.
+///
+/// The question is what was said when the voice program names it (SARINA_SAID, not empty): its positional argument also
+/// carries notes it looked up, which are not the question. Else, for `chat`, `resume`, `skill run` and `memory-review`,
+/// it is the words those commands take as positional ([`crate::cli::chat::question_words`]: never a flag's value, such as
+/// the tool list or the persona, and never a session id), and for every other command each argument after the command.
+/// Of those words, the ones that start with neither "-" nor "/" count, as in Go. Go judged every argument of every
+/// command, so a `--tools` value naming crypto_identify or a 32-hex session id switched the crypto set on.
 pub fn auto_decisions(getenv: &dyn Fn(&str) -> String, args: &[String]) -> Vec<(&'static str, &'static str)> {
-    let words: Vec<&str> = args.iter().skip(1).filter(|a| !a.starts_with('-') && !a.starts_with('/')).map(String::as_str).collect();
-    let prompt = words.join(" ");
-    let mut out = Vec::new();
-    for (k, re) in [("SARINA_CRYPTO", &CRYPTO_ASK_RE), ("SARINA_MATH", &MATH_ASK_RE)] {
-        if getenv(k) == "auto" {
-            out.push((k, if re.is_match(&prompt) { "on" } else { "off" }));
-        }
+    let sets = [("SARINA_CRYPTO", &CRYPTO_ASK_RE), ("SARINA_MATH", &MATH_ASK_RE)];
+    if !sets.iter().any(|(k, _)| getenv(k) == "auto") {
+        return Vec::new();
     }
-    out
+    let prompt = question(getenv, args);
+    sets.into_iter().filter(|(k, _)| getenv(k) == "auto").map(|(k, re)| (k, if re.is_match(&prompt) { "on" } else { "off" })).collect()
+}
+
+/// The text `auto` is judged on (see [`auto_decisions`]).
+fn question(getenv: &dyn Fn(&str) -> String, args: &[String]) -> String {
+    let said = getenv("SARINA_SAID");
+    if !said.is_empty() {
+        return said;
+    }
+    let rest = args.get(1..).unwrap_or_default();
+    let words = args.first().and_then(|command| crate::cli::chat::question_words(getenv, command, rest)).unwrap_or_else(|| rest.to_vec());
+    let words: Vec<&str> = words.iter().filter(|a| !a.starts_with('-') && !a.starts_with('/')).map(String::as_str).collect();
+    words.join(" ")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The decisions for a command line, with both switches on `auto` and `more` in the environment.
+    fn auto(more: &[(&str, &str)], line: &[&str]) -> Vec<(&'static str, &'static str)> {
+        let getenv = |k: &str| match more.iter().find(|(n, _)| *n == k) {
+            Some((_, v)) => v.to_string(),
+            None if k == "SARINA_CRYPTO" || k == "SARINA_MATH" => "auto".to_string(),
+            None => String::new(),
+        };
+        let line: Vec<String> = line.iter().map(|a| a.to_string()).collect();
+        auto_decisions(&getenv, &line)
+    }
+
+    const BOTH_OFF: [(&str, &str); 2] = [("SARINA_CRYPTO", "off"), ("SARINA_MATH", "off")];
+    const CRYPTO_ON: [(&str, &str); 2] = [("SARINA_CRYPTO", "on"), ("SARINA_MATH", "off")];
+    const MATH_ON: [(&str, &str); 2] = [("SARINA_CRYPTO", "off"), ("SARINA_MATH", "on")];
+    const SID: &str = "0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn auto_is_judged_on_the_question_only() {
+        // the question itself still decides
+        assert_eq!(auto(&[], &["chat", "decode this base64"]), CRYPTO_ON);
+        assert_eq!(auto(&[], &["chat", "decode", "--max-turns", "3", "this", "base64"]), CRYPTO_ON);
+        assert_eq!(auto(&[], &["chat", "what is 23 x 45"]), MATH_ON);
+        assert_eq!(auto(&[], &["chat", "hello there"]), BOTH_OFF);
+        // a flag's value is not the question: the tool list (it names crypto_identify), the persona, a path
+        assert_eq!(auto(&[], &["chat", "--tools", "read_file,crypto_identify,crypto_decode", "hello"]), BOTH_OFF);
+        assert_eq!(auto(&[], &["chat", "--tools=crypto_identify", "hello"]), BOTH_OFF);
+        assert_eq!(auto(&[], &["chat", "hello", "--append-system-prompt", "You decode hashes and multiply 3 x 4."]), BOTH_OFF);
+        assert_eq!(auto(&[], &["chat", "--session-dir", "sessions/0123456789abcdef0123456789abcdef", "hello"]), BOTH_OFF);
+        assert_eq!(auto(&[], &["chat", "--tools", "read_file", "what does this hash say"]), CRYPTO_ON);
+        // resume: the session id (32 hex characters, which the crypto pattern matches) is not the question
+        assert_eq!(auto(&[], &["resume", SID, "hello"]), BOTH_OFF);
+        assert_eq!(auto(&[], &["resume", "--tools", "crypto_identify", SID]), BOTH_OFF);
+        assert_eq!(auto(&[], &["resume", SID, "--revise-plan", "decode it first", "carry on"]), BOTH_OFF);
+        assert_eq!(auto(&[], &["resume", SID, "decode", "this", "base64"]), CRYPTO_ON);
+        assert_eq!(auto(&[], &["resume", "r1", "what", "is", "7x8"]), MATH_ON);
+        // a skill's name is part of the question; a flag's value before it is not
+        assert_eq!(auto(&[], &["skill", "run", "cryptography", "look at this"]), CRYPTO_ON);
+        assert_eq!(auto(&[], &["skill", "run", "greet", "12 x 4"]), MATH_ON);
+        assert_eq!(auto(&[], &["skill", "run", "--tools", "crypto_identify", "greet", "hello"]), BOTH_OFF);
+        // memory-review takes a session id and nothing else
+        assert_eq!(auto(&[], &["memory-review", SID]), BOTH_OFF);
+        assert_eq!(auto(&[], &["memory-review", "--cwd", "base64", SID]), BOTH_OFF);
+        // words that look like a flag or a path never counted, and still do not
+        assert_eq!(auto(&[], &["chat", "--", "-base64", "/base64", "hello"]), BOTH_OFF);
+    }
+
+    #[test]
+    fn what_was_said_wins_over_the_arguments() {
+        // the voice program's positional argument carries looked-up notes before the question
+        let noted = "Status: build id 0123456789abcdef0123456789abcdef, token refreshed.\n\nWhat they said: how is the weather";
+        assert_eq!(auto(&[], &["chat", noted]), CRYPTO_ON);
+        assert_eq!(auto(&[("SARINA_SAID", "how is the weather")], &["chat", noted]), BOTH_OFF);
+        assert_eq!(auto(&[("SARINA_SAID", "how is the weather")], &["resume", SID, "decode this base64"]), BOTH_OFF);
+        assert_eq!(auto(&[("SARINA_SAID", "decode this base64")], &["chat", "hello"]), CRYPTO_ON);
+        assert_eq!(auto(&[("SARINA_SAID", "what is 12 times 3")], &["resume", SID, "hello"]), MATH_ON);
+        // it is the text alone: no argument is added to it, for any command
+        assert_eq!(auto(&[("SARINA_SAID", "hello")], &["skill", "run", "cryptography"]), BOTH_OFF);
+        assert_eq!(auto(&[("SARINA_SAID", "hello")], &["version", "decode this base64"]), BOTH_OFF);
+        // empty is not set
+        assert_eq!(auto(&[("SARINA_SAID", "")], &["chat", "decode this base64"]), CRYPTO_ON);
+    }
+
+    #[test]
+    fn other_commands_and_refused_lines_keep_the_old_rule() {
+        // every argument that starts with neither "-" nor "/", as Go judged it
+        assert_eq!(auto(&[], &["version", "decode this base64"]), CRYPTO_ON);
+        assert_eq!(auto(&[], &["trachtenberg", "12", "34"]), BOTH_OFF);
+        assert_eq!(auto(&[], &["note", "--path", "/base64", "multiply 3 x 4"]), MATH_ON);
+        assert_eq!(auto(&[], &["skill", "list", "base64"]), CRYPTO_ON);
+        assert_eq!(auto(&[], &["skill"]), BOTH_OFF);
+        // a line the command refuses (an unknown flag, a missing value, help): nothing is asked, the old rule stands
+        assert_eq!(auto(&[], &["chat", "--bogus", "base64"]), CRYPTO_ON);
+        assert_eq!(auto(&[], &["chat", "hello", "--tools"]), BOTH_OFF);
+        assert_eq!(auto(&[], &["resume", "-h", SID]), CRYPTO_ON);
+        // only a switch on auto is decided
+        let on = |k: &str| if k == "SARINA_CRYPTO" { "on".to_string() } else { String::new() };
+        assert_eq!(auto_decisions(&on, &["chat".to_string(), "decode 3 x 4".to_string()]), Vec::new());
+        let math = |k: &str| if k == "SARINA_MATH" { "auto".to_string() } else { String::new() };
+        assert_eq!(auto_decisions(&math, &["chat".to_string(), "decode 3 x 4".to_string()]), [("SARINA_MATH", "on")]);
+        assert_eq!(auto(&[], &[]), BOTH_OFF);
+    }
 
     #[test]
     fn products_are_exact() {

@@ -191,6 +191,8 @@ pub struct Spec {
     pub builtins: Option<Vec<Tool>>,
     /// the owner's signed list (Go's `trust.Default()`); None: the default folder's
     pub trust: Option<crate::cli::Getenv>,
+    /// the session's background processes (None: the process-wide manager); the caller stops them when the session ends
+    pub procs: Option<Arc<crate::tools::exec::ProcManager>>,
 }
 
 /// Go's `Built`.
@@ -307,6 +309,7 @@ pub fn build(s: Spec) -> Result<Built, String> {
         approver: s.approver,
         confirm: None,
         subagents: profiles,
+        procs: s.procs,
     })?;
     Ok(Built { agent, router, notices })
 }

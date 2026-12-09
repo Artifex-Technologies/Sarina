@@ -69,9 +69,10 @@ fn checks_match_go() {
                     ("SARINA_SANDBOX_TESTS", i[2].as_str().unwrap().to_owned()),
                     ("SARINA_ACCESS_TIER", i[3].as_str().unwrap().to_owned()),
                 ]);
+                // Go's function also read SARINA_VERIFY_TESTS and the tier; the port reads neither, and every answer of
+                // the cases that vary them is still Go's
                 let getenv = |k: &str| env.get(k).cloned().unwrap_or_default();
-                let tier = || sarina::config::access_tier_from_env_with(&getenv, sarina::heimdall::Grants::default);
-                let (a, b, d) = verify_mode_with(i[0].as_bool().unwrap(), &getenv, i[4].as_bool().unwrap(), &tier);
+                let (a, b, d) = verify_mode_with(i[0].as_bool().unwrap(), &getenv, i[4].as_bool().unwrap());
                 check.eq(format!("verifyMode {i}"), &json!([a, b, d]), &c["out"]);
             }
             "sandboxArgs" => {

@@ -3,6 +3,7 @@ name: security-advisor
 description: Go through what Heimdall found on this computer (files it holds in quarantine, packages and kernels with known holes, settings that could be safer), judge each finding, and propose to the owner what to do, in what order, with the exact commands.
 when_to_use: Heimdall holds a file in quarantine, or reported a vulnerable package or kernel or a hardening gap; the owner asks whether the computer is up to date or secure, about a held file, about a named vulnerability (for example Januscape), or what to harden.
 allowed_tools: [system_status, read_file, list_dir, grep_search]
+needs: [system_status]
 model_invocable: true
 prefetch: [security]
 ---

@@ -2,9 +2,10 @@
 //! temporary file in the same folder, its mode from SARINA_SESSION_FILE_MODE, then a rename), and every saved session of a
 //! folder brought up to date (retired tool names), the original kept as `<name>.bak` the first time.
 //!
-//! A session id that cannot name a file (a slash, a NUL byte, empty) is refused by `save` before anything is written, and
-//! `migrate_dir` reports such a file (and any file it cannot write) and goes on with the rest. As Go: a `.bak` that
-//! exists as anything (a folder too) means no new backup, and a session file that is a link is replaced by a regular file.
+//! A session id that cannot name a file (a slash, a NUL byte, empty, `.` or `..`) is refused by `save` before anything is
+//! written, and `migrate_dir` reports such a file (and any file it cannot write) and goes on with the rest. As Go: a
+//! `.bak` that exists as anything (a folder too) means no new backup, and a session file that is a link is replaced by a
+//! regular file.
 
 use super::{file_mode, parse_raw, path, Session};
 use crate::goerr;
@@ -34,13 +35,18 @@ pub fn write_atomic(dest: &[u8], id: &str, data: &[u8], getenv: &dyn Fn(&str) ->
     Ok(())
 }
 
-/// Go's `CheckID`: why `id` cannot name a session file (`<id>.json` in the session folder), or Ok.
+/// Go's `CheckID`: why `id` cannot name a session file (`<id>.json` in the session folder), or Ok. Not in Go: `.` and
+/// `..` are refused too, because the id also names the session's scratchpad folder, where they would be the scratchpad
+/// root itself and its parent.
 pub fn check_id(id: &str) -> Result<(), String> {
     if id.is_empty() {
         return Err("session id is empty".into());
     }
     if id.contains(['/', '\0']) {
         return Err(format!("session id {} cannot name a file: it holds a slash or a NUL byte", gotext::quote(id)));
+    }
+    if id == "." || id == ".." {
+        return Err(format!("session id {} cannot name a file: it names a folder", gotext::quote(id)));
     }
     Ok(())
 }
