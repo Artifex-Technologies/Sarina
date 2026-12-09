@@ -32,8 +32,11 @@ fn cpu_seconds(pid: u32) -> f64 {
     ticks as f64 / per_second
 }
 
-fn descriptors(pid: u32) -> usize {
-    std::fs::read_dir(format!("/proc/{pid}/fd")).unwrap().count()
+/// How many of the descriptor numbers below `limit` the process has in use: the limit bounds the numbers, and a process
+/// may have been handed descriptors with higher ones by whatever started the test.
+fn descriptors(pid: u32, limit: usize) -> usize {
+    let below = |e: &std::fs::DirEntry| e.file_name().to_str().and_then(|n| n.parse::<usize>().ok()).is_some_and(|n| n < limit);
+    std::fs::read_dir(format!("/proc/{pid}/fd")).unwrap().flatten().filter(below).count()
 }
 
 #[test]
@@ -77,15 +80,15 @@ fn a_full_descriptor_table_is_waited_out() {
     // more connections than the table has room for, each silent: the service takes them until no descriptor is left
     let held: Vec<TcpStream> = (0..LIMIT + 20).map(|_| TcpStream::connect(&addr).unwrap()).collect();
     let until = Instant::now() + Duration::from_secs(10);
-    while descriptors(pid) < LIMIT {
-        assert!(Instant::now() < until, "{} of {LIMIT} descriptors in use after 10 s", descriptors(pid));
+    while descriptors(pid, LIMIT) < LIMIT {
+        assert!(Instant::now() < until, "{} of {LIMIT} descriptors in use after 10 s", descriptors(pid, LIMIT));
         std::thread::sleep(Duration::from_millis(20));
     }
     // with connections still waiting to be accepted, the listener must not spin
     let before = cpu_seconds(pid);
     std::thread::sleep(Duration::from_secs(2));
     let used = cpu_seconds(pid) - before;
-    assert_eq!(descriptors(pid), LIMIT, "the table is still full");
+    assert_eq!(descriptors(pid, LIMIT), LIMIT, "the table is still full");
     assert!(used < 0.5, "{used:.2} s of processor time in 2 s with no descriptor left");
 
     // the connections closed: the service answers again
