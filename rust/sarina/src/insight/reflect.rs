@@ -75,6 +75,16 @@ fn atoi_digits(d: &str) -> i64 {
     t.parse::<u64>().map_or(0, |n| i64::try_from(n).unwrap_or(i64::MAX))
 }
 
+/// A line written by hand as the owner wrote it: without the " — seen 1×, last ." endings earlier writes of the note
+/// put after it, one with every write ([`Observation::line`]).
+fn by_hand(item: &str) -> &str {
+    let mut t = trim_space(item);
+    while let Some(was) = t.strip_suffix(" — seen 1×, last .") {
+        t = trim_space(was);
+    }
+    t
+}
+
 /// Go's `ParseNote`.
 pub fn parse_note(text: &str) -> Note {
     let mut n = Note::default();
@@ -100,12 +110,9 @@ pub fn parse_note(text: &str) -> Note {
                 n.forgotten.push(t);
             }
             "observations" => match OBS_RE.captures(l) {
-                None => n.observations.push(Observation {
-                    text: trim_space(item).to_string(),
-                    seen: 1,
-                    kind: kind.into(),
-                    ..Default::default()
-                }),
+                None => {
+                    n.observations.push(Observation { text: by_hand(item).to_string(), seen: 1, kind: kind.into(), ..Default::default() })
+                }
                 Some(m) => {
                     let ev = m.get(4).map_or("", |x| x.as_str());
                     n.observations.push(Observation {
@@ -128,8 +135,13 @@ pub fn parse_note(text: &str) -> Note {
 const MAX_QUOTE_CHARS: usize = 240;
 
 impl Observation {
-    /// The observation's line in the note, without its end.
+    /// The observation's line in the note, without its end. Not as Go: a line the owner wrote by hand (it has no
+    /// date) is written back as it was. Go gave it " — seen 1×, last ." too, which does not read back as a count
+    /// and a date, so the line grew by that much with every write of the note.
     fn line(&self) -> String {
+        if self.last.is_empty() && self.evidence.is_empty() {
+            return format!("- {}", self.text);
+        }
         let mut b = format!("- {} — seen {}×, last {}.", self.text, self.seen, self.last);
         if !self.evidence.is_empty() {
             let q: Vec<String> = self.evidence.iter().map(|e| format!("\"{e}\"")).collect();

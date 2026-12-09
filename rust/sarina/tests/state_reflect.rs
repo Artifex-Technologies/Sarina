@@ -128,7 +128,8 @@ fn fit_drops_the_weakest_and_keeps_what_the_owner_wrote() {
     assert_eq!(gone.iter().map(|o| o.text.as_str()).collect::<Vec<_>>(), [whole.observations[3].text.as_str()]);
     // room for the heading and little else: by times seen, then by date; the hand-written line last of all
     let mut n = whole.clone();
-    let gone = n.fit(600);
+    let room = About { observations: whole.observations[..1].to_vec(), forgotten: whole.forgotten.clone() }.render().chars().count() + 40;
+    let gone = n.fit(room);
     let order: Vec<&str> = gone.iter().map(|o| &o.text[..28]).collect();
     assert_eq!(
         order,
@@ -137,11 +138,40 @@ fn fit_drops_the_weakest_and_keeps_what_the_owner_wrote() {
     assert_eq!(n.observations.len(), 1);
     assert_eq!(n.observations[0].text, "a line the owner wrote by hand");
     assert_eq!(n.forgotten, whole.forgotten);
-    assert!(n.render().chars().count() <= 600);
+    assert!(n.render().chars().count() <= room);
     // not even the heading and the Forgotten list fit: nothing is taken out
     let mut n = whole.clone();
     assert!(n.fit(100).is_empty());
     assert_eq!(n, whole);
+}
+
+#[test]
+fn a_line_the_owner_wrote_by_hand_is_written_back_as_it_was() {
+    let text = "# About sam\n\n## Observations\n\n### Facts\n\n\
+        - Sam has a cat named Pixel — seen 3×, last 2026-12-01. Evidence: \"my cat Pixel is lazy\"\n\
+        - Sam is left-handed\n\
+        - Sam plays the cello — seen 1×, last . — seen 1×, last .\n\n\
+        ## Forgotten\n\n- the old flat\n";
+    let once = parse_note(text);
+    let by_hand: Vec<&str> = once.observations.iter().filter(|o| o.last.is_empty()).map(|o| o.text.as_str()).collect();
+    assert_eq!(by_hand, ["Sam is left-handed", "Sam plays the cello"], "what earlier writes added to a line is taken off");
+    // any number of writes later the note is the same, each hand-written line as its owner wrote it
+    let first = once.render();
+    assert!(first.contains("\n- Sam is left-handed\n") && first.contains("\n- Sam plays the cello\n"), "{first}");
+    assert!(first.contains("- Sam has a cat named Pixel — seen 3×, last 2026-12-01. Evidence: \"my cat Pixel is lazy\"\n"));
+    let mut n = once.clone();
+    for _ in 0..5 {
+        n = parse_note(&n.render());
+    }
+    assert_eq!(n, once);
+    assert_eq!(n.render(), first);
+    // seen again in a talk, it gets its count and date like any other
+    let lines = [Line { when: Some(1_779_969_600), said: "you know I am left-handed in everything".into(), me: String::new() }];
+    let seen = Seen { observation: "Sam is left-handed".into(), quote: "I am left-handed in everything".into(), kind: "fact".into() };
+    assert_eq!(n.merge(&[seen], &lines, None), (0, 1, vec![]));
+    let again = n.render();
+    assert!(again.contains("\n- Sam is left-handed — seen 2×, last 2026-05-2"), "{again}");
+    assert!(again.contains(". Evidence: \"I am left-handed in everything\"\n"), "{again}");
 }
 
 #[test]
