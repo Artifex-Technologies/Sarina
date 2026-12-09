@@ -81,11 +81,27 @@ pub fn menu_view(mode: &str, question: &str) -> MenuView {
     MenuView { mode: mode.to_owned(), question: question.to_owned(), items: MENU_ORDER.iter().map(item).collect() }
 }
 
+/// What Sarina is told instead of a new reading or the menu while a reading is open with cards in it (None: there is
+/// none, a new one may start).
+pub fn open_with_cards(r: &Reading) -> Option<String> {
+    if !r.active || r.cards.is_empty() {
+        return None;
+    }
+    Some(format!(
+        concat!(
+            "NOT STARTED: a reading is already open with {} card(s) in it ({}), and it was left as it is.\n",
+            "NEXT STEP: Ask the owner in one short sentence whether to finish that reading first (then call tarot_finish), ",
+            "set it aside (tarot_cancel), or carry on with it. Start another only after one of the two."
+        ),
+        r.cards.len(),
+        crate::reading::spread_name(&r.spread)
+    ))
+}
+
 /// Puts the spread menu up and keeps that the person is choosing (with their mode and question for when they pick).
 pub fn show_menu(st: &Store, mode: &str, question: &str) -> String {
-    let r = Reading::load(st);
-    if r.active && !r.cards.is_empty() {
-        return "A reading is already open with cards in it; finish it (tarot_finish) or set it aside (tarot_cancel) before starting another.".to_owned();
+    if let Some(asks) = open_with_cards(&Reading::load(st)) {
+        return asks;
     }
     let r = Reading { mode: mode.to_owned(), question: question.to_owned(), choosing: unix_now(), ..Reading::default() };
     if let Err(e) = r.save(st) {
@@ -323,6 +339,7 @@ pub fn begin_command(st: &Store, args: &[String]) -> Result<String, String> {
     if !MENU_ORDER.contains(&spread.as_str()) {
         return Err(begin_usage());
     }
+    let _one_writer = st.lock();
     let out = begin_picked(st, spread);
     mark_active(st);
     Ok(out.split("\nNEXT STEP").next().unwrap_or_default().to_owned())
@@ -416,9 +433,18 @@ mod tests {
         let t = Scratch::new("menu-open");
         tool_begin(&t.store, &args(&[("spread", "free")]));
         crate::tools::tool_card(&t.store, &args(&[("card", "the sun")]));
+        let before = std::fs::read(t.store.state.join("reading.json")).unwrap();
         let out = show_menu(&t.store, "read", "");
-        assert!(out.starts_with("A reading is already open with cards in it"), "{out}");
+        assert!(out.starts_with("NOT STARTED: a reading is already open with 1 card(s) in it (a free pull)"), "{out}");
+        assert!(out.contains("\nNEXT STEP: Ask the owner"), "{out}");
+        // and the window's click on a spread (a menu left on the screen from before) does not replace it either
+        let out = begin_command(&t.store, &["celtic".to_owned()]).unwrap();
+        assert!(out.starts_with("NOT STARTED: a reading is already open") && !out.contains("NEXT STEP"), "{out}");
+        assert_eq!(std::fs::read(t.store.state.join("reading.json")).unwrap(), before);
         assert!(Reading::load(&t.store).active);
+        // one without cards may be replaced, and so may one that is over
+        assert_eq!(open_with_cards(&Reading { active: true, ..Reading::default() }), None);
+        assert_eq!(open_with_cards(&Reading { cards: Reading::load(&t.store).cards, ..Reading::default() }), None);
         // the menu lapses after ten minutes
         let old = Reading { choosing: unix_now() - STEP_SECONDS - 1, ..Reading::default() };
         assert!(!old.choosing() && Reading { choosing: unix_now() - 5, ..Reading::default() }.choosing());

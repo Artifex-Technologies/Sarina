@@ -3,17 +3,28 @@
 //! and written there. Folders are made with mode 0700 and files with 0600; a file is written beside itself and renamed, so
 //! a reader never sees half of one.
 //!
+//! Not in Go: one writer at a time. Every spoken turn starts this program anew, and the server, the prefetch and the
+//! window's `begin` can run at once; each reads a state file, changes it and writes it back. So every way in that writes
+//! holds [`Store::lock`] from before its first read to after its last write (an exclusive `flock` on the state folder
+//! itself, which leaves no file behind), and the file written beside the real one has a name of its writer's own, so two
+//! writers never share it even when the lock could not be had.
+//!
 //! The Go program took the folders from the environment wherever it needed them; here they are read once into a [`Store`]
 //! that every tool is handed, so a test names its own made-up folders and nothing reads the environment behind its back.
 //! It must never fall back to a relative path: without a home folder there is no store.
 
+use sarina::dirlock::{self, DirLock};
 use sarina::gojson::{self, Value};
 use std::io::Write;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 /// The window program's name: only the file of this name beside the server's own executable is ever started.
 pub const WINDOW_PROGRAM: &str = "sarina-tarot-window";
+
+/// How long a writer waits for another to finish: a tool call takes milliseconds, and Sarina gives one ten seconds.
+pub const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Whether and how the tarot window may be opened.
 #[derive(Clone, Debug, Default)]
@@ -87,6 +98,21 @@ impl Store {
         })
     }
 
+    /// The one writer's lock, held until it is dropped: an exclusive lock on the state folder (made when it is missing).
+    /// Whoever changes the tarot files takes it before reading what it is about to change: a tool call, the prefetch once
+    /// it has something to do, the window's `begin`. None when the folder cannot be made or locked, or another writer
+    /// still holds it after [`LOCK_WAIT`] (one that was stopped while it held it): the caller goes on without, as safe
+    /// as before there was a lock, rather than not answer at all.
+    pub fn lock(&self) -> Option<DirLock> {
+        self.lock_within(LOCK_WAIT)
+    }
+
+    /// [`Store::lock`] with the longest wait given.
+    pub fn lock_within(&self, wait: std::time::Duration) -> Option<DirLock> {
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&self.state).ok()?;
+        dirlock::exclusive_within(self.state.as_os_str().as_bytes(), wait).ok()
+    }
+
     /// A file of the state folder as JSON (None when it is missing or does not parse).
     pub fn read_state(&self, name: &str) -> Option<Value> {
         read_json(&self.state.join(name))
@@ -104,17 +130,30 @@ pub fn read_json(path: &Path) -> Option<Value> {
 }
 
 /// Writes a file only its owner can read, in a folder only its owner can enter: written whole beside itself, then renamed.
+/// The file beside it is this writer's alone (the process and a count are in its name, and it must not be there yet), and
+/// is taken away again when the write fails.
 pub fn write_private(path: &Path, body: &[u8]) -> Result<(), String> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let fail = |what: &str, e: std::io::Error| format!("{what} {}: {e}", path.display());
     let dir = path.parent().ok_or_else(|| format!("{} has no folder", path.display()))?;
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).map_err(|e| fail("mkdir for", e))?;
     let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".tmp");
+    name.push(format!(".{}.{}.tmp", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     let tmp = dir.join(name);
-    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp).map_err(|e| fail("write", e))?;
-    f.write_all(body).map_err(|e| fail("write", e))?;
+    let create = || std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp);
+    let mut f = match create() {
+        // left by a process of the same number that was stopped in the middle: no one else's now
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => std::fs::remove_file(&tmp).and_then(|()| create()),
+        other => other,
+    }
+    .map_err(|e| fail("write", e))?;
+    let written = f.write_all(body).map_err(|e| fail("write", e));
     drop(f);
-    std::fs::rename(&tmp, path).map_err(|e| fail("rename to", e))
+    let done = written.and_then(|()| std::fs::rename(&tmp, path).map_err(|e| fail("rename to", e)));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    done
 }
 
 /// A made-up store for tests, in a fresh folder under the system's temporary folder; the folder goes when it is dropped.
@@ -227,12 +266,61 @@ mod tests {
         assert_eq!(std::fs::metadata(&t.store.state).unwrap().permissions().mode() & 0o777, 0o700);
         t.store.write_state("reading.json", r#"{"active":false}"#).unwrap();
         assert_eq!(sarina::gojson::parse(&std::fs::read(&path).unwrap()).unwrap(), t.store.read_state("reading.json").unwrap());
-        assert!(!t.store.state.join("reading.json.tmp").exists());
+        let left: Vec<_> = std::fs::read_dir(&t.store.state).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(left, ["reading.json"], "the file written beside it is gone");
         // a file that is not JSON reads as nothing
         std::fs::write(&path, b"{not json").unwrap();
         assert!(t.store.read_state("reading.json").is_none() && t.store.read_state("missing.json").is_none());
         // a folder that cannot be made is an error, not a panic
         std::fs::write(t.root().join("file"), b"x").unwrap();
         assert!(write_private(&t.root().join("file").join("below").join("x.json"), b"{}").is_err());
+        // a write that fails at the rename (a folder is in the way) leaves nothing beside it
+        std::fs::create_dir(t.store.state.join("view.json")).unwrap();
+        std::fs::write(t.store.state.join("view.json").join("x"), b"x").unwrap();
+        assert!(t.store.write_state("view.json", "{}").is_err());
+        let mut left: Vec<_> = std::fs::read_dir(&t.store.state).unwrap().flatten().map(|e| e.file_name()).collect();
+        left.sort();
+        assert_eq!(left, ["reading.json", "view.json"]);
+    }
+
+    /// Many writers of one file at once: each writes beside it under a name of its own, so every write succeeds and the
+    /// file is always one writer's whole text (the Go program's one shared name lost writes to a failed rename).
+    #[test]
+    fn writers_at_once_never_share_the_file_beside() {
+        let t = Scratch::new("writers");
+        let path = t.store.state.join("view.json");
+        let go = std::sync::Barrier::new(8);
+        std::thread::scope(|s| {
+            for n in 0..8u8 {
+                let (path, go) = (&path, &go);
+                s.spawn(move || {
+                    go.wait();
+                    for _ in 0..200 {
+                        write_private(path, &vec![b'a' + n; 4096]).unwrap();
+                        let body = std::fs::read(path).unwrap();
+                        assert!(body.len() == 4096 && body.iter().all(|b| *b == body[0]), "half of one file, half of another");
+                    }
+                });
+            }
+        });
+        assert_eq!(std::fs::read_dir(&t.store.state).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn the_lock_is_one_writers_and_is_never_waited_on_for_ever() {
+        let t = Scratch::new("lock");
+        assert!(!t.store.state.exists());
+        let held = t.store.lock().expect("the first lock");
+        assert_eq!(std::fs::metadata(&t.store.state).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(std::fs::read_dir(&t.store.state).unwrap().count(), 0, "the lock leaves no file");
+        let start = std::time::Instant::now();
+        assert!(t.store.lock_within(std::time::Duration::from_millis(100)).is_none(), "two held it at once");
+        assert!(start.elapsed() >= std::time::Duration::from_millis(100));
+        drop(held);
+        assert!(t.store.lock_within(std::time::Duration::ZERO).is_some());
+        // a state folder that cannot be made: no lock, and no panic
+        std::fs::write(t.root().join("file"), b"x").unwrap();
+        let odd = Store { state: t.root().join("file").join("state"), ..t.store.clone() };
+        assert!(odd.lock().is_none());
     }
 }
