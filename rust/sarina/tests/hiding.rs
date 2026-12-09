@@ -52,6 +52,27 @@ const SETTINGS_TO_HIDE: &[(&str, &str)] = &[
     ("authkey=ak-zzzz-1", "ak-zzzz-1"),
     ("OAuthToken: oat-2222", "oat-2222"),
     ("token_file: /run/keys/api", "/run/keys/api"),
+    // a name that describes the credential holds a scheme's word; anything else under it is hidden
+    ("token_type: tok-live-123456", "tok-live-123456"),
+    ("auth_method=hunter22xyz", "hunter22xyz"),
+    ("auth_mode = ldap-bind-pw", "ldap-bind-pw"),
+    ("authentication_string: *81F5E21E35407D88", "*81F5E21E35407D88"),
+    // an ordinary word beside a word for something kept secret
+    ("author_key: ak-author-77", "ak-author-77"),
+    ("bypass_code = 4711-0815", "4711-0815"),
+    ("passenger_pin: 271828", "271828"),
+    // a keyword written across the name's own words
+    ("toKen: tk-odd-case", "tk-odd-case"),
+    ("authorToKen = tk-odd-two", "tk-odd-two"),
+    // a name that is no credential's does not shield a setting written as its value
+    ("author: password=abcdef", "abcdef"),
+    ("tokenizer: note: db_pass = \"nested-pw-1\"", "nested-pw-1"),
+    // a sign-in header: the value is what follows the scheme's word
+    ("Authorization: Bearer abcd.efgh.ijkl", "abcd.efgh.ijkl"),
+    ("  \"Proxy-Authorization\": \"Basic dXNlcjpwYXNz\",", "dXNlcjpwYXNz"),
+    ("auth: token tok-drf-0001", "tok-drf-0001"),
+    ("DB_PWD=pwd-value-1", "pwd-value-1"),
+    ("pwd: hunter22xyz", "hunter22xyz"),
 ];
 
 /// Lines of tool output that give no credential away: the Go pattern took a value from every one of these.
@@ -76,7 +97,10 @@ const SETTINGS_TO_LEAVE: &[&str] = &[
     "token_limit=100000",
     "token_type: bearer",
     "auth_method: basic",
-    "auth_mode = ldap-bind",
+    "auth_mode = ldap",
+    "auth_provider: github",
+    "PWD=/home/user/project",
+    "OLDPWD=/home/user",
     "tokenizer: bert-base-uncased",
     "tokenize: whitespace",
     "compass: north-west",
@@ -142,9 +166,11 @@ fn every_ordinary_word_the_rule_knows_is_one() {
     ] {
         assert_eq!(found(format!("{word}: north-west")), none, "{word}");
         assert_eq!(found(format!("{word}_token: north-west")), ["north-west"], "{word}_token");
+        assert_eq!(found(format!("{word}_key: north-west")), ["north-west"], "{word}_key");
     }
     for word in ["type", "types", "method", "methods", "mode", "scheme", "enabled", "required", "provider", "backend"] {
-        assert_eq!(found(format!("auth_{word}: ldap-bind")), none, "auth_{word}");
+        assert_eq!(found(format!("auth_{word}: basic")), none, "auth_{word}");
+        assert_eq!(found(format!("auth_{word}: ldap-bind")), ["ldap-bind"], "auth_{word} with a value that is no scheme's word");
         assert_eq!(found(format!("{word}_token: ldap-bind")), ["ldap-bind"], "{word}_token");
         assert_eq!(found(format!("password_{word}: ldap-bind")), ["ldap-bind"], "password_{word}");
     }
@@ -157,8 +183,13 @@ fn every_ordinary_word_the_rule_knows_is_one() {
         assert_eq!(found(format!("token_{word}: tok-12345")), ["tok-12345"], "token_{word} with a value that is no number");
         assert_eq!(found(format!("password_{word}: 12345")), ["12345"], "password_{word}");
     }
-    for name in ["authn", "authz", "tokenizers", "tokenization", "tokenised", "coauthor", "unauthorized", "authentic"] {
+    for name in ["tokenizers", "tokenization", "tokenised", "coauthor", "unauthorized"] {
         assert_eq!(found(format!("{name}: north-west")), none, "{name}");
+        assert_eq!(found(format!("{name}_key: north-west")), ["north-west"], "{name}_key");
+    }
+    for name in ["authn", "authz", "authentic", "authentication", "unauthenticated"] {
+        assert_eq!(found(format!("{name}: required")), none, "{name}");
+        assert_eq!(found(format!("{name}: north-west")), ["north-west"], "{name} with a value that is no scheme's word");
     }
     for name in ["authorization", "Authorisation", "oauth", "oauth2", "xauth", "basicauth", "passwort", "tokens"] {
         assert_eq!(found(format!("{name}: north-west")), ["north-west"], "{name}");
@@ -211,7 +242,22 @@ const TEXT_TO_REDACT: &[(&str, &str)] = &[
     ("mysql --password=\\\"hunter2hunter2\\\" -e 'show tables'", "hunter2hunter2"),
     ("{\\\"db\\\": {\\\"client_secret\\\":\\\"abcdefgh12345678\\\"}}", "abcdefgh12345678"),
     // a name that is no credential's does not shield the setting written as its value
-    ("token_type: password=hunter2222", "hunter2222"),
+    ("tokenizer: password=hunter2222", "hunter2222"),
+    // the short keywords, which the Go rule did not have
+    ("DB_PASS=dbpass7777", "dbpass7777"),
+    ("PGPASS=pgpass999", "pgpass999"),
+    ("sshpass: sshpw12345", "sshpw12345"),
+    ("{\"auths\":{\"registry.example.invalid\":{\"auth\":\"dXNlcjpwYXNz\"}}}", "dXNlcjpwYXNz"),
+    ("curl -H \"Authorization: Basic dXNlcjpwYXNz\" https://example.invalid", "dXNlcjpwYXNz"),
+    ("Authorization: Bearer short.tok", "short.tok"),
+    ("Proxy-Authorization: Digest abcdef123456", "abcdef123456"),
+    ("DB_PWD=pwd-value-1", "pwd-value-1"),
+    ("PASS=hunter2222", "hunter2222"),
+    ("pass: hunter2222", "hunter2222"),
+    ("auth_method: hunter2222", "hunter2222"),
+    ("token_type: tok-live-123456", "tok-live-123456"),
+    ("author_key: ak-author-77", "ak-author-77"),
+    ("author: tokenizer: db_pass=nested-pw-1", "nested-pw-1"),
     // what the Go rule already took out
     ("password=hunter22", "hunter22"),
     ("secret:123456", "123456"),
@@ -235,6 +281,17 @@ const TEXT_TO_LEAVE: &[&str] = &[
     "token_limit = 1000000",
     "the password policy is documented",
     "Author: Jane Doe-Example",
+    "\"author\": \"Jane Doe-Example\"",
+    "authentication: required for every request",
+    "authors = [\"Jane Doe-Example\"]",
+    "auth_method: password",
+    "auth_provider = github",
+    "compass: north-west",
+    "bypass: allowed-everywhere",
+    "passes: 123456789",
+    "PWD=/home/user/project",
+    "PASS: tests/parser_basic",
+    "--- PASS: TestParserBasic (0.00s)",
     "{\"secret\": false}",
     "{\"password\": null}}",
     "secret: None)",
@@ -295,6 +352,16 @@ const ARGUMENTS_TO_REDACT: &[(&str, &str)] = &[
     (r#"[{"args": ["--token", "x"], "API_TOKEN": "tok-1"}]"#, "tok-1"),
     (r#"{"note":"key sk-ant-api03-ABCDEFGHIJKLMNOP here"}"#, "sk-ant-api03-ABCDEFGHIJKLMNOP"),
     (r#"{"command":"curl -H 'Authorization: Bearer abcdefghijklmnop1234'"}"#, "abcdefghijklmnop1234"),
+    // the short keywords
+    (r#"{"env": {"DB_PASS": "dbpass7", "PGPASS": "x"}}"#, "dbpass7"),
+    (r#"{"auths": {"registry.example.invalid": {"auth": "dXNlcjpwYXNz"}}}"#, "dXNlcjpwYXNz"),
+    (r#"{"headers": {"Authorization": "Basic dXNlcjpwYXNz"}}"#, "dXNlcjpwYXNz"),
+    (r#"{"command": "curl -H 'Authorization: Basic dXNlcjpwYXNz' https://example.invalid"}"#, "dXNlcjpwYXNz"),
+    (r#"{"pwd": "hunter22"}"#, "hunter22"),
+    (r#"{"token_type": "tok-live-123456"}"#, "tok-live-123456"),
+    // what an object named like a credential holds
+    (r#"{"secret": {"value": "hunter2hunter2", "version": 3}}"#, "hunter2hunter2"),
+    (r#"{"credentials": [{"user": "example", "pw": "hunter2"}]}"#, "hunter2"),
 ];
 
 /// Arguments that leave byte for byte as they came.
@@ -308,7 +375,9 @@ const ARGUMENTS_TO_LEAVE: &[&str] = &[
     r#"{"token_count":12345678}"#,
     r#"{"tokens":[1234567,2]}"#,
     r#"{"author": "Jane Doe-Example"}"#,
-    r#"{"authentication": "enabled-everywhere"}"#,
+    r#"{"authentication": "enabled"}"#,
+    r#"{"cwd": "/home/user", "pwd": "/home/user/project"}"#,
+    r#"{"passes": 3, "bypass": "allowed-everywhere"}"#,
     r#"{"tokenizer": "cl100k_base"}"#,
     r#"{"token_type": "bearer"}"#,
     r#"{"n": 12345678901234567890, "x": 1.50}"#,
@@ -356,4 +425,55 @@ fn sanitize_reads_arguments_that_are_cut_or_deep() {
     let deeper = format!("{}{{\"password\":\"hunter2hunter2\"}}", "[".repeat(20_000));
     let (out, n) = sent(&deeper);
     assert!(!out.contains("hunter2hunter2") && n == 1);
+}
+
+/// What is written again after a redaction is the document that was read: numbers as they were written, an escape
+/// that names no character as JSON's readers read it, and always JSON.
+#[test]
+fn sanitized_arguments_are_the_document_that_was_read() {
+    let (out, n) = sent(
+        r#"{"password": "hunter2hunter2", "big": 1e30, "zero": -0, "exact": 1.50, "long": 12345678901234567890, "half": "\ud800", "pair": "😀", "nul": "\u0000"}"#,
+    );
+    assert_eq!(n, 1);
+    for kept in
+        [r#""big":1e30"#, r#""zero":-0"#, r#""exact":1.50"#, r#""long":12345678901234567890"#, r#""password":"[REDACTED:assignment]""#]
+    {
+        assert!(out.contains(kept), "{kept} is not in {out}");
+    }
+    let read: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("what leaves is not JSON ({e}): {out}"));
+    assert_eq!((read["half"].as_str(), read["pair"].as_str(), read["nul"].as_str()), (Some("\u{fffd}"), Some("\u{1f600}"), Some("\0")));
+    // a member named three times, a credential among the ones that are not read
+    let (out, _) = sent(r#"{"a": {"password": "first-pw-1", "password": "second-pw-2", "password": false}}"#);
+    assert_eq!(out, r#"{"a":{"password":false}}"#);
+}
+
+/// The cost of the rules grows with the text, not with its square: a value is one run without white space, and a
+/// name that is no credential's has its value read on for a setting inside it, so a run of `tokenizer:` after
+/// `tokenizer:` was read once for each of them. As deep as a JSON reader goes, nothing is read by recursion.
+#[test]
+fn hostile_text_and_arguments_are_read_in_bounded_time_and_stack() {
+    let started = std::time::Instant::now();
+    for shield in ["tokenizer:", "author=", "bypass:\\\""] {
+        let run = shield.repeat((1 << 15) / shield.len());
+        let text = format!("{run}db_password=hunter2hunter2 {run}");
+        let (out, n) = redact_secrets(&text, &[]);
+        assert!(out.len() >= 2 * run.len() && n <= 1, "{shield}");
+        assert_eq!(secret_values(&[text]).len(), 0, "{shield}: more ordinary names in front than are read through");
+        let (_, n) = sent(&format!("{{\"command\": \"{}\"}}", run.replace('"', "'").replace('\\', "")));
+        assert_eq!(n, 0, "{shield}");
+    }
+    // few enough ordinary names in front are read through
+    assert_eq!(secret_values(&["author: tokenizer: bypass: compass: db_password=hunter2hunter2".to_owned()]), ["hunter2hunter2"]);
+    let (out, n) = redact_secrets("author:tokenizer:bypass:compass:db_password=hunter2hunter2", &[]);
+    assert_eq!((out.as_str(), n), ("author:tokenizer:bypass:compass:db_password=[REDACTED:assignment]", 1));
+
+    for (open, close) in [("[", "]"), ("{\"a\":", "}")] {
+        let deep = format!("{}{{\"password\":\"hunter2hunter2\"}}{}", open.repeat(9_990), close.repeat(9_990));
+        let (out, n) = sent(&deep);
+        assert_eq!((out, n), (deep.replace("hunter2hunter2", "[REDACTED:assignment]"), 1));
+        let deeper = format!("{}{{\"password\":\"hunter2hunter2\"}}{}", open.repeat(20_000), close.repeat(20_000));
+        let (out, n) = sent(&deeper);
+        assert!(!out.contains("hunter2hunter2") && n == 1);
+    }
+    assert!(started.elapsed() < std::time::Duration::from_secs(30), "took {:?}", started.elapsed());
 }

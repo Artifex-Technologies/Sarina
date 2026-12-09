@@ -3,7 +3,7 @@
 //! the tier, because it cannot be reliably cut out of free text. The caller's request is never changed.
 
 use super::config::{AllowData, CLASS_NO_CAPTURES, CLASS_NO_SECRETS};
-use crate::agent::secrets::secret_name;
+use crate::agent::secrets::{auth_name, secret_name, NESTED};
 use crate::goany::Any;
 use crate::gojson;
 use crate::goregexp;
@@ -37,18 +37,24 @@ fn extra_rules() -> &'static [(Regex, &'static str)] {
 
 /// The names the assignment rule knows: a credential keyword with whatever a name puts around it (`DB_PASSWORD`,
 /// `client_secret`, `AWS_SECRET_ACCESS_KEY`, `x-api-key`). Go's rule wanted the keyword at a word's start and the
-/// separator right after it, so every such name passed.
-const NAME: &str = r"[A-Za-z0-9_.-]*(?:api[_-]?key|secret|token|passwd|password|passphrase|private[_-]?key|credential)[A-Za-z0-9_.-]*";
+/// separator right after it, so every such name passed; and it did not know the short keywords the answers' rule
+/// has (`DB_PASS`, `PGPASS`, `pwd`, the `auth` of a registry's settings, an `Authorization` header).
+const NAME: &str =
+    r"[A-Za-z0-9_.-]*(?:api[_-]?key|secret|token|pass(?:word|wd|phrase)?|pwd|private[_-]?key|credential|auth)[A-Za-z0-9_.-]*";
 
 /// What stands for a value the assignment rule took out.
 const ASSIGNED: &str = "[REDACTED:assignment]";
 
-/// A credential's name (1), the separator with its quotes (2) and the value (3). A quote may be an escaped one, as in
-/// text that is JSON inside a JSON string (`{\"password\": \"...\"}`, `--password=\"...\"`).
+/// A credential's name (1), the separator with its quotes (2), a scheme's word before the value where there is one
+/// (3, `Authorization: Basic ...`) and the value (4). A quote may be an escaped one, as in text that is JSON inside a
+/// JSON string (`{\"password\": \"...\"}`, `--password=\"...\"`).
 fn assignment() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     R.get_or_init(|| {
-        goregexp::compile(&format!(r#"(?i)\b({NAME})(\\?["']?\s*[:=]\s*\\?["']?)([^\s"',;]{{6,}})"#)).expect("assignment rule")
+        goregexp::compile(&format!(
+            r#"(?i)\b({NAME})(\\?["']?\s*[:=]\s*\\?["']?)((?:bearer|basic|digest|negotiate|ntlm|token)\s+)?([^\s"',;]{{6,}})"#
+        ))
+        .expect("assignment rule")
     })
 }
 
@@ -75,20 +81,42 @@ fn redact_assignments(text: &str) -> (String, usize) {
     let mut n = 0;
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
+    // the end of the value that was read on into, and how many times it was: a value is one run without white space,
+    // however long, and each reading of it costs its length
+    let (mut read_to, mut readings) = (0, 0);
     while let Some(c) = assignment().captures_at(text, at) {
-        let (Some(whole), Some(found)) = (c.get(0), c.get(3)) else { break };
+        let (Some(whole), Some(found)) = (c.get(0), c.get(4)) else { break };
         let (name, sep) = (&c[1], &c[2]);
-        out.push_str(&text[at..found.start()]);
+        // a sign-in header's value is what follows the scheme's word; under any other name the word is part of the
+        // value, as it was for Go, and goes with it
+        let first = c.get(3).filter(|_| !auth_name(name));
+        let from = first.map_or(found.start(), |scheme| scheme.start());
+        out.push_str(&text[at..from]);
         // the closing escaped quote's backslash is no part of the value: taking it would leave the quote bare
         let escaped = sep.trim_end_matches(['"', '\'']).ends_with('\\');
         let (value, tail) = match found.as_str().strip_suffix('\\') {
             Some(v) if escaped => (v, "\\"),
             _ => (found.as_str(), ""),
         };
-        if value.contains("[REDACTED:") || is_literal(value) || !secret_name(name, value.trim_end_matches(['}', ']', ')'])) {
+        // a test's result line (`PASS: tests/parser`, `--- PASS: TestParser`) is no setting
+        let result_line = name == "PASS" && sep == ": " && c.get(3).is_none();
+        if value.contains("[REDACTED:")
+            || is_literal(value)
+            || result_line
+            || !secret_name(name, first.map_or(value, |scheme| scheme.as_str().trim_end()).trim_end_matches(['}', ']', ')']))
+        {
             // already redacted (not counted twice), or no credential: the value is read on, it may hold a setting
             // of its own (`token_type: password=...`)
-            at = found.start();
+            if from >= read_to {
+                readings = 0;
+            }
+            readings += 1;
+            read_to = read_to.max(found.end());
+            at = from;
+            if readings > NESTED {
+                out.push_str(&text[from..read_to]);
+                at = read_to;
+            }
             continue;
         }
         n += 1;
@@ -148,23 +176,26 @@ pub fn redact_secrets(text: &str, known: &[String]) -> (String, usize) {
 /// rules alone miss a value behind an escaped quote (`"mysql --password=\"...\""`) and can cut the JSON open
 /// (`{"secret": false}` lost its closing brace, and the next tier got arguments that do not read). So the document is
 /// read: every string in it goes through [`redact_secrets`], a member named like a credential has its string or
-/// number replaced (a list's strings and numbers too), and the document is written again. Untouched arguments stay as they were, byte for byte, and
-/// what is written always reads as JSON. Arguments that are not JSON get the text rules.
+/// number replaced (a list's strings and numbers too, and those of an object under that name), and the document is
+/// written again. Untouched arguments stay as they were, byte for byte, and what is written always reads as JSON.
+/// Arguments that are not JSON get the text rules.
 fn redact_arguments(arguments: &str, known: &[String]) -> (String, usize) {
     let Ok(doc) = gojson::parse(arguments.as_bytes()) else { return redact_secrets(arguments, known) };
     let twice = repeats_a_key(&doc);
     let mut doc = gojson::to_any_use_number(&doc);
     let mut count = 0;
-    // without recursion (a document may nest as deep as JSON allows); with each value the name it stands under, a
-    // list's values under the list's name
-    let mut todo: Vec<(&mut Any, &str)> = vec![(&mut doc, "")];
-    while let Some((v, name)) = todo.pop() {
+    // without recursion (a document may nest as deep as JSON allows); with each value the name it stands under (a
+    // list's values under the list's name) and the nearest credential's name above that (`{"secret": {"value":
+    // "..."}}`: what an object named like a credential holds is the credential)
+    let mut todo: Vec<(&mut Any, &str, &str)> = vec![(&mut doc, "", "")];
+    while let Some((v, name, above)) = todo.pop() {
+        let named = |text: &str| is_credential_key(name, text) || is_credential_key(above, text);
         match v {
-            Any::String(text) if !text.is_empty() && !is_literal(text) && is_credential_key(name, text) => {
+            Any::String(text) if !text.is_empty() && !is_literal(text) && named(text) => {
                 *v = Any::String(ASSIGNED.into());
                 count += 1;
             }
-            Any::Num(text) if is_credential_key(name, text) => {
+            Any::Num(text) if named(text) => {
                 *v = Any::String(ASSIGNED.into());
                 count += 1;
             }
@@ -173,8 +204,11 @@ fn redact_arguments(arguments: &str, known: &[String]) -> (String, usize) {
                 *text = clean;
                 count += n;
             }
-            Any::Array(items) => todo.extend(items.iter_mut().map(|it| (it, name))),
-            Any::Object(members) => todo.extend(members.iter_mut().map(|(key, member)| (member, key.as_str()))),
+            Any::Array(items) => todo.extend(items.iter_mut().map(|it| (it, name, above))),
+            Any::Object(members) => {
+                let above = if credential_key().is_match(name) { name } else { above };
+                todo.extend(members.iter_mut().map(|(key, member)| (member, key.as_str(), above)));
+            }
             _ => {}
         }
     }

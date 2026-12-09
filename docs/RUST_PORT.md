@@ -410,13 +410,21 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   Jane Doe`), after a model's settings "the limit is [hidden] tokens" (`"max_tokens": 4096`), and after
   `authentication: enabled` every "enabled" was blanked. The pattern is still the first pass; then the name is read
   (`agent::secrets::secret_name`). A name with `password`, `passwd`, `passphrase`, `secret`, an API or private key or
-  `credential` in it is a credential's, wherever the word stands (`PGPASSWORD`, `clientSecret`). One of the three short
-  words makes it one unless it stands in an ordinary word (author, authority, authentication, tokenizer, compass,
-  bypass, passes: the lists are in the module), the name's last word says it describes the credential (`token_type`,
-  `auth_method`), or the value is a number and the name counts or limits (`max_tokens`, `token_count`, `tokens: 5120`).
-  A name the rule does not know stays a credential's (`passcode`, `tokenid`, `authkey`), and so does a number under a
-  name that does not count (`password=123456`, `token: 987654`). `tests/hiding.rs` holds both tables: what must be
-  hidden (every line of it was hidden by Go's pattern too) and what must not be.
+  `credential` in it is a credential's, wherever the word stands (`PGPASSWORD`, `clientSecret`). One of the short
+  words makes it one unless it stands in an ordinary word (author, authority, tokenizer, compass, bypass, passes: the
+  lists are in the module) with no word beside it for something kept secret (`author_key`, `bypass_code` stay
+  credentials); or the name describes the credential (`token_type`, `auth_method`, `authentication`) and the value is
+  a scheme's word (`bearer`, `basic`, `enabled`: `token_type` with anything else under it is hidden, as is MySQL's
+  `authentication_string`); or the value is a number and the name counts or limits (`max_tokens`, `token_count`,
+  `tokens: 5120`). A name the rule does not know stays a credential's (`passcode`, `tokenid`, `authkey`, a keyword
+  written across the name's words as in `toKen`), and so does a number under a name that does not count
+  (`password=123456`, `token: 987654`). Three things are hidden that Go's pattern showed: the setting written after a
+  name that is no credential's (`author: password=...`, of which Go took `password=...` as the value), what follows
+  the scheme's word in a sign-in header (Go took `Bearer` from `Authorization: Bearer ...` and left the token; the
+  word itself is no longer hidden there), and `pwd` names (`DB_PWD`; the shell's `PWD=/home/user` is none).
+  `tests/hiding.rs` holds both tables: what must be hidden and what must not be. `tests/hiding_fuzz.rs` holds Go's
+  two patterns as they were and compares them with the rules over 40,000 generated settings each: whatever Go hid
+  and the rules show is one of the three classes named here, and is counted.
 
 - **A script that takes keys off the computer does not leave in an answer, and the two security checks have a
   send-back of their own** (2026-12-09): Go's text says such a script "is refused, as a file and as text, whoever
@@ -444,9 +452,14 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   `secret_name`, as the answers do, so `token_count: 12345678`, `max_tokens: 100000` and `tokenizer: cl100k_base` stay;
   the name is kept as written (Go wrote `PASSWORDS: '...'` back as `PASSWORD:`); a quote may be an escaped one; a value
   that is `true`, `false`, `null` or `none` up to the closing brackets is left. A name that is no credential's does not
-  shield a setting written as its value (`token_type: password=...`). A tool call's arguments are read as JSON: every
+  shield a setting written as its value (`tokenizer: password=...`; read through four such names, so the cost stays
+  the text's length). The rule also has the short keywords of the answers' rule, which Go's did not: `DB_PASS`,
+  `PGPASS`, `pwd`, the `auth` of a registry's settings, and a sign-in header with its scheme (`Authorization: Basic
+  ...`, and a bearer token shorter than the sixteen characters the bearer rule wants); a test's result line (`PASS:
+  tests/parser`, `--- PASS: TestParser`) is left. A tool call's arguments are read as JSON: every
   string in them goes through the rules, a member named like a credential has its string or number replaced (a
-  list's too), and the document is written again, so what leaves always reads as JSON; arguments nothing was found in
+  list's too, and those of an object under that name), and the document is written again, so what leaves always
+  reads as JSON; arguments nothing was found in
   leave byte for byte, except those that name a member twice (only the last is read, so they are written again
   without the first), and arguments that are not JSON get the text rules. Three things Go redacted are left:
   `tokens: 12345678` (a count), and the literal with the bracket after it in `{"secret": false}` and
