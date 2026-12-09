@@ -7,13 +7,14 @@
 //! never removed an entry (so the file grew past the size it is read at, and was then replaced in silence):
 //! - A file that cannot be used (not JSON, not a queue, not a regular file, over 1 MiB) is an error for every reader
 //!   and for approve and reject. The next review moves it aside (`pending_review.json.unreadable-N`), starts a new
-//!   queue and says so.
+//!   queue and says so; a file the system would not show (no permission, an error of the disk) may be a good queue,
+//!   so it stays where it is and the review's proposals are not stored.
 //! - The file never grows past what is read: when it would, the oldest entries go, the decided and blocked ones first,
 //!   and a proposal's texts are bounded when it is made.
 //! - Reading, changing and writing the queue happens under the folder's lock (crate::dirlock), so a review that ends
 //!   in one process while another approves loses neither change.
 
-use super::{read_state_file, workspace_file, Mutation, Runtime, MAX_ENTRY_CHARS, MAX_MEMORY_FILE_BYTES};
+use super::{read_state, workspace_file, Mutation, Runtime, StateErr, MAX_ENTRY_CHARS, MAX_MEMORY_FILE_BYTES};
 use crate::goany::Any;
 use crate::goctx::Ctx;
 use crate::gojson::{self, Obj};
@@ -318,7 +319,7 @@ impl Queue {
     /// Go's `Load`: every entry. No file, or an empty one, is an empty queue; a file that cannot be used is an error
     /// that names it (Go read it as an empty queue).
     pub fn load(&self) -> Result<Vec<Proposal>, String> {
-        read(&self.file()?)
+        read(&self.file()?).map_err(StateErr::text)
     }
 
     /// The entries written to `path` through a new file renamed over it, never more than the file may hold to be read
@@ -390,7 +391,9 @@ impl Queue {
         let _held = crate::dirlock::exclusive(&dir).ok();
         let mut all = match read(&path) {
             Ok(all) => all,
-            Err(why) => {
+            // the system would not show the file: it may be a good queue, so it stays where it is
+            Err(StateErr::System(why)) => return Err(format!("cannot use the review queue, so nothing was changed: {why}")),
+            Err(StateErr::File(why)) => {
                 let aside = set_aside(&path)?;
                 notes.push(format!("the stored review queue could not be used ({why}): it is kept as {aside} and a new queue was started"));
                 Vec::new()
@@ -419,7 +422,7 @@ impl Queue {
     fn set_status(&self, id: &str, status: &str, apply: Option<ApplyFn>) -> Result<Option<Mutation>, String> {
         let path = self.file()?;
         let _held = crate::dirlock::exclusive(&gopath::dir(path.as_bytes())).ok();
-        let mut entries = read(&path).map_err(|e| format!("cannot use the review queue, so nothing was changed: {e}"))?;
+        let mut entries = read(&path).map_err(|e| format!("cannot use the review queue, so nothing was changed: {}", e.text()))?;
         let Some(i) = entries.iter().position(|e| e.entry_id == id) else {
             return Err(format!("no pending review entry with id {id}"));
         };
@@ -453,9 +456,12 @@ impl Queue {
 
     /// Go's `RenderSummary` (`memory-review-list`); an error when the queue file cannot be used.
     pub fn render_summary(&self) -> Result<String, String> {
-        let entries = self.load().map_err(|e| {
-            format!("cannot use the review queue: {e} (the next review keeps that file aside under another name and starts a new queue)")
-        })?;
+        let aside = "(the next review keeps that file aside under another name and starts a new queue)";
+        let entries = match self.file().map(|p| read(&p)) {
+            Ok(Ok(entries)) => entries,
+            Ok(Err(StateErr::System(e))) => return Err(format!("cannot use the review queue: {e}")),
+            Ok(Err(StateErr::File(e))) | Err(e) => return Err(format!("cannot use the review queue: {e} {aside}")),
+        };
         if entries.is_empty() {
             return Ok("# Memory Review Queue\n\nNo review proposals are currently stored.".into());
         }
@@ -481,14 +487,14 @@ impl Queue {
 
 /// The queue file at `path` as entries: none for no file or an empty one, an error that names the file for one that
 /// cannot be used.
-fn read(path: &str) -> Result<Vec<Proposal>, String> {
-    let Some(raw) = read_state_file(path)? else { return Ok(Vec::new()) };
+fn read(path: &str) -> Result<Vec<Proposal>, StateErr> {
+    let Some(raw) = read_state(path)? else { return Ok(Vec::new()) };
     if raw.iter().all(u8::is_ascii_whitespace) {
         return Ok(Vec::new());
     }
     let (v, err) = gostruct::unmarshal(&FILE_TY, &raw);
     if err.is_some() {
-        return Err(format!("{path} does not read as a review queue"));
+        return Err(StateErr::File(format!("{path} does not read as a review queue")));
     }
     let Some(Val::Slice(Some(entries))) = gostruct::field(&FILE_TY, &v, "entries") else { return Ok(Vec::new()) };
     Ok(entries

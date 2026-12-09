@@ -5,6 +5,7 @@
 
 mod common;
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Output;
 use std::sync::Arc;
@@ -90,6 +91,26 @@ fn a_queue_file_that_cannot_be_used_is_kept_aside_never_written_over() {
             names(Path::new(&q.path).parent().unwrap()),
             ["pending_review.json", "pending_review.json.unreadable-1", "pending_review.json.unreadable-2"]
         );
+    }
+
+    // a queue the system will not show (here: no permission to read it) may be a good one: it stays where it is, under
+    // its name, and the review's proposals are not stored (whoever may read every file is not refused: nothing to see)
+    // SAFETY: geteuid only reads
+    if unsafe { libc::geteuid() } != 0 {
+        let ws = top.dir("no-permission/ws");
+        let q = Queue::from_workspace(ws.to_str().unwrap());
+        q.add(&[proposal("mem_a", STATUS_PENDING, "The build uses cargo.")]).unwrap();
+        let stored = std::fs::read(&q.path).unwrap();
+        std::fs::set_permissions(&q.path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let e = q.add(&[proposal("mem_b", STATUS_PENDING, "x")]).unwrap_err();
+        assert!(e.starts_with("cannot use the review queue, so nothing was changed: open ") && e.ends_with("permission denied"), "{e}");
+        assert!(q.reject("mem_a").unwrap_err().ends_with("permission denied"));
+        let listed = q.render_summary().unwrap_err();
+        assert!(listed.ends_with("permission denied") && !listed.contains("aside"), "{listed}");
+        assert_eq!(names(Path::new(&q.path).parent().unwrap()), ["pending_review.json"], "a queue that may be good was moved aside");
+        std::fs::set_permissions(&q.path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(std::fs::read(&q.path).unwrap(), stored);
+        assert_eq!(q.pending().unwrap().len(), 1);
     }
 
     // no file, an empty one and one of blanks are an empty queue, as they were
