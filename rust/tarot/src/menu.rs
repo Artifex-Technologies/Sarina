@@ -104,9 +104,11 @@ pub fn show_menu(st: &Store, mode: &str, question: &str) -> String {
 }
 
 impl Reading {
-    /// Whether the menu is up and recent (ten minutes).
+    /// Whether the menu is up and recent (ten minutes). A time further ahead of the clock than that (a file changed by
+    /// hand) is no menu: it would otherwise be up until the clock got there.
     pub fn choosing(&self) -> bool {
-        !self.active && self.choosing > 0 && since(self.choosing) < STEP_SECONDS * 1_000_000_000
+        let step = STEP_SECONDS * 1_000_000_000;
+        !self.active && self.choosing > 0 && (1 - step..step).contains(&since(self.choosing))
     }
 }
 

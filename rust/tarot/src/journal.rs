@@ -224,7 +224,7 @@ pub fn tool_daily(st: &Store, args: &Args) -> Reply {
         return (format!("Could not keep the card: {e}"), true);
     }
     let mut pr = Progress::load(st);
-    pr.card(&c.id).seen += 1;
+    pr.saw(&c.id);
     let _ = pr.save(st);
     if let Some(v) = daily_view(st, &es[i]) {
         write_view(st, &Shown::Daily(v));

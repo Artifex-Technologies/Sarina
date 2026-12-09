@@ -75,6 +75,13 @@ CAP="systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0"
 $CAP rust/scripts/nicecargo.sh test -j4 --locked -p sarina-tarot
 ```
 
+## Known limitations
+
+The core built from this tree has no reader for `/usr/share/sarina/addons`. The add-on file, the live marker and the
+prefetch's output are formats that Tarot's program keeps to and its tests check, with a stand-in for the core's choice
+of a turn (`chosen` in `rust/tarot/tests/program.rs`). With this core the program is used as an ordinary MCP server, as
+the next section shows.
+
 ## Using the Tarot add-on from a checkout
 
 Build `sarina-tarot` (see `rust/tarot/README.md`) and name it in `~/.sarina/mcp.json` like any MCP server, with the

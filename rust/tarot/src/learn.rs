@@ -7,7 +7,7 @@
 //! are only ever added at the end.
 //!
 //! A progress file is read as untrusted data: a box or a lesson index out of range is brought into range (the Go program
-//! stopped on one).
+//! stopped on one), a count below zero is zero, and counting never runs past the largest number.
 
 use crate::deck::{deck, titled, Card, RANKS, SUITS};
 use crate::json;
@@ -50,13 +50,14 @@ pub struct Progress {
 impl CardProgress {
     fn from_json(v: &Value) -> CardProgress {
         let n = |key: &str| json::int(v, key).unwrap_or(0);
+        let count = |key: &str| n(key).max(0);
         CardProgress {
             box_: n("box").clamp(0, LAST_BOX),
             due: n("due"),
-            seen: n("seen"),
-            right: n("right"),
-            partly: n("partly"),
-            wrong: n("wrong"),
+            seen: count("seen"),
+            right: count("right"),
+            partly: count("partly"),
+            wrong: count("wrong"),
         }
     }
 
@@ -103,26 +104,30 @@ impl Progress {
         self.cards.entry(id.to_owned()).or_default()
     }
 
+    /// Counts a card as drawn once more (in a reading or as the card of the day).
+    pub fn saw(&mut self, id: &str) {
+        let c = self.card(id);
+        c.seen = c.seen.saturating_add(1);
+    }
+
     /// Records a quiz answer as Sarina judged it: "right", "partly" or anything else for wrong. `now` in Unix seconds.
     pub fn record(&mut self, id: &str, result: &str, now: i64) {
         let c = self.card(id);
         match result {
             "right" => {
-                c.right += 1;
-                if c.box_ < LAST_BOX {
-                    c.box_ += 1;
-                }
-                c.due = now + BOX_WAIT[c.box_ as usize];
+                c.right = c.right.saturating_add(1);
+                c.box_ = c.box_.saturating_add(1).clamp(0, LAST_BOX);
+                c.due = now.saturating_add(BOX_WAIT[c.box_ as usize]);
             }
             "partly" => {
                 // stays in its box, asked again sooner than a right answer would
-                c.partly += 1;
-                c.due = now + BOX_WAIT[(c.box_ - 1).max(0) as usize];
+                c.partly = c.partly.saturating_add(1);
+                c.due = now.saturating_add(BOX_WAIT[c.box_.saturating_sub(1).clamp(0, LAST_BOX) as usize]);
             }
             _ => {
-                c.wrong += 1;
+                c.wrong = c.wrong.saturating_add(1);
                 c.box_ = 0;
-                c.due = now + 10 * 60;
+                c.due = now.saturating_add(10 * 60);
             }
         }
     }
@@ -204,9 +209,9 @@ impl Progress {
         if strong_v > weak_v {
             out.push(format!("Your strongest suit is {}; the {} are your weakest.", titled(strong), titled(weak)));
         }
-        let right: i64 = self.cards.values().map(|c| c.right).sum();
-        let wrong: i64 = self.cards.values().map(|c| c.wrong).sum();
-        if right + wrong > 0 {
+        let right = self.cards.values().fold(0i64, |n, c| n.saturating_add(c.right));
+        let wrong = self.cards.values().fold(0i64, |n, c| n.saturating_add(c.wrong));
+        if right > 0 || wrong > 0 {
             out.push(format!("Quiz answers so far: {right} right, {wrong} missed."));
         }
         out
@@ -540,6 +545,36 @@ mod tests {
         let p = Progress::load(&t.store);
         assert_eq!(p.summary()[1], "All 18 lessons are done.");
         assert_eq!(p.taught().len(), 78);
+    }
+
+    /// Counts and times at the ends of the range: counting on from them, adding them up and picking a quiz card must
+    /// not stop the program (these tests are built with overflow checks, so a sum that ran over would).
+    #[test]
+    fn counts_at_the_ends_of_the_range_do_no_harm() {
+        let t = Scratch::new("progress-extreme");
+        std::fs::create_dir_all(&t.store.state).unwrap();
+        let (max, min) = (i64::MAX, i64::MIN);
+        let body = format!(
+            "{{\"cards\":{{\"the-sun\":{{\"box\":2,\"due\":{max},\"seen\":{max},\"right\":{max},\"partly\":{max},\"wrong\":{max}}},\
+             \"the-moon\":{{\"box\":{min},\"due\":{min},\"seen\":{min},\"right\":{max},\"partly\":{min},\"wrong\":{min}}},\
+             \"x\":{{\"right\":{max},\"wrong\":{max}}}}},\"next_lesson\":{max},\"quiz\":\"the-sun\"}}"
+        );
+        std::fs::write(t.store.state.join("progress.json"), body).unwrap();
+        let mut p = Progress::load(&t.store);
+        assert_eq!(p.cards["the-moon"], CardProgress { due: min, right: max, ..CardProgress::default() }, "a count below zero is zero");
+        assert_eq!(p.summary().last().unwrap(), &format!("Quiz answers so far: {max} right, {max} missed."));
+        for result in ["right", "partly", "wrong"] {
+            p.record("the-sun", result, max);
+            p.record("the-moon", result, min);
+        }
+        p.saw("the-sun");
+        p.saw("the-moon");
+        let sun = &p.cards["the-sun"];
+        assert_eq!((sun.seen, sun.right, sun.partly, sun.wrong, sun.due), (max, max, max, max, max));
+        assert_eq!((p.cards["the-moon"].seen, p.cards["the-moon"].partly), (1, 1));
+        let _ = (p.quiz_card(&Time::now()), p.quiz_card(&Time::from_unix(0, 0)), p.taught(), p.summary());
+        p.save(&t.store).unwrap();
+        assert_eq!(Progress::load(&t.store), p);
     }
 
     #[test]

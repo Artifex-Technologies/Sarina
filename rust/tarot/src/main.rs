@@ -19,7 +19,7 @@ use sarina_tarot::prefetch::{voice_prefetch, SAID_MAX};
 use sarina_tarot::store::Store;
 use sarina_tarot::tools::tool_state;
 use sarina_tarot::view::tool_show;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::process::ExitCode;
 
 const USAGE: &str = "usage: sarina-tarot [serve | status | card WORDS | voice-prefetch [-- WORDS] | begin SPREAD | show]";
@@ -33,40 +33,45 @@ fn main() -> ExitCode {
     }
     if command == "card" {
         let p = parse_card(&rest.join(" "));
-        match p.card {
-            Some(c) => println!("{}", c.title(p.reversed)),
-            None => println!("? {}: {}", p.problem, p.candidates.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", ")),
-        }
-        return ExitCode::SUCCESS;
+        return print(&match p.card {
+            Some(c) => c.title(p.reversed),
+            None => format!("? {}: {}", p.problem, p.candidates.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", ")),
+        });
     }
     let st = match Store::from_env() {
         Ok(st) => st,
         Err(e) => return failure(&e),
     };
     match command {
-        "serve" => {
-            if let Err(e) = sarina_tarot::mcp::serve(&st, std::io::stdin().lock(), std::io::stdout().lock()) {
-                return failure(&e.to_string());
-            }
-        }
-        "status" => {
-            println!("{}", tool_state(&st).0);
-            println!("{}", Progress::load(&st).summary().join("\n"));
-        }
+        "serve" => match sarina_tarot::mcp::serve(&st, std::io::stdin().lock(), std::io::stdout().lock()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => failure(&e.to_string()),
+        },
+        "status" => print(&format!("{}\n{}", tool_state(&st).0, Progress::load(&st).summary().join("\n"))),
         "voice-prefetch" => {
             let Some(said) = said(rest) else { return usage(USAGE) };
             // anything the prefetch did not act on prints nothing, and Sarina handles the turn as usual
-            if let Some(ran) = voice_prefetch(&st, &said) {
-                println!("{}", ran.to_json());
+            match voice_prefetch(&st, &said) {
+                Some(ran) => print(&ran.to_json()),
+                None => ExitCode::SUCCESS,
             }
         }
         "begin" => match begin_command(&st, rest) {
-            Ok(out) => println!("{out}"),
-            Err(usage_line) => return usage(&usage_line),
+            Ok(out) => print(&out),
+            Err(usage_line) => usage(&usage_line),
         },
-        _ => println!("{}", tool_show(&st).0.split("\nNEXT STEP").next().unwrap_or_default()),
+        _ => print(tool_show(&st).0.split("\nNEXT STEP").next().unwrap_or_default()),
     }
-    ExitCode::SUCCESS
+}
+
+/// One answer on standard output, with a line end. Output that cannot be written (the reader went away, the disk is
+/// full) is a failure said on standard error, not a stop of the program.
+fn print(text: &str) -> ExitCode {
+    let mut out = std::io::stdout().lock();
+    match writeln!(out, "{text}").and_then(|()| out.flush()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => failure(&format!("cannot write the answer: {e}")),
+    }
 }
 
 /// What was said: the words after `--`, or with no arguments what standard input holds. None for any other arguments.

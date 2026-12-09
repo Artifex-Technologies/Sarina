@@ -204,13 +204,14 @@ this one owns the shapes between them.
   with fourteen tools, and the commands `status`, `card`, `voice-prefetch`, `begin` and `show`), and the files its
   package installs, `addons/tarot` (the add-on file, the skill, a hidden menu entry). The program has no network code and
   writes only into its own state, data and config folders.
-- **Yggdrasil** builds the window, `sarina-tarot-window`. It only displays: it reads `view.json` from the state folder,
-  writes its process id to `window.pid`, closes itself on a view of kind `close`, and runs `sarina-tarot begin SPREAD`
-  (the program beside it) when a spread on the menu is clicked. The exact shape of all four is
-  [`rust/tarot/VIEW.md`](../rust/tarot/VIEW.md). The window is optional: without it the server works by voice and text.
-- **Labyrinth_OS** owns the package recipe: the program as `/usr/bin/sarina-tarot`, `addons/tarot/tarot.json` as
-  `/usr/share/sarina/addons/tarot.json`, the skill under `/usr/share/sarina/skills/tarot/`, the menu entry under
-  `/usr/share/applications/`.
+- **Yggdrasil**'s side is **agreed**: the window, `sarina-tarot-window`. It only displays: it reads `view.json` from
+  the state folder, writes its process id to `window.pid`, closes itself on a view of kind `close`, and runs
+  `sarina-tarot begin SPREAD` (the program beside it) when a spread on the menu is clicked. The exact shape of all four
+  is [`rust/tarot/VIEW.md`](../rust/tarot/VIEW.md). The window is optional: without it the server works by voice and
+  text.
+- **Labyrinth_OS**'s side is **agreed**: the package recipe, with the program as `/usr/bin/sarina-tarot`,
+  `addons/tarot/tarot.json` as `/usr/share/sarina/addons/tarot.json`, the skill under
+  `/usr/share/sarina/skills/tarot/`, the menu entry under `/usr/share/applications/`.
 
 Rules that hold on every side:
 

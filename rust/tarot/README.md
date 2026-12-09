@@ -88,8 +88,9 @@ written into the program: `deck_name` is empty until I tell Sarina which deck I 
 
 The window is a separate program, `sarina-tarot-window`, that draws what `view.json` says. This program starts only the
 file of that name in the same folder as its own executable; it looks nowhere else, signals nothing, and works by voice
-alone when the file is not there. `tarot_hide` closes the window by writing a view of kind `close`. The exact shape of
-`view.json`, the pid file and the `begin` command are in [VIEW.md](VIEW.md).
+alone when the file is not there. `tarot_hide` closes the window by writing a view of kind `close`; a window opened
+again shows what is in progress, because `tarot_show` puts that view back in place of the order to close. The exact
+shape of `view.json`, the pid file and the `begin` command are in [VIEW.md](VIEW.md).
 
 `SARINA_TAROT_NO_WINDOW` (any value) keeps the tools from opening the window by themselves.
 
@@ -104,8 +105,11 @@ alone when the file is not there. `tarot_hide` closes the window by writing a vi
 - `deck_name` is a setting; the texts are general when it is empty.
 - `tarot_state` no longer rewrites `view.json`, so it writes nothing at all. `tarot_cancel` also closes the spread menu.
 - Lists in `view.json` are `[]` where the Go program wrote `null`.
-- A request line longer than 1 MiB is skipped and answered with a parse error.
-- State files that were changed by hand do no harm: unknown card ids are dropped, numbers out of range are clamped.
+- A request line longer than 1 MiB is skipped and answered with a parse error, and only the first 2,000 characters of
+  a string argument are used.
+- State files that were changed by hand do no harm: unknown card ids are dropped, numbers out of range are clamped,
+  counts stop at the largest number instead of running over, and a reading or a menu whose time lies further ahead of
+  the clock than it lasts (a day, ten minutes) is over.
 
 ## Build and test
 

@@ -31,6 +31,11 @@ pub const READ_ONLY_TOOLS: [&str; 1] = ["tarot_state"];
 /// A tool's answer: the text for Sarina, and whether it is an error.
 pub type Reply = (String, bool);
 
+/// The most characters of a string argument that are used. Every one is something a person said in a spoken turn (a
+/// card, a question, a look back on the day), or Sarina's summary of a few sentences; what a model passes beyond that is
+/// cut off, so no argument can fill the state files, crowd a later answer out, or keep the card parser busy.
+pub const ARG_MAX_CHARS: usize = 2000;
+
 /// A tool call's arguments: the string and the true-or-false members of the object the model passed. Anything else
 /// (numbers, lists, objects) is not an argument of any tool here and is dropped.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -62,9 +67,15 @@ impl Args {
         a
     }
 
-    /// A string argument without the spaces around it, "" when it was not passed (Go's `str`).
+    /// A string argument without the spaces around it, "" when it was not passed (Go's `str`), and at most
+    /// [`ARG_MAX_CHARS`] characters of it.
     pub fn text(&self, key: &str) -> String {
-        self.texts.iter().rev().find(|(k, _)| k == key).map(|(_, v)| gotext::trim_space(v).to_owned()).unwrap_or_default()
+        let Some((_, v)) = self.texts.iter().rev().find(|(k, _)| k == key) else { return String::new() };
+        let v = gotext::trim_space(v);
+        match v.char_indices().nth(ARG_MAX_CHARS) {
+            Some((end, _)) => gotext::trim_space(&v[..end]).to_owned(),
+            None => v.to_owned(),
+        }
     }
 
     /// A true-or-false argument, false when it was not passed.
@@ -413,7 +424,7 @@ pub fn tool_card(st: &Store, args: &Args) -> Reply {
     }
     write_view(st, &Shown::Reading(reading_view(st, &r, false, "")));
     let mut pr = Progress::load(st);
-    pr.card(&c.id).seen += 1;
+    pr.saw(&c.id);
     let _ = pr.save(st);
 
     let mut b = format!("{started}{rev_note}");
@@ -944,6 +955,46 @@ mod tests {
         assert!(a.flag("again") && !a.flag("card") && !a.flag("missing"));
         assert_eq!(Args::from_value(&Value::Null), Args::none());
         assert_eq!(Args::from_value(&gojson::parse(b"[1]").unwrap()), Args::none());
+    }
+
+    /// A model can pass a megabyte where a person said a sentence: only the first [`ARG_MAX_CHARS`] characters are used.
+    #[test]
+    fn a_string_argument_is_cut_at_a_bound() {
+        let exact = "\u{e9}".repeat(ARG_MAX_CHARS);
+        assert_eq!(args(&[("x", &exact)]).text("x"), exact, "the bound itself is kept whole");
+        let over = format!("  {exact}\u{e9}\u{e9}  ");
+        assert_eq!(args(&[("x", &over)]).text("x"), exact, "cut between characters, never inside one");
+        let spaced = format!("{} {}", "a".repeat(ARG_MAX_CHARS - 1), "b".repeat(50));
+        assert_eq!(args(&[("x", &spaced)]).text("x").len(), ARG_MAX_CHARS - 1, "no space is left at the cut");
+
+        let t = Scratch::new("tools-long-arguments");
+        let st = &t.store;
+        let long = "q".repeat(1 << 20);
+        // a card: answered at once, and what "they said" is given back cut, not whole
+        let before = std::time::Instant::now();
+        let (out, err) = tool_card(st, &args(&[("card", &long)]));
+        assert!(!err && out.starts_with("Not recorded: ") && out.len() < ARG_MAX_CHARS + 400, "{}", out.len());
+        assert!(before.elapsed() < std::time::Duration::from_secs(5), "{:?}", before.elapsed());
+        // a card's name at the start still counts; the megabyte after it does not
+        let (out, _) = tool_card(st, &args(&[("card", &format!("the tower {long}"))]));
+        assert!(out.contains("Card 1: The Tower.\n"), "{}", &out[..out.len().min(200)]);
+        tool_cancel(st);
+        // a question, a guess, a summary and a look back on the day are kept cut
+        tool_begin(st, &args(&[("spread", "free"), ("mode", "learn"), ("question", &long)]));
+        assert_eq!(Reading::load(st).question.len(), ARG_MAX_CHARS);
+        tool_card(st, &args(&[("card", "the sun"), ("guess", &long)]));
+        assert_eq!(Reading::load(st).cards[0].guess.len(), ARG_MAX_CHARS);
+        tool_finish(st, &Args::none());
+        tool_finish(st, &args(&[("summary", &long)]));
+        tool_daily(st, &args(&[("card", "the star")]));
+        tool_daily(st, &args(&[("reflection", &long)]));
+        let es = load_journal(st);
+        assert_eq!((es[0].summary.len(), es[1].reflection.len()), (ARG_MAX_CHARS, ARG_MAX_CHARS));
+        let sizes = [
+            std::fs::metadata(st.state.join("reading.json")).unwrap().len(),
+            std::fs::metadata(st.data.join("journal.jsonl")).unwrap().len(),
+        ];
+        assert!(sizes.iter().all(|n| *n < 8 * ARG_MAX_CHARS as u64), "{sizes:?}");
     }
 
     #[test]

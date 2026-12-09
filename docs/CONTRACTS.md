@@ -115,7 +115,8 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     [`rust/tarot/VIEW.md`](../rust/tarot/VIEW.md);
   - **the window rule**: the server starts only the file `sarina-tarot-window` in the folder of its own executable
     (never by `PATH`, the home folder or a variable), and treats the window as open only when `/proc/PID/exe` of the pid
-    in `window.pid` is exactly that file; without it everything works by voice;
+    in `window.pid` is exactly that file; without it everything works by voice. The hidden menu entry names the window
+    by its whole path, `/usr/bin/sarina-tarot-window`, so the window is installed beside the server in `/usr/bin`;
   - **`sarina-tarot begin SPREAD`**, which the window runs when a spread is clicked: exactly one of `yesno`, `three`,
     `situation`, `mbs`, `relationship`, `horseshoe`, `celtic`, `free`; anything else exits with status 2 and changes
     nothing;
@@ -130,8 +131,9 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     keys plus `deck_name` in the settings; optional card pictures are `cards/<card id>.png` in the data folder;
   - **the add-on file's shape** (`addons/README.md`): `id`, `name`, `description`, `ask`, `words`, `mcpServers` (with
     `read_only_tools`, here only `tarot_state`), `enables`, `voice.tools`, `voice.prefetch`, `voice.rule`.
-- **Who uses it:** Yggdrasil builds the window (`sarina-tarot-window`: it reads `view.json`, writes `window.pid`, runs
-  `begin`); Labyrinth_OS's package recipe installs the program and the files of `addons/tarot`.
+- **Who uses it:** Yggdrasil's window (`sarina-tarot-window`: it reads `view.json`, writes `window.pid`, runs `begin`)
+  and Labyrinth_OS's package recipe (the program and the files of `addons/tarot`). This side is live; those two are
+  marked **agreed** in ECOSYSTEM.md.
 - **Where:** `rust/tarot/src/` (`view.rs`, `menu.rs`, `prefetch.rs`, `reading.rs`, `store.rs`, `tools.rs`),
   `rust/tarot/VIEW.md`, `addons/`; the tests in `rust/tarot/tests/program.rs`. ECOSYSTEM.md section 1, "The Tarot
   add-on".

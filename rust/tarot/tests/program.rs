@@ -512,11 +512,36 @@ fn the_addon_file_names_what_the_program_has() {
     assert_eq!(allowed.split(", ").collect::<Vec<_>>(), exposed);
     assert!(skill.starts_with("---\nname: tarot\n"));
     let desktop = std::fs::read_to_string(addon_dir.join("sarina-tarot.desktop")).unwrap();
-    for line in
-        ["[Desktop Entry]", "Type=Application", "Exec=sarina-tarot-window", "Icon=sarina", "NoDisplay=true", "StartupWMClass=sarina-tarot"]
-    {
+    // the menu entry names the window by its whole path, beside the server: a launcher looks nothing up in PATH either
+    let beside_server = Path::new(json::text(server, "command").unwrap()).with_file_name("sarina-tarot-window");
+    let exec = format!("Exec={}", beside_server.display());
+    for line in ["[Desktop Entry]", "Type=Application", exec.as_str(), "Icon=sarina", "NoDisplay=true", "StartupWMClass=sarina-tarot"] {
         assert!(desktop.lines().any(|l| l == line), "{line}");
     }
+    assert_eq!(exec, "Exec=/usr/bin/sarina-tarot-window");
+}
+
+/// Standard output that cannot be written to (here the full device) is a failure with a reason, never a stop of the
+/// program with a panic message; the step itself has happened.
+#[test]
+fn output_that_cannot_be_written_is_a_failure_not_a_panic() {
+    let home = Home::new("full-output");
+    let full = || Stdio::from(std::fs::OpenOptions::new().write(true).open("/dev/full").unwrap());
+    let spoken: &[&str] = &["voice-prefetch", "--", "pull", "some", "tarot", "cards"];
+    for args in [&["status"][..], &["card", "the", "tower"], spoken, &["begin", "celtic"], &["show"]] {
+        let mut c = home.command(args);
+        let out = c.stdin(Stdio::null()).stdout(full()).stderr(Stdio::piped()).spawn().unwrap().wait_with_output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.code() == Some(1) && said.starts_with("sarina-tarot: cannot write the answer: "), "{args:?}: {out:?}");
+        assert!(!said.contains("panicked"), "{args:?}: {said}");
+    }
+    assert_eq!(home.view_kind(), "reading", "the steps were taken all the same");
+    // the server: its answer cannot be written either
+    let mut c = home.command(&[]);
+    let mut child = c.stdin(Stdio::piped()).stdout(full()).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(b"{\"id\":1,\"method\":\"ping\"}\n").unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.code() == Some(1) && !String::from_utf8_lossy(&out.stderr).contains("panicked"), "{out:?}");
 }
 
 #[test]

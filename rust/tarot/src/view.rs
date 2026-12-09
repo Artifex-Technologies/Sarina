@@ -13,7 +13,7 @@ use crate::deck::{deck, Card, SUITS};
 use crate::journal::{entry_title, recurring, JournalEntry};
 use crate::json;
 use crate::learn::{Progress, KNOWN_BOX};
-use crate::menu::MenuView;
+use crate::menu::{menu_view, MenuView};
 use crate::methods::{yes_no, Settings};
 use crate::reading::{positions, spread_name, Reading};
 use crate::store::Store;
@@ -432,6 +432,20 @@ pub fn window_pid(st: &Store) -> Option<u32> {
     (exe == window_program(st)?).then_some(pid)
 }
 
+/// What is in progress, from the state on disk: the open reading, the spread menu while it is up, else nothing. This is
+/// the view a window gets that is opened again after `tarot_hide` (whose order to close took the place of the view the
+/// last window showed).
+fn in_progress(st: &Store) -> Shown {
+    let r = Reading::load(st);
+    if r.active {
+        Shown::Reading(reading_view(st, &r, false, ""))
+    } else if r.choosing() {
+        Shown::Menu(menu_view(&r.mode, &r.question))
+    } else {
+        Shown::Idle
+    }
+}
+
 /// `tarot_show`: opens the tarot window, when there is a screen and the window program is installed.
 pub fn tool_show(st: &Store) -> Reply {
     if !st.window.display {
@@ -446,9 +460,9 @@ pub fn tool_show(st: &Store) -> Reply {
     let Some(program) = window_program(st) else {
         return ("The tarot window is not installed.\nNEXT STEP: Carry on by voice only; do not mention the window.".to_owned(), false);
     };
-    // a window that starts must not find the last one's order to close
+    // a window that starts must not find the last one's order to close: it finds what is in progress instead
     if st.read_state("view.json").is_some_and(|v| json::text(&v, "kind") == Some("close")) {
-        write_view(st, &Shown::Idle);
+        write_view(st, &in_progress(st));
     }
     // a process group of its own: the window outlives this server, which Sarina stops with its whole group
     let started = Command::new(&program).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn();
@@ -724,5 +738,37 @@ mod tests {
         assert!(tool_show(&t.store).0.starts_with("The tarot window is opening"));
         assert_eq!(json::text(&t.store.read_state("view.json").unwrap(), "kind"), Some("idle"));
         assert!(wait_for(&proof));
+    }
+
+    /// Closed in the middle of a reading and opened again, the window shows the reading, not an empty table (the order
+    /// to close took the reading's place in the view file).
+    #[test]
+    fn a_window_opened_again_shows_what_is_in_progress() {
+        let (mut t, proof) = with_window("window-reopen");
+        t.store.window.auto = false;
+        let st = &t.store;
+        crate::tools::tool_begin(st, &crate::tools::args(&[("spread", "three"), ("said", "past, present, future"), ("question", "work")]));
+        crate::tools::tool_card(st, &crate::tools::args(&[("card", "the tower")]));
+        write_view(st, &Shown::Close);
+        assert!(tool_show(st).0.starts_with("The tarot window is opening"));
+        let view = st.read_state("view.json").unwrap();
+        let reading = json::member(&view, "reading").unwrap();
+        assert_eq!(json::text(&view, "kind"), Some("reading"));
+        assert_eq!(json::text(reading, "question"), Some("work"));
+        assert_eq!(json::flag(reading, "finished"), Some(false));
+        assert_eq!(json::list(reading, "cards").len(), 1);
+        assert!(wait_for(&proof));
+        // the menu while it is up
+        crate::tools::tool_cancel(st);
+        crate::menu::show_menu(st, "learn", "home?");
+        write_view(st, &Shown::Close);
+        tool_show(st);
+        let view = st.read_state("view.json").unwrap();
+        assert_eq!(json::text(&view, "kind"), Some("menu"));
+        assert_eq!(json::text(json::member(&view, "menu").unwrap(), "mode"), Some("learn"));
+        // a view that is not an order to close is left as it is
+        crate::tools::tool_progress(st);
+        tool_show(st);
+        assert_eq!(json::text(&st.read_state("view.json").unwrap(), "kind"), Some("progress"));
     }
 }

@@ -89,9 +89,11 @@ pub fn unix_now() -> i64 {
     Time::now().unix()
 }
 
-/// Go's `time.Since(time.Unix(sec, 0))`, in nanoseconds.
+/// Go's `time.Since(time.Unix(sec, 0))`, in nanoseconds. `sec` comes from a state file and may be any number: the answer
+/// stops at the ends of the range, as Go's does, and no time is built from it.
 pub fn since(sec: i64) -> i64 {
-    Time::now().sub_nanos(&Time::from_unix(sec, 0))
+    let now = Time::now();
+    now.unix().saturating_sub(sec).saturating_mul(SECOND).saturating_add(i64::from(now.nanos()))
 }
 
 /// One card in a reading.
@@ -142,7 +144,8 @@ pub struct Reading {
 }
 
 impl Reading {
-    /// The reading on disk (an empty one when there is none). One left open for more than a day is over.
+    /// The reading on disk (an empty one when there is none). One left open for more than a day is over; so is one whose
+    /// start is more than a day ahead of the clock (a file changed by hand), which would otherwise stay open for good.
     pub fn load(st: &Store) -> Reading {
         let Some(v) = st.read_state("reading.json") else { return Reading::default() };
         let mut r = Reading {
@@ -155,7 +158,8 @@ impl Reading {
             rev_noted: json::flag(&v, "rev_noted").unwrap_or(false),
             choosing: json::int(&v, "choosing").unwrap_or(0),
         };
-        if r.active && since(r.started) > READING_OPEN_SECONDS * SECOND {
+        let open_for = since(r.started);
+        if r.active && !(-READING_OPEN_SECONDS * SECOND..=READING_OPEN_SECONDS * SECOND).contains(&open_for) {
             r.active = false;
         }
         r
@@ -271,12 +275,13 @@ impl Reading {
 }
 
 /// Until when tarot is in the middle of something, for the state on disk at `now`: a day from its start while a reading
-/// is open (never more than a day ahead, whatever the file says), else ten minutes from now.
+/// is open (never more than a day ahead and never before the Unix epoch, whatever the file says), else ten minutes from
+/// now.
 pub fn active_until(r: &Reading, now: i64) -> i64 {
     if r.active {
-        (r.started + READING_OPEN_SECONDS).min(now + READING_OPEN_SECONDS)
+        r.started.saturating_add(READING_OPEN_SECONDS).min(now.saturating_add(READING_OPEN_SECONDS)).max(0)
     } else {
-        now + STEP_SECONDS
+        now.saturating_add(STEP_SECONDS)
     }
 }
 
@@ -470,5 +475,44 @@ mod tests {
         // a start time in the future (a wrong clock, a changed file) cannot push the marker past a day from now
         assert_eq!(active_until(&open(now + 999_999_999), now), now + READING_OPEN_SECONDS);
         assert_eq!(active_until(&Reading::default(), now), now + STEP_SECONDS);
+        // the ends of the range: no overflow, and never a minus sign in the marker
+        assert_eq!(active_until(&open(i64::MAX), now), now + READING_OPEN_SECONDS);
+        assert_eq!(active_until(&open(i64::MIN), now), 0);
+        assert_eq!(active_until(&open(0), i64::MAX), READING_OPEN_SECONDS);
+    }
+
+    /// Times in a reading file are numbers anyone could have written: the largest and the smallest must neither stop the
+    /// program nor put anything but digits in the marker.
+    #[test]
+    fn times_at_the_ends_of_the_range_do_no_harm() {
+        assert_eq!(since(i64::MIN), i64::MAX);
+        assert!(since(i64::MAX) < i64::MIN + SECOND);
+        assert!((0..2 * SECOND).contains(&since(unix_now())));
+        let t = Scratch::new("reading-extreme-times");
+        std::fs::create_dir_all(&t.store.state).unwrap();
+        let path = t.store.state.join("reading.json");
+        for started in [i64::MAX, i64::MIN, -1, 0] {
+            for choosing in [i64::MAX, i64::MIN, 0] {
+                std::fs::write(&path, format!("{{\"active\":true,\"spread\":\"free\",\"started\":{started},\"choosing\":{choosing}}}"))
+                    .unwrap();
+                let r = Reading::load(&t.store);
+                assert!(!r.active && !r.choosing(), "{started} {choosing}");
+                mark_active(&t.store);
+                let marker = std::fs::read_to_string(t.store.state.join(ACTIVE_FILE)).unwrap();
+                assert!(!marker.is_empty() && marker.bytes().all(|b| b.is_ascii_digit()), "{marker:?}");
+                assert!(marker.parse::<i64>().unwrap() <= unix_now() + READING_OPEN_SECONDS);
+            }
+        }
+        // a clock that was set back a little leaves a reading open and a menu up; a time further ahead than either lasts
+        // does not keep them for good
+        let now = unix_now();
+        let open = |started| Reading { active: true, spread: "free".into(), started, ..Reading::default() };
+        open(now + 3600).save(&t.store).unwrap();
+        assert!(Reading::load(&t.store).active);
+        open(now + 2 * READING_OPEN_SECONDS).save(&t.store).unwrap();
+        assert!(!Reading::load(&t.store).active);
+        assert!(Reading { choosing: now + 60, ..Reading::default() }.choosing());
+        assert!(!Reading { choosing: now + 2 * STEP_SECONDS, ..Reading::default() }.choosing());
+        assert!(!Reading { choosing: i64::MAX, ..Reading::default() }.choosing());
     }
 }

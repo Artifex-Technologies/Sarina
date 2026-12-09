@@ -42,8 +42,9 @@ Nothing is in progress (a reading was set aside, or the spread menu was closed).
 
 The order to the window to close itself. No further members. `tarot_hide` writes it when the window is open; the program
 sends no signal and talks to no window manager. A window honours it only when the view's `seq` is newer than the
-window's own start, and `sarina-tarot` replaces a `close` left in the file with `idle` before it starts a window, so a
-new window never obeys an old order.
+window's own start. Before it starts a window, `sarina-tarot` replaces a `close` left in the file with what is in
+progress (the open reading, the spread menu while it is up, else `idle`), so a new window never obeys an old order and
+a window opened again in the middle of a reading shows the reading.
 
 ### `reading`: member `reading`
 
