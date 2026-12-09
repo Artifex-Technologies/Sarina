@@ -3491,6 +3491,7 @@ def council_cases():
                     ("synth remote", council_file([m1, remote], synthesizer="far")), ("synth unknown", council_file(two, synthesizer="zz")),
                     ("bad allow_data", council_file([dict(m1, allow_data=5)])), ("unnamed and kinds", council_file([{"base_url": "{H}/m1/v1", "model": "a"}, dict(m2, kind=" openai_compat ")])),
                     ("warnings", council_file([dict(remote, allow_data="all"), dict(m1, allow_data=["no_secrets", "made_up"])])),
+                    ("remote all", council_file([dict(remote, allow_data="all"), m1])),
                     ("localhost", council_file([dict(m1, base_url="http://LOCALHOST:1/v1"), dict(m2, base_url="http://[::1]:1/v1"), dict(m3, base_url="http://127.9.9.9/v1")])),
                     ("all disabled", council_file([dict(m1, enabled=False)])), ("null", "null"), ("empty members", '{"members": []}')]:
         add(f"council status {nm}", ["council", "status"], raw=raw)

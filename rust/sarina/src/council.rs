@@ -286,10 +286,7 @@ pub fn parse(data: &[u8]) -> Result<Config, String> {
             Val::Any(a) => a.clone(),
             _ => Any::Null,
         };
-        let (allow, warns) = crate::tiers::config::parse_allow(&raw, &def).map_err(|e| format!("member {}: {e}", quote(&m.name)))?;
-        for w in warns {
-            cfg.warnings.push(format!("member {}: {w}", quote(&m.name)));
-        }
+        let allow = crate::tiers::config::parse_allow(&raw, &def).map_err(|e| format!("member {}: {e}", quote(&m.name)))?;
         if !m.local && allow.all {
             cfg.warnings
                 .push(format!("member {} is remote and allow_data is \"all\": secrets and captures will be sent to it", quote(&m.name)));
@@ -523,9 +520,11 @@ pub fn ask(ctx: &Ctx, opt: &Options, question: &str) -> CouncilResult {
             let Some(r) = &send[i] else { continue };
             let slots = &slots;
             let known = &known;
+            // a member's answer is read on this thread: the stack of the session threads, not the 2 MiB default
+            let member = std::thread::Builder::new().name("council".into()).stack_size(8 << 20);
             handles.push((
                 i,
-                sc.spawn(move || {
+                member.spawn_scoped(sc, move || {
                     if m.local {
                         let mut used = slots.0.lock().unwrap_or_else(|p| p.into_inner());
                         while *used >= conc {
@@ -545,7 +544,10 @@ pub fn ask(ctx: &Ctx, opt: &Options, question: &str) -> CouncilResult {
             ));
         }
         for (i, h) in handles {
-            let (out, elapsed) = h.join().unwrap_or_else(|_| (Err("internal error".into()), Duration::ZERO));
+            let (out, elapsed) = match h {
+                Ok(h) => h.join().unwrap_or_else(|_| (Err("internal error".into()), Duration::ZERO)),
+                Err(e) => (Err(format!("cannot start a thread: {e}")), Duration::ZERO),
+            };
             answers[i].elapsed = elapsed;
             match out {
                 Err(e) => answers[i].err = e,

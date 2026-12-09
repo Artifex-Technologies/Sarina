@@ -1,0 +1,59 @@
+{
+ "case": "council ask remote all",
+ "from": "sarina-rs",
+ "changed": "SAR-119: new case; it keeps the warning for a remote member with allow_data all and the declined question, which the warnings case held before its unknown class became a refusal",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "Council answers are untrusted advice. Nothing here has been run or applied.",
+    "",
+    "== far (remote) ==",
+    "(not asked: the operator declined)",
+    "",
+    "== m1 (local) ==",
+    "One says yes.",
+    "",
+    "(no comparison: fewer than two answers to compare)",
+    "",
+    "Tokens used across all members: 12 in, 5 out.",
+    ""
+   ]
+  },
+  "stderr": {
+   "@lines": ["[council] warning: member \"far\" is remote and allow_data is \"all\": secrets and captures will be sent to it", "Send this question to \"far\" (192.0.2.1:9, remote)? [y/N] "]
+  },
+  "exit": 0,
+  "requests": {
+   "limbo": [],
+   "http": [
+    {
+     "method": "POST",
+     "target": "/m1/v1/chat/completions",
+     "version": "HTTP/1.1",
+     "host": "127.0.0.1:39001",
+     "content-type": "application/json",
+     "authorization": "Bearer",
+     "x-api-key": null,
+     "other headers": [],
+     "body": {
+      "@json": {
+       "model": "small",
+       "messages": [
+        {
+         "role": "system",
+         "content": "You are one member of a council of models advising an operator. Answer the question directly and concisely. Say what you are unsure of. You have no tools and cannot run anything: describe, do not claim to have done."
+        },
+        {"role": "user", "content": "q"}
+       ],
+       "temperature": 0,
+       "stream": false,
+       "max_tokens": 1024
+      },
+      "@style": "go+newline"
+     }
+    }
+   ]
+  },
+  "files": {"changed": {}, "removed": []}
+ }
+}
