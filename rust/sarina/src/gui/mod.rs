@@ -21,7 +21,7 @@ use crate::gohttpd::{self, BodyErr, Exchange, Request, Response};
 use crate::gojson::Value;
 use crate::gostruct::{self, Ty, Val};
 use crate::gotext;
-use crate::service::{parse_ip, split_host_port, BODY_READ_TIMEOUT};
+use crate::service::{parse_ip, split_host_port, ANSWER_WRITE_TIMEOUT, BODY_READ_TIMEOUT};
 use crate::tiers::config::EscalationOptions;
 
 use run::{Approval, Run};
@@ -786,7 +786,11 @@ pub fn rfc3339(t: std::time::SystemTime) -> String {
 
 /// Go's `Serve`: the console on `listener` until `stop` fires, then Go's `Shutdown` with 3 s of grace.
 pub fn serve(server: Arc<Server>, listener: std::net::TcpListener, stop: std::sync::mpsc::Receiver<()>) {
-    let settings = Arc::new(gohttpd::Settings { read_header_timeout: Duration::from_secs(15), idle_timeout: Duration::from_secs(120) });
+    let settings = Arc::new(gohttpd::Settings {
+        read_header_timeout: Duration::from_secs(15),
+        idle_timeout: Duration::from_secs(120),
+        write_timeout: ANSWER_WRITE_TIMEOUT,
+    });
     let tracker = Arc::new(gohttpd::Tracker::default());
     let fd = std::os::fd::AsRawFd::as_raw_fd(&listener);
     let srv = server.clone();

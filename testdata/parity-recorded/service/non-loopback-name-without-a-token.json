@@ -1,9 +1,10 @@
 {
  "case": "non-loopback name without a token",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-120: a host beyond loopback is refused outright (CONTRACTS.md: loopback only), so the refusal no longer says a token would allow it",
  "result": {
   "responses": [],
-  "stderr": "sarina service: refusing to listen on example.invalid without a token. Set --token (or SARINA_SERVICE_TOKEN).\n",
+  "stderr": "sarina service: refusing to listen on example.invalid. The service answers only on a loopback address (127.0.0.1, ::1 or localhost).\n",
   "stdout": "",
   "exit": 2,
   "requests": [],
