@@ -1,13 +1,15 @@
 # Sarina's core (rust/, docs/RUST_PORT.md): format, lints, the tests (every fixture the Go code wrote compared with the
 # Rust code, the properties, the fuzz targets' bodies), the CLI, service and console compared with the Go build's recorded
-# answers (testdata/parity-recorded, rust/parity/recorded.py), and a dependency audit.
+# answers (testdata/parity-recorded, rust/parity/recorded.py), and a dependency audit. The workspace has two members and
+# every step covers both: rust/sarina and rust/tarot (sarina-tarot, the Tarot add-on's program, whose tests read
+# addons/tarot).
 name: rust
 on:
   push:
     branches: [main] # a pull request's branch is tested by pull_request alone, not twice
-    paths: ["rust/**", "testdata/**", "VERSION", ".github/workflows/rust.yml"]
+    paths: ["rust/**", "addons/**", "testdata/**", "VERSION", ".github/workflows/rust.yml"]
   pull_request:
-    paths: ["rust/**", "testdata/**", "VERSION", ".github/workflows/rust.yml"]
+    paths: ["rust/**", "addons/**", "testdata/**", "VERSION", ".github/workflows/rust.yml"]
   schedule:
     # weekly: the audit, for advisories published after the last change, and the recordings on another day's clock
     - cron: "29 5 * * 1"
@@ -26,9 +28,15 @@ jobs:
       - working-directory: rust
         run: cargo fmt --all --check
       - working-directory: rust
-        run: cargo clippy --locked --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - working-directory: rust
-        run: cargo test --locked
+        run: cargo test --locked --workspace
+      # the add-on's program built on its own (as its package does), and that it starts and lists its tools
+      - name: the tarot add-on's program
+        working-directory: rust
+        run: |
+          cargo build --locked -p sarina-tarot
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | HOME="$RUNNER_TEMP/tarot-home" target/debug/sarina-tarot | grep -c '"name":"tarot_begin"'
       # the recordings' own layout, the clock's names, the view a run lives in and what the cases are made of
       # (rust/parity/recorded.py); the view is a user, mount, network and process namespace of the run's own, which
       # Ubuntu's AppArmor keeps from unprivileged users by default

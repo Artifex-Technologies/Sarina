@@ -195,6 +195,37 @@ Not yet verified against a running Omarchy shell: whether the panel draws
 Sarina's tab correctly. The record matches the fields the panel's QML reads,
 but that was read from source, not observed.
 
+### The Tarot add-on — **live** in this repository (`sarina-tarot`, `addons/tarot`)
+
+Tarot is an add-on: a package of its own, on both distros, that Sarina does not need. Three repositories meet in it, and
+this one owns the shapes between them.
+
+- **Sarina** (here) has the server, `rust/tarot` (the program `sarina-tarot`: an MCP server on standard input and output
+  with fourteen tools, and the commands `status`, `card`, `voice-prefetch`, `begin` and `show`), and the files its
+  package installs, `addons/tarot` (the add-on file, the skill, a hidden menu entry). The program has no network code and
+  writes only into its own state, data and config folders.
+- **Yggdrasil**'s side is **agreed**: the window, `sarina-tarot-window`. It only displays: it reads `view.json` from
+  the state folder, writes its process id to `window.pid`, closes itself on a view of kind `close`, and runs
+  `sarina-tarot begin SPREAD` (the program beside it) when a spread on the menu is clicked. The exact shape of all four
+  is [`rust/tarot/VIEW.md`](../rust/tarot/VIEW.md). The window is optional: without it the server works by voice and
+  text.
+- **Labyrinth_OS**'s side is **agreed**: the package recipe, with the program as `/usr/bin/sarina-tarot`,
+  `addons/tarot/tarot.json` as `/usr/share/sarina/addons/tarot.json`, the skill under
+  `/usr/share/sarina/skills/tarot/`, the menu entry under `/usr/share/applications/`.
+
+Rules that hold on every side:
+
+- The server starts one program only: the file `sarina-tarot-window` in the folder of its own executable. It never
+  looks in `PATH` or the home folder, honours no variable naming another program, signals nothing and talks to no window
+  manager. So the window must be installed beside the server (both in `/usr/bin`).
+- `view.json` is a display. Texts in it (a question, a reflection) are what a person or a model said; the window draws
+  them and never acts on them. `begin` takes one of the eight spread names and nothing else.
+- The prefetch prints one JSON object, `{"ran": "mcp__tarot__<tool>", "result": "..."}`, or nothing. Whoever runs it
+  writes any sentence around it and treats `result` as untrusted data.
+- The live marker (`active` in the state folder) is how words without "tarot" in them ("another one", "that's all")
+  still reach tarot: it holds the Unix time until which they do.
+- The add-on file marks one tool read-only, `tarot_state`, because it is the only one that writes nothing.
+
 ## 2. Sarina ↔ Argus_Firmware — **live (read-only)**
 
 The firmware project set the boundary: *"anything that writes to hardware should
