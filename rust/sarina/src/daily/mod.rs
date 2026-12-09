@@ -586,29 +586,63 @@ pub fn load(vault: &str, date: &str) -> Note {
     parse(date, &lossy(&b))
 }
 
-/// Go's `Save`: the note written anew (never through a link planted under its copy's name).
+/// Go's `Save`: the note written anew, as a new file renamed over it. Not as Go: the new file has a name of its own
+/// (`.daily-N.tmp`: Go used one fixed name, so two saves at once could rename each other's half-written copy into
+/// place), and a caller that read the note first holds [`lock`] from the read to here.
 pub fn save(vault: &str, n: &Note) -> Result<(), String> {
-    let p = gopath::join(&[vault.as_bytes(), b"Daily", format!("{}.md", n.day).as_bytes()]);
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    let p = path(vault, &n.day);
     crate::testguard::allow(&p)?;
-    crate::goos::mkdir_all(&gopath::dir(&p))?;
-    let ps = lossy(&p);
-    let tmp = format!("{ps}.tmp");
-    let _ = std::fs::remove_file(&tmp);
-    {
-        use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o644)
-            .open(&tmp)
-            .map_err(|e| crate::goerr::path("open", tmp.as_bytes(), &e))?;
-        if let Err(e) = f.write_all(n.render().as_bytes()) {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(crate::goerr::path("write", tmp.as_bytes(), &e));
+    let dir = gopath::dir(&p);
+    crate::goos::mkdir_all(&dir)?;
+    let (mut f, tmp) = crate::goos::create_temp(&dir, TEMP_PATTERN)?;
+    let tmp_os = gopath::os_path(&tmp);
+    let written = f.write_all(n.render().as_bytes()).map_err(|e| crate::goerr::path("write", &tmp, &e));
+    drop(f);
+    let done = written
+        .and_then(|()| {
+            std::fs::set_permissions(tmp_os, std::fs::Permissions::from_mode(0o644)).map_err(|e| crate::goerr::path("chmod", &tmp, &e))
+        })
+        .and_then(|()| {
+            std::fs::rename(tmp_os, gopath::os_path(&p))
+                .map_err(|e| format!("rename {} {}: {}", lossy(&tmp), lossy(&p), crate::goerr::text(&e)))
+        });
+    if done.is_err() {
+        let _ = std::fs::remove_file(tmp_os);
+    }
+    done
+}
+
+/// The new copy's name in Daily/: hidden and not ".md", so no reader of the vault takes it for a note, and "*.tmp",
+/// which the vault's .gitignore names.
+const TEMP_PATTERN: &str = ".daily-*.tmp";
+
+/// The one-writer lock of the vault's Daily folder (made when missing), which every writer of a day's note holds from
+/// reading the note to renaming its new copy: [`update_status`], a vault write to a note there, and the check-up's line
+/// (packaging/voice). None where the folder cannot be locked; the write then goes on without.
+pub fn lock(vault: &str) -> Option<crate::dirlock::DirLock> {
+    let dir = gopath::join(&[vault.as_bytes(), b"Daily"]);
+    crate::testguard::allow(&dir).ok()?;
+    crate::goos::mkdir_all(&dir).ok()?;
+    let held = crate::dirlock::exclusive(&dir).ok()?;
+    // a copy left by a writer that was stopped half way: nobody else is writing one while the lock is held
+    for e in gopath::read_dir(&dir).unwrap_or_default() {
+        if gopath::path_match(TEMP_PATTERN.as_bytes(), &e.name).unwrap_or(false) {
+            let _ = std::fs::remove_file(gopath::os_path(&gopath::join(&[&dir, &e.name])));
         }
     }
-    std::fs::rename(&tmp, &ps).map_err(|e| format!("rename {tmp} {ps}: {}", crate::goerr::text(&e)))
+    Some(held)
+}
+
+/// A probe's status put into the day's note: under [`lock`], the note is read again, changed and saved, so a line
+/// another writer added while the probe ran (it takes seconds) is kept. The note as saved.
+pub fn update_status(vault: &str, date: &str, s: &Status) -> Result<Note, String> {
+    let _held = lock(vault);
+    let mut n = load(vault, date);
+    n.set_status(s);
+    save(vault, &n)?;
+    Ok(n)
 }
 
 /// `sarina daily-report [--path VAULT] [--max-age MINUTES] [--no-write]`.
@@ -633,13 +667,19 @@ pub fn report_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
             return 0;
         }
     }
+    // the note read above was only asked how old its status is: the probe takes seconds, and what is saved is the
+    // note as it is after the probe, with the status put in (update_status)
     let s = probe(&crate::goctx::Ctx::background());
-    n.set_status(&s);
     if !vault.is_empty() && !fs.is_true("no-write") {
-        if let Err(e) = save(&vault, &n) {
-            env.eprintln(&format!("sarina daily-report: {e}"));
-            return 1;
-        }
+        n = match update_status(&vault, &today, &s) {
+            Ok(n) => n,
+            Err(e) => {
+                env.eprintln(&format!("sarina daily-report: {e}"));
+                return 1;
+            }
+        };
+    } else {
+        n.set_status(&s);
     }
     env.stdout.extend_from_slice(n.print(false).as_bytes());
     env.flush();
