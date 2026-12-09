@@ -171,6 +171,11 @@ Kept on purpose (the Python's behaviour, so nothing Sarina says changes):
 
 Better than the Python (a bug the port fixes; none changes what is said):
 
+- **Sentence files a caller left behind are removed.** A caller plays each sentence's file and removes it; one that was
+  stopped or died left its files in the run folder until the session ended. After the last line of a `speak` the service
+  waits until the caller closes the connection and removes what is still there of the files it sent on it; at its start
+  it removes the `voiced-PID-N.wav` files of an earlier run.
+
 - **A long part without a comma or a space hung the service.** `split_sentences` cuts a sentence over 240 characters at the
   last comma (after the 40th character) or space; with neither, the Python's loop never ended, holding the voice's lock, so
   no request was answered again until the service was restarted (8 of the generated texts in `tests/parity.py` do this). The
