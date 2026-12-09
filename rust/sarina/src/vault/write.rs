@@ -59,10 +59,19 @@ impl Vault {
         let dir = self.note_dir(abs.as_bytes())?;
         let abs = lossy(&gopath::join(&[&dir, &gopath::base(abs.as_bytes())]));
         crate::testguard::allow(abs.as_bytes())?;
-        let low = gotext::to_lower(&rel);
-        for p in PROTECTED {
-            if gotext::equal_fold(&rel, p) || (p.ends_with('/') && low.starts_with(&gotext::to_lower(p))) {
-                return Err(format!("{rel} belongs to the owner: you cannot change it (suggest a change to them instead)"));
+        // the name as it was asked for and the name of the file it is once the links are followed: Go judged only the
+        // first, so a folder link inside the vault (to Playbooks, to the vault itself, to a hidden folder) gave a note
+        // of the owner's, or a file in .git, a second name the rules below did not know
+        let real = lossy(&gopath::rel(self.root.as_bytes(), abs.as_bytes())?);
+        if real.split('/').any(|part| part.starts_with('.')) {
+            return Err(super::ERR_OUTSIDE.into());
+        }
+        for name in [&rel, &real] {
+            let low = gotext::to_lower(name);
+            for p in PROTECTED {
+                if gotext::equal_fold(name, p) || (p.ends_with('/') && low.starts_with(&gotext::to_lower(p))) {
+                    return Err(format!("{rel} belongs to the owner: you cannot change it (suggest a change to them instead)"));
+                }
             }
         }
         if gotext::trim_space(content).is_empty() {

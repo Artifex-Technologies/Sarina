@@ -49,6 +49,46 @@ fn a_note_is_never_written_out_of_the_vault_through_a_folder_still_to_be_made() 
     assert!(std::fs::read_to_string(root.join("Lessons/new/Note.md")).unwrap().ends_with("text\n\nmore\n"));
 }
 
+#[test]
+fn a_link_inside_the_vault_gives_the_owners_notes_no_second_name() {
+    let top = Top::new("vault-owner");
+    let root = top.dir("vault");
+    top.write("vault/Playbooks/Pentest.md", "the owner's\n");
+    top.write("vault/Persona.md", "the owner's\n");
+    top.write("vault/.git/config", "[core]\n");
+    std::fs::create_dir_all(root.join("Lessons")).unwrap();
+    std::os::unix::fs::symlink("Playbooks", root.join("Mine")).unwrap();
+    std::os::unix::fs::symlink(".", root.join("Here")).unwrap();
+    std::os::unix::fs::symlink(".git", root.join("Repo")).unwrap();
+    std::os::unix::fs::symlink("Lessons", root.join("In")).unwrap();
+    let v = Vault::open(root.to_str().unwrap()).unwrap();
+    for (name, mode) in [
+        ("Mine/Pentest", "append"),
+        ("Mine/Pentest", "replace"),
+        ("Mine/New", "create"),
+        ("Mine/deeper/New", "create"),
+        ("Here/Persona", "replace"),
+        ("Here/Home", "create"),
+        ("Here/playbooks/New", "create"),
+        ("In/../Mine/New", "create"),
+    ] {
+        let e = v.write(None, name, "text", mode, "2026-12-09").map(|r| r.path).unwrap_err();
+        assert!(e.contains("belongs to the owner") || e == ERR_OUTSIDE, "{name} ({mode}): {e}");
+    }
+    for name in ["Repo/hooks/x", "Repo/x", "Here/Repo/x"] {
+        assert_eq!(v.write(None, name, "text", "create", "2026-12-09").map(|r| r.path), Err(ERR_OUTSIDE.to_string()), "{name}");
+    }
+    assert_eq!(names(&root.join("Playbooks")), ["Pentest.md"]);
+    assert_eq!(std::fs::read_to_string(root.join("Playbooks/Pentest.md")).unwrap(), "the owner's\n");
+    assert_eq!(std::fs::read_to_string(root.join("Persona.md")).unwrap(), "the owner's\n");
+    assert_eq!(names(&root.join(".git")), ["config"]);
+    assert!(std::fs::symlink_metadata(root.join("Home.md")).is_err());
+    // a link to a folder that is Sarina's to write still works, under either name
+    v.write(None, "In/Note", "text", "create", "2026-12-09").unwrap();
+    v.write(None, "Here/Lessons/Other", "text", "create", "2026-12-09").unwrap();
+    assert_eq!(names(&root.join("Lessons")), ["Note.md", "Other.md"]);
+}
+
 fn umask() -> u32 {
     // SAFETY: the process's file mode mask, read by setting it and setting it back
     unsafe {
