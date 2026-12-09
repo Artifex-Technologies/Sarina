@@ -1226,4 +1226,118 @@ mod tests {
         let e = dial_with("made-up.example:1", &Ctx::background(), &deadline(Duration::from_secs(5)), &d).map_err(text).unwrap_err();
         assert_eq!(e, "dial tcp: lookup made-up.example:1: no such host");
     }
+
+    #[test]
+    fn an_address_is_not_given_less_than_two_seconds_while_that_much_is_left() {
+        let ln = TcpListener::bind("127.0.0.1:0").unwrap();
+        let here = ln.local_addr().unwrap();
+        let silent: SocketAddr = "192.0.2.1:443".parse().unwrap();
+        // 3 s for two addresses: half would be 1.5 s; the first is given 2 s and the second what is left
+        let d = dialer(vec![silent, here], vec![silent], DIAL_CAP);
+        let start = Instant::now();
+        let s = dial_with("made-up.example:443", &Ctx::background(), &deadline(Duration::from_secs(3)), &d).map_err(text).unwrap();
+        let took = start.elapsed();
+        assert_eq!(s.peer_addr().unwrap(), here);
+        assert!(took >= Duration::from_millis(1900) && took < Duration::from_millis(2900), "connected after {took:?}");
+        // less than 2 s in all: the first address has all of it, as in Go, and then the request's time is up
+        let d = dialer(vec![silent, here], vec![silent], DIAL_CAP);
+        let e = dial_with("made-up.example:443", &Ctx::background(), &deadline(Duration::from_millis(600)), &d).map_err(text).unwrap_err();
+        assert_eq!(e, "deadline");
+    }
+
+    /// A dialer whose addresses are made up: `fate` says how each one ends (after a wait, refused or connected to
+    /// `target`).
+    fn fated(addrs: Vec<SocketAddr>, fate: impl Fn(&SocketAddr) -> (Duration, Option<SocketAddr>) + Send + Sync + 'static) -> Dialer {
+        Dialer {
+            resolve: Arc::new(move |_| Ok(addrs.clone())),
+            connect: Arc::new(move |a, share| {
+                let (wait, target) = fate(a);
+                std::thread::sleep(wait.min(share));
+                match target {
+                    Some(t) if wait <= share => TcpStream::connect_timeout(&t, share),
+                    Some(_) => Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "connection timed out")),
+                    None => Err(std::io::Error::from_raw_os_error(libc::ECONNREFUSED)),
+                }
+            }),
+            cap: DIAL_CAP,
+        }
+    }
+
+    #[test]
+    fn the_error_is_the_last_addresses_whichever_family_ends_first() {
+        // the first family's one address takes 700 ms to refuse; the other family's, started beside it after 300 ms,
+        // refuses at once and so ends first: the answer is still the error of the last address in the resolver's order
+        let v6: SocketAddr = "[2001:db8::1]:443".parse().unwrap();
+        let v4: SocketAddr = "192.0.2.1:443".parse().unwrap();
+        let slow = |first: SocketAddr| move |a: &SocketAddr| (if *a == first { Duration::from_millis(700) } else { Duration::ZERO }, None);
+        for addrs in [vec![v6, v4], vec![v4, v6]] {
+            let d = fated(addrs.clone(), slow(addrs[0]));
+            let start = Instant::now();
+            let e = dial_with("made-up.example:443", &Ctx::background(), &deadline(Duration::from_secs(5)), &d).map_err(text).unwrap_err();
+            assert_eq!(e, format!("dial tcp {}: connect: connection refused", addrs[1]), "{addrs:?}");
+            // not before both families are through
+            assert!(start.elapsed() >= Duration::from_millis(650), "{:?}", start.elapsed());
+        }
+    }
+
+    #[test]
+    fn fifty_addresses_and_only_one_family() {
+        let ln = TcpListener::bind("127.0.0.1:0").unwrap();
+        let here = ln.local_addr().unwrap();
+        // forty-nine addresses of one family that refuse, then one that listens: all tried in order, in one thread
+        for v6 in [false, true] {
+            let made_up = |n: u16| -> SocketAddr {
+                if v6 { format!("[2001:db8::{:x}]:443", n + 1) } else { format!("192.0.2.{}:443", n + 1) }.parse().unwrap()
+            };
+            let mut addrs: Vec<SocketAddr> = (0..49).map(made_up).collect();
+            addrs.push(made_up(49));
+            let last = addrs[49];
+            let tried = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let seen = tried.clone();
+            let d = fated(addrs.clone(), move |a| {
+                seen.lock().unwrap().push(*a);
+                (Duration::ZERO, (*a == last).then_some(here))
+            });
+            let start = Instant::now();
+            let s = dial_with("made-up.example:443", &Ctx::background(), &deadline(Duration::from_secs(5)), &d).map_err(text).unwrap();
+            assert_eq!(s.peer_addr().unwrap(), here);
+            assert!(start.elapsed() < Duration::from_millis(1500), "{:?}", start.elapsed());
+            assert_eq!(*tried.lock().unwrap(), addrs);
+        }
+        // fifty that stay silent: each has its 2 s while the time lasts, and the request's time ends the wait
+        let addrs: Vec<SocketAddr> = (0..50).map(|n| format!("192.0.2.{}:443", n + 1).parse().unwrap()).collect();
+        let tried = Arc::new(std::sync::Mutex::new(0));
+        let seen = tried.clone();
+        let d = fated(addrs, move |_| {
+            *seen.lock().unwrap() += 1;
+            (Duration::from_secs(3600), Some("192.0.2.99:1".parse().unwrap()))
+        });
+        let start = Instant::now();
+        let e = dial_with("made-up.example:443", &Ctx::background(), &deadline(Duration::from_millis(2500)), &d).map_err(text).unwrap_err();
+        assert_eq!(e, "deadline");
+        assert!(start.elapsed() < Duration::from_millis(3500), "{:?}", start.elapsed());
+        assert_eq!(*tried.lock().unwrap(), 2);
+    }
+
+    #[test]
+    fn a_connection_made_after_another_won_is_closed() {
+        use std::io::Read;
+        let won = TcpListener::bind("127.0.0.1:0").unwrap();
+        let late = TcpListener::bind("127.0.0.1:0").unwrap();
+        let (won_at, late_at) = (won.local_addr().unwrap(), late.local_addr().unwrap());
+        // the first family's address connects, but only after the other family's, started beside it, has won
+        let slow: SocketAddr = "[2001:db8::1]:443".parse().unwrap();
+        let quick: SocketAddr = "192.0.2.1:443".parse().unwrap();
+        let d =
+            fated(
+                vec![slow, quick],
+                move |a| if *a == slow { (Duration::from_millis(700), Some(late_at)) } else { (Duration::ZERO, Some(won_at)) },
+            );
+        let s = dial_with("made-up.example:443", &Ctx::background(), &deadline(Duration::from_secs(5)), &d).map_err(text).unwrap();
+        assert_eq!(s.peer_addr().unwrap(), won_at);
+        // the late connection was made and dropped: its far end reads the end, no socket is left open behind the caller
+        let (mut far, _) = late.accept().unwrap();
+        far.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        assert_eq!(far.read(&mut [0u8; 1]).unwrap(), 0);
+    }
 }
