@@ -7,7 +7,8 @@
 //! (`sysinfo`) with SARINA_SYSTEM=on, the crypto and stego tools with SARINA_CRYPTO=on and the Trachtenberg tool with
 //! SARINA_MATH=on, the vault tools with SARINA_VAULT set, the forge's with SARINA_FORGE=on (the last set ported, 2026-11-17:
 //! the gate that handed a chat with an unported set on to the Go build is gone). SARINA_CRYPTO=auto and SARINA_MATH=auto
-//! are decided from the question first (`sarina-rs`'s main, as Go's `cli.Main`; [`question_words`]).
+//! are decided from the question first (`sarina-rs`'s main, as Go's `cli.Main`; [`question_words`]), and for `resume`
+//! from the tools the session's history already calls ([`resumed_session`]).
 //!
 //! Not Go's, so that a conversation pays only for what its tool list can use: MCP servers the list cannot name are not
 //! started ([`crate::mcp::manager::reachable`]), skills are not read when it names no skill tool, and the `skill` tool
@@ -1064,10 +1065,14 @@ pub fn chat_command(env: &mut Env, args: &[String]) -> i32 {
 
 /// Go's `ownedByOther`: the file's owner when it is not this account.
 fn owned_by_other(path: &str) -> Option<u32> {
+    // SAFETY: geteuid has no preconditions.
+    owner_other_than(path, unsafe { libc::geteuid() })
+}
+
+/// The owner of the file (of what a link points at) when it is not the account `me`.
+fn owner_other_than(path: &str, me: u32) -> Option<u32> {
     use std::os::unix::fs::MetadataExt;
     let st = std::fs::metadata(crate::gopath::os_path(path.as_bytes())).ok()?;
-    // SAFETY: geteuid has no preconditions.
-    let me = unsafe { libc::geteuid() };
     (st.uid() != me).then_some(st.uid())
 }
 
@@ -1090,17 +1095,58 @@ pub fn question_words(getenv: &dyn Fn(&str) -> String, command: &str, args: &[St
     let without_id = |words: Vec<String>| -> Vec<String> { words.into_iter().skip(1).collect() };
     match command {
         "chat" => crate::flagx::parse(&mut ChatOpts::new("chat", getenv).fs, args, &mut unused).ok(),
-        "resume" => {
-            let mut o = ChatOpts::new("resume", getenv);
-            resume_flags(&mut o.fs);
-            crate::flagx::parse(&mut o.fs, args, &mut unused).ok().map(without_id)
-        }
+        "resume" => resume_line(getenv, args).map(|(_, words)| without_id(words)),
         "skill" if args.first().is_some_and(|a| a == "run") => {
             crate::flagx::parse(&mut ChatOpts::new("skill run", getenv).fs, &args[1..], &mut unused).ok()
         }
         "memory-review" => ChatOpts::new("memory-review", getenv).fs.parse(args, &mut unused).ok().map(without_id),
         _ => None,
     }
+}
+
+/// A `resume` line read with the command's own flags, as [`resume_command`] reads it: the flags as set, and what they
+/// leave as positional (the session id first). None for a line the command refuses. Nothing is run or written.
+fn resume_line(getenv: &dyn Fn(&str) -> String, args: &[String]) -> Option<(ChatOpts, Vec<String>)> {
+    let mut o = ChatOpts::new("resume", getenv);
+    resume_flags(&mut o.fs);
+    let words = crate::flagx::parse(&mut o.fs, args, &mut Vec::new()).ok()?;
+    Some((o, words))
+}
+
+/// The folder `resume` reads its session from: --session-dir, else the default one of the --cwd workspace.
+fn resume_folder(fs: &crate::goflag::FlagSet) -> String {
+    let dir = fs.str("session-dir");
+    if dir.is_empty() {
+        return crate::config::default_runtime(&fs.str("cwd")).session_directory;
+    }
+    dir
+}
+
+/// The session a `resume` line continues, for the one question the entry point has before the command runs: does its
+/// stored history already use a tool set that is on `auto` ([`crate::trachtenberg::auto_decisions`])? The file is found
+/// as [`resume_command`] finds it (the same flags read the same way, the same folder) and read once by the session
+/// loader, so never past [`crate::session::readfile::MAX_FILE_BYTES`]. None is "no history", never an error (`resume`
+/// reports its own when it runs): another command, a line `resume` refuses, no id, an id that cannot name a file, a
+/// file that cannot be read or parsed, and a file of another account (a transcript, not a configuration). Nothing is
+/// run, written or shown, and no thread is started; what the file holds is untrusted text, only to be compared.
+pub fn resumed_session(getenv: &dyn Fn(&str) -> String, command: &str, args: &[String]) -> Option<Session> {
+    // SAFETY: geteuid has no preconditions.
+    resumed_session_of(getenv, command, args, unsafe { libc::geteuid() })
+}
+
+/// [`resumed_session`] for the account `me`: the tests name another one, since a file cannot be given away without root.
+pub(crate) fn resumed_session_of(getenv: &dyn Fn(&str) -> String, command: &str, args: &[String], me: u32) -> Option<Session> {
+    if command != "resume" {
+        return None;
+    }
+    let (o, words) = resume_line(getenv, args)?;
+    let id = words.first()?;
+    crate::session::save::check_id(id).ok()?;
+    let dir = resume_folder(&o.fs);
+    if owner_other_than(&crate::session::path(&dir, id), me).is_some() {
+        return None;
+    }
+    crate::session::readfile::load_by_id(&dir, id).ok()
 }
 
 /// `sarina resume [flags] <session_id> [prompt...]`.
@@ -1118,10 +1164,7 @@ pub fn resume_command(env: &mut Env, args: &[String]) -> i32 {
         c.io.errln("usage: sarina resume [flags] <session_id> [prompt...]");
         return c.finish(env, EXIT_USAGE);
     };
-    let mut dir = c.o.fs.str("session-dir");
-    if dir.is_empty() {
-        dir = crate::config::default_runtime(&c.o.fs.str("cwd")).session_directory;
-    }
+    let dir = resume_folder(&c.o.fs);
     if let Some(owner) = owned_by_other(&crate::session::path(&dir, &id)) {
         if !c.o.fs.is_true("accept-foreign-session") {
             c.io.errln(&format!(

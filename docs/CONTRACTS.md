@@ -114,8 +114,10 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   `SARINA_CRYPTO` and `SARINA_MATH` take `on`, `off` or `auto`. `auto` is decided once per run of `sarina`, from the
   question alone (since 2026-12-08): `SARINA_SAID` when it is set and not empty; else, for `chat`, `resume`, `skill run`
   and `memory-review`, the words given as the question (a skill's name is one of them; a flag's value and a session id
-  are not); for any other command, its arguments. `SARINA_SAID` is not a setting: the voice program sets it for each
-  spoken question, over any line for it in this file.
+  are not); for any other command, its arguments. For `resume`, a set the question leaves off is also on when the
+  session's stored history already holds a call of one of its tools (since 2026-12-09), so a follow-up that does not
+  name its subject again keeps the set the conversation used; `on` and `off` are never decided. `SARINA_SAID` is not a
+  setting: the voice program sets it for each spoken question, over any line for it in this file.
 - **Who uses it:** Labyrinth_OS writes the defaults (its ecosystem setup) and Settings > Assistant's switches
   (`labyrinth-sarina-setting`); the evals read it to mirror the owner's setup.
 - **Where:** `rust/sarina/src/cli/` (the environment the commands read), `rust/sarina/src/trachtenberg.rs`
