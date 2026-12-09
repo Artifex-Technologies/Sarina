@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Tarot with Sarina
+Comment=The tarot window: the cards, lessons and quizzes as Sarina goes through them
+Exec=/usr/bin/sarina-tarot-window
+Icon=sarina
+NoDisplay=true
+StartupWMClass=sarina-tarot
+Terminal=false

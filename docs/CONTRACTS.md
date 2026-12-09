@@ -120,6 +120,39 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
 - **Who uses it:** Limbo hosts it; Heimdall's immunity work reads its "strings worth a rule" section.
 - **Where:** `packaging/limbo/decompile/`. ECOSYSTEM.md section 8.
 
+## The Tarot add-on (`sarina-tarot`, `addons/tarot`)
+
+- **What:** the tarot server as a second program of the `rust/` workspace (`rust/tarot`, installed as
+  `/usr/bin/sarina-tarot`) and the files its package installs (`addons/tarot`: the add-on file `tarot.json`, the skill,
+  a hidden menu entry for the window). Others rely on:
+  - **the view file** `view.json` in `$XDG_STATE_HOME/sarina-tarot` (or `~/.local/state/sarina-tarot`): every kind and
+    key, the `close` kind that tells the window to close itself, and `window.pid`, are written down in
+    [`rust/tarot/VIEW.md`](../rust/tarot/VIEW.md);
+  - **the window rule**: the server starts only the file `sarina-tarot-window` in the folder of its own executable
+    (never by `PATH`, the home folder or a variable), and treats the window as open only when `/proc/PID/exe` of the pid
+    in `window.pid` is exactly that file; without it everything works by voice. The hidden menu entry names the window
+    by its whole path, `/usr/bin/sarina-tarot-window`, so the window is installed beside the server in `/usr/bin`;
+  - **`sarina-tarot begin SPREAD`**, which the window runs when a spread is clicked: exactly one of `yesno`, `three`,
+    `situation`, `mbs`, `relationship`, `horseshoe`, `celtic`, `free`; anything else exits with status 2 and changes
+    nothing;
+  - **`sarina-tarot voice-prefetch`**: what was said on standard input (or after `--`), and on standard output nothing or
+    one JSON object on one line, `{"ran": "mcp__tarot__<tool>", "result": "<that tool's answer>"}`; `result` is
+    untrusted data and the only place stored text appears;
+  - **the live marker** `active` in the state folder: a Unix time in decimal digits until which the next thing said
+    belongs to tarot (a day from a reading's start while one is open, ten minutes after any other step), written by
+    every tool but `tarot_state`, by the prefetch when it acted, and by `begin`;
+  - **the state it keeps**: `reading.json`, `progress.json` (state), `journal.jsonl` (data,
+    `$XDG_DATA_HOME/sarina-tarot`), `settings.json` (config, `$XDG_CONFIG_HOME/sarina-tarot`), with the Go program's
+    keys plus `deck_name` in the settings; optional card pictures are `cards/<card id>.png` in the data folder;
+  - **the add-on file's shape** (`addons/README.md`): `id`, `name`, `description`, `ask`, `words`, `mcpServers` (with
+    `read_only_tools`, here only `tarot_state`), `enables`, `voice.tools`, `voice.prefetch`, `voice.rule`.
+- **Who uses it:** Yggdrasil's window (`sarina-tarot-window`: it reads `view.json`, writes `window.pid`, runs `begin`)
+  and Labyrinth_OS's package recipe (the program and the files of `addons/tarot`). This side is live; those two are
+  marked **agreed** in ECOSYSTEM.md.
+- **Where:** `rust/tarot/src/` (`view.rs`, `menu.rs`, `prefetch.rs`, `reading.rs`, `store.rs`, `tools.rs`),
+  `rust/tarot/VIEW.md`, `addons/`; the tests in `rust/tarot/tests/program.rs`. ECOSYSTEM.md section 1, "The Tarot
+  add-on".
+
 ## What Sarina uses from others
 
 | Contract | Provided by | Where it is defined |
