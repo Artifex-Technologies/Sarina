@@ -687,7 +687,7 @@ struct ProcState {
     done: bool,
     /// when it ended (set with `done`)
     ended: Option<Instant>,
-    /// its final state and output were handed out after it ended (TaskOutput or TaskStop)
+    /// its final state and output were handed out after it ended (TaskOutput)
     reported: bool,
 }
 
@@ -712,6 +712,12 @@ impl BackgroundProc {
         let mut st = self.lock();
         st.reported = st.done;
         (st.status, st.exit_code, st.out.text())
+    }
+
+    /// The current state and exit code alone: the output is not handed out, so this is no final report.
+    pub fn status(&self) -> (&'static str, i64) {
+        let st = self.lock();
+        (st.status, st.exit_code)
     }
 
     /// Waits until the process has exited, at most `d` (and less when ctx ends); true when it has.
@@ -1094,7 +1100,7 @@ pub fn task_stop(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
     match proc_manager(tc).stop(&id) {
         Err((_, e)) => fail(e),
         Ok(p) => {
-            let (status, code, _) = p.snapshot();
+            let (status, code) = p.status();
             Output {
                 content: format!("Stopped background process {} (pid {}); it is now {status}.", p.id, p.pid),
                 metadata: BTreeMap::from([
@@ -1309,6 +1315,30 @@ mod tests {
         m.stop_all();
         assert_eq!(running.snapshot().0, PROC_KILLED);
         assert!(group_gone(running.pid));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// TaskStop tells how the process ended, not what it wrote: its output has not been handed out by that, so the
+    /// manager does not yet count it among those to forget first. TaskOutput after it does hand it out.
+    #[test]
+    fn a_stopped_process_keeps_its_output_for_the_asking() {
+        if look_path("bash").is_none() || look_path("sleep").is_none() {
+            return;
+        }
+        let (dir, tc) = test_ctx("bg-stopped");
+        let tc = Context { procs: Some(Arc::default()), ..tc };
+        let p = proc_manager(&tc).start("echo before the end; exec sleep 300", &tc).unwrap();
+        let ask = BTreeMap::from([("task_id".to_owned(), s(&p.id))]);
+        let until = Instant::now() + Duration::from_secs(20);
+        while p.lock().out.text().is_empty() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let stopped = task_stop(&ask, &tc);
+        assert_eq!(stopped.metadata.get("status"), Some(&s(PROC_KILLED)), "{stopped:?}");
+        assert!(p.lock().done && !p.lock().reported, "TaskStop counted as the final report");
+        let read = task_output(&ask, &tc);
+        assert!(read.content.contains("<output>\nbefore the end\n</output>"), "{read:?}");
+        assert!(p.lock().reported);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
