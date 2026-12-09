@@ -738,29 +738,43 @@ test; the hand edit is reviewed line by line instead.
 | the same on main before, side by side in CI | 1,751 cases, 8,755 comparisons | 35 scenarios, 283 steps, 245 comparisons | 59 scenarios, 531 steps, 413 comparisons |
 
 - Recorded twice into two folders, the two sets are the same byte for byte (`diff -r`), also with the CLI cases run one
-  at a time for one set and eight at a time for the other.
+  at a time for one set and four or eight at a time for the other.
 - With the clock moved ahead (a preloaded shim over the clock's calls, for the harness and sarina-rs alike): the CLI
   recordings hold 1, 40 and 400 days ahead, the service's and the console's 400 days ahead. The first tries found what
   the paragraph above names: the weekday before a date, the day of `fleet-usage`'s 40-day-old session and the
-  console's `MTIME` rule.
+  console's `MTIME` rule. With the clock moved to other hours of the day (00:08, 19:00 and 22:30 UTC) the CLI
+  recordings hold too; the first try at 22:30 found the `Asia/Kolkata` case.
+- On CI's runner (Ubuntu: dash as `/bin/sh`, another zlib, no Sarina running): the same counts, no difference in the
+  three. Its first run found the four things of my PC named above.
+- One case regenerated as described (`chat backend 404`, with `read_file`'s description changed by a word in a build
+  made for it): before, the case fails with the request's text around the difference; after `--regen`, the
+  recording's diff is its `from` and `changed` lines and the name of its tool list, one new definition in
+  `shared/tool.json` and one new list in `shared/tools.json`, nothing else; `--list-changed` lists it; side by side
+  with the Go build it passes (the Go build's answer differs from it, as it must); regenerating it again, or with a
+  build that changed nothing, is refused. The recording was put back after.
 - A sarina-rs built as version 1.10.0 (a version of another length): no difference in the three.
 - The recordings hold no user name, host name, kernel or toolchain version of the machine they were made on (searched
   for each); every `/home/` in them is under `/tmp/parity/w/` or a made-up path of a case, every address is loopback
   or a documentation range.
 - A recording changed by hand (`"Printed.\n"` to `"Printed!\n"` in `math auto '12 times 3'`) fails the run with the
   case, the key, both texts and the file; a recording taken away fails it with "NO RECORDING".
-- 1,849 recordings and shared files, 10.2 MB of text (about 0.75 MB compressed, as git keeps them): 5.7 MB the CLI
-  cases (mostly the chat cases' requests and session files), 3.6 MB the shared texts (860 of them: the system prompts
+- 1,849 recordings and shared files, 10.2 MB of text (about 0.7 MB compressed, as git keeps them): 5.7 MB the CLI
+  cases (mostly the chat cases' requests and session files), 3.7 MB the shared texts (867 of them: the system prompts
   and a few made-up inputs of 200 to 400 KB that test the size limits).
 - CI's test job: 27 minutes before (the three differentials 21.6 of them, with the Go build), and it ran twice for a
-  pull request's push (`push` and `pull_request`); now once.
+  pull request's push (`push` and `pull_request`); now 11.5 minutes (the three differentials 6.7 of them: 183, 99 and
+  118 seconds; `cargo test` 3.9), once.
 
 ### Known limitations
 
 - The cases run in UTC: the zone a machine sets through `/etc/localtime` is no longer part of what is compared (the
   cases that set `TZ` themselves still are).
-- `/usr`, `/proc` and `/sys` are the machine's: a case that printed a system program's own words or a hardware number
-  would not hold on another machine. None does today (CI's runner is the check).
+- `/usr`, `/sys` and the numbers in `/proc` are the machine's: a case that printed a system program's own words or a
+  hardware number would not hold on another machine. CI's runner is the check: a pull request's recordings are made
+  on one machine and compared on another.
+- A shared text is kept under a part of its hash: a prompt changed by one line shows in the diff as the whole text
+  taken out of `shared/text.json` and put in again at another place (`git diff --color-moved` shows the line). Tool
+  definitions are kept under their names and show line by line.
 - `fleet-status time layouts` holds the literal day 2028-02-29: on that day and the days beside it, it reads as today.
 
 ## The CLI differential (`rust/parity/cli-differential.py`)
