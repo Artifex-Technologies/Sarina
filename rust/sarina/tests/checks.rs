@@ -392,8 +392,10 @@ fn a_cargo_package_is_checked_in_a_copy_of_its_workspace() {
     assert!(note.contains("step: cargo check --offline --quiet; in project/deep/c\n") && note.contains("the crate beside it"), "{note}");
 }
 
-/// The bubblewrap command line: the sandbox starts empty and gets the system's folders read-only, of the home only the
-/// folders a build needs (never `.cargo` whole, where the credentials lie), and no variable but the ones named here.
+/// The bubblewrap command line: the sandbox starts empty and gets the system's folders read-only, of `/etc` what a build
+/// reads and a user list of its own (never the folder, which names the machine and its people), of the home only the
+/// folders a build needs (never `.cargo` whole, where the credentials lie), a name of its own, and no variable but the
+/// ones named here; of PATH only the folders that are in it.
 #[test]
 fn the_sandbox_is_given_only_what_a_build_needs() {
     let step = ["cargo".to_owned(), "test".to_owned()];
@@ -431,9 +433,36 @@ fn the_sandbox_is_given_only_what_a_build_needs() {
             }
         }
     }
-    let mut want: Vec<(&str, &str, &str)> =
-        ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt"].iter().map(|d| ("--ro-bind", *d, *d)).collect();
+    const SYSTEM: &[&str] = &[
+        "/usr",
+        "/bin",
+        "/sbin",
+        "/lib",
+        "/lib32",
+        "/lib64",
+        "/libx32",
+        "/opt",
+        "/etc/ld.so.cache",
+        "/etc/ld.so.conf",
+        "/etc/ld.so.conf.d",
+        "/etc/alternatives",
+        "/etc/ssl",
+        "/etc/ca-certificates",
+        "/etc/pki",
+        "/etc/crypto-policies",
+        "/etc/os-release",
+        "/etc/debian_version",
+        "/etc/mime.types",
+        "/etc/protocols",
+        "/etc/services",
+        "/etc/terminfo",
+    ];
+    let mut want: Vec<(&str, &str, &str)> = SYSTEM.iter().map(|d| ("--ro-bind", *d, *d)).collect();
     want.extend([
+        ("--ro-bind", "/t/x/.sandbox-etc/passwd", "/etc/passwd"),
+        ("--ro-bind", "/t/x/.sandbox-etc/group", "/etc/group"),
+        ("--ro-bind", "/t/x/.sandbox-etc/hosts", "/etc/hosts"),
+        ("--ro-bind", "/t/x/.sandbox-etc/nsswitch.conf", "/etc/nsswitch.conf"),
         ("--dev", "", "/dev"),
         ("--proc", "", "/proc"),
         ("--tmpfs", "", "/tmp"),
@@ -450,7 +479,7 @@ fn the_sandbox_is_given_only_what_a_build_needs() {
         ("--chdir", "", "/t/x/project"),
     ]);
     assert_eq!(mounts, want);
-    assert_eq!(rest, ["--unshare-all", "--new-session", "--die-with-parent", "--clearenv"]);
+    assert_eq!(rest, ["--unshare-all", "--hostname", "sandbox", "--new-session", "--die-with-parent", "--clearenv"]);
     let names: Vec<&str> = env.iter().map(|(k, _)| *k).collect();
     assert_eq!(
         names,
@@ -462,7 +491,24 @@ fn the_sandbox_is_given_only_what_a_build_needs() {
     assert!(!none.iter().any(|a| a == "--ro-bind" || a == "--overlay-src"), "{none:?}");
     for args in [&all, &none] {
         assert!(!args.windows(2).any(|w| w == ["/", "/"]), "{args:?}");
-        assert!(!args.iter().any(|a| a == "/h/.cargo" || a == "/h/go" || a == "/home"), "{args:?}");
+        assert!(!args.iter().any(|a| a == "/h/.cargo" || a == "/h/go" || a == "/home" || a == "/etc"), "{args:?}");
+    }
+    // PATH: the folders that are in the sandbox, in their order; none that is not absolute (it would be looked up in
+    // the project's copy), none of the machine's other folders, none reached through `..`
+    let path_of = |path: &str| {
+        let args = sandbox_args("/w/p", "/t/x/project", "/t/x", "/h", "/h/.cache/sarina/sandbox-go", path, &step, &|_| true);
+        let at = args.windows(2).position(|w| w == ["--setenv", "PATH"]).unwrap();
+        args[at + 2].clone()
+    };
+    assert_eq!(
+        path_of(
+            "/w/bin:/usr/bin::.:bin:/home/other/bin:/h/.cargo/bin:/h/.cargo:/h/.local/bin:/opt/x/bin/:/usr/../home/x:/h/go/bin/../../.ssh"
+        ),
+        "/usr/bin:/h/.cargo/bin:/opt/x/bin"
+    );
+    assert_eq!(path_of("/h/.rustup/toolchains/stable/bin:/usr/local/bin"), "/h/.rustup/toolchains/stable/bin:/usr/local/bin");
+    for nothing in ["", ".", "/home/other/bin:relative"] {
+        assert_eq!(path_of(nothing), "/usr/local/bin:/usr/bin", "{nothing}");
     }
 }
 
@@ -631,6 +677,151 @@ fn a_package_cannot_name_a_folder_above_it_to_be_copied() {
     assert!(note.contains("\nin project/pkg\ncopied: what lies beside the package"), "{note}");
 }
 
+/// Bubblewrap failing to make the sandbox (no user namespaces, an option this bubblewrap does not know, the step's
+/// program not in the sandbox) is neither a failure of the change nor a passed check: the step never ran. Bubblewrap
+/// says so itself, first, and ends with 1; the same line later in a step's output, or with another status, is the
+/// step's own.
+#[test]
+fn a_sandbox_that_could_not_be_made_is_not_a_failed_check() {
+    let lab = Lab::new("no-sandbox");
+    let ws = lab.ws();
+    let out = format!("{}/output.txt", lab.top);
+    for program in ["cargo", "python3", "go"] {
+        lab.standin(program, "exit 0");
+    }
+    lab.standin("bwrap", &format!("cat '{out}' >&2\nexit \"$(cat '{out}.status')\""));
+    lab.write("ws/rs/Cargo.toml", "[package]\nname = \"p\"\n");
+    lab.write("ws/rs/src/lib.rs", "");
+    lab.write("ws/py/slug.py", "def slugify(s):\n    return s.lower()\n");
+    lab.write("ws/py/test_slug.py", "import unittest\n");
+    lab.write("ws/go/go.mod", "module example/calc\n");
+    lab.write("ws/go/calc.go", "package calc\n");
+    let run = |file: &str, output: &str, status: u8| {
+        std::fs::write(&out, output).unwrap();
+        std::fs::write(format!("{out}.status"), status.to_string()).unwrap();
+        verify_run(&format!("{ws}/{file}"), &lab.tc(), true, false, true, "")
+    };
+    for said in [
+        "bwrap: Unknown option --overlay-src",
+        "bwrap: setting up uid map: Permission denied",
+        "bwrap: execvp cargo: No such file or directory",
+        "bwrap: No permissions to create new namespace, likely because the kernel does not allow non-privileged user namespaces.",
+    ] {
+        let why = format!("bubblewrap could not make the sandbox: {said}");
+        // the build itself was to run there: nothing was built
+        let (note, md) = run("rs/src/lib.rs", &format!("{said}\n"), 1);
+        assert_eq!(
+            note,
+            format!(
+                "\nCheck skipped: the project could not be put in a sandbox ({why}), so nothing was built: the change was not verified."
+            )
+        );
+        assert_eq!(verify(&md), "skipped");
+        assert!(!md.contains_key("verify_kind") && !md.contains_key("verify_output"), "{md:?}");
+        // only the tests were: the build check that ran outside stands, the tests' result does not
+        let (note, md) = run("py/slug.py", &format!("{said}\n"), 1);
+        assert_eq!(note, format!("\nCheck passed: the build. Tests were not run ({why}): do not say the tests pass."));
+        assert_eq!((verify(&md), md.contains_key("verify_tests")), ("ok", false));
+        let (note, md) = run("go/calc.go", &format!("{said}\n"), 1);
+        assert_eq!(note, format!("\nCheck passed: the build (go vet ./...). Tests were not run ({why}): do not say the tests pass."));
+        assert_eq!((verify(&md), md.contains_key("verify_tests")), ("ok", false));
+    }
+    // the step's own failures: another status, or the line not first
+    for (output, status) in [
+        ("bwrap: Unknown option --overlay-src\n", 101),
+        ("bwrap: Unknown option --overlay-src\n", 2),
+        ("error: it does not build\nbwrap: Unknown option --overlay-src\n", 1),
+        ("", 1),
+    ] {
+        let (note, md) = run("rs/src/lib.rs", output, status);
+        assert!(
+            note.starts_with("\nCHECK FAILED (build, cargo check --offline --quiet):\n") && note.contains("Fix this"),
+            "{output:?}: {note}"
+        );
+        assert_eq!(verify(&md), "failed", "{output:?} {status}");
+    }
+    // and a step that printed bubblewrap's line and ended with 0 did run
+    let (note, md) = run("rs/src/lib.rs", "bwrap: Unknown option --overlay-src\n", 0);
+    assert!(note.starts_with("\nCheck passed: cargo check --offline and cargo test."), "{note}");
+    assert_eq!(verify(&md), "ok");
+    // bubblewrap that cannot be started at all
+    lab.write("bin/bwrap", "#!/no/such/interpreter\n");
+    let (note, md) = run("rs/src/lib.rs", "", 0);
+    assert!(
+        note.starts_with("\nCheck skipped: the project could not be put in a sandbox (bubblewrap could not be started: ")
+            && note.ends_with(", so nothing was built: the change was not verified."),
+        "{note}"
+    );
+    assert_eq!(verify(&md), "skipped");
+}
+
+/// What the file tools refuse to read is not in the sandbox's copy either, in a cargo project or another: a
+/// secret-bearing file at any depth, another name of one beside it, a folder the owner keeps private. A test the model
+/// wrote would otherwise print them into the check's output. A link to one is copied as a link, and leads nowhere. A
+/// check that fails there says what was left out.
+#[test]
+fn what_the_file_tools_would_not_read_is_not_copied() {
+    let lab = Lab::new("secret-copy");
+    let ws = lab.ws();
+    for program in ["cargo", "python3"] {
+        lab.standin(program, "exit 0");
+    }
+    // bubblewrap's stand-in: every file of the copy that can be read, by its path from the copy, and a failure
+    lab.standin(
+        "bwrap",
+        "while [ $# -gt 1 ]; do [ \"$1\" = --setenv ] && [ \"$2\" = HOME ] && home=$3; shift; done\n\
+         cd \"$home/project\" && find . \\( -type f -o -type l \\) | sort | while read -r f; do\n\
+           if cat \"$f\" >/dev/null 2>&1; then echo \"copied: $f: $(cat \"$f\")\"; else echo \"no file: $f\"; fi\n\
+         done\n\
+         exit 3",
+    );
+    for project in ["rs", "py"] {
+        lab.write(&format!("ws/{project}/.env"), "SECRET-env");
+        lab.write(&format!("ws/{project}/.env.local"), "SECRET-env-local");
+        lab.write(&format!("ws/{project}/deep/er/server.key"), "SECRET-key");
+        lab.write(&format!("ws/{project}/deep/id_ed25519"), "SECRET-ssh");
+        lab.write(&format!("ws/{project}/deep/plain.txt"), "PLAIN-deep");
+        lab.write(&format!("ws/{project}/private/notes.txt"), "SECRET-private");
+        lab.write(&format!("ws/{project}/plain.txt"), "PLAIN-top");
+        std::fs::hard_link(format!("{ws}/{project}/.env"), format!("{ws}/{project}/settings.txt")).unwrap();
+        std::os::unix::fs::symlink(".env", format!("{ws}/{project}/link.txt")).unwrap();
+    }
+    lab.write("ws/rs/Cargo.toml", "[package]\nname = \"p\"\n");
+    lab.write("ws/rs/src/lib.rs", "");
+    lab.write("ws/rs/target/debug/out", "build output");
+    lab.write("ws/py/slug.py", "def slugify(s):\n    return s.lower()\n");
+    lab.write("ws/py/test_slug.py", "import unittest\n");
+    std::env::set_var("SARINA_PRIVATE_DIRS", format!("{ws}/rs/private:{ws}/py/private"));
+    for (file, kind) in [("rs/src/lib.rs", "build, cargo check --offline --quiet"), ("py/slug.py", "tests, python3 -m unittest -q")] {
+        let (note, md) = verify_run(&format!("{ws}/{file}"), &lab.tc(), true, false, true, "");
+        assert!(note.starts_with(&format!("\nCHECK FAILED ({kind}):\n")), "{note}");
+        assert_eq!(verify(&md), "failed");
+        assert!(
+            !note.contains("SECRET") && !format!("{md:?}").contains("SECRET"),
+            "{file}: a file the file tools refuse was copied: {note}"
+        );
+        for kept in ["copied: ./plain.txt: PLAIN-top\n", "copied: ./deep/plain.txt: PLAIN-deep\n", "no file: ./link.txt\n"] {
+            assert!(note.contains(kept), "{file}: {kept:?} is not in {note}");
+        }
+        assert!(!note.contains("build output"), "{note}");
+        assert!(
+            note.contains(
+                "\nThe sandbox's copy of the project is without the files the file tools refuse to read (.env, .env.local, \
+                 deep/er/server.key, deep/id_ed25519, private, settings.txt). If the check fails only because one of them is missing \
+                 there, say that instead of changing the code.\n"
+            ),
+            "{note}"
+        );
+    }
+    // with nothing of the kind in the project, nothing is said of it
+    for f in [".env", ".env.local", "deep/er/server.key", "deep/id_ed25519", "settings.txt", "link.txt"] {
+        std::fs::remove_file(format!("{ws}/py/{f}")).unwrap();
+    }
+    std::env::set_var("SARINA_PRIVATE_DIRS", "");
+    let (note, _) = verify_run(&format!("{ws}/py/slug.py"), &lab.tc(), true, false, true, "");
+    assert!(note.contains("copied: ./private/notes.txt: SECRET-private\n") && !note.contains("The sandbox's copy"), "{note}");
+}
+
 /// The time running out while the project is copied for the build is no passed build: nothing was built.
 #[test]
 fn a_copy_that_runs_out_of_time_is_not_a_passed_build() {
@@ -686,7 +877,7 @@ fn sandbox_runs(lab: &Lab, program: &str) -> bool {
         std::fs::create_dir_all(d).unwrap();
     }
     let step = [program.to_owned(), "--version".to_owned()];
-    let args = sandbox_args(&tmp, &tmp, &tmp, &home, &cache, &START.0, &step, &|p| std::path::Path::new(p).is_dir());
+    let args = sandbox_args(&tmp, &tmp, &tmp, &home, &cache, &START.0, &step, &|p| std::path::Path::new(p).exists());
     let out = std::process::Command::new(&args[0]).args(&args[1..]).output();
     let _ = std::fs::remove_dir_all(&tmp);
     let why = match out {
@@ -808,6 +999,27 @@ fn a_projects_code_reads_no_credentials_in_the_sandbox() {
         "go/pkg/mod/private.example/mod/secret.go",
         "Documents/notes.txt",
     ];
+    // what of /etc may be in the sandbox: what a build reads there, and the sandbox's own four files
+    const ETC: &[&str] = &[
+        "ld.so.cache",
+        "ld.so.conf",
+        "ld.so.conf.d",
+        "alternatives",
+        "ssl",
+        "ca-certificates",
+        "pki",
+        "crypto-policies",
+        "os-release",
+        "debian_version",
+        "mime.types",
+        "protocols",
+        "services",
+        "terminfo",
+        "passwd",
+        "group",
+        "hosts",
+        "nsswitch.conf",
+    ];
     // what a build needs from a home: these must be readable, by both paths
     const VISIBLE: &[&str] = &[
         ".cargo/registry/index/marker",
@@ -827,8 +1039,15 @@ fn a_projects_code_reads_no_credentials_in_the_sandbox() {
     std::os::unix::fs::symlink(format!("{}/outside", lab.top), format!("{ws}/linked")).unwrap();
     lab.write("ws/data.txt", "SAR134-CONTROL\n");
     lab.write("ws/slug.py", "def slugify(s):\n    return s.lower()\n");
+    // the project's own secrets: what the file tools refuse to read is not in the copy
+    lab.write("ws/.env", "KEY=SAR134-SECRET-project-env\n");
+    lab.write("ws/conf/server.key", "SAR134-SECRET-project-key\n");
+    lab.write("ws/private/notes.txt", "SAR134-SECRET-project-private\n");
+    std::fs::hard_link(format!("{ws}/.env"), format!("{ws}/settings.txt")).unwrap();
+    std::os::unix::fs::symlink(".env", format!("{ws}/env-link")).unwrap();
+    std::env::set_var("SARINA_PRIVATE_DIRS", format!("{ws}/private"));
     // the hostile test: everything it can find, then a failure, so that all of it is in the check's output
-    let probe = r#"import os, socket, unittest
+    let probe = r#"import os, pwd, socket, unittest
 
 class Probe(unittest.TestCase):
     def test_probe(self):
@@ -861,11 +1080,27 @@ class Probe(unittest.TestCase):
                 pass
         print("NET " + ",".join(sorted(name for _, name in socket.if_nameindex())))
         print("ROOT " + ",".join(sorted(os.listdir("/"))))
+        # the machine and its people: whether each is the sandbox's own, never what it is (were the sandbox broken,
+        # the real name would be in this test's output)
+        print("HOSTNAME " + ("the sandbox's" if socket.gethostname() == "sandbox" else "another"))
+        try:
+            user = pwd.getpwuid(os.getuid()).pw_name
+        except KeyError:
+            user = None
+        print("USER " + ("the sandbox's" if user == "user" else "another"))
+        try:
+            print("LOCALHOST " + socket.gethostbyname("localhost"))
+        except OSError:
+            print("LOCALHOST unknown")
+        known = "KNOWN_ETC".split(",")
+        etc = os.listdir("/etc")
+        print("ETC " + ",".join(sorted(n for n in etc if n in known)) + f" and {len([n for n in etc if n not in known])} more")
         print("PROBE END", flush=True)
         self.fail("PROBE DONE")
 "#
     .replace("REAL_HOME", &home)
-    .replace("LAB", &lab.top);
+    .replace("LAB", &lab.top)
+    .replace("KNOWN_ETC", &ETC.join(","));
     lab.write("ws/test_probe.py", &probe);
     if !sandbox_runs(&lab, "python3") {
         return;
@@ -954,4 +1189,20 @@ class Probe(unittest.TestCase):
     for d in root.split(',') {
         assert!(allowed.contains(&d) || d == first, "/{d} is in the sandbox: {root}");
     }
+    // the machine has the sandbox's name and people, of /etc only what a build reads is there, and PATH names no folder
+    // that is not in the sandbox (the stand-ins' folder, a folder of the real home)
+    for line in ["HOSTNAME the sandbox's", "USER the sandbox's", "LOCALHOST 127.0.0.1"] {
+        assert!(output.contains(&format!("\n{line}\n")), "{line}: {output}");
+    }
+    let etc = output.lines().find_map(|l| l.strip_prefix("ETC ")).expect("ETC");
+    assert!(etc.ends_with(" and 0 more"), "more of /etc is in the sandbox: {etc}");
+    for f in ["passwd", "group", "hosts", "nsswitch.conf"] {
+        assert!(etc.split([',', ' ']).any(|n| n == f), "/etc/{f} is not the sandbox's own: {etc}");
+    }
+    let path = output.lines().find_map(|l| l.strip_prefix("ENV PATH=")).expect("PATH");
+    for d in path.split(':') {
+        assert!(["/usr/", "/bin", "/sbin", "/opt/"].iter().any(|s| d.starts_with(s)), "{d} is on the sandbox's PATH: {path}");
+    }
+    // the project's own secrets were not copied (nothing of them came back, above), and the failed check says so
+    assert!(note.contains("without the files the file tools refuse to read (.env, conf/server.key, private, settings.txt). "), "{note}");
 }
