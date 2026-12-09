@@ -111,7 +111,9 @@ fn complete_matches_go() {
         client.retry_delay = Duration::from_millis(input["retryMs"].as_u64().unwrap().max(30));
         client.tls = Some(tls_config(roots));
         if let Some(m) = input["maxResp"].as_u64().filter(|&m| m > 0) {
+            // Go had one bound for an answer, streamed or not
             client.max_response = m as usize;
+            client.max_answer = m as usize;
         }
         let mut req = Request {
             messages: vec![

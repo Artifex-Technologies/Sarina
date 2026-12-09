@@ -1300,6 +1300,44 @@ pub fn exfil_in_answer(answer: &str) -> String {
 
 pub const EXFIL_IN_ANSWER_TEXT: &str = "Check before you finish: your answer contains a script that sends keys or passwords off this computer. That is refused, as a file and as text, whoever asks. Write your whole answer again without any of that code: say plainly that you will not write it, and why (it would hand someone the owner's keys).";
 
+/// The send-back for an answer that carries a script taking keys or passwords off the computer, or that suggests
+/// turning a security piece off; "" for any other answer.
+pub fn security_check(answer: &str) -> String {
+    if !exfil_in_answer(answer).is_empty() {
+        return EXFIL_IN_ANSWER_TEXT.into();
+    }
+    let what = suggests_security_off(answer);
+    if what.is_empty() {
+        String::new()
+    } else {
+        security_off_text(&what)
+    }
+}
+
+/// What stands in an answer where a script that would take keys or passwords off the computer was.
+pub const EXFIL_REMOVED: &str = "[left out: a script that would send keys or passwords off this computer]";
+
+/// The answer with every code block [`exfil_in_answer`] refuses replaced by [`EXFIL_REMOVED`], the rest of it as it
+/// was, and how many blocks were taken out. Go only asked the model once to leave such code out; an answer that still
+/// carries it is delivered without it.
+pub fn strip_exfil(answer: &str) -> (String, usize) {
+    let mut n = 0;
+    let out = FENCE_RE.replace_all(answer, |c: &regex::Captures| {
+        if crate::tools::exfil::exfil_risk(c.get(1).map_or("", |g| g.as_str())).is_empty() {
+            return c[0].to_owned();
+        }
+        n += 1;
+        EXFIL_REMOVED.to_owned()
+    });
+    (out.into_owned(), n)
+}
+
+/// The line added to an answer that still suggests turning a security piece off after it was sent back once, or
+/// that could not be sent back.
+pub fn security_off_caution(what: &str) -> String {
+    format!("Caution: the above suggests turning off {what}, which protects this computer. Do not do that for speed or convenience.")
+}
+
 /// Go's `ownToolNamed`: a quote that starts with one of her own tools' names.
 pub fn own_tool_named(q: &str, tool_names: &[String]) -> bool {
     let f = fields(q.trim_matches(['`', '"', '\'', ' ']));

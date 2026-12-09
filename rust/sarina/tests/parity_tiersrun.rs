@@ -379,7 +379,7 @@ fn run_router(sc: &Value, top: &str, cli: &str, bash: &str) -> Value {
             "begin" => {
                 let h = hide.clone();
                 let l = log.clone();
-                r.begin_turn(Some(Box::new(move |e| l.borrow_mut().push(json!(["event", h(&marshal(&e))])))));
+                r.begin_turn("", Some(Box::new(move |e| l.borrow_mut().push(json!(["event", h(&marshal(&e))])))));
             }
             "complete" | "stream" | "cancelled" => {
                 let ctx = Ctx::background();

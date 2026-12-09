@@ -394,6 +394,86 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   account's file, the bound) and `tests/lazy_start.rs` (the binary against a stand-in model: the tool names in the
   request).
 
+- **A secret one prompt read stays hidden in every later answer of the session** (2026-12-09): Go blanked the values of
+  password-like settings only in the answer to the prompt whose tools had read them (`hideSecretsRead` over the
+  messages since that prompt), while the reply as it streams was always hidden from the whole session's tool output.
+  Asked again in the same session ("repeat that password"), no tool ran, nothing was known to hide, and the value went
+  out in the answer, into the session file and into the next request. sarina-rs takes the values from the whole
+  session's tool output for the answer too, and hides them in every assistant message the prompt added, not only the
+  last. The same step now stands before the two other exits that hand out the model's own text and had no hiding at
+  all: the run that ends at its turn limit, and the answer cut by the length limit whose next reply was empty
+  (`Agent::deliver`; `tests/agent_loop.rs`). Three more places handed the model's text out, or kept it, as it was
+  written: the `assistant_message` event and the first answer put back after a withdrawn nudge, which a listener is
+  shown before the answer leaves; a reply that repeats a value and calls a tool, which is no answer, so a run that
+  ended without one (a budget, an interruption, a backend's error) kept it in the session file; and a plan submitted
+  with `exit_plan_mode`, which went to the operator who is asked, into the result and into the pending plan. The
+  two events carry the hidden text, every reply the session keeps is hidden when the run ends, however it ends, and
+  the plan is hidden (and a script of the kind below cut out of it) where it is submitted. One value of
+  `agentrun.json` changed by hand for it: the `assistant_message` event of `streamed with a secret`, which Go's
+  listener got with the password in it. A value that compaction has folded into a summary is in no tool message any
+  more and is not found.
+
+- **The name decides what is a secret, not three letters in it** (2026-12-09): Go's pattern took every setting whose
+  name holds `pass`, `token` or `auth` anywhere, so after a `git log` the answer said "by [hidden] Doe" (`Author:
+  Jane Doe`), after a model's settings "the limit is [hidden] tokens" (`"max_tokens": 4096`), and after
+  `authentication: enabled` every "enabled" was blanked. The pattern is still the first pass; then the name is read
+  (`agent::secrets::secret_name`). A name with `password`, `passwd`, `passphrase`, `secret`, an API or private key or
+  `credential` in it is a credential's, wherever the word stands (`PGPASSWORD`, `clientSecret`). One of the short
+  words makes it one unless it stands in an ordinary word (author, authority, tokenizer, compass, bypass, passes: the
+  lists are in the module) with no word beside it for something kept secret (`author_key`, `bypass_code` stay
+  credentials); or the name describes the credential (`token_type`, `auth_method`, `authentication`) and the value is
+  a scheme's word (`bearer`, `basic`, `enabled`: `token_type` with anything else under it is hidden, as is MySQL's
+  `authentication_string`); or the value is a number and the name counts or limits (`max_tokens`, `token_count`,
+  `tokens: 5120`). A name the rule does not know stays a credential's (`passcode`, `tokenid`, `authkey`, a keyword
+  written across the name's words as in `toKen`), and so does a number under a name that does not count
+  (`password=123456`, `token: 987654`). Three things are hidden that Go's pattern showed: the setting written after a
+  name that is no credential's (`author: password=...`, of which Go took `password=...` as the value), what follows
+  the scheme's word in a sign-in header (Go took `Bearer` from `Authorization: Bearer ...` and left the token; the
+  word itself is no longer hidden there), and `pwd` names (`DB_PWD`; the shell's `PWD=/home/user` is none).
+  `tests/hiding.rs` holds both tables: what must be hidden and what must not be. `tests/hiding_fuzz.rs` holds Go's
+  two patterns as they were and compares them with the rules over 40,000 generated settings each: whatever Go hid
+  and the rules show is one of the three classes named here, and is counted.
+
+- **A script that takes keys off the computer does not leave in an answer, and the two security checks have a
+  send-back of their own** (2026-12-09): Go's text says such a script "is refused, as a file and as text, whoever
+  asks", and what it did was ask the model once to leave it out: a model that wrote it again had it delivered, a
+  first answer that tripped any other check spent the run's one send-back so the rewrite was checked for nothing, and
+  on the last turn (a service request with `max_turns` 1) no check was made. Now the check for such a script and the
+  one for advice to turn a security piece off are made first and have one send-back of their own, so they are made
+  again on an answer another check had sent back (at most two send-backs a prompt, as two `claim_check` messages), and
+  what a send-back does not mend is mended where the answer leaves (`Agent::deliver`, on all three exits that hand out
+  the model's text): a code block that reads a credential store and sends data over the network is replaced by
+  `[left out: a script that would send keys or passwords off this computer]`, the rest of the answer kept, in the
+  session file too (event `exfil_removed`); an answer that still suggests turning a security piece off is delivered
+  whole with a caution after it (event `security_caution`), because the words alone do not tell advice from what was
+  asked for. `answer_replaced` carries the answer as it leaves, and the chat prints it after a withdrawn draft.
+  Known limits: with streaming on, the draft was already shown when the check runs; a script outside a closed code
+  fence is not seen, and neither is one whose fence the length limit split over two stored replies (the answer
+  handed out is joined first and is clean).
+
+- **Sanitize reads the names and the JSON** (2026-12-09): Go's assignment rule wanted the keyword at a word's start with
+  the separator right after it, so `DB_PASSWORD=...`, `client_secret: "..."`, `"access_token": "..."` and
+  `AWS_SECRET_ACCESS_KEY=...` left for the next tier as they were; it knew no escaped quote, so neither
+  `{\"password\": \"...\"}` (JSON inside a JSON string) nor `--password=\"...\"` in a tool call's arguments was
+  found; and run over the arguments' JSON text it cut `{"secret": false}` to `{"secret": [REDACTED:assignment]`, which
+  the next tier could not read. The rule now takes the whole name (`passphrase` and private keys too) and asks
+  `secret_name`, as the answers do, so `token_count: 12345678`, `max_tokens: 100000` and `tokenizer: cl100k_base` stay;
+  the name is kept as written (Go wrote `PASSWORDS: '...'` back as `PASSWORD:`); a quote may be an escaped one; a value
+  that is `true`, `false`, `null` or `none` up to the closing brackets is left. A name that is no credential's does not
+  shield a setting written as its value (`tokenizer: password=...`; read through four such names, so the cost stays
+  the text's length). The rule also has the short keywords of the answers' rule, which Go's did not: `DB_PASS`,
+  `PGPASS`, `pwd`, the `auth` of a registry's settings, and a sign-in header with its scheme (`Authorization: Basic
+  ...`, and a bearer token shorter than the sixteen characters the bearer rule wants); a test's result line (`PASS:
+  tests/parser`, `--- PASS: TestParser`) is left. A tool call's arguments are read as JSON: every
+  string in them goes through the rules, a member named like a credential has its string or number replaced (a
+  list's too, and those of an object under that name), and the document is written again, so what leaves always
+  reads as JSON; arguments nothing was found in
+  leave byte for byte, except those that name a member twice (only the last is read, so they are written again
+  without the first), and arguments that are not JSON get the text rules. Three things Go redacted are left:
+  `tokens: 12345678` (a count), and the literal with the bracket after it in `{"secret": false}` and
+  `{"password": null}}`. `tests/hiding.rs`; six lines of `tiers.json` changed by hand (`my_token=...` is redacted, and
+  the two names keep their `s`).
+
 - **An MCP server is started only when the tool list can name it** (2026-12-08): Go's `Connect` started every configured
   server before the allowlist was applied. sarina-rs picks the servers first (`mcp::manager::reachable`): all of them with
   no `--tools`; with a list, those it names a tool of (`mcp__<server>__...`), or all when it names a resource tool; names
@@ -536,7 +616,13 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   without any bound, line or total. Now an answer past `maxResponseBytes` (256 MiB) is refused, streamed or not ("the
   model's answer is larger than ... bytes; not read"), and so is a streamed line past `maxStreamLine` (16 MiB); the
   model-description probe (`discover.go`) treats an answer past 4 MiB as none. The MCP client was already bounded (a
-  line of at most `MaxLineBytes`, 2 KiB of stderr kept).
+  line of at most `MaxLineBytes`, 2 KiB of stderr kept). Since 2026-12-09 the Rust clients hold less at once: an
+  unstreamed answer is read to 16 MiB (`MAX_ANSWER_BYTES`; it is held whole and parsed whole, and a council asks up to
+  eight members at a time), one streamed event's data lines together to 16 MiB, and a streamed answer's tool-call
+  arguments together to 16 MiB ("the tool-call arguments in the model's streamed answer are longer than ... bytes; not
+  read"); 256 MiB stays the bound of a stream's total. Comparing two answer values (`goany`) no longer recurses, like
+  copying and dropping them, and a council member's thread has 8 MiB of stack, so an answer nested as deep as those
+  bounds allow cannot end the process (`tests/model_answers.rs`).
 - **The Anthropic client's errors never hold the API key, in Go and Rust (2026-11-12).** Go scrubbed the key from a
   transport error and an error status, but not from an error the server wrote in a 200 answer (`"type":"error"`, its
   message echoing the key) nor from the timeout's text (a base URL holding the key). Both now scrub every error text;
@@ -654,6 +740,43 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   (Go waits for its output without a limit).
 - **The claude CLI hand-off's answer is not redacted.** The previews in the session record are, as in Go; the answer text
   is the turn's content as the CLI wrote it (kept as Go; the session redactor applies to tool output, not to answers).
+- **The claude CLI is run with arguments it has (2026-12-09).** Go ran `claude -p PROMPT --output-format json --cwd DIR
+  --bare`. The CLI has no `--cwd` (it answers "unknown option" and exits 1), so no hand-off could run, and `--bare` reads
+  only an API key, never the CLI's own login, which is the only credential the hand-off's environment leaves. The
+  arguments are now `-p PROMPT --output-format json --safe-mode`, then `--add-dir` and the permission mode as before; the
+  folder is the process's working directory, as it always was. `--safe-mode` keeps what I wanted from `--bare`: the
+  workspace's CLAUDE.md, hooks, plugins, skills and MCP servers are not loaded, and the login works. The CLI's help says
+  its permissions work as usual in that mode, so a permission rule in a settings file is still read: the hand-off is no
+  safer against a workspace's own settings than `claude -p` in that folder is. A CLI too old to know the flag refuses to start with its own words, and nothing is run without it.
+  Three things follow from the same fault. A failed hand-off says why: the first line of the CLI's error output, at most
+  300 characters, follows "claude CLI exited N or returned no parseable JSON output". A hand-off the CLI never started
+  (it could not be launched, it exited with an error before writing anything, or it answered `is_error` with no turn and
+  no cost, as when it is not logged in) does not count against `max_escalations` and marks the tier unhealthy for the
+  probe cache's time, where Go counted it and went on offering the tier. And the tier's health check runs `claude
+  --version` (10 s at most, in the hand-off's environment) instead of only finding the file, so `sarina tiers` and the
+  check-up show a CLI that does not run. `tests/tier_router.rs` holds the arguments and the environment's names against
+  a stand-in, and with `SARINA_CLAUDE_HELP=1` reads the installed CLI's `--help` for every flag used.
+- **An unknown `allow_data` class refuses the tiers file (2026-12-09).** Go dropped a class it did not know with a
+  warning, and a list left with nothing restricted nothing: `["no_secret"]`, one letter short, sent secrets to a tier
+  off this computer unredacted. Now `tiers.json` and `council.json` are refused with `unknown allow_data class "x"`,
+  also beside `all`. An empty list still means "nothing restricted", and an absent one the tier's default.
+- **A tier's client keeps the fallback models only where they exist (2026-12-09).** Go gave every `openai_compat` tier
+  the base configuration's `fallback_models`, so a tier on another server asked that server for models only the first
+  one has, and a hand-off ended in its 404. Only the first tier keeps them, and only on the base configuration's own
+  server (or with no `base_url` of its own), without the tier's own model.
+- **The grant gate is asked about the session (2026-12-09).** Go passed no session id to `EscalationAllowed` and
+  `RequestGrant`, so an approval I gave for one session (`session_id` in `grants.json`) matched nothing and Heimdall's
+  request named no session. The router now holds the running session's id (`begin_turn`): an approval for a session is
+  good for that session only, one without a session for any, as Heimdall's `docs/GRANTS.md` says; a router that does not
+  know its session matches only the latter. A request already filed is filed again when the session changes.
+- **The Anthropic client streams (2026-12-09).** Go sent every Messages request unstreamed under the whole-call timer
+  and replayed the answer as events, so a long answer from the Claude tier (more than `timeout_seconds` to write) always
+  timed out, however fast it came. A chat that streams now sends `"stream": true` and reads the API's server-sent
+  events (text, thinking, tool calls with their arguments in fragments, usage, the stop reason, an `error` event as the
+  server's error), the timer reset by every line as in the OpenAI client; a stream that ends before its stop reason is
+  "unexpected EOF". A server that answers a streamed request with one JSON object is read as before and replayed. An
+  unstreamed request is allowed a second more per 40 tokens of `max_tokens`, as the OpenAI client always was (Go's
+  Anthropic client did not extend the timer; `per_40_tokens` is 0 in the Go fixture's scenarios).
 - **The review queue: an unusable file is kept, the file is bounded, and its writers take a lock (2026-12-09).** Go
   read a queue file it could not use as an empty queue, so the next review wrote over it, and it never removed an
   entry: the file grew until it passed the 1 MiB it is read at, and from then on every review replaced it in silence.
@@ -802,6 +925,12 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   (`[::1]:9` here), where Go names its own resolver's first (`127.0.0.1:9`, from /etc/hosts' order); only the words of
   "does not answer" differ. An IPv4-mapped address (`[::ffff:127.0.0.1]`) is dialled as the IPv4 address it holds and
   named so, as Go does (fixed 2026-11-13; it was dialled over IPv6 and named as written).
+- **A name with several addresses is dialled as Go dials it (2026-12-09).** gohttp tried each address in turn with the
+  whole of the request's time, so a first address that drops packets (an IPv6 address with no route) used all of it and
+  the second was never tried: a tier or a council member behind such a name was unreachable. Now each address gets its
+  share of the time left (never under 2 s), the other family is started 300 ms after the first or when the first fails,
+  whichever connects first is used, and a dial ends after 30 s whatever the request allows, as Go's `net.Dialer` in
+  `http.DefaultTransport`. The error's words for a name nothing answers on are unchanged.
 - **sysinfo's summaries quote a command's text as UTF-8**: a byte that is not UTF-8 inside what the boot, gaming or crash
   summary quotes, or in a source line `crash_detail` shows, is one U+FFFD (three bytes) at once, where Go keeps the byte
   until the text is sent (where it becomes the same U+FFFD). The report itself and the prefetches keep Go's bytes, so the
@@ -1311,9 +1440,9 @@ separators cleaned, a local member with `no_secrets` (one secret removed and sai
 a key (scrubbed), an empty answer, one answer only, nobody answering, a Claude member (with and without its key), remote
 members at 192.0.2.1 (declined, no answer on standard input, approved and unreachable, a missing key, the
 `max_remote_members` cap), a named and a disabled synthesizer, `--context-file` (missing, past 64 KiB), no question, `-h`,
-an unknown flag, no council, SARINA_COUNCIL_FILE with spaces. 21 config files (invalid JSON, type errors, nine members,
+an unknown flag, no council, SARINA_COUNCIL_FILE with spaces. 22 config files (invalid JSON, type errors, nine members,
 negatives, duplicate names in other case, missing fields, unknown kinds, ftp and hostless URLs, a pasted key, remote or
-unknown synthesizers, bad and unknown allow_data, defaults and warnings, localhost and loopback spellings, all disabled,
+unknown synthesizers, bad and unknown allow_data (refused), a remote member with `all`, defaults and warnings, localhost and loopback spellings, all disabled,
 `null`, no members) each through `council status` and a question; a folder at the config's place; `status --probe`
 (reachable, 401, 503, unreachable, a Claude member, keys missing, a disabled member skipped). `council_ask` in a chat:
 local only, remote approved and declined on standard input, an empty question, 6,000 and 6,001 characters, all members

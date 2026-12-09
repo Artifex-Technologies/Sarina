@@ -232,8 +232,9 @@ Configure `~/.sarina/tiers.json` (or `SARINA_TIERS_FILE`):
 
 Kinds: `openai_compat`, `claude` (Anthropic API, key from the environment variable
 named in `api_key_env`) and `claude_cli` (hands the task to the local `claude`
-executable). `allow_data` controls what may be sent to a tier: secret-shaped text
-is redacted, and capture data is refused outright for `no_captures`. Each
+executable, signed in with its own login). `allow_data` controls what may be sent
+to a tier: secret-shaped text is redacted, and capture data is refused outright
+for `no_captures`; a class Sarina does not know refuses the whole file. Each
 escalation is printed and recorded in the session file. The old flags
 (`--escalate-to-claude-code`, `--claude-code-cli-path`, `--escalation-trigger`,
 `--disable-resource-check`) still work (`rust/sarina/src/tiers/`).
