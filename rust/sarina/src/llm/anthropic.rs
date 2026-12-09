@@ -331,6 +331,21 @@ impl Streamed {
     }
 }
 
+/// The turn a stream of the Messages API's server-sent events makes, each event handed to `on` as it comes; `touch` on
+/// every line (the caller's idle timer). The whole stream is at most `max_response` bytes; a line, an event's data and
+/// the input of the answer's tool calls together at most `max_line`.
+pub fn read_message_stream(
+    r: impl Read,
+    max_response: usize,
+    max_line: usize,
+    touch: &mut dyn FnMut(),
+    on: &mut dyn FnMut(StreamEvent),
+) -> Result<Turn, StreamError> {
+    let mut st = Streamed { max_args: max_line, ..Streamed::default() };
+    read_events(r, max_response, max_line, touch, &mut |payload| st.event(payload, on))?;
+    st.turn(on)
+}
+
 /// The bytes read ahead of a body to see what it is, then the rest of it.
 struct Ahead<'a, R: Read> {
     head: &'a [u8],
@@ -683,9 +698,7 @@ impl AnthropicClient {
             };
         }
         let mut touch = || deadline.set(deadline_after(timeout));
-        let mut st = Streamed { max_args: self.max_line, ..Streamed::default() };
-        let read = read_events(&mut whole, self.max_response, self.max_line, &mut touch, &mut |payload| st.event(payload, on));
-        match read.and_then(|()| st.turn(on)) {
+        match read_message_stream(&mut whole, self.max_response, self.max_line, &mut touch, on) {
             Ok(t) => (Ok(t), false),
             Err(StreamError::Backend(b)) => {
                 fail(Failure::Backend(BackendError { message: self.scrub(&b.message), status: b.status }), false)
