@@ -59,9 +59,12 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   holds the session id "other", not "demo": a session file names only itself`); the service and the console answer 404
   as for a session that is not there. A reader that copies or renames session files keeps the name and the id the same.
 - **Not the model's to write (since 2026-12-09):** `write_file` and `edit_file` refuse a path in the run's session
-  folder, and the bash tool refuses a redirection or `tee` into it (unless `--unsafe` allows destructive commands, as
-  for its other checks); reading a saved session stays allowed. Heimdall's reading of the file-writing calls'
-  arguments is unchanged.
+  folder (by its path, under another name of the folder, and a hard link elsewhere to a file in it), `stego_clean`
+  writes no cleaned copy there, and the bash tool refuses a redirection or `tee` into it (unless `--unsafe` allows
+  destructive commands, as for its other checks); reading a saved session stays allowed. Where the session folder is
+  the workspace itself or a folder above it, the folder stays open and the file tools keep only the session files in
+  it: `<id>.json` and `<id>.notes.md` of an id Sarina makes (32 hexadecimal digits) or of a session saved there.
+  Heimdall's reading of the file-writing calls' arguments is unchanged.
 - **`file_history`:** one entry for each tool call whose result names a path, a command or a helper, told apart by
   `history_kind`: `file_change` (a file tool; `path`, `changed_paths`), `shell` (`command`), `delegation` (a helper;
   since 2026-12-09 with `child_model_calls` and `child_tool_calls`, what the helper spent, which a resumed session
@@ -69,7 +72,7 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   in `changed_paths`: forge_write, whose result's metadata carries the same list). A reader must accept a kind or a
   key it does not know.
 - **Where:** `rust/sarina/src/session/` (`check_stored_id`, `readfile::load_by_id`), `rust/sarina/src/cli/chatopts.rs`
-  (`build`), `rust/sarina/src/tools/fsutil.rs` (`session_store`), `rust/sarina/src/agent/run.rs` (`own_system_message`,
+  (`build`), `rust/sarina/src/tools/fsutil.rs` (`session_store`, `stored_session_guard`), `rust/sarina/src/agent/run.rs` (`own_system_message`,
   `record_history`).
   ECOSYSTEM.md section 4a.
 

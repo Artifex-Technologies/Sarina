@@ -412,8 +412,15 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
     sessions to (as named and with links followed, also before it exists), the two file tools refuse a path in it
     (`stored_session_guard`), and the bash guard refuses a redirection or `tee` into it
     (`check_destructive_keeping`; like its other checks, only while destructive commands are not allowed, and only
-    for the writes the command's own text shows). Reading a saved session stays allowed. A session folder that is the
-    workspace itself, or holds it, keeps nothing apart: every file of the workspace would be refused.
+    for the writes the command's own text shows). Reading a saved session stays allowed. The file tools know the
+    folder by what it is as well as by its path: a path that reaches it under another name (a second mount, a file
+    system that ignores case) is in it, and a file elsewhere that is a hard link to a file in it is not written
+    (`write_file` writes through the name). `stego_clean`, the one other tool that writes beside a file the model
+    names, writes no cleaned copy there. A session folder that is the workspace itself, or holds it, cannot be closed
+    (every file of the workspace would be refused); there the file tools keep the session files alone: `<id>.json`
+    and `<id>.notes.md` directly in it, for an id Sarina makes (32 hexadecimal digits) or one a session is saved
+    under there. A new file under a name of the operator's own kind (`demo.json`) can still be written in such a
+    workspace, and the bash guard keeps nothing apart there.
 
   The CLI differential's refusals: "resume pipe-free bad id" (`resume ../escape`) and the three "resume id in the
   file ..." cases are written answers (`intended`); "resume file holds another session's id", "resume id leads out of
