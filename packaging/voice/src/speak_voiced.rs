@@ -4,13 +4,114 @@
 //! the panel's voice island (speech.env: when playing starts, then one number 0 to 100 per 50 ms), and deletes it. Exit 0 if
 //! something was said; 1 if the service could not be reached or sent nothing (the caller then falls back to the Piper voice);
 //! 2 without TEXT. A port of the Python script of the same name in Labyrinth_OS.
+//!
+//! Stopping (not in the Python, which left the player playing and its files behind): on SIGTERM, SIGINT or SIGHUP the player
+//! and everything it started end (it runs in a process group of its own; what has not ended two seconds after being asked
+//! is killed), the sentence files already received and speech.env are removed, and the exit status is 128 + the signal. The
+//! player also ends when this program dies any other way (the parent-death signal), and the service removes what a caller
+//! that died left behind.
 
 use crate::json::{self, Value};
 use crate::proc;
 use crate::py::{self, Crash, Env, PyResult};
 use std::io::{BufRead, BufReader, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::Duration;
+
+/// The signal that asked this program to stop (0: none yet).
+static STOP: AtomicI32 = AtomicI32::new(0);
+/// The process group of the player while it plays (0: none): what a stop ends.
+static PLAYER: AtomicI32 = AtomicI32::new(0);
+/// The connection to the service (-1: none): a stop closes its reading side, so a read that waits ends and the service's
+/// next sentence is refused (the service then removes that file itself).
+static SOCK: AtomicI32 = AtomicI32::new(-1);
+
+/// How long a player that was asked to end may take, in seconds: after that its process group is killed.
+const PLAYER_GRACE: libc::c_uint = 2;
+
+/// The handler of a stop: only what may be called from a signal handler (atomics, kill, alarm, shutdown). The files are
+/// removed by the main loop, which sees STOP after whatever it was waiting for has ended. A second stop does the same
+/// again, harmlessly; the time a player is given runs from the first.
+extern "C" fn on_stop(sig: libc::c_int) {
+    let first = STOP.swap(sig, Ordering::SeqCst) == 0;
+    end_player();
+    if first {
+        unsafe { libc::alarm(PLAYER_GRACE) };
+    }
+    let fd = SOCK.load(Ordering::SeqCst);
+    if fd >= 0 {
+        unsafe { libc::shutdown(fd, libc::SHUT_RD) };
+    }
+}
+
+/// The time a stopped player was given is over (SIGALRM): a player that ignores SIGTERM, or a program of its own that
+/// does, is killed, so the stop never waits for the sentence to play to its end.
+extern "C" fn on_grace_over(_: libc::c_int) {
+    let group = PLAYER.load(Ordering::SeqCst);
+    if group > 0 {
+        unsafe { libc::kill(-group, libc::SIGKILL) };
+    }
+}
+
+fn end_player() {
+    let group = PLAYER.load(Ordering::SeqCst);
+    if group > 0 {
+        unsafe { libc::kill(-group, libc::SIGTERM) };
+    }
+}
+
+fn stopped() -> bool {
+    STOP.load(Ordering::SeqCst) != 0
+}
+
+fn watch_for_stop() {
+    let handlers: [(libc::c_int, extern "C" fn(libc::c_int)); 4] =
+        [(libc::SIGALRM, on_grace_over), (libc::SIGTERM, on_stop), (libc::SIGINT, on_stop), (libc::SIGHUP, on_stop)];
+    for (sig, handler) in handlers {
+        unsafe {
+            let mut sa: libc::sigaction = std::mem::zeroed();
+            sa.sa_sigaction = handler as usize;
+            libc::sigemptyset(&mut sa.sa_mask);
+            libc::sigaction(sig, &sa, std::ptr::null_mut());
+        }
+    }
+}
+
+/// Plays one file and waits for the player. The player leads a process group of its own, which a stop ends whole, and is
+/// sent SIGTERM by the kernel should this program die without a chance to do so.
+fn play(player: &str, path: &str) -> Result<(), Stop> {
+    let mut c = proc::command(&[player.to_string(), path.to_string()], None, None);
+    c.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).process_group(0);
+    let me = unsafe { libc::getpid() };
+    unsafe {
+        c.pre_exec(move || {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM as libc::c_ulong);
+            if libc::getppid() != me {
+                libc::_exit(143); // this program died between the fork and the line above
+            }
+            Ok(())
+        });
+    }
+    let mut child = c.spawn().map_err(|_| Stop::Caught)?;
+    let pid = child.id() as libc::pid_t;
+    PLAYER.store(pid, Ordering::SeqCst);
+    if stopped() {
+        end_player(); // the stop came before the line above
+    }
+    // waited for without being collected, so the group's number cannot be given to another process while PLAYER holds it
+    unsafe {
+        let mut info: libc::siginfo_t = std::mem::zeroed();
+        while libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOWAIT) == -1
+            && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted
+        {}
+    }
+    PLAYER.store(0, Ordering::SeqCst);
+    let _ = child.wait();
+    Ok(())
+}
 
 extern "C" {
     fn pow(x: f64, y: f64) -> f64;
@@ -155,14 +256,32 @@ fn ms(v: Option<&Value>) -> Result<i128, Stop> {
     }
 }
 
-/// time.sleep(min(ms, 1500) / 1000): a negative pause is a ValueError.
+/// time.sleep(min(ms, 1500) / 1000): a negative pause is a ValueError. A stop ends the pause.
 fn pause(v: Option<&Value>) -> Result<(), Stop> {
     let n = ms(v)?.min(1500);
     if n < 0 {
         return Err(Stop::Caught);
     }
-    std::thread::sleep(Duration::from_millis(n as u64));
+    let until = std::time::Instant::now() + Duration::from_millis(n as u64);
+    while !stopped() {
+        let left = until.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        std::thread::sleep(left.min(Duration::from_millis(20)));
+    }
     Ok(())
+}
+
+/// The sentence file a message of the service names, when it is one the service made in our private folder.
+fn sentence_file(msg: &Value, run_abs: &str) -> Result<Option<String>, Stop> {
+    let path = match msg.get("wav") {
+        None => return Ok(None),
+        Some(v) if !v.truthy() => return Ok(None),
+        Some(Value::Str(p)) => p.clone(),
+        Some(_) => return Err(Stop::Crash(Crash::new("TypeError: expected str"))),
+    };
+    Ok((py::dirname(&py::abspath(&path)?) == run_abs).then_some(path))
 }
 
 /// json.dumps({"op": "speak", "text": text}) for the text as it came on the command line (a byte that is not UTF-8 is written
@@ -243,13 +362,19 @@ fn speak(text: &[u8], run: &str, sock: &str, player: &str) -> PyResult<i32> {
     }
     let mut said = false;
     let env = py::join(run, "speech.env");
+    SOCK.store(stream.as_raw_fd(), Ordering::SeqCst);
+    watch_for_stop();
+    let mut r = BufReader::new(stream);
     let result = (|| -> Result<(), Stop> {
-        let mut r = BufReader::new(stream);
         let run_abs = py::abspath(run)?;
         loop {
             let mut line = Vec::new();
             let n = r.read_until(b'\n', &mut line).map_err(|_| Stop::Caught)?;
-            if n == 0 {
+            if n == 0 || stopped() {
+                // stopped: this sentence is not played, and its file goes with those that follow it
+                if let Some(p) = json::loads_bytes(&line).ok().and_then(|m| sentence_file(&m, &run_abs).ok().flatten()) {
+                    let _ = std::fs::remove_file(p);
+                }
                 break;
             }
             let msg = json::loads_bytes(&line).map_err(|_| Stop::Caught)?;
@@ -264,17 +389,13 @@ fn speak(text: &[u8], run: &str, sock: &str, player: &str) -> PyResult<i32> {
                 }
                 break;
             }
-            let path = match msg.get("wav") {
-                None => continue,
-                Some(v) if !v.truthy() => continue,
-                Some(Value::Str(p)) => p.clone(),
-                Some(_) => return Err(Stop::Crash(Crash::new("TypeError: expected str"))),
-            };
-            if py::dirname(&py::abspath(&path)?) != run_abs {
-                continue; // only files the service made in our private folder
-            }
+            // only files the service made in our private folder
+            let Some(path) = sentence_file(&msg, &run_abs)? else { continue };
             let step = (|| -> Result<(), Stop> {
                 pause(msg.get("pause_before_ms"))?;
+                if stopped() {
+                    return Ok(());
+                }
                 let levels = envelope(&path)?;
                 let body = format!(
                     "{}\n{}\n",
@@ -282,18 +403,39 @@ fn speak(text: &[u8], run: &str, sock: &str, player: &str) -> PyResult<i32> {
                     levels.iter().map(|l| l.to_string()).collect::<Vec<_>>().join(" ")
                 );
                 py::write_text(&env, &body).map_err(|_| Stop::Caught)?;
-                let mut c = proc::command(&[player.to_string(), path.clone()], None, None);
-                c.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-                c.status().map_err(|_| Stop::Caught)?;
+                play(player, &path)?;
+                if stopped() {
+                    return Ok(());
+                }
                 said = true;
                 pause(msg.get("pause_after_ms"))?;
                 Ok(())
             })();
             let _ = std::fs::remove_file(&path);
             step?;
+            if stopped() {
+                break;
+            }
         }
         Ok(())
     })();
+    let sig = STOP.load(Ordering::SeqCst);
+    if sig != 0 {
+        // the sentences the service had already sent are never played: their files go too (the reading side is closed, so
+        // this ends as soon as what had arrived is read)
+        if let Ok(run_abs) = py::abspath(run) {
+            let mut line = Vec::new();
+            while r.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) {
+                if let Some(p) = json::loads_bytes(&line).ok().and_then(|m| sentence_file(&m, &run_abs).ok().flatten()) {
+                    let _ = std::fs::remove_file(p);
+                }
+                line.clear();
+            }
+        }
+        let _ = std::fs::remove_file(&env);
+        return Ok(128 + sig);
+    }
+    SOCK.store(-1, Ordering::SeqCst);
     let _ = std::fs::remove_file(&env);
     match result {
         Ok(()) | Err(Stop::Caught) => Ok(if said { 0 } else { 1 }),

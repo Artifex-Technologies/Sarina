@@ -54,7 +54,10 @@ More accurate:
 - Found by the port: ten Labyrinth tests of ask-sarina sat below `unittest.main()` and never ran. They run now, against both.
 - Found by the port, not changed: one of those ten (`test_list_numbers_are_not_sentences`) fails on the Python too, since a
   streamed " 1. " counts as a finished sentence. The port keeps the Python's behaviour and the test pins it.
-- The port fixed no bug in the Python: it keeps the Python's behaviour on purpose, so nothing Sarina says changes.
+- The port itself fixed no bug in the Python: it kept the Python's behaviour on purpose, so nothing Sarina said changed.
+  A review afterwards found nine places where that behaviour was wrong (reasoning spoken aloud, a step lost at the
+  75-word limit, speech that would not stop); they are changed on purpose and listed in
+  [docs/VOICE_RUST_PORT.md](../../docs/VOICE_RUST_PORT.md#differences-on-purpose-2026-12-09).
 
 ### How these numbers were measured
 

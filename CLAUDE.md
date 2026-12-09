@@ -47,7 +47,7 @@ with recorded answers of the Python originals (`testdata/recorded/` in each crat
 audio device is needed:
 
 ```bash
-(cd packaging/voice && $CAP nice -n 15 cargo test -j4 --locked --features testhook)   # 81 tests against 70 recordings
+(cd packaging/voice && $CAP nice -n 15 cargo test -j4 --locked --features testhook)   # 82 tests against 70 recordings
 (cd packaging/voiced && $CAP nice -n 15 cargo test -j4 --locked)                      # texts, numbers, WAV files
 (cd packaging/helpers && $CAP nice -n 15 cargo test -j4 --locked)                     # serve, memory-search, command line
 # in each: cargo fmt --check; cargo clippy --all-targets -- -D warnings (voice also with --features testhook)
@@ -55,7 +55,8 @@ audio device is needed:
 
 The voice cases need `--features testhook` (the hook binary that reaches the port's functions), python3 and user
 namespaces: `tests/run.py` runs them in a made-up view of the system, as the core's differentials do. Without the
-feature `cargo test` runs the plain Rust tests and shows the recorded cases as ignored. The helpers' model runs need
+feature `cargo test` runs the plain Rust tests (what the port does on purpose where the Python did otherwise, with
+stand-ins written by the tests) and shows the recorded cases as ignored. The helpers' model runs need
 ONNX Runtime (`libonnxruntime.so` or `ORT_DYLIB_PATH`); without it they are counted as not run, and
 `SARINA_HELPERS_NEED_ORT=1` (set in CI) makes that a failure.
 

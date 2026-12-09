@@ -104,5 +104,12 @@ onnxruntime 1.29 with a tolerance of 1e-6 on vector components and scores (measu
 - memory-search skips a session file that is not a regular file (a named pipe held the Python for ever), one that cannot
   be stat'ed (a dangling link ended the Python with a traceback) and one over 256 MiB. Where the Python printed a
   traceback (a model ONNX Runtime cannot load), the Rust prints the exception's text alone (status 1 both).
+- Embedding runs 32 texts at a time (`embed::BATCH`) and keeps only each text's pooled vector; the Python ran every text
+  in one batch, so memory-search over thousands of sessions asked for tens of gigabytes. Up to 32 texts the vectors are
+  the same bits (every recorded run). Beyond that a batch is padded to its own longest text: the last bits can differ
+  with a model that takes an attention mask; a model without one attends to the padding, so its vectors depend on the
+  padding, as they always did. memory-search reads each session file once (it was read twice).
+- voice-chat ends the flags of a resumed turn with "--" before the session and the words, as the first turn always did:
+  words that start with "-" are never read as a flag.
 - voice-chat: speech to text and its model (above); the "missing" message names the Rust helper's pieces
   (`alsa-utils (arecord/aplay), whisper-cpp (whisper-cli), espeak-ng, onnxruntime`).

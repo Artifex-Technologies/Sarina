@@ -137,36 +137,96 @@ pub fn unicode_digit_value(c: char) -> u32 {
     (c as u32 - start) % 10
 }
 
-/// re.sub(r"<(\w+)>.*?</\1>", "", text, flags=re.S): a <tag>...</tag> block (a think block) is removed, the first matching
-/// close ending it.
-pub fn strip_tag_blocks(text: &str) -> String {
+/// A reply without its <tag>...</tag> blocks (a think block): the Python's re.sub(r"<(\w+)>.*?</\1>", "", text, flags=re.S),
+/// with two differences on purpose, so that hidden reasoning stays hidden: a block that opens its own tag again inside
+/// itself ends at the close that matches the outer one (the Python ended it at the first close, and what followed was
+/// treated as the answer), and a close in another casing (`<Think>` ... `</think>`) ends its block.
+///
+/// With it, where each part of the result comes from: `ends[k]` is the offset in `text` just after the first `k`
+/// bytes of the result (`k` at a character boundary), before any block that follows them. The streamer moves through the
+/// reply by these offsets, never by searching the reply for a sentence again: the same words can stand inside a block.
+pub fn strip_tag_blocks_map(text: &str) -> (String, Vec<usize>) {
+    strip(text, false)
+}
+
+/// The reply without its blocks, for a reply that is complete. A `</think>` (in any casing) outside every block, with no tag left
+/// open before it, closes a block that was never opened: a model whose chat template opens the think block itself sends
+/// its reasoning without the opening tag. What stands before that close is reasoning and is not in the result (the core
+/// reads a whole reply the same way, llm/normalize.rs). After a tag that is still open the close is left alone: the
+/// callers drop what follows an open tag.
+pub fn strip_tag_blocks_whole(text: &str) -> String {
+    strip(text, true).0
+}
+
+fn strip(text: &str, unopened_close: bool) -> (String, Vec<usize>) {
     let mut out = String::with_capacity(text.len());
+    let mut ends = Vec::with_capacity(text.len() + 1);
+    ends.push(0);
     let mut i = 0;
     while i < text.len() {
         if let Some(end) = tag_block_at(text, i) {
             i = end;
             continue;
         }
+        if unopened_close && closes(&text[i..], REASONING) && open_tag(&out).is_none() {
+            i += REASONING.len() + 3;
+            out.clear();
+            ends.clear();
+            ends.push(i);
+            continue;
+        }
         let c = text[i..].chars().next().unwrap();
         out.push(c);
         i += c.len_utf8();
+        ends.extend(std::iter::repeat_n(i, c.len_utf8()));
     }
-    out
+    (out, ends)
 }
 
+/// The tag a model's hidden reasoning stands in.
+const REASONING: &str = "think";
+
+/// Whether `rest` starts with the close of `name` (`</name>`, the name in any ASCII casing).
+fn closes(rest: &str, name: &str) -> bool {
+    rest.strip_prefix("</").is_some_and(|r| {
+        r.len() > name.len()
+            && r.is_char_boundary(name.len())
+            && r[..name.len()].eq_ignore_ascii_case(name)
+            && r[name.len()..].starts_with('>')
+    })
+}
+
+/// The name of the tag `rest` starts with (`<name>`, the name one or more of Python's \w), or None.
+fn open_name(rest: &str) -> Option<&str> {
+    let inner = rest.strip_prefix('<')?;
+    let n: usize = inner.chars().take_while(|&c| is_py_word(c)).map(|c| c.len_utf8()).sum();
+    (n > 0 && inner[n..].starts_with('>')).then(|| &inner[..n])
+}
+
+/// Where the block that opens at `i` ends (just after its close), or None: no tag opens there, or it is not closed (yet).
 fn tag_block_at(text: &str, i: usize) -> Option<usize> {
-    let rest = &text[i..];
-    if !rest.starts_with('<') {
-        return None;
+    let name = open_name(&text[i..])?;
+    let mut depth = 1usize;
+    let mut j = i + name.len() + 2;
+    while let Some(f) = text[j..].find('<') {
+        let at = j + f;
+        let rest = &text[at..];
+        if open_name(rest).is_some_and(|n| n.eq_ignore_ascii_case(name)) {
+            depth += 1;
+            j = at + name.len() + 2;
+            continue;
+        }
+        if closes(rest, name) {
+            depth -= 1;
+            j = at + name.len() + 3;
+            if depth == 0 {
+                return Some(j);
+            }
+            continue;
+        }
+        j = at + 1;
     }
-    let name_len: usize = rest[1..].chars().take_while(|&c| is_py_word(c)).map(|c| c.len_utf8()).sum();
-    if name_len == 0 || !rest[1 + name_len..].starts_with('>') {
-        return None;
-    }
-    let name = &rest[1..1 + name_len];
-    let close = format!("</{}>", name);
-    let body = 2 + name_len;
-    rest[body..].find(&close).map(|f| i + body + f + close.len())
+    None
 }
 
 /// re.search(r"<(\w+)>", text).start()
@@ -174,9 +234,7 @@ pub fn open_tag(text: &str) -> Option<usize> {
     let mut i = 0;
     while let Some(f) = text[i..].find('<') {
         let at = i + f;
-        let rest = &text[at + 1..];
-        let n: usize = rest.chars().take_while(|&c| is_py_word(c)).map(|c| c.len_utf8()).sum();
-        if n > 0 && rest[n..].starts_with('>') {
+        if open_name(&text[at..]).is_some() {
             return Some(at);
         }
         i = at + 1;

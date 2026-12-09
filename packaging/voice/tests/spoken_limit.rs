@@ -1,6 +1,8 @@
-//! How much of an answer is spoken (ask::SPOKEN_WORDS, in ask::shorten and in the Streamer): whole sentences up to 75 words,
-//! as the Python originals did. The recorded cases (tests/recorded.rs) hold answers well under and well over the limit;
-//! these pin the limit itself, at the word where it turns.
+//! How much of an answer is spoken (ask::SPOKEN_WORDS, in ask::shorten and in the Streamer): whole sentences up to 75 words.
+//! The recorded cases (tests/recorded.rs) hold answers well under and well over the limit; these pin the limit itself, at
+//! the word where it turns, and what the Streamer does on purpose where the Python original did otherwise: the first
+//! sentence that does not fit ends the answer (the Python left it out and spoke later, shorter ones, so a spoken
+//! instruction could lose a step in the middle).
 
 use sarina_voice::ask::{shorten, Streamer, SPOKEN_WORDS};
 
@@ -18,8 +20,12 @@ fn spoken(reply: &str) -> Vec<String> {
         out.extend(st.feed(ch.encode_utf8(&mut buf), false));
     }
     out.extend(st.finish());
+    assert_eq!(st.text(), out.join("\n"), "what is kept is what was spoken");
     out
 }
+
+/// The mark the core writes into the stream when it withdraws a draft.
+const WITHDRAWN: &str = "\n[\u{1e}draft withdrawn\u{1e}]\n";
 
 #[test]
 fn the_limit_is_75_words() {
@@ -58,4 +64,31 @@ fn the_first_sentence_is_spoken_however_long_it_is() {
     let text = format!("{a} {b}");
     assert_eq!(shorten(&text, SPOKEN_WORDS), a);
     assert_eq!(spoken(&format!("{text} ")), [a]);
+}
+
+#[test]
+fn nothing_is_spoken_after_the_sentence_that_does_not_fit() {
+    // 34 + 35 words are spoken; the step of 13 words does not fit, and the 3 words after it would (the Python spoke them:
+    // "Then format it." without the step before it)
+    let (a, b) = (sentence("First", 34), sentence("Second", 35));
+    let step = format!("Unplug the drive and wait{}.", " wait".repeat(8));
+    assert_eq!(step.split_whitespace().count(), 13);
+    let text = format!("{a} {b} {step} Then format it. Done.");
+    assert_eq!(spoken(&format!("{text} ")), [a.clone(), b.clone()]);
+    assert_eq!(shorten(&text, SPOKEN_WORDS), format!("{a} {b}"), "the answer that is not streamed ends at the same sentence");
+}
+
+#[test]
+fn a_withdrawn_draft_after_the_limit_is_corrected_aloud() {
+    let (a, b, c) = (sentence("First", 40), sentence("Second", 30), sentence("Third", 10));
+    let reply = format!("{a} {b} {c} Short one. {WITHDRAWN}The right answer. And more. ");
+    assert_eq!(spoken(&reply), [a.as_str(), b.as_str(), "Sorry, let me correct that.", "The right answer.", "And more."]);
+}
+
+#[test]
+fn a_corrected_draft_keeps_its_first_sentence_however_long_and_ends_there() {
+    // the apology is never the last thing said: the first sentence of the new draft follows it, and the limit ends the rest
+    let long = sentence("Corrected", SPOKEN_WORDS + 5);
+    let reply = format!("It is broken. {WITHDRAWN}{long} A short one. ");
+    assert_eq!(spoken(&reply), ["It is broken.", "Sorry, let me correct that.", long.as_str()]);
 }

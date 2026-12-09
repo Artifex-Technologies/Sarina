@@ -3,7 +3,9 @@
 //! Ask Sarina one thing and print her answer: the conversation side of a spoken question (Super+S, the crash watch's "Ask Sarina",
 //! her evals). A port of the Python script of the same name in Labyrinth_OS (profile/airootfs/usr/local/bin), line for line in
 //! behaviour: the same files, environment, programs started with the same arguments, the same output and exit status. The
-//! function names follow the Python ones so the two can be read side by side; tests/ runs both on the same inputs.
+//! function names follow the Python ones so the two can be read side by side; tests/ compares the port with the Python's
+//! recorded answers. Where the port differs on purpose a comment says so ("not the Python's"), and
+//! docs/VOICE_RUST_PORT.md lists each difference.
 
 use crate::json::{self, Value};
 use crate::proc;
@@ -136,16 +138,11 @@ fn argv(parts: &[&str]) -> Vec<String> {
 }
 
 /// subprocess.run(..., capture_output=True, text=True, timeout=t): the decoded stdout and the returncode, None for OSError or
-/// TimeoutExpired; a reply that is not UTF-8 ends the program (as UnicodeDecodeError did).
-fn run_text(cmd: &[String], env: Option<&Env>, timeout: f64) -> PyResult<Option<(i32, String)>> {
-    match proc::run_capture(cmd, env, None, Some(timeout)) {
-        Ok(o) => {
-            let out = py::universal_newlines(py::decode_strict(o.stdout)?);
-            py::decode_strict(o.stderr)?; // text=True decodes stderr too
-            Ok(Some((o.code, out)))
-        }
-        Err(_) => Ok(None),
-    }
+/// TimeoutExpired. Not the Python's: a byte that is not UTF-8 becomes U+FFFD (the Python ended the turn on it, with a
+/// UnicodeDecodeError nobody caught).
+fn run_text(cmd: &[String], env: Option<&Env>, timeout: f64) -> Option<(i32, String)> {
+    let o = proc::run_capture(cmd, env, None, Some(timeout)).ok()?;
+    Some((o.code, py::universal_newlines(py::decode_replace(&o.stdout))))
 }
 
 // ---- persona, routing, prefetch
@@ -235,30 +232,16 @@ pub fn route(ctx: &Ctx, question: &str, env: &Env) -> PyResult<Option<Vec<String
         return Ok(Some(if t.is_empty() { vec![s("chat")] } else { t }));
     }
     let cache_path = route_cache_path(ctx);
-    // the cache as json.load gave it; a damaged one is {}
-    let mut cache = match py::read_text(&cache_path) {
-        Ok(t) => json::loads(&t).unwrap_or(Value::Obj(vec![])),
-        Err(_) => Value::Obj(vec![]),
+    // a damaged cache is {}: one that is not JSON (as in the Python), and one that is JSON but no object (the Python
+    // ended every turn on that one until the next log-in, since nothing wrote the file again)
+    let mut cache = match py::read_text(&cache_path).ok().and_then(|t| json::loads(&t).ok()) {
+        Some(v @ Value::Obj(_)) => v,
+        _ => Value::Obj(vec![]),
     };
-    match &cache {
-        Value::Obj(_) => {
-            if let Some(v) = cache.get(&key) {
-                return Ok(Some(list_of(v)?));
-            }
-        }
-        Value::Arr(a) => {
-            if a.iter().any(|x| x.as_str() == Some(key.as_str())) {
-                return Err(Crash::new("TypeError: list indices must be integers or slices, not str"));
-            }
-        }
-        Value::Str(t) => {
-            if t.contains(key.as_str()) {
-                return Err(Crash::new("TypeError: string indices must be integers, not 'str'"));
-            }
-        }
-        _ => return Err(Crash::new("TypeError: argument of type is not iterable")),
+    if let Some(topics) = cache.get(&key).and_then(cached_topics) {
+        return Ok(Some(topics));
     }
-    let r = match run_text(&argv(&["sarina", "route", question]), Some(env), 8.0)? {
+    let r = match run_text(&argv(&["sarina", "route", question]), Some(env), 8.0) {
         Some(r) => r,
         None => return Ok(None),
     };
@@ -266,22 +249,6 @@ pub fn route(ctx: &Ctx, question: &str, env: &Env) -> PyResult<Option<Vec<String
         return Ok(None);
     }
     let topics: Vec<String> = py::strip(&r.1).split(',').filter(|t| !t.is_empty()).map(s).collect();
-    if !matches!(cache, Value::Obj(_)) {
-        // a list or a str: more than 300 items is replaced by {}, else cache[key] = ... is a TypeError
-        let dir = py::dirname(&cache_path);
-        if py::makedirs(&dir, 0o700).is_err() {
-            return Ok(Some(topics));
-        }
-        let n = match &cache {
-            Value::Arr(a) => a.len(),
-            Value::Str(t) => py::clen(t),
-            _ => 0,
-        };
-        if n <= 300 {
-            return Err(Crash::new("TypeError: object does not support item assignment"));
-        }
-        cache = Value::Obj(vec![]);
-    }
     let dir = py::dirname(&cache_path);
     if py::makedirs(&dir, 0o700).is_ok() {
         if let Value::Obj(m) = &cache {
@@ -295,27 +262,20 @@ pub fn route(ctx: &Ctx, question: &str, env: &Env) -> PyResult<Option<Vec<String
     Ok(Some(topics))
 }
 
-/// list(cache[key]): a list stays a list, a str becomes its characters, an object its keys.
-fn list_of(v: &Value) -> PyResult<Vec<String>> {
+/// A cached answer of `sarina route`: a list of topic names. Anything else in its place is no answer, and the question is
+/// routed again (the Python made topics of a text's letters and of an object's keys).
+fn cached_topics(v: &Value) -> Option<Vec<String>> {
     match v {
-        Value::Arr(a) => a
-            .iter()
-            .map(|x| match x {
-                Value::Str(t) => Ok(t.clone()),
-                other => Ok(other.py_str()),
-            })
-            .collect(),
-        Value::Str(t) => Ok(t.chars().map(|c| c.to_string()).collect()),
-        Value::Obj(m) => Ok(m.iter().map(|(k, _)| k.clone()).collect()),
-        _ => Err(Crash::new("TypeError: object is not iterable")),
+        Value::Arr(a) => a.iter().map(|x| x.as_str().map(s)).collect(),
+        _ => None,
     }
 }
 
 /// The program of the user's own crash to look at: the one the question names, else the newest of the last day.
-pub fn recent_crash(question: &str) -> PyResult<String> {
-    let out = match run_text(&argv(&["coredumpctl", "list", "--no-pager", "--no-legend", "--reverse", "--since=-1d"]), None, 10.0)? {
-        Some(r) => r.1,
-        None => return Ok(String::new()),
+pub fn recent_crash(question: &str) -> String {
+    let Some((_, out)) = run_text(&argv(&["coredumpctl", "list", "--no-pager", "--no-legend", "--reverse", "--since=-1d"]), None, 10.0)
+    else {
+        return String::new();
     };
     let uid = py::getuid().to_string();
     let mut mine: Vec<String> = Vec::new();
@@ -328,10 +288,10 @@ pub fn recent_crash(question: &str) -> PyResult<String> {
     let q = py::lower(question);
     for exe in &mine {
         if q.contains(py::lower(py::basename(exe)).as_str()) {
-            return Ok(exe.clone());
+            return exe.clone();
         }
     }
-    Ok(mine.first().cloned().unwrap_or_default())
+    mine.first().cloned().unwrap_or_default()
 }
 
 rx!(
@@ -341,16 +301,15 @@ rx!(
 rx!(R_GAME_EXE, r"(?i)steam|wine|proton|\.exe");
 
 /// What the computer reports about the given topics (at most two), as text to place before the question; empty when none.
-pub fn prefetch(ctx: &Ctx, question: &str, topics: &[String]) -> PyResult<String> {
+/// `env` is the turn's environment (the process's own, sarina.env filling what it leaves out): the day's note is read from
+/// the vault every other lookup of the turn uses (the Python asked sarina.env first, for this one lookup only).
+pub fn prefetch(question: &str, topics: &[String], env: &Env) -> String {
     let mut out: Vec<String> = Vec::new();
     let mut topics: Vec<String> = topics.iter().filter(|t| *t != "guides" && *t != "chat").cloned().collect();
     let general = hit(&R_GENERAL, question);
     if general && !topics.is_empty() && topics.iter().all(|t| t == "services" || t == "performance" || t == "disk") {
-        let vault = match ctx.env_file()?.get("SARINA_VAULT") {
-            Some(v) => s(v),
-            None => s(ctx.environ.get_or("SARINA_VAULT", "")),
-        };
-        if let Some((rc, o)) = run_text(&argv(&["sarina", "daily-report", "--path", &vault, "--max-age", "15"]), None, 20.0)? {
+        let vault = env.get_or("SARINA_VAULT", "");
+        if let Some((rc, o)) = run_text(&argv(&["sarina", "daily-report", "--path", vault, "--max-age", "15"]), None, 20.0) {
             if rc == 0 && !py::strip(&o).is_empty() {
                 out.push(s(py::take(py::strip(&o), 2500)));
                 topics.clear();
@@ -358,15 +317,15 @@ pub fn prefetch(ctx: &Ctx, question: &str, topics: &[String]) -> PyResult<String
         }
     }
     for t in topics.iter().take(2) {
-        let Some((rc, o)) = run_text(&argv(&["sarina", "system-status", t]), None, 20.0)? else { continue };
+        let Some((rc, o)) = run_text(&argv(&["sarina", "system-status", t]), None, 20.0) else { continue };
         if rc == 0 && !py::strip(&o).is_empty() {
             out.push(format!("[{}]\n{}", t, py::take(py::strip(&o), 2500)));
         }
     }
     if topics.iter().any(|t| t == "crashes") {
-        let c = recent_crash(question)?;
+        let c = recent_crash(question);
         if !c.is_empty() {
-            if let Some((rc, o)) = run_text(&argv(&["sarina", "crash-detail", &c]), None, 30.0)? {
+            if let Some((rc, o)) = run_text(&argv(&["sarina", "crash-detail", &c]), None, 30.0) {
                 if rc == 0 && !py::strip(&o).is_empty() {
                     let base = py::basename(&c);
                     let label = format!("latest crash of {}", base);
@@ -390,12 +349,12 @@ pub fn prefetch(ctx: &Ctx, question: &str, topics: &[String]) -> PyResult<String
         }
     }
     if out.is_empty() {
-        return Ok(String::new());
+        return String::new();
     }
-    Ok(format!(
+    format!(
         "What the computer reports right now (read-only, already looked up for you; call system_status for anything more):\n\n{}\n\nThe question: ",
         out.join("\n\n")
-    ))
+    )
 }
 
 // ---- spoken text
@@ -464,7 +423,8 @@ pub fn guides(question: &str, vault: &str) -> PyResult<String> {
     if vault.is_empty() || !py::isdir(&py::join(vault, "Guides")) {
         return Ok(String::new());
     }
-    let out = match run_text(&argv(&["sarina", "vault-search", "--path", vault, question]), None, 10.0)? {
+    // "--": what was said is never read as a flag, whatever it starts with
+    let out = match run_text(&argv(&["sarina", "vault-search", "--path", vault, "--", question]), None, 10.0) {
         Some(r) => r.1,
         None => return Ok(String::new()),
     };
@@ -546,10 +506,10 @@ rx!(R_NOTE_LINE, concat!(r"^([^\s\x1c-\x1f].*?\.md)", S!(), "{2}"));
 rx!(R_THEY_SAID, r"\| they said: (.*?) \| I said:");
 
 /// Earlier moments that fit what was just said, from her talk log, jokes and inside jokes (vault-search): at most three lines.
-pub fn recall(question: &str, vault: &str, env: &Env) -> PyResult<Vec<String>> {
-    let out = match run_text(&argv(&["sarina", "vault-search", "--path", vault, question]), Some(env), 10.0)? {
+pub fn recall(question: &str, vault: &str, env: &Env) -> Vec<String> {
+    let out = match run_text(&argv(&["sarina", "vault-search", "--path", vault, "--", question]), Some(env), 10.0) {
         Some(r) => r.1,
-        None => return Ok(vec![]),
+        None => return vec![],
     };
     let mut res: Vec<String> = Vec::new();
     let mut note = String::new();
@@ -578,7 +538,7 @@ pub fn recall(question: &str, vault: &str, env: &Env) -> PyResult<Vec<String>> {
             break;
         }
     }
-    Ok(res)
+    res
 }
 
 pub fn tail_lines(path: &str, n: usize, prefix: &str) -> PyResult<Vec<String>> {
@@ -704,8 +664,10 @@ pub fn learned(ctx: &Ctx, vault: &str, today_days: i64, n: usize) -> PyResult<Ve
         }
         let Some(c) = R_OBS.captures(py::strip(line)) else { continue };
         let seen = digits_value(c.get(2).unwrap().as_str());
-        let last = py::date_fromiso(c.get(3).unwrap().as_str()).ok_or_else(|| Crash::new("ValueError: Invalid isoformat string"))?;
-        if seen >= 2 || today_days - last <= 7 {
+        // a date that is none ("2026-02-30", written by hand or by the model) is not recent: the line counts only when it was
+        // seen twice (the Python ended every talk turn on it)
+        let recent = py::date_fromiso(c.get(3).unwrap().as_str()).is_some_and(|last| today_days - last <= 7);
+        if seen >= 2 || recent {
             out.push((seen, s(c.get(1).unwrap().as_str())));
         }
     }
@@ -740,7 +702,7 @@ fn sha1_hex(data: &[u8]) -> String {
 }
 
 /// Embeddings from the small model Sarina already uses for her notes (Ollama /api/embed), cached by text; None when not there.
-fn embed(texts: &[String], env: &Env, cache: &mut Value) -> PyResult<Option<Vec<Value>>> {
+fn embed(texts: &[String], env: &Env, cache: &mut Value) -> Option<Vec<Value>> {
     let key = |t: &str| sha1_hex(t.as_bytes());
     let todo: Vec<&String> = texts.iter().filter(|t| cache.get(&key(t)).is_none()).collect();
     if !todo.is_empty() {
@@ -751,37 +713,25 @@ fn embed(texts: &[String], env: &Env, cache: &mut Value) -> PyResult<Option<Vec<
         let url = env.get_or("SARINA_EMBED_URL", "http://127.0.0.1:11434/api/embed");
         let resp = match crate::http::request(url, Some((body.as_bytes(), "application/json")), 8.0, usize::MAX) {
             Ok(b) => b,
-            Err(_) => return Ok(None),
+            Err(_) => return None,
         };
-        let Ok(v) = json::loads_bytes(&resp) else { return Ok(None) };
+        let Ok(v) = json::loads_bytes(&resp) else { return None };
         let embs = match &v {
-            Value::Obj(_) => match v.get("embeddings") {
-                Some(e) => e.clone(),
-                None => return Ok(None),
-            },
-            _ => return Ok(None),
+            Value::Obj(_) => v.get("embeddings")?.clone(),
+            _ => return None,
         };
         let items: Vec<Value> = match embs {
             Value::Arr(a) => a,
             Value::Obj(m) => m.into_iter().map(|(k, _)| Value::Str(k)).collect(),
             Value::Str(t) => t.chars().map(|c| Value::Str(c.to_string())).collect(),
-            _ => return Ok(None),
+            _ => return None,
         };
         for (t, e) in todo.iter().zip(items) {
-            if !matches!(cache, Value::Obj(_)) {
-                return Err(Crash::new("TypeError: the embedding cache is not a dict"));
-            }
             cache.set(&key(t), e);
         }
     }
-    let mut out = Vec::new();
-    for t in texts {
-        match cache.get(&key(t)) {
-            Some(v) => out.push(v.clone()),
-            None => return Err(Crash::new("KeyError")),
-        }
-    }
-    Ok(Some(out))
+    // a server that sent fewer vectors than texts: no embeddings this turn (the Python ended the turn with a KeyError)
+    texts.iter().map(|t| cache.get(&key(t)).cloned()).collect()
 }
 
 /// A number as Python holds it in this arithmetic: an int stays exact, a float is a float.
@@ -903,15 +853,32 @@ pub fn relevant(ctx: &Ctx, question: &str, observations: &[String], env: &Env) -
         |t: &str| -> HashSet<String> { R_AZ3.find_iter(&py::lower(t)).map(|m| s(m.as_str())).filter(|w| !stop.contains(w)).collect() };
     let said = words(question);
     let mut out: Vec<String> = observations.iter().filter(|o| !said.is_disjoint(&words(o))).cloned().collect();
+    // what the embeddings add is left out when they cannot be had or are not vectors of numbers (the Python ended the turn
+    // on a vector it could not multiply); the observations that share a word stand either way
+    if let Ok(close) = close_in_meaning(ctx, question, observations, env) {
+        for o in close {
+            if !out.contains(&o) {
+                out.push(o);
+            }
+        }
+    }
+    Ok(observations.iter().filter(|o| out.contains(o)).take(4).cloned().collect())
+}
+
+/// The observations clearly closer in meaning to what was said than to everyday small talk (embeddings, kept for the session
+/// in embed-cache.json). Err: an embedding that is not a list of numbers, or numbers the arithmetic cannot take.
+fn close_in_meaning(ctx: &Ctx, question: &str, observations: &[String], env: &Env) -> PyResult<Vec<String>> {
+    let mut out = Vec::new();
     let cache_path = py::join_all(&[&ctx.runtime_dir(), "labyrinth-sarina", "embed-cache.json"]);
-    let mut cache = match py::read_text(&cache_path) {
-        Ok(t) => json::loads(&t).unwrap_or(Value::Obj(vec![])),
-        Err(_) => Value::Obj(vec![]),
+    // a cache that is not a JSON object is {} (damaged, as one that is not JSON)
+    let mut cache = match py::read_text(&cache_path).ok().and_then(|t| json::loads(&t).ok()) {
+        Some(v @ Value::Obj(_)) => v,
+        _ => Value::Obj(vec![]),
     };
-    let docs = embed(&observations.iter().map(|o| format!("search_document: {}", o)).collect::<Vec<_>>(), env, &mut cache)?;
+    let docs = embed(&observations.iter().map(|o| format!("search_document: {}", o)).collect::<Vec<_>>(), env, &mut cache);
     let mut qtexts: Vec<String> = NEUTRAL.iter().map(|q| format!("search_query: {}", q)).collect();
     qtexts.push(format!("search_query: {}", question));
-    let qs = embed(&qtexts, env, &mut cache)?;
+    let qs = embed(&qtexts, env, &mut cache);
     if let (Some(docs), Some(qs)) = (docs, qs) {
         if !docs.is_empty() && !qs.is_empty() {
             let qn: Vec<Vec<Num>> = qs.iter().map(as_list).collect::<PyResult<_>>()?;
@@ -922,7 +889,7 @@ pub fn relevant(ctx: &Ctx, question: &str, observations: &[String], env: &Env) -
                 let var = div(py_sum(base.iter().map(|b| Ok(Num::Float(square(b - mean)))))?, Num::Int(base.len() as i128))?;
                 let sdv = var.sqrt();
                 let sd = if 0.02 > sdv { 0.02 } else { sdv };
-                if (cos(&qn[qn.len() - 1], &d)? - mean) / sd >= 1.5 && !out.contains(o) {
+                if (cos(&qn[qn.len() - 1], &d)? - mean) / sd >= 1.5 {
                     out.push(o.clone());
                 }
             }
@@ -937,7 +904,7 @@ pub fn relevant(ctx: &Ctx, question: &str, observations: &[String], env: &Env) -
             }
         }
     }
-    Ok(observations.iter().filter(|o| out.contains(o)).take(4).cloned().collect())
+    Ok(out)
 }
 
 /// What a friend would already know when the talk is not about the computer: the time of day, how the owner has sounded lately,
@@ -970,7 +937,7 @@ pub fn companion(ctx: &Ctx, question: &str, env: &Env, now: Option<LocalTime>) -
                 ));
             }
         }
-        let moments: Vec<String> = recall(&sp, &vault, env)?.into_iter().filter(|x| !inside.contains(x)).collect();
+        let moments: Vec<String> = recall(&sp, &vault, env).into_iter().filter(|x| !inside.contains(x)).collect();
         if !moments.is_empty() {
             vault_parts.push(format!(
                 "Earlier moments and inside jokes that may be about this (from your notes; use one only if it clearly is):\n{}",
@@ -981,7 +948,7 @@ pub fn companion(ctx: &Ctx, question: &str, env: &Env, now: Option<LocalTime>) -
         }
     }
     if let Some(t) = tone {
-        if let Some((rc, out)) = t.finish()? {
+        if let Some((rc, out)) = t.finish() {
             if rc == 0 && !py::strip(&out).is_empty() {
                 parts.push(format!(
                     "How they have sounded lately (from their voice only; do not bring it up unless the moment really fits, and if asked how you know, say so honestly): {}",
@@ -994,32 +961,30 @@ pub fn companion(ctx: &Ctx, question: &str, env: &Env, now: Option<LocalTime>) -
     Ok(format!("About this moment (for you, not to recite):\n{}\n\nWhat they said: ", parts.join("\n\n")))
 }
 
-/// A program started now and read later (sarina-tone, alongside the vault lookups).
+/// A program started now and read later (sarina-tone, alongside the vault lookups). Its output is collected from the
+/// start, by a thread of its own, and its time limit runs from the start: however long the lookups take, an answer it gave
+/// in time is kept.
 struct Pending {
-    child: Option<std::process::Child>,
-    started: std::time::Instant,
-    timeout: f64,
+    result: Option<std::sync::mpsc::Receiver<Result<proc::Output, proc::RunErr>>>,
 }
 
 impl Pending {
     fn start(cmd: &[String], timeout: f64) -> Pending {
         let mut c = proc::command(cmd, None, None);
         c.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
-        Pending { child: c.spawn().ok(), started: std::time::Instant::now(), timeout }
+        let Ok(child) = c.spawn() else { return Pending { result: None } };
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(proc::finish(child, Some(timeout)));
+        });
+        Pending { result: Some(rx) }
     }
 
-    /// (returncode, stdout) as subprocess.run(..., timeout) gave them, or None (OSError, TimeoutExpired).
-    fn finish(self) -> PyResult<Option<(i32, String)>> {
-        let Some(child) = self.child else { return Ok(None) };
-        let left = self.timeout - self.started.elapsed().as_secs_f64();
-        match proc::finish(child, Some(left)) {
-            Ok(o) => {
-                let out = py::universal_newlines(py::decode_strict(o.stdout)?);
-                py::decode_strict(o.stderr)?;
-                Ok(Some((o.code, out)))
-            }
-            Err(_) => Ok(None),
-        }
+    /// (returncode, stdout) as subprocess.run(..., timeout) gave them, or None (OSError, TimeoutExpired). A byte that is not
+    /// UTF-8 becomes U+FFFD.
+    fn finish(self) -> Option<(i32, String)> {
+        let o = self.result?.recv().ok()?.ok()?;
+        Some((o.code, py::universal_newlines(py::decode_replace(&o.stdout))))
     }
 }
 
@@ -1266,6 +1231,11 @@ rx!(R_SENTENCE_END, concat!(r"[.!?]", S!(), "+$"));
 /// Turns the model's reply, as it arrives, into finished spoken sentences, so the first can be said while the rest is still
 /// being written (see the Python Streamer: think blocks dropped, the question said back dropped, offers and announcements not
 /// said, a withdrawn draft cut off and corrected, about 75 words at most).
+///
+/// Two things are not the Python's. What was consumed is counted in the reply itself, block by block, so a sentence of the
+/// answer that also stands in the think block never moves the place into that block (the Python searched the reply for the
+/// sentence again, and then spoke the rest of the reasoning). And the first sentence that does not fit the limit ends the
+/// answer: nothing after it is said, as in `shorten` (the Python skipped it and said later, shorter ones).
 pub struct Streamer {
     said: String,
     chat: bool,
@@ -1274,6 +1244,8 @@ pub struct Streamer {
     pos: usize,
     pub out: Vec<String>,
     words: usize,
+    /// a sentence did not fit the limit: the answer is over, until a withdrawn draft starts it again
+    full: bool,
     corrected: bool,
     said_before: Vec<String>,
     pending_apology: bool,
@@ -1289,14 +1261,18 @@ impl Streamer {
             pos: 0,
             out: Vec::new(),
             words: 0,
+            full: false,
             corrected: false,
             said_before: Vec::new(),
             pending_apology: false,
         }
     }
 
-    fn ready(&self, fin: bool) -> Vec<String> {
-        let text = rx::strip_tag_blocks(&self.raw[self.pos..]);
+    /// The finished sentences from the place reached, and how far into the reply (from that place) the last of them ends.
+    /// Only what stands outside every block and before a tag that is still open is a sentence, so the place never lands
+    /// inside a block.
+    fn ready(&self, fin: bool) -> (Vec<String>, usize) {
+        let (text, ends) = rx::strip_tag_blocks_map(&self.raw[self.pos..]);
         let text = match rx::open_tag(&text) {
             Some(i) => &text[..i],
             None => &text[..],
@@ -1305,10 +1281,22 @@ impl Streamer {
         if !fin && !R_SENTENCE_END.is_match(text) && !parts.is_empty() {
             parts.pop();
         }
-        parts.into_iter().filter(|p| !py::strip(p).is_empty()).map(s).collect()
+        let mut out = Vec::new();
+        let mut used = 0;
+        for p in parts {
+            if py::strip(p).is_empty() {
+                continue;
+            }
+            used = ends[p.as_ptr() as usize - text.as_ptr() as usize + p.len()];
+            out.push(s(p));
+        }
+        (out, used)
     }
 
     fn take(&mut self, sentence: &str, fin: bool) -> Option<String> {
+        if self.full {
+            return None;
+        }
         let mut sentence = s(sentence);
         if self.out.is_empty()
             && self.words == 0
@@ -1349,7 +1337,10 @@ impl Streamer {
             self.pending_apology = true;
         }
         let n = py::split_ws(&sentence).len();
-        if !self.out.is_empty() && self.words + n > self.limit {
+        // the first sentence of a draft always stays, as in shorten (after a withdrawn draft too: the apology is never the
+        // last thing said)
+        if self.words > 0 && self.words + n > self.limit {
+            self.full = true;
             return None;
         }
         self.words += n;
@@ -1366,17 +1357,14 @@ impl Streamer {
             self.pos = 0;
             self.said_before = self.out.clone();
             self.words = 0;
+            self.full = false;
             return self.feed("", fin);
         }
-        let ready = self.ready(fin);
-        if !fin && !ready.is_empty() {
-            let last = ready.last().unwrap();
-            self.pos = match self.raw[self.pos..].find(last.as_str()) {
-                Some(c) => self.pos + c + last.len(),
-                None => self.raw.len(),
-            };
-        } else if fin {
+        let (ready, used) = self.ready(fin);
+        if fin {
             self.pos = self.raw.len();
+        } else {
+            self.pos += used;
         }
         let mut emitted = Vec::new();
         for p in &ready {
@@ -1398,6 +1386,18 @@ impl Streamer {
     pub fn text(&self) -> String {
         self.out.join("\n")
     }
+}
+
+/// A whole reply as it is spoken: without its <tag>...</tag> blocks, and without what follows a tag that is never closed
+/// (a think block the model did not finish; the Python spoke that reasoning when the reply was not streamed). A whole
+/// reply also shows what a stream cannot know in time: a `</think>` that closes nothing ends reasoning that began without
+/// its opening tag, and what stands before it is not spoken either.
+pub fn outside_blocks(reply: &str) -> String {
+    let mut text = rx::strip_tag_blocks_whole(reply);
+    if let Some(i) = rx::open_tag(&text) {
+        text.truncate(i);
+    }
+    text
 }
 
 /// UTF-8 decoded as it arrives, with replacement characters for bad bytes and universal newlines, like the TextIOWrapper the
@@ -1474,9 +1474,10 @@ impl Default for StreamDecoder {
 }
 
 /// Runs her with the reply streamed, prints each spoken sentence the moment it is complete; (exit code, the whole answer).
-fn run_streaming(cmd: &[String], env: &Env, streamer: &mut Streamer, timing: &mut Timing) -> (i32, String) {
+/// `flags_end`: where the flags of `cmd` end (its "--"); -stream goes in before it.
+fn run_streaming(cmd: &[String], flags_end: usize, env: &Env, streamer: &mut Streamer, timing: &mut Timing) -> (i32, String) {
     let mut full: Vec<String> = cmd.to_vec();
-    full.push(s("-stream"));
+    full.insert(flags_end, s("-stream"));
     let mut c = proc::command(&full, Some(env), None);
     c.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
     let mut child = match c.spawn() {
@@ -1517,6 +1518,7 @@ pub fn owner_filled(ctx: &Ctx, rules: &str) -> PyResult<String> {
     Ok(rules.replace("{owner}", &name).replace("{owner_note}", &if note.is_empty() { String::new() } else { format!(" {}", note) }))
 }
 
+/// The command line a question is handed to `sarina` with: `sarina chat|resume FLAGS -- [SESSION] QUESTION`.
 #[allow(clippy::too_many_arguments)]
 pub fn command(
     ctx: &Ctx,
@@ -1528,10 +1530,7 @@ pub fn command(
     resume: Option<&str>,
     rules: &str,
 ) -> PyResult<Vec<String>> {
-    let mut cmd = match resume {
-        Some(r) => argv(&["sarina", "resume", r, question]),
-        None => argv(&["sarina", "chat", question]),
-    };
+    let mut cmd = argv(&["sarina", if resume.is_some() { "resume" } else { "chat" }]);
     cmd.extend([s("--cwd"), py::abspath(cwd)?, s("--session-dir"), ctx.sessions()]);
     if voice {
         let spec = match ctx.environ.truthy("LABYRINTH_VOICE_EXTRA_TOOLS") {
@@ -1557,6 +1556,10 @@ pub fn command(
     if shell {
         cmd.push(s("--allow-shell"));
     }
+    // the flags end here: the session and the question are never read as flags, whatever the question starts with
+    cmd.push(s("--"));
+    cmd.extend(resume.map(s));
+    cmd.push(s(question));
     Ok(cmd)
 }
 
@@ -1578,7 +1581,7 @@ pub fn addon_prefetch(ctx: &Ctx, said: &str, env: &Env) -> PyResult<String> {
         }
         let mut cmd = c.clone();
         cmd.push(s(said));
-        let Some((rc, o)) = run_text(&cmd, Some(env), 5.0)? else { continue };
+        let Some((rc, o)) = run_text(&cmd, Some(env), 5.0) else { continue };
         if rc == 0 && !py::strip(&o).is_empty() {
             out.push(s(py::take(py::strip(&o), 6000)));
         }
@@ -1658,6 +1661,16 @@ fn run(ctx: &Ctx, prog: &str, args: &[String], timing: &mut Timing) -> PyResult<
     let mut chat = false;
     if a.voice {
         let said = spoken(&question);
+        // Sarina's own voice coming back through the microphone is no question: nothing is looked up for it and no note is
+        // written about it (the Python checked this after the lookups and after the laugh note)
+        let prev = match &state {
+            Some(st) => last_turn(st)?,
+            None => None,
+        };
+        if prev.as_ref().is_some_and(|(_, ans)| is_echo(&said, ans)) {
+            py::print_flush("I did not catch that: it sounded like my own voice.");
+            return Ok(Some(3));
+        }
         let topics = route(ctx, &said, &env)?;
         timing.mark("route");
         let topics = match topics {
@@ -1676,26 +1689,12 @@ fn run(ctx: &Ctx, prog: &str, args: &[String], timing: &mut Timing) -> PyResult<
         } else {
             let g = guides(&said, env.get_or("SARINA_VAULT", ""))?;
             if env.get("SARINA_SYSTEM") == Some("on") {
-                question = prefetch(ctx, &said, &topics)? + &question;
+                question = prefetch(&said, &topics, &env) + &question;
             }
             question = g + &question;
         }
-        if let Some(st) = &state {
-            if hit(&R_LAUGH, &joined) {
-                note_laugh(last_turn(st)?, &env)?;
-            }
-        }
-    }
-    if a.voice {
-        let prev = match &state {
-            Some(st) => last_turn(st)?,
-            None => None,
-        };
-        if let Some((_, ans)) = &prev {
-            if is_echo(&spoken(&joined), ans) {
-                py::print_flush("I did not catch that: it sounded like my own voice.");
-                return Ok(Some(3));
-            }
+        if state.is_some() && hit(&R_LAUGH, &joined) {
+            note_laugh(prev, &env)?;
         }
         let pre = addon_prefetch(ctx, &spoken(&joined), &env)?;
         if !pre.is_empty() {
@@ -1721,7 +1720,9 @@ fn run(ctx: &Ctx, prog: &str, args: &[String], timing: &mut Timing) -> PyResult<
         let joke = chat && hit(&R_JOKE_ASK, &said_q);
         if !joke && env.get_or("LABYRINTH_VOICE_STREAM", "1") != "0" {
             let mut streamer = Streamer::new(&said_q, chat);
-            let (code, answer) = run_streaming(&cmd, &env, &mut streamer, timing);
+            // after the "--" come the session, when one is resumed, and the question
+            let flags_end = cmd.len() - if resume.is_some() { 3 } else { 2 };
+            let (code, answer) = run_streaming(&cmd, flags_end, &env, &mut streamer, timing);
             log_joke(&joined, &answer, &env)?;
             if chat && !answer.contains("[joking]") {
                 log_talk(&joined, &answer, &env)?;
@@ -1740,7 +1741,7 @@ fn run(ctx: &Ctx, prog: &str, args: &[String], timing: &mut Timing) -> PyResult<
         rc = p.code;
         let mut out = py::universal_newlines(py::decode_replace(&p.stdout));
         if chat && rc == 0 && hit(&R_JOKE_ASK, &said_q) {
-            let old = a_repeat(&rx::strip_tag_blocks(&out), &told_jokes(env.get_or("SARINA_VAULT", ""))?);
+            let old = a_repeat(&outside_blocks(&out), &told_jokes(env.get_or("SARINA_VAULT", ""))?);
             if !old.is_empty() {
                 let again = format!(
                     "You told that one before ({}). Tell a different joke, a new one, about the same thing. Only the joke.",
@@ -1761,7 +1762,7 @@ fn run(ctx: &Ctx, prog: &str, args: &[String], timing: &mut Timing) -> PyResult<
                 }
             }
         }
-        let answer = rx::strip_tag_blocks(&out);
+        let answer = outside_blocks(&out);
         let answer = R_NOTES_ANY.replace_all(&answer, "").into_owned();
         let mut answer = R_ROUND_TAG.replace_all(&answer, "[$1]").into_owned();
         let said = s(py::strip(&said_q));
