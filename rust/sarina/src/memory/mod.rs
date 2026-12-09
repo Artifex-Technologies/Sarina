@@ -23,7 +23,7 @@ pub const MAX_ENTRY_CHARS: usize = 1500;
 pub const MAX_SCOPE_CHARS: usize = 4000;
 pub const DEFAULT_MAX_RELEVANT_ENTRIES: usize = 8;
 const ENTRY_DELIMITER: &str = "\n---\n";
-const MAX_MEMORY_FILE_BYTES: u64 = 1 << 20;
+pub(crate) const MAX_MEMORY_FILE_BYTES: u64 = 1 << 20;
 pub const SCOPES: &[&str] = &["agent", "user"];
 
 pub const PROMPT_HEADER: &str = "The entries below are notes you saved for yourself in earlier sessions (the \"agent\" scope) and notes \
@@ -55,7 +55,7 @@ pub struct Runtime {
     pub scanner: Option<Scanner>,
 }
 
-pub(crate) static WRITE: Mutex<()> = Mutex::new(());
+static WRITE: Mutex<()> = Mutex::new(());
 static WORD_RE: LazyLock<Regex> = LazyLock::new(|| goregexp::compile("[a-z0-9']+").expect("a fixed pattern"));
 
 fn join(a: &str, b: &str) -> String {

@@ -81,9 +81,16 @@ pub fn memory_review_list(env: &mut Env, args: &[String]) -> i32 {
     if let Err(code) = parse_or_exit(&mut fs, args, env) {
         return code;
     }
-    let s = Queue::from_workspace(&fs.str("cwd")).render_summary();
-    env.println(&s);
-    EXIT_OK
+    match Queue::from_workspace(&fs.str("cwd")).render_summary() {
+        Ok(s) => {
+            env.println(&s);
+            EXIT_OK
+        }
+        Err(e) => {
+            env.eprintln(&format!("sarina: {e}"));
+            EXIT_FAILURE
+        }
+    }
 }
 
 /// `sarina memory-review-approve [--cwd D] <entry_id>`: applied through the memory gate again.

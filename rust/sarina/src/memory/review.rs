@@ -2,8 +2,18 @@
 //! queue of proposals waiting for the operator, `<workspace>/.port_sessions/memory/pending_review.json` (resolved inside
 //! the workspace on every use, read only as a bounded regular file). Nothing is written to memory without an approval,
 //! and an approval goes through the same gate as an interactive write.
+//!
+//! Not as Go, which read a queue file it could not use as an empty queue and wrote the next proposals over it, and
+//! never removed an entry (so the file grew past the size it is read at, and was then replaced in silence):
+//! - A file that cannot be used (not JSON, not a queue, not a regular file, over 1 MiB) is an error for every reader
+//!   and for approve and reject. The next review moves it aside (`pending_review.json.unreadable-N`), starts a new
+//!   queue and says so.
+//! - The file never grows past what is read: when it would, the oldest entries go, the decided and blocked ones first,
+//!   and a proposal's texts are bounded when it is made.
+//! - Reading, changing and writing the queue happens under the folder's lock (crate::dirlock), so a review that ends
+//!   in one process while another approves loses neither change.
 
-use super::{read_state_file, workspace_file, Mutation, Runtime, WRITE};
+use super::{read_state_file, workspace_file, Mutation, Runtime, MAX_ENTRY_CHARS, MAX_MEMORY_FILE_BYTES};
 use crate::goany::Any;
 use crate::goctx::Ctx;
 use crate::gojson::{self, Obj};
@@ -19,6 +29,8 @@ use std::sync::LazyLock;
 
 pub const MAX_PROPOSALS_PER_REVIEW: usize = 5;
 pub const MAX_TRANSCRIPT_CHARS: usize = 8000;
+/// What is kept of a proposal's rationale (it is shown, never applied).
+pub const MAX_RATIONALE_CHARS: usize = 500;
 
 pub const STATUS_PENDING: &str = "pending";
 pub const STATUS_APPROVED: &str = "approved";
@@ -159,8 +171,18 @@ fn rand_hex(n: usize) -> String {
     h[..n].to_string()
 }
 
+/// The first `n` characters of `t`, and how many it had when that was more.
+fn bounded(t: String, n: usize) -> (String, Option<usize>) {
+    match t.char_indices().nth(n) {
+        Some((at, _)) => (t[..at].to_string(), Some(t.chars().count())),
+        None => (t, None),
+    }
+}
+
 /// Go's `buildProposal`: one item of the model's answer as a proposal (its content scanned now: a known-unsafe one is
-/// queued as blocked), or None when it does not hold one.
+/// queued as blocked), or None when it does not hold one. Not in Go: the rationale is cut to
+/// [`MAX_RATIONALE_CHARS`], and a content or old text longer than a memory entry may be (which an approval could never
+/// apply) is queued as blocked, cut to that length, so one answer cannot fill the queue file.
 pub fn build_proposal(session_id: &str, item: &Any, scanner: &dyn Fn(&str) -> (bool, String)) -> Option<Proposal> {
     let Any::Object(m) = item else { return None };
     let get = |k: &str| match m.get(k) {
@@ -182,6 +204,17 @@ pub fn build_proposal(session_id: &str, item: &Any, scanner: &dyn Fn(&str) -> (b
     if matches!(action, "replace" | "remove") && old.is_none() {
         return None;
     }
+    let mut too_long = None;
+    let mut fit = |what: &str, t: Option<String>| {
+        t.map(|t| {
+            let (t, was) = bounded(t, MAX_ENTRY_CHARS);
+            if let Some(n) = was {
+                too_long.get_or_insert(format!("{what} is {n} chars, over the {MAX_ENTRY_CHARS}-char limit per entry (kept cut)"));
+            }
+            t
+        })
+    };
+    let (old, content) = (fit("old_text", old), fit("content", content));
     let mut p = Proposal {
         entry_id: format!("mem_{}", rand_hex(12)),
         session_id: session_id.into(),
@@ -189,12 +222,15 @@ pub fn build_proposal(session_id: &str, item: &Any, scanner: &dyn Fn(&str) -> (b
         action: action.into(),
         old_text: old,
         content,
-        rationale,
+        rationale: bounded(rationale, MAX_RATIONALE_CHARS).0,
         status: STATUS_PENDING.into(),
         blocked_reason: None,
         created_at: now(),
     };
-    if let Some(c) = &p.content {
+    if let Some(reason) = too_long {
+        p.status = STATUS_BLOCKED.into();
+        p.blocked_reason = Some(reason);
+    } else if let Some(c) = &p.content {
         let (blocked, reason) = scanner(c);
         if blocked {
             p.status = STATUS_BLOCKED.into();
@@ -279,48 +315,46 @@ impl Queue {
         workspace_file(&self.root, &self.path)
     }
 
-    /// Go's `Load`: every entry; a missing or damaged file is an empty queue.
-    pub fn load(&self) -> Vec<Proposal> {
-        let Ok(p) = self.file() else { return Vec::new() };
-        let Ok(Some(raw)) = read_state_file(&p) else { return Vec::new() };
-        let (v, err) = gostruct::unmarshal(&FILE_TY, &raw);
-        if err.is_some() {
-            return Vec::new();
-        }
-        let Some(Val::Slice(Some(entries))) = gostruct::field(&FILE_TY, &v, "entries") else { return Vec::new() };
-        entries
-            .iter()
-            .map(|e| {
-                let m = match e {
-                    Val::Map(Some(m)) => Some(m),
-                    _ => None,
-                };
-                let get = |k: &str| m.and_then(|m| m.get(k));
-                let mut status = text(get("status"));
-                if status.is_empty() {
-                    status = STATUS_PENDING.into();
-                }
-                Proposal {
-                    entry_id: text(get("entry_id")),
-                    session_id: text(get("session_id")),
-                    scope: text(get("scope")),
-                    action: text(get("action")),
-                    old_text: ptr(get("old_text")),
-                    content: ptr(get("content")),
-                    rationale: text(get("rationale")),
-                    status,
-                    blocked_reason: ptr(get("blocked_reason")),
-                    created_at: text(get("created_at")),
-                }
-            })
-            .collect()
+    /// Go's `Load`: every entry. No file, or an empty one, is an empty queue; a file that cannot be used is an error
+    /// that names it (Go read it as an empty queue).
+    pub fn load(&self) -> Result<Vec<Proposal>, String> {
+        read(&self.file()?)
     }
 
-    fn save(&self, entries: &[Proposal]) -> Result<(), String> {
+    /// The entries written to `path` through a new file renamed over it, never more than the file may hold to be read
+    /// again: when they would be, the oldest go first, those decided or blocked before those still waiting. How many
+    /// waiting ones went.
+    fn save(&self, path: &str, entries: &mut Vec<Proposal>) -> Result<usize, String> {
         use std::io::Write;
-        let list: Vec<String> = entries.iter().map(|p| p.to_json(false)).collect();
-        let data = session::encode_json(&format!("{{\"entries\":[{}]}}", list.join(",")));
-        let path = self.file()?;
+        let encode = |entries: &[Proposal]| {
+            let list: Vec<String> = entries.iter().map(|p| p.to_json(false)).collect();
+            session::encode_json(&format!("{{\"entries\":[{}]}}", list.join(",")))
+        };
+        let mut data = encode(entries);
+        let mut dropped = 0;
+        if data.len() as u64 > MAX_MEMORY_FILE_BYTES {
+            let waiting = |i: &usize| entries[*i].status == STATUS_PENDING;
+            let mut order: Vec<usize> = (0..entries.len()).filter(|i| !waiting(i)).collect();
+            order.extend((0..entries.len()).filter(waiting));
+            let mut gone = vec![false; entries.len()];
+            let mut next = order.into_iter();
+            while data.len() as u64 > MAX_MEMORY_FILE_BYTES {
+                // an entry takes at least its compact length in the file, so this many gone is enough in one pass
+                let mut over = data.len() as u64 - MAX_MEMORY_FILE_BYTES;
+                while over > 0 {
+                    let Some(i) = next.next() else {
+                        return Err("cannot write review queue: one proposal is larger than the file may be".into());
+                    };
+                    gone[i] = true;
+                    dropped += usize::from(entries[i].status == STATUS_PENDING);
+                    over = over.saturating_sub(entries[i].to_json(false).len() as u64);
+                }
+                let kept: Vec<Proposal> = entries.iter().zip(&gone).filter(|(_, g)| !**g).map(|(e, _)| e.clone()).collect();
+                data = encode(&kept);
+            }
+            let mut g = gone.iter();
+            entries.retain(|_| !g.next().copied().unwrap_or(false));
+        }
         crate::testguard::allow(path.as_bytes())?;
         let dir = gopath::dir(path.as_bytes());
         goos::mkdir_all(&dir)?;
@@ -334,36 +368,58 @@ impl Queue {
         }
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(os_name, std::fs::Permissions::from_mode(0o600));
-        if let Err(e) = std::fs::rename(os_name, &path) {
+        if let Err(e) = std::fs::rename(os_name, path) {
             let _ = std::fs::remove_file(os_name);
             return Err(format!("rename {} {path}: {}", gotext::lossy(&name), crate::goerr::text(&e)));
         }
-        Ok(())
+        Ok(dropped)
     }
 
-    /// Go's `Add`: appends proposals.
-    pub fn add(&self, ps: &[Proposal]) -> Result<(), String> {
+    /// Go's `Add`: appends proposals. What else happened, for the one who reads the review's result: a stored queue
+    /// that could not be used was moved aside (never written over), waiting proposals were dropped to keep the file
+    /// within its bound.
+    pub fn add(&self, ps: &[Proposal]) -> Result<Vec<String>, String> {
+        let mut notes = Vec::new();
         if ps.is_empty() {
-            return Ok(());
+            return Ok(notes);
         }
-        let _g = WRITE.lock().unwrap_or_else(|p| p.into_inner());
-        let mut all = self.load();
+        let path = self.file()?;
+        crate::testguard::allow(path.as_bytes())?;
+        let dir = gopath::dir(path.as_bytes());
+        goos::mkdir_all(&dir)?;
+        let _held = crate::dirlock::exclusive(&dir).ok();
+        let mut all = match read(&path) {
+            Ok(all) => all,
+            Err(why) => {
+                let aside = set_aside(&path)?;
+                notes.push(format!("the stored review queue could not be used ({why}): it is kept as {aside} and a new queue was started"));
+                Vec::new()
+            }
+        };
         all.extend_from_slice(ps);
-        self.save(&all)
+        let dropped = self.save(&path, &mut all)?;
+        if dropped > 0 {
+            notes.push(format!("the review queue was full: the {dropped} oldest proposals still waiting were dropped"));
+        }
+        Ok(notes)
     }
 
     /// Go's `Pending`: the proposals awaiting a decision.
-    pub fn pending(&self) -> Vec<Proposal> {
-        self.load().into_iter().filter(|e| e.status == STATUS_PENDING).collect()
+    pub fn pending(&self) -> Result<Vec<Proposal>, String> {
+        Ok(self.load()?.into_iter().filter(|e| e.status == STATUS_PENDING).collect())
     }
 
     /// Go's `Get`: a proposal by id.
-    pub fn get(&self, id: &str) -> Option<Proposal> {
-        self.load().into_iter().find(|e| e.entry_id == id)
+    pub fn get(&self, id: &str) -> Result<Option<Proposal>, String> {
+        Ok(self.load()?.into_iter().find(|e| e.entry_id == id))
     }
 
+    /// The queue read, one entry decided and the queue written, under the folder's lock from the read to the write.
+    /// The memory files have a lock of their own, taken inside `apply`, always after this one.
     fn set_status(&self, id: &str, status: &str, apply: Option<ApplyFn>) -> Result<Option<Mutation>, String> {
-        let mut entries = self.load();
+        let path = self.file()?;
+        let _held = crate::dirlock::exclusive(&gopath::dir(path.as_bytes())).ok();
+        let mut entries = read(&path).map_err(|e| format!("cannot use the review queue, so nothing was changed: {e}"))?;
         let Some(i) = entries.iter().position(|e| e.entry_id == id) else {
             return Err(format!("no pending review entry with id {id}"));
         };
@@ -375,7 +431,7 @@ impl Queue {
             None => None,
         };
         entries[i].status = status.into();
-        self.save(&entries)?;
+        self.save(&path, &mut entries)?;
         Ok(m)
     }
 
@@ -395,11 +451,13 @@ impl Queue {
         self.set_status(id, STATUS_REJECTED, None).map(|_| ())
     }
 
-    /// Go's `RenderSummary` (`memory-review-list`).
-    pub fn render_summary(&self) -> String {
-        let entries = self.load();
+    /// Go's `RenderSummary` (`memory-review-list`); an error when the queue file cannot be used.
+    pub fn render_summary(&self) -> Result<String, String> {
+        let entries = self.load().map_err(|e| {
+            format!("cannot use the review queue: {e} (the next review keeps that file aside under another name and starts a new queue)")
+        })?;
         if entries.is_empty() {
-            return "# Memory Review Queue\n\nNo review proposals are currently stored.".into();
+            return Ok("# Memory Review Queue\n\nNo review proposals are currently stored.".into());
         }
         let mut lines = vec!["# Memory Review Queue".to_string(), String::new()];
         for e in &entries {
@@ -417,21 +475,79 @@ impl Queue {
                 lines.push(format!("  blocked: {}", s(&e.blocked_reason)));
             }
         }
-        lines.join("\n")
+        Ok(lines.join("\n"))
     }
+}
+
+/// The queue file at `path` as entries: none for no file or an empty one, an error that names the file for one that
+/// cannot be used.
+fn read(path: &str) -> Result<Vec<Proposal>, String> {
+    let Some(raw) = read_state_file(path)? else { return Ok(Vec::new()) };
+    if raw.iter().all(u8::is_ascii_whitespace) {
+        return Ok(Vec::new());
+    }
+    let (v, err) = gostruct::unmarshal(&FILE_TY, &raw);
+    if err.is_some() {
+        return Err(format!("{path} does not read as a review queue"));
+    }
+    let Some(Val::Slice(Some(entries))) = gostruct::field(&FILE_TY, &v, "entries") else { return Ok(Vec::new()) };
+    Ok(entries
+        .iter()
+        .map(|e| {
+            let m = match e {
+                Val::Map(Some(m)) => Some(m),
+                _ => None,
+            };
+            let get = |k: &str| m.and_then(|m| m.get(k));
+            let mut status = text(get("status"));
+            if status.is_empty() {
+                status = STATUS_PENDING.into();
+            }
+            Proposal {
+                entry_id: text(get("entry_id")),
+                session_id: text(get("session_id")),
+                scope: text(get("scope")),
+                action: text(get("action")),
+                old_text: ptr(get("old_text")),
+                content: ptr(get("content")),
+                rationale: text(get("rationale")),
+                status,
+                blocked_reason: ptr(get("blocked_reason")),
+                created_at: text(get("created_at")),
+            }
+        })
+        .collect())
+}
+
+/// A queue file that cannot be used moved to the first free `<path>.unreadable-N` beside it (whatever it is: a rename
+/// follows no link and opens nothing); the new name.
+fn set_aside(path: &str) -> Result<String, String> {
+    for n in 1..=1000 {
+        let aside = format!("{path}.unreadable-{n}");
+        if matches!(std::fs::symlink_metadata(&aside), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
+            crate::testguard::allow(aside.as_bytes())?;
+            std::fs::rename(path, &aside).map_err(|e| format!("rename {path} {aside}: {}", crate::goerr::text(&e)))?;
+            return Ok(aside);
+        }
+    }
+    Err(format!("cannot keep {path} aside: {path}.unreadable-1 to -1000 exist"))
 }
 
 /// Go's `reviewOutcome` (cli/memorycmd.go): one review pass over a finished session, the proposals staged, and the one
 /// line to print.
 pub fn review_outcome(ctx: &Ctx, cwd: &str, session_id: &str, msgs: &[SessionMessage], client: &dyn Completer) -> Result<String, String> {
     let proposals = propose(ctx, session_id, msgs, client, None)?;
-    Queue::from_workspace(cwd).add(&proposals)?;
+    let notes = Queue::from_workspace(cwd).add(&proposals)?;
     let blocked = proposals.iter().filter(|p| p.status == STATUS_BLOCKED).count();
     let pending = proposals.len() - blocked;
     let noun = if proposals.len() == 1 { "entry" } else { "entries" };
-    Ok(format!(
+    let mut line = format!(
         "memory_review: proposed {} {noun} ({pending} pending, {blocked} blocked) -- run 'sarina memory-review-list' to inspect, \
          'sarina memory-review-approve <id>' to apply",
         proposals.len()
-    ))
+    );
+    for n in notes {
+        line += &format!("; {n}");
+    }
+    Ok(line)
 }
