@@ -435,6 +435,24 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   fence is not seen, and neither is one whose fence the length limit split over two stored replies (the answer
   handed out is joined first and is clean).
 
+- **Sanitize reads the names and the JSON** (2026-12-09): Go's assignment rule wanted the keyword at a word's start with
+  the separator right after it, so `DB_PASSWORD=...`, `client_secret: "..."`, `"access_token": "..."` and
+  `AWS_SECRET_ACCESS_KEY=...` left for the next tier as they were; it knew no escaped quote, so neither
+  `{\"password\": \"...\"}` (JSON inside a JSON string) nor `--password=\"...\"` in a tool call's arguments was
+  found; and run over the arguments' JSON text it cut `{"secret": false}` to `{"secret": [REDACTED:assignment]`, which
+  the next tier could not read. The rule now takes the whole name (`passphrase` and private keys too) and asks
+  `secret_name`, as the answers do, so `token_count: 12345678`, `max_tokens: 100000` and `tokenizer: cl100k_base` stay;
+  the name is kept as written (Go wrote `PASSWORDS: '...'` back as `PASSWORD:`); a quote may be an escaped one; a value
+  that is `true`, `false`, `null` or `none` up to the closing brackets is left. A name that is no credential's does not
+  shield a setting written as its value (`token_type: password=...`). A tool call's arguments are read as JSON: every
+  string in them goes through the rules, a member named like a credential has its string or number replaced (a
+  list's too), and the document is written again, so what leaves always reads as JSON; arguments nothing was found in
+  leave byte for byte, except those that name a member twice (only the last is read, so they are written again
+  without the first), and arguments that are not JSON get the text rules. Three things Go redacted are left:
+  `tokens: 12345678` (a count), and the literal with the bracket after it in `{"secret": false}` and
+  `{"password": null}}`. `tests/hiding.rs`; six lines of `tiers.json` changed by hand (`my_token=...` is redacted, and
+  the two names keep their `s`).
+
 - **An MCP server is started only when the tool list can name it** (2026-12-08): Go's `Connect` started every configured
   server before the allowlist was applied. sarina-rs picks the servers first (`mcp::manager::reachable`): all of them with
   no `--tools`; with a list, those it names a tool of (`mcp__<server>__...`), or all when it names a resource tool; names
