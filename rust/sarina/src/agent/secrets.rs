@@ -330,31 +330,38 @@ pub fn secret_values(texts: &[String]) -> Vec<String> {
             out.push(v.to_owned());
         }
     };
-    // the pattern matches inside one line, at its start
-    for line in texts.iter().flat_map(|t| t.split('\n')) {
-        let mut rest = line;
-        // read on at most a few times: every reading can take the rest of the line for the value
-        for reading in 0..=NESTED {
-            let re = if reading == 0 { &SECRET_ASSIGN_RE } else { &SETTING_WITHIN_RE };
-            let Some(c) = re.captures(rest) else { break };
-            let (name, scheme) = (&c[1], c.get(2));
-            let Some(value) = c.get(3) else { break };
-            let v = value.as_str();
-            if v.starts_with("[REDACTED") || v.starts_with('$') || equal_fold(v, "true") || equal_fold(v, "false") || equal_fold(v, "null")
-            {
-                break;
-            }
-            // only a sign-in header's value starts after the scheme's word; under any other name the word is the
-            // value, as it was for Go, and what follows it is hidden with it
-            let first = scheme.filter(|_| !auth_name(name));
-            if secret_name(name, first.map_or(v, |s| s.as_str())) {
-                if let Some(s) = first {
-                    take(s.as_str());
+    for text in texts {
+        for first in SECRET_ASSIGN_RE.captures_iter(text) {
+            // the setting at the line's start, then, while the name is no credential's, the next one on the line; at
+            // most a few times, since every reading can take the rest of the line for the value
+            let (mut c, mut rest) = (first, text.as_str());
+            for _ in 0..=NESTED {
+                let (name, scheme) = (&c[1], c.get(2));
+                let Some(value) = c.get(3) else { break };
+                let v = value.as_str();
+                if v.starts_with("[REDACTED")
+                    || v.starts_with('$')
+                    || equal_fold(v, "true")
+                    || equal_fold(v, "false")
+                    || equal_fold(v, "null")
+                {
+                    break;
                 }
-                take(v);
-                break;
+                // only a sign-in header's value starts after the scheme's word; under any other name the word is the
+                // value, as it was for Go, and what follows it is hidden with it
+                let word = scheme.filter(|_| !auth_name(name));
+                if secret_name(name, word.map_or(v, |s| s.as_str())) {
+                    if let Some(s) = word {
+                        take(s.as_str());
+                    }
+                    take(v);
+                    break;
+                }
+                rest = &rest[scheme.unwrap_or(value).start()..];
+                rest = rest.split('\n').next().unwrap_or(rest);
+                let Some(next) = SETTING_WITHIN_RE.captures(rest) else { break };
+                c = next;
             }
-            rest = &rest[scheme.unwrap_or(value).start()..];
         }
     }
     out.sort_by_key(|v| std::cmp::Reverse(v.len()));
