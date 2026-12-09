@@ -63,11 +63,19 @@ card told during a reading in read mode, and "stop" or "that's all" during a rea
 the card of the day or questions, on more than 160 bytes, or on input that is not text. Words it does not act on change
 no file.
 
+Stopping, "never mind" and a spread are taken only when they are the whole of what was said: "stop", "okay, that's all",
+"finish the reading" end a reading and "done with the dishes", "end of the world" and "finish my coffee" do not; "let's
+do mind, body, spirit" and "the celtic cross please" choose a spread and "what does the future hold", "I'm thinking about
+my relationship" and "never mind" choose none. The menu's numbers ("number three") count only while the menu is up.
+
 A card is recorded only when every word of what was said belongs to the telling of one drawn card: words that lead in
 ("okay", "and then"), optionally the telling ("I drew", "I've got", "it's", "the next card is", "card two is"), the
 card's name with "reversed", "upside down" or "upright" before or after it, and "please" or "this time" at the end. So
 "the tower", "death reversed", "I drew the Sun" and "the next card is the three of cups" are recorded, and "what's the
-temperature of the sun", "the sun is out today" and "I wish I drew the sun" are not. Left to Sarina, who asks or makes
+temperature of the sun", "the sun is out today" and "I wish I drew the sun" are not. A major arcana's name with no draw
+told and nothing said of how it lies ("justice", "the world", "that's the tower", "I have the star") is an everyday word
+too, and a reading stays open for a day: it is a drawn card only in the ten minutes after the reading was started or
+given a card (the time `reading.json` was written), while Sarina waits for one. Left to Sarina, who asks or makes
 the `tarot_card` call: a question mark, a name that is only close ("towr", "the son"), a number or a rank alone
 ("thirteen", "queen"), the suits of playing cards ("ace of spades"), two cards in one sentence, a card that is already
 in the reading, and everything in learn mode. Before "of" and a suit, "to", "too", "for", "ate" and "won" are the
@@ -120,6 +128,10 @@ shape of `view.json`, the pid file and the `begin` command are in [VIEW.md](VIEW
 - `voice-prefetch` reads standard input and prints the JSON object above instead of a sentence for the model.
 - `voice-prefetch` records a card only when the words tell of a drawn card (above). The Go program recorded the first
   card whose name was anywhere in a sentence said while a reading was open.
+- `voice-prefetch` ends a reading, closes the menu or takes a spread only when that is the whole of what was said. The
+  Go program ended a reading on words that began with "done" or "end", closed the menu for "cancel" anywhere, and took
+  a spread from one word of it ("mind", "future", "relationship") anywhere in a sentence.
+- `tarot_card` reads "to", "too", "for", "ate" and "won" before "of" and a suit as the numbers they sound like.
 - While a reading is open, words about pulling cards ("let me draw a card") no longer put the spread menu up over it,
   and a question about tarot ("how am I doing with tarot"), a sentence that says no, and "play cards" without the word
   "tarot" never put it up.

@@ -212,31 +212,120 @@ fn action_then_outcome(s: &str) -> bool {
     s.split('\n').any(|line| words::find(line, "action", 0).is_some_and(|i| words::find(line, "outcome", i + "action".len()).is_some()))
 }
 
-/// The spread the person's words name, or "".
-pub fn spread_said(said: &str) -> &'static str {
+/// Go's `spreadSaid`: the spread whose number on the menu or whose word is anywhere in the person's words, or "". Only
+/// the tests use it, to hold its two halves against Go's patterns: the program acts on [`spread_named`] and
+/// [`spread_chosen`], which ask for more than one loose word.
+#[cfg(test)]
+fn spread_said(said: &str) -> &'static str {
     let s = words::lower(said);
-    if let Some(w) = number_pick(&s) {
-        let n = PICK_WORDS.iter().find(|(k, _)| *k == w).map_or_else(|| w.parse().unwrap_or(0), |(_, n)| *n);
-        if (1..=MENU_ORDER.len()).contains(&n) {
-            return MENU_ORDER[n - 1];
-        }
-    }
-    if words::has(&s, &["mind", "spirit"]) {
+    menu_number(&s).unwrap_or_else(|| spread_words(&s))
+}
+
+/// The spread whose number on the menu the lowered text says ("number three", "the third one"); None when it says no
+/// number or one that is not on the menu.
+fn menu_number(s: &str) -> Option<&'static str> {
+    let w = number_pick(s)?;
+    let n = PICK_WORDS.iter().find(|(k, _)| *k == w).map_or_else(|| w.parse().unwrap_or(0), |(_, n)| *n);
+    (1..=MENU_ORDER.len()).contains(&n).then(|| MENU_ORDER[n - 1])
+}
+
+/// The spread one of whose words is in the lowered text, or "".
+fn spread_words(s: &str) -> &'static str {
+    if words::has(s, &["mind", "spirit"]) {
         "mbs"
-    } else if words::has(&s, &["situation"]) || action_then_outcome(&s) {
+    } else if words::has(s, &["situation"]) || action_then_outcome(s) {
         "situation"
-    } else if words::has(&s, &["relationship", "you them", "you, them"]) {
+    } else if words::has(s, &["relationship", "you them", "you, them"]) {
         "relationship"
-    } else if words::has(&s, &["past", "future"]) {
+    } else if words::has(s, &["past", "future"]) {
         "three"
-    } else if words::has(&s, &["horseshoe", "horse shoe"]) {
+    } else if words::has(s, &["horseshoe", "horse shoe"]) {
         "horseshoe"
-    } else if words::has(&s, &["celtic", "ten card", "ten cards", "cross"]) {
+    } else if words::has(s, &["celtic", "ten card", "ten cards", "cross"]) {
         "celtic"
-    } else if yes_or_no(&s) {
+    } else if yes_or_no(s) {
         "yesno"
-    } else if words::has(&s, &["free", "as many"]) {
+    } else if words::has(s, &["free", "as many"]) {
         "free"
+    } else {
+        ""
+    }
+}
+
+/// The spread the words name, when they name it as a spread: Go's `spreadSaid` without the menu's numbers, and not
+/// from one loose word. "Mind, body, spirit" and "past, present, future" are named by two of their three words ("never
+/// mind" and "what does the future hold" name none), and no spread is named by a word that is someone's own ("my
+/// relationship", "our situation").
+pub fn spread_named(said: &str) -> &'static str {
+    let s = words::lower(said);
+    let t: Vec<&str> = s.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let count = |names: &[&str]| names.iter().filter(|n| t.contains(n)).count();
+    let own = |name: &str| {
+        t.iter().position(|w| *w == name).is_some_and(|i| i > 0 && ["my", "our", "your", "his", "her", "their"].contains(&t[i - 1]))
+    };
+    let sp = spread_words(&s);
+    let named = match sp {
+        "mbs" => count(&["mind", "body", "spirit"]) >= 2,
+        "three" => count(&["past", "present", "future"]) >= 2,
+        "situation" | "relationship" => !own(sp),
+        _ => true,
+    };
+    if named {
+        sp
+    } else {
+        ""
+    }
+}
+
+/// The spread the words choose, and say nothing else: a spread that is named ([`spread_named`]), or with the menu up its
+/// number on the menu ("number three", "the third one"), and around it only words that choose ("let's do", "I'd like
+/// the", "please"). "What does the future hold" and "I'm thinking about my relationship" choose none.
+pub fn spread_chosen(said: &str, menu_up: bool) -> &'static str {
+    const AROUND: [&str; 61] = [
+        "ok", "okay", "um", "uh", "oh", "so", "and", "then", "now", "well", "right", "alright", "yes", "yeah", "sarina", "actually",
+        "instead", "lets", "let", "us", "do", "try", "go", "with", "for", "have", "take", "pick", "choose", "want", "like", "id", "ill",
+        "i", "we", "would", "will", "can", "could", "how", "about", "make", "it", "give", "me", "the", "a", "an", "one", "spread",
+        "reading", "layout", "please", "thanks", "this", "time", "pull", "card", "cards", "or", "of",
+    ];
+    const NAMES: [&str; 21] = [
+        "yes",
+        "no",
+        "past",
+        "present",
+        "future",
+        "situation",
+        "action",
+        "outcome",
+        "mind",
+        "body",
+        "spirit",
+        "you",
+        "them",
+        "relationship",
+        "horseshoe",
+        "horse",
+        "shoe",
+        "celtic",
+        "cross",
+        "ten",
+        "free",
+    ];
+    const FREE: [&str; 7] = ["as", "many", "feel", "feels", "want", "like", "pull"];
+    const NUMBERS: [&str; 3] = ["number", "option", "choice"];
+    let s = words::lower(said).replace(['\'', '\u{2019}'], "");
+    let picked = if menu_up { menu_number(&s) } else { None };
+    let sp = picked.unwrap_or_else(|| spread_named(&s));
+    // "as many as feel right", "as many as I like": the words after "as many" belong to the free pull's name
+    let as_many = sp == "free" && words::has(&s, &["as many"]);
+    let chooses = |w: &str| {
+        AROUND.contains(&w)
+            || NAMES.contains(&w)
+            || (as_many && FREE.contains(&w))
+            || (picked.is_some()
+                && (NUMBERS.contains(&w) || PICK_WORDS.iter().any(|(k, _)| *k == w) || matches!(w.as_bytes(), [b'1'..=b'8'])))
+    };
+    if s.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).all(chooses) {
+        sp
     } else {
         ""
     }
@@ -444,6 +533,97 @@ mod tests {
         ];
         for (said, want) in more {
             assert_eq!(spread_said(said), want, "{said:?}");
+        }
+    }
+
+    /// A spread is taken only from words that name it as a choice, never from one loose word of a sentence.
+    #[test]
+    fn a_spread_is_chosen_only_by_words_that_choose_it() {
+        let chosen = [
+            ("mind, body, spirit", "mbs"),
+            ("Let's do mind, body, spirit.", "mbs"),
+            ("actually, let's do mind, body, spirit", "mbs"),
+            ("mind and spirit", "mbs"),
+            ("past, present, future", "three"),
+            ("the past and future one please", "three"),
+            ("situation, action, outcome", "situation"),
+            ("the situation spread", "situation"),
+            ("action and outcome", "situation"),
+            ("the relationship spread", "relationship"),
+            ("the relationship", "relationship"),
+            ("I'd like the relationship one", "relationship"),
+            ("you, them", "relationship"),
+            ("a horseshoe please", "horseshoe"),
+            ("horse shoe", "horseshoe"),
+            ("the Celtic Cross", "celtic"),
+            ("can we do the celtic cross", "celtic"),
+            ("ten cards please", "celtic"),
+            ("a yes or no", "yesno"),
+            ("yes/no", "yesno"),
+            ("free pull", "free"),
+            ("as many as I like", "free"),
+            ("okay, I'll take the horseshoe", "horseshoe"),
+        ];
+        for (said, want) in chosen {
+            assert_eq!(spread_chosen(said, true), want, "{said:?} with the menu up");
+            assert_eq!(spread_chosen(said, false), want, "{said:?}");
+        }
+        // the menu's numbers count only while the menu is up
+        for (said, want) in
+            [("number two", "three"), ("the third one", "situation"), ("Option 7", "celtic"), ("okay, number 4 please", "mbs")]
+        {
+            assert_eq!(spread_chosen(said, true), want, "{said:?}");
+            assert_eq!(spread_chosen(said, false), "", "{said:?} with no menu up");
+        }
+        let not_chosen = [
+            "what does the future hold",
+            "what's in my past",
+            "back to the future",
+            "play back to the future",
+            "the past is the past",
+            "I'm thinking about my relationship",
+            "my relationship is fine",
+            "our situation",
+            "the situation is bad",
+            "what a situation",
+            "never mind",
+            "do you mind",
+            "I don't mind",
+            "mind the gap",
+            "mind",
+            "that's the spirit",
+            "the spirit of christmas",
+            "cross the road",
+            "I'm cross with you",
+            "celtic music",
+            "play some celtic music",
+            "free bird",
+            "is it free",
+            "I feel free",
+            "yes no maybe",
+            "number 9",
+            "number one the sun",
+            "three card spread",
+            "the future",
+            "",
+        ];
+        for said in not_chosen {
+            assert_eq!(spread_chosen(said, true), "", "{said:?} with the menu up");
+            assert_eq!(spread_chosen(said, false), "", "{said:?}");
+        }
+        // named with a request for a reading: the name as a spread, not someone's own situation or one loose word
+        for (said, want) in [
+            ("let me read the cards, a celtic cross", "celtic"),
+            ("pull some cards, mind body spirit", "mbs"),
+            ("do a tarot reading, situation action outcome", "situation"),
+            ("a tarot reading on the relationship spread", "relationship"),
+            ("draw a card, yes or no", "yesno"),
+            ("can you read my cards, I'm worried about my relationship", ""),
+            ("do a tarot reading about my situation at work", ""),
+            ("read my cards with an open mind", ""),
+            ("pull some cards about my future", ""),
+        ] {
+            assert_eq!(spread_named(said), want, "{said:?}");
         }
     }
 
