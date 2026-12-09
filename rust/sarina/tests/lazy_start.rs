@@ -316,6 +316,12 @@ fn a_resumed_session_keeps_the_set_it_already_used() {
     assert_eq!(resume(&crypto, &[("SARINA_CRYPTO", "off")]), base);
     assert_eq!(resume(&math, &[("SARINA_MATH", "off")]), base);
     assert_eq!(resume(&plain, &[("SARINA_CRYPTO", "on")]), with(&CRYPTO_READING));
+    // a call counts although its set was not offered when the model made it (the answer was "unknown tool"): the model
+    // reached for the set, and the follow-up has it
+    let (reached, offered) = talk("hello again", vec![calls("trachtenberg", json!({"a": "2", "b": "3"})), says("ok")]);
+    assert_eq!(of_sets(&offered), Vec::<String>::new());
+    assert!(std::fs::read_to_string(format!("{dir}/{reached}.json")).unwrap().contains("unknown tool"));
+    assert_eq!(resume(&reached, &[]), with(&MATH_SET));
 
     // the session is looked for where `resume` reads it: the same file under another folder is not this run's
     let (code, err, offered) = run(&["resume", &crypto, "and the next one"], &[], vec![says("ok")]);

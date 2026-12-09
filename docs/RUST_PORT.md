@@ -385,10 +385,14 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   the session loader, so never past its bound of 64 MiB, and only when the question left a set off. An id that cannot
   name a file (`session::save::check_id`), a file that is missing, too long, not a regular file or not a session, and a
   file that belongs to another account are all "no history", never an error: `resume` reports its own when it runs.
-  The tool names in the file are compared with the sets' own and nothing else is done with them. Which tools exist and
-  what a run may do with them is untouched: `stego_clean` still needs a run that may write. Unit tests in
-  `trachtenberg.rs` (the decision, the folder, the hostile files, the bound) and `tests/lazy_start.rs` (the binary
-  against a stand-in model: the tool names in the request).
+  The tool names in the file are compared with the sets' own and nothing else is done with them. A call counts as the
+  model made it, also one of a tool that was not offered then and was answered "unknown tool": the model reached for
+  the set, so the follow-up has it. Which tools exist and what a run may do with them is untouched: `stego_clean` still
+  needs a run that may write. The command reads the file again when it runs; the decision's read took 5 ms for a
+  session of 1 MiB and 250 ms for one at the bound (the release build on my desktop, 2026-12-09), about what the
+  command's own read takes. Unit tests in `trachtenberg.rs` (the decision, the folder, the hostile files, another
+  account's file, the bound) and `tests/lazy_start.rs` (the binary against a stand-in model: the tool names in the
+  request).
 
 - **An MCP server is started only when the tool list can name it** (2026-12-08): Go's `Connect` started every configured
   server before the allowlist was applied. sarina-rs picks the servers first (`mcp::manager::reachable`): all of them with
