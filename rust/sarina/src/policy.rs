@@ -391,8 +391,44 @@ impl Policy {
         String::new()
     }
 
+    /// Whether a prefix rule denies every tool whose name starts with `start` (case-insensitive, as [`Policy::denied`]).
+    pub fn denies_all_starting(&self, start: &str) -> bool {
+        let key = gotext::to_lower(start);
+        self.prefixes.iter().any(|(prefix, _)| key.starts_with(prefix.as_str()))
+    }
+
     /// The number of exact and prefix rules.
     pub fn deny_rules(&self) -> usize {
         self.exact.len() + self.prefixes.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_prefix_rule_denies_everything_that_starts_with_it() {
+        let mut p = Policy::new();
+        p.apply_file(
+            "policy.json",
+            Ok(br#"{"denyTools":["mcp__files__read"],"denyToolPrefixes":["MCP__Tarot__","forge_"]}"#.to_vec()),
+            true,
+        );
+        assert!(p.fatal.is_empty(), "{:?}", p.fatal);
+        // what a server's tools all start with, in any case; a longer start is covered too
+        assert!(p.denies_all_starting("mcp__tarot__"));
+        assert!(p.denies_all_starting("mcp__TAROT__draw"));
+        assert!(p.denies_all_starting("forge_"));
+        // a start shorter than the rule is not: other names with it are allowed
+        assert!(!p.denies_all_starting("mcp__tarot"));
+        assert!(!p.denies_all_starting("mcp__"));
+        assert!(!p.denies_all_starting(""));
+        // an exact rule denies one name, never a start
+        assert!(!p.denies_all_starting("mcp__files__"));
+        assert!(!p.denies_all_starting("mcp__files__read"));
+        assert!(!p.denied("mcp__files__read").is_empty());
+        // no rules, nothing denied
+        assert!(!Policy::new().denies_all_starting("mcp__tarot__"));
     }
 }
