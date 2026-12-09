@@ -270,3 +270,85 @@ fn a_call_without_an_id_never_takes_an_id_the_backend_used() {
     let ids = call_ids(&res.transcript);
     assert_eq!((ids[1].as_str(), ids[3].as_str()), ("call_s1_2", "call_s2_0"), "the backend's own ids are kept");
 }
+
+// ---- live tool output -----------------------------------------------------------------------------------------------
+
+use std::sync::Mutex;
+
+use sarina::agent::Event;
+use sarina::goany::Any;
+use sarina::llm::types::ToolSpec;
+use sarina::tools::registry::{Class, Output, Permission};
+
+fn text<'a>(e: &'a Event, k: &str) -> &'a str {
+    match e.get(k) {
+        Some(Any::String(s)) => s,
+        _ => "",
+    }
+}
+
+/// A streamed chat completion that calls `name` with no arguments.
+fn streamed_call(id: &str, name: &str) -> Vec<Step> {
+    let lines = [
+        json!({"id": "c1", "choices": [{"index": 0, "delta": {"role": "assistant",
+            "tool_calls": [{"index": 0, "id": id, "type": "function", "function": {"name": name, "arguments": "{}"}}]}}]}),
+        json!({"id": "c1", "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
+            "usage": {"prompt_tokens": 9, "completion_tokens": 3, "total_tokens": 12}}),
+    ];
+    let body = lines.iter().map(|l| format!("data: {l}\n\n")).collect::<String>() + "data: [DONE]\n\n";
+    http("text/event-stream", &body)
+}
+
+fn streamed_text(text: &str) -> Vec<Step> {
+    let lines = [
+        json!({"id": "c1", "choices": [{"index": 0, "delta": {"role": "assistant", "content": text}}]}),
+        json!({"id": "c1", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 9, "completion_tokens": 3, "total_tokens": 12}}),
+    ];
+    let body = lines.iter().map(|l| format!("data: {l}\n\n")).collect::<String>() + "data: [DONE]\n\n";
+    http("text/event-stream", &body)
+}
+
+/// With streaming on, what a tool reports while it runs reaches the live listener then, not when the tool has ended
+/// (the console shows a long command's lines as they come). The tool here reports a line, looks whether the listener
+/// has it, and reports another. Each piece is heard once, and the run's events hold them between the call's start and
+/// its result.
+#[test]
+fn a_tools_output_reaches_the_listener_while_the_tool_runs() {
+    let b = Bench::new("live", vec![streamed_call("t1", "slow"), streamed_text("It printed two lines.")]);
+    let heard = Arc::new(Mutex::new(Vec::<Event>::new()));
+    let heard_in_time = Arc::new(Mutex::new(None::<bool>));
+    let (log, in_time) = (heard.clone(), heard_in_time.clone());
+    let deltas = |evs: &[Event]| -> Vec<String> {
+        evs.iter().filter(|e| text(e, "type") == "tool_delta").map(|e| format!("{}:{}", text(e, "stream"), text(e, "delta"))).collect()
+    };
+    let params = sarina::gojson::unmarshal_any(br#"{"type":"object","properties":{}}"#).0.into_object().ok();
+    let slow = Tool {
+        spec: ToolSpec { name: "slow".into(), description: "prints two lines, slowly".into(), parameters: params },
+        handler: Arc::new(|_, _| Output { content: "not streamed".into(), metadata: BTreeMap::new(), error: None }),
+        requires: Permission::None,
+        class: Class::ReadOnly,
+        stream: Some(Arc::new(move |_, _, emit| {
+            emit("stdout", "first\n");
+            let has_first = log.lock().unwrap().iter().any(|e| text(e, "delta") == "first\n");
+            *in_time.lock().unwrap() = Some(has_first);
+            emit("stderr", "second\n");
+            Output { content: "first\nsecond".into(), metadata: [("streamed".to_owned(), Any::Bool(true))].into(), error: None }
+        })),
+    };
+    let mut rt = b.runtime();
+    rt.stream_model_responses = true;
+    let mut a = b.agent(rt, vec![slow], false);
+    let log = heard.clone();
+    a.set_event_hook(Some(Arc::new(move |e: &Event| log.lock().unwrap().push(e.clone()))));
+    let res = run(&mut a, "Run the slow tool.");
+    assert_eq!(res.final_output, "It printed two lines.");
+    assert_eq!(*heard_in_time.lock().unwrap(), Some(true), "the first line reached the listener only after the tool had ended");
+    let heard = heard.lock().unwrap();
+    assert_eq!(deltas(&heard), ["stdout:first\n", "stderr:second\n"], "each piece is heard once");
+    assert_eq!(*heard, res.events, "the listener and the run's events differ");
+    let kinds: Vec<&str> =
+        res.events.iter().map(|e| text(e, "type")).filter(|t| t.starts_with("tool_") && *t != "tool_call_delta").collect();
+    assert_eq!(kinds, ["tool_start", "tool_delta", "tool_delta", "tool_result"]);
+    assert!(res.events.iter().filter(|e| text(e, "type") == "tool_delta").all(|e| text(e, "tool_call_id") == "t1"));
+}

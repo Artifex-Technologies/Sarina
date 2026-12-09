@@ -549,7 +549,9 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   held the call for ever (with `--stream` certainly), past its timeout and past a cancel. One look at the pipes now takes
   at most 256 KiB from each (`STEP_BUDGET`). Two bounds Go does not have came with it: a streamed line longer than
   64 KiB is handed on in pieces (Go gathers it whole), and one tool call leaves at most 4096 pieces or 1 MiB of live
-  output in the run's events, then one note. A tool's result is the same in both.
+  output in the run's events, then one note. A tool's result is the same in both. Since 2026-12-09 each piece reaches
+  the live listener when the tool reports it, as in Go (the port had kept them until the tool ended, so the console
+  showed a long command's output all at once); the run's events hold them in the same order as before.
 - **Background processes belong to a session (2026-12-08).** In Go, and in the port until now, every agent of a process
   shared one manager, a finished process stayed in it (with up to 2 MiB of output) for the life of the process, and only
   `sarina chat` stopped what still ran at its end. The port's service gives each pooled session a manager of its own and

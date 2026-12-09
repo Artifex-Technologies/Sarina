@@ -83,8 +83,9 @@ pub trait TierTracker {
 /// The gate notes and summaries pass before they are put back in front of the model: (blocked, reason).
 pub type Scanner = Arc<dyn Fn(&str) -> (bool, String)>;
 
-/// A live listener for the loop's events (streamed output).
-pub type EventHook = Arc<dyn Fn(&Event)>;
+/// A live listener for the loop's events (streamed output). A tool that reports its output while it runs calls it from
+/// inside the tool call, which is why it can be shared between threads.
+pub type EventHook = Arc<dyn Fn(&Event) + Send + Sync>;
 
 /// Go's `PlanDecider`: the operator's interactive answer to a submitted plan.
 pub type PlanDecider = Arc<dyn Fn(&str) -> PlanDecision>;
@@ -167,14 +168,16 @@ const MAX_TOOL_DELTA_BYTES: usize = 1 << 20;
 /// The last piece of a tool call whose live output went past the limits.
 const TOOL_DELTAS_CUT: &str = "[more output followed; it is not shown live. The tool's result holds the end of it.]\n";
 
-/// The live output of one streaming tool call as `tool_delta` events, held until the call returns. A command that writes
-/// without end until its timeout leaves at most MAX_TOOL_DELTAS pieces and MAX_TOOL_DELTA_BYTES here, then one note; the
-/// tool's own result is not touched.
+/// The live output of one streaming tool call as `tool_delta` events: each goes to the live listener as the tool reports
+/// it (Go: "Tools that produce output over time (bash) report it live") and is kept for the run's events, which get them
+/// when the call returns. A command that writes without end until its timeout leaves at most MAX_TOOL_DELTAS pieces and
+/// MAX_TOOL_DELTA_BYTES here, then one note; the tool's own result is not touched.
 #[derive(Default)]
 struct ToolDeltas {
     events: Vec<Event>,
     bytes: usize,
     cut: bool,
+    hook: Option<EventHook>,
 }
 
 impl ToolDeltas {
@@ -188,14 +191,18 @@ impl ToolDeltas {
             text = TOOL_DELTAS_CUT;
         }
         self.bytes += text.len();
-        self.events.push(ev(vec![
+        let e = ev(vec![
             ("type", s("tool_delta")),
             ("turn_index", i(turn)),
             ("tool_name", s(name)),
             ("tool_call_id", s(id)),
             ("stream", s(stream)),
             ("delta", s(text)),
-        ]));
+        ]);
+        if let Some(f) = &self.hook {
+            f(&e);
+        }
+        self.events.push(e);
     }
 }
 
@@ -1631,15 +1638,15 @@ impl Agent {
                     metadata: meta,
                 }
             } else if stream {
-                let deltas = Arc::new(Mutex::new(ToolDeltas::default()));
+                let deltas = Arc::new(Mutex::new(ToolDeltas { hook: self.opts.on_event.clone(), ..ToolDeltas::default() }));
                 let d2 = deltas.clone();
                 let (name, id) = (call.name.clone(), call.id.clone());
                 let emit: crate::tools::registry::Emit = Arc::new(move |stream: &str, text: &str| {
                     d2.lock().unwrap_or_else(|p| p.into_inner()).push(turn, &name, &id, stream, text);
                 });
                 let res = self.registry.execute_stream(&call.name, call.arguments.clone(), &self.tool_ctx, &emit);
-                let got = std::mem::take(&mut deltas.lock().unwrap_or_else(|p| p.into_inner()).events);
-                self.emit_all(r, got);
+                // the listener has had each piece already
+                r.events.append(&mut deltas.lock().unwrap_or_else(|p| p.into_inner()).events);
                 res
             } else {
                 self.registry.execute(&call.name, call.arguments.clone(), &self.tool_ctx)
@@ -2446,13 +2453,19 @@ impl WindowDiscoverer for crate::llm::discover::Discoverer {
 mod delta_tests {
     use super::*;
 
-    /// A tool call's live output is kept up to the limits, then one note; what comes after is dropped.
+    /// A tool call's live output is kept up to the limits, then one note; what comes after is dropped. The live
+    /// listener gets each kept piece once, as it is pushed, and nothing of what is dropped.
     #[test]
     fn a_tool_calls_live_output_is_capped() {
-        let mut d = ToolDeltas::default();
-        for _ in 0..MAX_TOOL_DELTAS + 500 {
+        let heard = Arc::new(Mutex::new(Vec::<Event>::new()));
+        let log = heard.clone();
+        let mut d = ToolDeltas { hook: Some(Arc::new(move |e: &Event| log.lock().unwrap().push(e.clone()))), ..ToolDeltas::default() };
+        d.push(1, "bash", "c1", "stdout", "y\n");
+        assert_eq!(*heard.lock().unwrap(), d.events, "the listener hears a piece when it is pushed");
+        for _ in 1..MAX_TOOL_DELTAS + 500 {
             d.push(1, "bash", "c1", "stdout", "y\n");
         }
+        assert_eq!(*heard.lock().unwrap(), d.events, "the listener heard something else than what was kept");
         assert_eq!(d.events.len(), MAX_TOOL_DELTAS + 1);
         assert_eq!(d.events[MAX_TOOL_DELTAS - 1].get("delta"), Some(&s("y\n")));
         assert_eq!(d.events[MAX_TOOL_DELTAS].get("delta"), Some(&s(TOOL_DELTAS_CUT)));
