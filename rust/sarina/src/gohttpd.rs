@@ -8,7 +8,8 @@
 //!
 //! What is not Go's (docs/RUST_PORT.md "Differences"): the head's 1 MiB limit counts the head's own bytes where Go counts
 //! what its 4 KiB reads took from the socket (the same answer but within 4 KiB of the limit); a trailer after a chunked
-//! body must arrive with the last chunk; past [`MAX_CONNS`] connections a new one is closed at once (Go has no limit);
+//! body must arrive with the last chunk; past [`MAX_CONNS`] connections a new one takes the place of the connection
+//! that has waited longest for its next request, and is closed at once when none waits (Go has no limit);
 //! the body of a request refused for its `Expect` header is left unread (Go drains it with no deadline); an answer the
 //! client does not take within [`Settings::write_timeout`] ends the connection (Go's service sets no `WriteTimeout`, so
 //! a client that asks and never reads holds its goroutine for good; here it would hold one of the threads). A connection
@@ -43,6 +44,10 @@ const MAX_CHUNK_EXCESS: i64 = 16 << 10;
 const CONN_STACK: usize = 8 << 20;
 /// The most connections served at once (each is a thread); Go has no limit.
 pub const MAX_CONNS: usize = 256;
+/// How long the accept loop waits for the thread of a connection it closed to make room ([`Tracker::close_oldest_idle`])
+/// to end. The thread was waiting in a read, which the close ends at once; a new connection that still finds no place
+/// after this is closed.
+const MAKE_ROOM_WAIT: Duration = Duration::from_millis(250);
 
 /// Go's `StatusText` for the codes the service and the console answer with.
 pub fn status_text(code: u16) -> &'static str {
@@ -789,7 +794,9 @@ impl Body {
 
     /// Go's `body.Close` with `doEarlyClose`: the unread part drained up to 256 KiB to keep the connection. A body that
     /// is too long for that, or that cannot be read to its end (cut short, too slow, badly chunked), closes the connection
-    /// after the answer: what is left on the wire must never be read as a next request.
+    /// after the answer: what is left on the wire must never be read as a next request. As Go's `CopyN` of one byte more
+    /// than the limit: a body whose unread part is exactly the limit ends within it and keeps the connection, so the read
+    /// goes on until the end of the body is seen or one byte past the limit has come.
     fn close(&mut self, c: &mut Conn) {
         if self.closed {
             return;
@@ -810,8 +817,8 @@ impl Body {
             }
         }
         let mut n: i64 = 0;
-        while n < MAX_POST_HANDLER_READ {
-            match self.read(c, (MAX_POST_HANDLER_READ - n) as usize) {
+        while n <= MAX_POST_HANDLER_READ {
+            match self.read(c, (MAX_POST_HANDLER_READ + 1 - n) as usize) {
                 Ok(b) if b.is_empty() => return,
                 Ok(b) => n += b.len() as i64,
                 Err(_) => break,
@@ -1038,6 +1045,39 @@ impl Tracker {
         }
         m.retain(|_, (_, st, _)| *st == State::Active || *st == State::New);
         quiescent && m.is_empty()
+    }
+
+    /// Not Go's (it has no limit to make room under): the connection that has waited longest for its next request is
+    /// closed, so its thread ends and gives its place back; false when no connection waits. A client that keeps idle
+    /// keep-alive connections open (each may wait [`Settings::idle_timeout`], and a new one costs it nothing) cannot
+    /// hold every place this way. Its entry leaves the list here, so it is not picked a second time. A client whose
+    /// next request was on its way finds the connection closed, as it does when the idle timeout closes it.
+    fn close_oldest_idle(&self) -> bool {
+        let mut m = self.conns.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(id) = m.iter().filter(|(_, e)| e.1 == State::Idle).min_by_key(|(_, e)| e.2).map(|(id, _)| *id) else {
+            return false;
+        };
+        if let Some((s, _, _)) = m.remove(&id) {
+            let _ = s.shutdown(Shutdown::Both);
+        }
+        true
+    }
+
+    /// Whether a new connection has a place, making room when all are taken ([`Tracker::close_oldest_idle`]). Only the
+    /// accept loop takes places, so one that is free here stays free until it takes it.
+    fn has_place(&self, max: usize) -> bool {
+        let full = || self.live.load(Ordering::SeqCst) >= max;
+        if !full() {
+            return true;
+        }
+        if !self.close_oldest_idle() {
+            return false;
+        }
+        let until = Instant::now() + MAKE_ROOM_WAIT;
+        while full() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        !full()
     }
 }
 
@@ -1382,9 +1422,16 @@ fn accept_pause(last: Duration) -> Duration {
 }
 
 /// Accepts connections on `listener` until the tracker is shutting down, each served on a thread of its own (at most
-/// [`MAX_CONNS`]). A failed accept (no descriptor left) is tried again after a pause, as Go's `Serve` does: tried at
-/// once, it would fail again at once and take a whole core for as long as the descriptors are held.
+/// [`MAX_CONNS`]: with all places taken, a new connection gets the place of the one that has waited longest for its
+/// next request, and is closed when none waits). A failed accept (no descriptor left) is tried again after a pause, as
+/// Go's `Serve` does: tried at once, it would fail again at once and take a whole core for as long as the descriptors
+/// are held.
 pub fn accept_loop(listener: std::net::TcpListener, settings: Arc<Settings>, handler: Arc<Handler>, tracker: Arc<Tracker>) {
+    accept_up_to(MAX_CONNS, listener, settings, handler, tracker);
+}
+
+/// [`accept_loop`] with at most `max` connections at once.
+fn accept_up_to(max: usize, listener: std::net::TcpListener, settings: Arc<Settings>, handler: Arc<Handler>, tracker: Arc<Tracker>) {
     let mut pause = Duration::ZERO;
     for conn in listener.incoming() {
         if tracker.shutting_down.load(Ordering::SeqCst) {
@@ -1399,7 +1446,7 @@ pub fn accept_loop(listener: std::net::TcpListener, settings: Arc<Settings>, han
             continue;
         };
         pause = Duration::ZERO;
-        if tracker.live.load(Ordering::SeqCst) >= MAX_CONNS {
+        if !tracker.has_place(max) {
             drop(stream);
             continue;
         }
@@ -1964,6 +2011,247 @@ mod tests {
         c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
         c.read_exact(&mut first).unwrap();
         assert_eq!(&first, b"HTTP/1.1 200 OK\r\n");
+    }
+
+    // ---- the places and who gets one --------------------------------------------------------------------------------
+
+    /// A server that serves at most `max` connections at once. Its handler holds a request for `/held` until `release`
+    /// is dropped and answers every other with an empty 200.
+    fn small_server(max: usize) -> (SocketAddr, Arc<Tracker>, std::sync::mpsc::Sender<()>) {
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let held = Mutex::new(held);
+        let handler = move |ex: &mut Exchange| {
+            if ex.req.url.path == b"/held" {
+                let rx = held.lock().unwrap();
+                let _ = rx.recv_timeout(Duration::from_secs(20));
+            }
+            Response::new(200)
+        };
+        let ln = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = ln.local_addr().unwrap();
+        let tracker = Arc::new(Tracker::default());
+        let settings = Arc::new(Settings {
+            read_header_timeout: Duration::from_secs(15),
+            idle_timeout: Duration::from_secs(120),
+            write_timeout: Duration::from_secs(30),
+        });
+        let t = tracker.clone();
+        std::thread::spawn(move || accept_up_to(max, ln, settings, Arc::new(handler), t));
+        (addr, tracker, release)
+    }
+
+    /// One request on a connection that stays open: the answer's head, or what came before the server closed.
+    fn ask(c: &mut TcpStream, path: &str) -> String {
+        let _ = c.write_all(format!("GET {path} HTTP/1.1\r\nHost: x\r\n\r\n").as_bytes());
+        read_head(c)
+    }
+
+    fn read_head(c: &mut TcpStream) -> String {
+        c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let mut got = Vec::new();
+        let mut b = [0u8; 512];
+        while !got.ends_with(b"\r\n\r\n") {
+            match c.read(&mut b) {
+                Ok(n) if n > 0 => got.extend_from_slice(&b[..n]),
+                _ => break,
+            }
+        }
+        String::from_utf8_lossy(&got).into_owned()
+    }
+
+    fn served(answer: &str) -> bool {
+        answer.starts_with("HTTP/1.1 200 OK\r\n")
+    }
+
+    /// Whether the server has closed this connection (nothing was asked on it since its last answer).
+    fn closed_by_server(c: &mut TcpStream) -> bool {
+        let (got, closed) = read_to_close(c, Instant::now() + Duration::from_secs(5));
+        closed && got.is_empty()
+    }
+
+    /// A local client can open every place and keep each as an idle keep-alive connection, for the idle timeout and
+    /// again after it: every new connection was closed unanswered. With every place taken a new connection now gets
+    /// the place of the connection that has waited longest for its next request; the others stay, and the server never
+    /// serves more than its limit.
+    #[test]
+    fn with_every_place_taken_the_connection_idle_longest_makes_room() {
+        let (addr, tracker, _release) = small_server(4);
+        let live = || tracker.live.load(Ordering::SeqCst);
+        let mut held: Vec<TcpStream> = (0..4)
+            .map(|_| {
+                let mut c = TcpStream::connect(addr).unwrap();
+                assert!(served(&ask(&mut c, "/")));
+                std::thread::sleep(Duration::from_millis(5));
+                c
+            })
+            .collect();
+        // the second has asked since: of the four it has waited the shortest
+        assert!(served(&ask(&mut held[1], "/again")));
+        assert_eq!(live(), 4);
+
+        let mut new1 = TcpStream::connect(addr).unwrap();
+        let got = ask(&mut new1, "/");
+        assert!(served(&got), "a new connection is not served while idle ones hold every place: {got:?}");
+        assert!(closed_by_server(&mut held[0]), "the connection idle longest made room");
+        assert!(live() <= 4);
+
+        let mut new2 = TcpStream::connect(addr).unwrap();
+        assert!(served(&ask(&mut new2, "/")));
+        assert!(closed_by_server(&mut held[2]), "then the next longest, not the one that asked again");
+        assert!(live() <= 4);
+        // the two that were not the longest idle, and the first new one, still serve
+        assert!(served(&ask(&mut held[1], "/")) && served(&ask(&mut held[3], "/")) && served(&ask(&mut new1, "/")));
+        wait_for(|| live() == 4, "the places of the closed connections to be the new ones'");
+        assert_eq!(tracker.conns.lock().unwrap().len(), 4);
+    }
+
+    /// A connection closed to make room is not picked again while its thread has yet to end: each call closes another
+    /// one, the longest idle first, and one that is new or in a request is never picked.
+    #[test]
+    fn a_connection_closed_to_make_room_is_not_picked_twice() {
+        let ln = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = ln.local_addr().unwrap();
+        let tracker = Tracker::default();
+        let t0 = Instant::now();
+        let mut clients = Vec::new();
+        for (id, st, age) in [(0, State::Active, 0), (1, State::Idle, 20), (2, State::New, 0), (3, State::Idle, 10)] {
+            clients.push(TcpStream::connect(addr).unwrap());
+            let (served, _) = ln.accept().unwrap();
+            tracker.conns.lock().unwrap().insert(id, (Arc::new(served), st, t0 + Duration::from_millis(age)));
+        }
+        let listed = || tracker.conns.lock().unwrap().keys().copied().collect::<Vec<_>>();
+        assert!(tracker.close_oldest_idle());
+        assert_eq!(listed(), [0, 1, 2], "of the two idle ones, the one idle since longer");
+        assert!(closed_by_server(&mut clients[3]));
+        assert!(tracker.close_oldest_idle());
+        assert_eq!(listed(), [0, 2]);
+        assert!(closed_by_server(&mut clients[1]));
+        assert!(!tracker.close_oldest_idle(), "a connection that is new or in a request makes no room");
+        assert_eq!(listed(), [0, 2]);
+    }
+
+    /// The limit holds: a connection inside a handler and one that has not sent its first request are not idle, so with
+    /// those in every place a new connection is closed at once, unanswered, and none of them is disturbed.
+    #[test]
+    fn a_new_connection_is_closed_when_no_connection_waits_for_a_request() {
+        let (addr, tracker, release) = small_server(4);
+        let live = || tracker.live.load(Ordering::SeqCst);
+        let mut busy: Vec<TcpStream> = (0..2)
+            .map(|_| {
+                let mut c = TcpStream::connect(addr).unwrap();
+                c.write_all(b"GET /held HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+                c
+            })
+            .collect();
+        let silent: Vec<TcpStream> = (0..2).map(|_| TcpStream::connect(addr).unwrap()).collect();
+        wait_for(|| live() == 4, "the four connections to have their places");
+        wait_for(
+            || tracker.conns.lock().unwrap().values().filter(|e| e.1 == State::Active).count() == 2,
+            "the two requests to reach their handler",
+        );
+        for _ in 0..3 {
+            let mut c = TcpStream::connect(addr).unwrap();
+            let got = ask(&mut c, "/");
+            assert!(got.is_empty(), "served past the limit: {got:?}");
+            assert_eq!(live(), 4);
+        }
+        assert_eq!(tracker.conns.lock().unwrap().len(), 4, "no connection was closed to make room");
+        // the handlers end: their answers come, and those two connections now wait for a request
+        drop(release);
+        for c in &mut busy {
+            let got = read_head(c);
+            assert!(served(&got), "{got:?}");
+        }
+        let mut c = TcpStream::connect(addr).unwrap();
+        assert!(served(&ask(&mut c, "/")), "an idle connection makes room again");
+        assert!(live() <= 4);
+        drop(silent);
+    }
+
+    // ---- an unread body at the drain's limit -------------------------------------------------------------------------
+
+    /// `n` bytes as a chunked body, in chunks of 64 KiB, with its last chunk when `whole`.
+    fn chunked_body(n: usize, whole: bool) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut left = n;
+        while left > 0 {
+            let k = left.min(64 << 10);
+            out.extend_from_slice(format!("{k:x}\r\n").as_bytes());
+            out.extend(std::iter::repeat_n(b'x', k));
+            out.extend_from_slice(b"\r\n");
+            left -= k;
+        }
+        if whole {
+            out.extend_from_slice(b"0\r\n\r\n");
+        }
+        out
+    }
+
+    const NEXT: &[u8] = b"GET /next HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
+
+    /// A handler that answers without reading the body leaves it to the server, which reads up to 256 KiB of it to keep
+    /// the connection. A chunked body of exactly that much is within the limit, as in Go (the drain closed the
+    /// connection for it); one byte more is past it, and then what follows on the wire is never read as a request.
+    #[test]
+    fn an_unread_chunked_body_keeps_the_connection_up_to_the_drains_limit() {
+        const LIMIT: usize = MAX_POST_HANDLER_READ as usize;
+        let after = |body_len: usize| {
+            let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+            let (addr, _) = server(refusing(seen.clone()));
+            let (got, closed, _) = talk(addr, &[CHUNKED, &chunked_body(body_len, true), NEXT], Duration::from_secs(10));
+            assert!(closed, "{body_len}");
+            let first = got.split("\r\n\r\n").next().unwrap_or_default().to_owned();
+            let paths = seen.lock().unwrap().clone();
+            (answers(&got), first.contains("\r\nConnection: close"), paths)
+        };
+        let kept = (2, false, vec!["/v1/sessions".to_owned(), "/next".to_owned()]);
+        let closed = (1, true, vec!["/v1/sessions".to_owned()]);
+        assert_eq!(after(LIMIT - 1), kept);
+        assert_eq!(after(LIMIT), kept, "exactly the limit");
+        assert_eq!(after(LIMIT + 1), closed, "one byte past the limit");
+        assert_eq!(after(2 * LIMIT), closed);
+    }
+
+    /// A body with a declared length is weighed before the answer is written, as in Go: one byte under the limit is
+    /// read and the connection kept, the limit itself closes it. The drain's own limit does not move that.
+    #[test]
+    fn an_unread_body_of_a_declared_length_closes_the_connection_from_the_limit_on() {
+        const LIMIT: usize = MAX_POST_HANDLER_READ as usize;
+        let after = |body_len: usize| {
+            let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+            let (addr, _) = server(refusing(seen.clone()));
+            let head = format!("POST /v1/sessions HTTP/1.1\r\nHost: x\r\nContent-Length: {body_len}\r\n\r\n");
+            let (got, closed, _) = talk(addr, &[head.as_bytes(), &vec![b'x'; body_len], NEXT], Duration::from_secs(10));
+            assert!(closed, "{body_len}");
+            let n = seen.lock().unwrap().len();
+            (answers(&got), n)
+        };
+        assert_eq!(after(LIMIT - 1), (2, 2));
+        assert_eq!(after(LIMIT), (1, 1));
+        assert_eq!(after(LIMIT + 1), (1, 1));
+    }
+
+    /// The read past the limit's last byte waits for the body's end like every read of the drain, under the handler's
+    /// deadline: a client that sends exactly the limit and then nothing gets its answer when the deadline passes, the
+    /// connection closes, and what it sends late is not a request.
+    #[test]
+    fn a_body_that_stops_at_the_drains_limit_does_not_hold_the_connection() {
+        let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+        let inner = refusing(seen.clone());
+        let (addr, tracker) = server(move |ex: &mut Exchange| {
+            ex.set_read_deadline(Some(Instant::now() + Duration::from_millis(300)));
+            inner(ex)
+        });
+        let start = Instant::now();
+        let mut c = TcpStream::connect(addr).unwrap();
+        c.write_all(CHUNKED).unwrap();
+        c.write_all(&chunked_body(MAX_POST_HANDLER_READ as usize, false)).unwrap();
+        std::thread::sleep(Duration::from_millis(700));
+        let _ = c.write_all(b"0\r\n\r\nGET /late HTTP/1.1\r\nHost: x\r\n\r\n");
+        let (got, closed) = read_to_close(&mut c, start + Duration::from_secs(10));
+        assert!(closed && answers(&got) == 1 && got.contains("\r\nConnection: close\r\n"), "{got:?}");
+        assert_eq!(*seen.lock().unwrap(), ["/v1/sessions"]);
+        wait_for(|| tracker.live.load(Ordering::SeqCst) == 0, "the connection's thread to end");
     }
 
     #[test]

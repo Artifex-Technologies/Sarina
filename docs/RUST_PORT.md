@@ -1047,8 +1047,11 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
 - **The service's HTTP server** (`gohttpd.rs`, Go's `net/http` server). The head's 1 MiB + 4 KiB limit counts the head's
   own bytes where Go counts what its 4 KiB reads took from the socket, so the two may differ within 4 KiB of the limit
   (both answer 431 well past it); a trailer after a chunked body must already be buffered with the last chunk (Go waits
-  for it within its buffer, the same in practice); at most 256 connections are served at once (a thread each), a
-  further one is closed at once (Go has no limit). A connection is one descriptor (its reader, the handler's hang-up
+  for it within its buffer, the same in practice); at most 256 connections are served at once (a thread each;
+  Go has no limit). With every place taken, the connection that has waited longest for its next request (an idle
+  keep-alive connection, which holds no request and no answer) is closed for the new one, so a local client that keeps
+  256 idle connections open and renews them every 120 s cannot shut every other caller out; with no such connection
+  the new one is closed at once. A connection is one descriptor (its reader, the handler's hang-up
   watch and the shutdown's list share it), so 256 connections stay far below the usual limit of 1024 descriptors, where
   Go lifts the process's limit instead (a lifted limit would be inherited by every tool Sarina starts); a failed accept
   is tried again after Go's pause (5 ms doubling to 1 s), and a handler's panic closes its connection and gives its
@@ -1060,6 +1063,11 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   them, 256 stalled bodies would have held the service for as long as a client cared to. The 417 is written, the
   writing side closed and the connection dropped after Go's 500 ms (so a body already sent does not turn the answer
   into a reset): the same bytes on the wire.
+- **What a handler left unread of a body** (`gohttpd.rs`, `Body::close`) is read up to Go's 256 KiB and one byte more
+  (`io.CopyN` of `maxPostHandlerReadBytes + 1`): a chunked body with exactly 256 KiB left ends within that and the
+  connection is kept, one byte more closes it. Before 2026-12-09 the port stopped at 256 KiB without looking for the
+  end and closed the connection Go keeps. A body of a declared length with 256 KiB or more left closes it in both
+  (Go's check before the answer).
 - **An answer must be taken within 30 s** (`gohttpd.rs`, `Settings::write_timeout`). Go's service sets no
   `WriteTimeout`: a client that sends requests one after the other and never reads fills the socket's buffers with
   answers, and the write that waits for room waits for good. That needs no token (`/healthz`, a 401), and here each
