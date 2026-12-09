@@ -3,6 +3,7 @@ name: desktop-fix
 description: Find out why something on this Linux desktop (Labyrinth OS, Yggdrasil on Hyprland) is broken or slow, and fix it or give the operator the exact steps.
 when_to_use: Something on the computer misbehaves: no sound, no internet or Wi-Fi, Bluetooth, the screen or graphics card, a game, the desktop or login screen, slowness, a full disk, an update that failed, a crash, printing.
 allowed_tools: [system_status, crash_detail, system_fix, read_file, list_dir, grep_search, glob_search, skill_section, skill_search]
+needs: [system_status]
 model_invocable: true
 prefetch: [status]
 ---

@@ -2,6 +2,9 @@
 //! `mcp__<server>__<tool>` (names a chat backend accepts, at most 64 long, unique), descriptions cleaned and scanned (a
 //! server's text is untrusted), every tool mutating unless the operator marked it read-only, results bounded, a server
 //! that exited restarted once on its next use, and the two resource tools (testdata/parity/mcpmanager.json).
+//!
+//! Not Go's: [`reachable`] picks, before anything starts, the servers the session's tool list can name; the caller hands
+//! the manager only those, so a server left out is never started, not later in the session either.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -160,6 +163,43 @@ pub fn exposed_name(server: &str, tool: &str, used: &std::collections::HashSet<S
         i += 1;
     }
     name
+}
+
+/// What every exposed name of a server's tools starts with: `mcp__<server>__` in the characters [`exposed_name`] keeps,
+/// cut where it cuts an over-long name (so two servers with one long start share it).
+fn exposed_start(server: &str) -> String {
+    let mut start = format!("{TOOL_PREFIX}{}__", sanitize(server));
+    start.truncate(MAX_TOOL_NAME_LEN - 9);
+    start
+}
+
+/// The servers a session can reach, decided once, before any is started: a server whose tools the session's tool list
+/// cannot name is never started (Go's `Connect` started every one). `allow` is the session's tool allowlist (None: no
+/// list, every tool); `denied` the operator policy's rule for one tool name; `all_denied` whether the policy denies every
+/// name that starts with the text given. A server is reachable when one of its tools can be offered (no list and its
+/// names not all denied, or the list names one that is not denied), or when a resource tool can ([`TOOL_LIST_RESOURCES`],
+/// [`TOOL_READ_RESOURCE`]: they read from every server). Only names decide: no server is asked and no tool list is kept
+/// between sessions, so a server named here still lists its own tools when it starts.
+pub fn reachable(
+    servers: &[ServerDef],
+    allow: Option<&[String]>,
+    denied: &dyn Fn(&str) -> bool,
+    all_denied: &dyn Fn(&str) -> bool,
+) -> Vec<bool> {
+    let offered = |name: &str| allow.is_none_or(|list| list.iter().any(|n| n == name)) && !denied(name);
+    if offered(TOOL_LIST_RESOURCES) || offered(TOOL_READ_RESOURCE) {
+        return vec![true; servers.len()];
+    }
+    servers
+        .iter()
+        .map(|s| {
+            let start = exposed_start(&s.name);
+            match allow {
+                None => !all_denied(&start),
+                Some(list) => list.iter().any(|n| n.starts_with(&start) && !denied(n)),
+            }
+        })
+        .collect()
 }
 
 /// Go's `unicode.IsControl`.
@@ -442,5 +482,74 @@ fn str_arg(args: &BTreeMap<String, Any>, k: &str) -> String {
     match args.get(k) {
         Some(Any::String(s)) => s.clone(),
         _ => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn servers(names: &[&str]) -> Vec<ServerDef> {
+        names.iter().map(|n| ServerDef { name: n.to_string(), ..ServerDef::default() }).collect()
+    }
+
+    fn pick(names: &[&str], allow: Option<&[&str]>, exact: &[&str], prefixes: &[&str]) -> Vec<bool> {
+        let allow: Option<Vec<String>> = allow.map(|l| l.iter().map(|n| n.to_string()).collect());
+        let all_denied = |start: &str| prefixes.iter().any(|p| start.starts_with(p));
+        let denied = |name: &str| exact.contains(&name) || all_denied(name);
+        reachable(&servers(names), allow.as_deref(), &denied, &all_denied)
+    }
+
+    #[test]
+    fn only_servers_the_tool_list_can_name_are_reachable() {
+        let two = ["tarot", "files"];
+        // no list: every server
+        assert_eq!(pick(&two, None, &[], &[]), [true, true]);
+        // a list: the servers it names a tool of, and no other
+        assert_eq!(pick(&two, Some(&["read_file", "mcp__tarot__draw"]), &[], &[]), [true, false]);
+        assert_eq!(pick(&two, Some(&["mcp__files__read", "mcp__tarot__draw"]), &[], &[]), [true, true]);
+        assert_eq!(pick(&two, Some(&["read_file", "crypto_identify"]), &[], &[]), [false, false]);
+        assert_eq!(pick(&two, Some(&[]), &[], &[]), [false, false]);
+        // the whole name counts: a server's bare name, another server's start, a different case
+        assert_eq!(
+            pick(&two, Some(&["tarot", "mcp__tarot", "mcp__tarot_", "mcp__tarotx__draw", "MCP__TAROT__draw"]), &[], &[]),
+            [false, false]
+        );
+        // a resource tool reads from every server
+        assert_eq!(pick(&two, Some(&["mcp_list_resources"]), &[], &[]), [true, true]);
+        assert_eq!(pick(&two, Some(&["read_file", "mcp_read_resource"]), &[], &[]), [true, true]);
+    }
+
+    #[test]
+    fn the_names_are_the_exposed_ones() {
+        // the characters a chat backend does not take become "_", as in the tools' names
+        assert_eq!(pick(&["srv one", "srv.two"], Some(&["mcp__srv_one__echo"]), &[], &[]), [true, false]);
+        assert_eq!(pick(&["srv one", "srv.one"], Some(&["mcp__srv_one__echo"]), &[], &[]), [true, true]);
+        assert_eq!(pick(&[""], Some(&["mcp_____echo"]), &[], &[]), [true]);
+        // a name cut at 64 characters: the tool list holds the cut name, which still starts as the server's names do
+        let long = "s".repeat(70);
+        let cut = exposed_name(&long, "echo", &std::collections::HashSet::new());
+        assert_eq!(cut.len(), MAX_TOOL_NAME_LEN);
+        assert_eq!(pick(&[long.as_str(), "other"], Some(&[cut.as_str()]), &[], &[]), [true, false]);
+        let near = format!("{}__", "n".repeat(52));
+        let tool = exposed_name(&near, "a-long-tool-name", &std::collections::HashSet::new());
+        assert_eq!(pick(&[near.as_str(), "other"], Some(&[tool.as_str()]), &[], &[]), [true, false]);
+    }
+
+    #[test]
+    fn the_policy_only_narrows() {
+        let two = ["tarot", "files"];
+        // no list: a server whose every tool is denied is left out, but only when the resource tools are denied too
+        assert_eq!(pick(&two, None, &[], &["mcp__tarot__"]), [true, true]);
+        assert_eq!(pick(&two, None, &["mcp_list_resources", "mcp_read_resource"], &["mcp__tarot__"]), [false, true]);
+        assert_eq!(pick(&two, None, &["mcp_list_resources"], &["mcp__tarot__"]), [true, true]);
+        assert_eq!(pick(&two, None, &[], &["mcp_"]), [false, false]);
+        assert_eq!(pick(&two, None, &[], &["mcp__"]), [true, true]);
+        assert_eq!(pick(&two, None, &["mcp_list_resources", "mcp_read_resource"], &["mcp__tarot__draw"]), [true, true]);
+        // a list: a denied name reaches nothing
+        assert_eq!(pick(&two, Some(&["mcp__tarot__draw", "mcp__files__read"]), &["mcp__tarot__draw"], &[]), [false, true]);
+        assert_eq!(pick(&two, Some(&["mcp__tarot__draw", "mcp__tarot__shuffle"]), &["mcp__tarot__draw"], &[]), [true, false]);
+        assert_eq!(pick(&two, Some(&["mcp_list_resources", "mcp__files__read"]), &["mcp_list_resources"], &[]), [false, true]);
+        assert_eq!(pick(&two, Some(&["mcp_read_resource"]), &[], &["mcp_"]), [false, false]);
     }
 }

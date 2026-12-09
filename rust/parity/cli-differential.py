@@ -12,7 +12,8 @@ server: OPENAI_BASE_URL and each tier's base_url point at it, so nothing leaves 
 Each case runs in a network namespace of its own (a user and network namespace made for it, only loopback, brought
 up): the scripted servers and both builds live in it, so nothing a case runs can reach the machine's own services (the
 real service on 127.0.0.1:8899 and console on 8765, which `doctor` dials, or a model server on 11434), and a case may
-hold a port of its own (`listen`) without meeting a real one. Without namespaces the harness stops.
+hold a port of its own (`listen`) without meeting a real one. Without namespaces the harness stops. Each case also has a
+mount namespace of its own in which the installed package's folder (/usr/share/sarina, its skills) is empty.
 
 The Go build is only the reference: sarina-rs hands nothing to it (since 2026-11-18 every command, the usage and `version`
 are Rust, and a command with an argument that is not UTF-8 is refused), so no case can pass by running Go twice. The
@@ -580,9 +581,9 @@ CHAT_NORM = [(r"[0-9a-f]{32}", "SESSIONID"), (r"mem_[0-9a-f]{12}", "mem_ID"), (r
 def chat_cases():
     cs = []
 
-    def add(name, args, http=(), env=None, files=None, stdin=None, norm=(), limbo=()):
+    def add(name, args, http=(), env=None, files=None, stdin=None, norm=(), limbo=(), intended=None):
         c = C(name, args, files=files, env=dict(MODEL_ENV, **(env or {})), http=http, stdin=stdin, norm=CHAT_NORM + list(norm),
-              limbo=limbo)
+              limbo=limbo, intended=intended)
         c["model"] = True
         cs.append(c)
     add("chat one turn", ["chat", "hello there"], http=[completion("Hello!")])
@@ -696,7 +697,21 @@ def chat_cases():
         http=[completion("ok")])
     add("resume retired tools", ["resume", "r2", "x"], http=[completion("ok")], files=state(**{SESSIONS + "r2.json": session("r2", [
         u("plan"), call("c0", "task_get", '{"task_id":"a"}'), result("c0", "task_get", "done"), a("done")], **here)}))
-    add("resume old server", ["resume", "r3", "x"], files=state(**{SESSIONS + "r3.json": session("r3", [u("q"), a("a")])}))
+    # a difference on purpose (2026-12-08): Go dialled the server a session file names, with this run's key; sarina-rs
+    # refuses the file before anything is sent (--base-url names the server to go on with). This run's server is the
+    # harness's, on a port of the moment.
+    add("resume old server", ["resume", "r3", "x"], files=state(**{SESSIONS + "r3.json": session("r3", [u("q"), a("a")])}),
+        norm=[(r'this run\'s \("http://127\.0\.0\.1:\d+/v1"\)', 'this run\'s ("NOW")')],
+        intended={"stdout": "", "exit": 1, "stderr": 'sarina: session r3 was saved for another model server ("http://127.0.0.1:9/v1"), '
+                  'not this run\'s ("NOW"); nothing was sent. Add --base-url to name the server it continues on\n'})
+    # a difference on purpose (2026-12-08): the id inside a session file names the scratchpad folder and the notes file.
+    # Go made both from it and refused the id only when saving; sarina-rs refuses it before anything is made or sent.
+    for n, (sid, why) in enumerate([("../../planted", "it holds a slash or a NUL byte"), ("{W}/planted", "it holds a slash or a NUL byte"),
+                                    ("..", "it names a folder")]):
+        add(f"resume id in the file {sid}", ["resume", f"odd{n}", "x"], http=[completion("ok")],
+            files=state(**{SESSIONS + f"odd{n}.json": session(sid, [u("q"), a("a")], **here)}), norm=[(r'"/[^"]*/planted"', '"W/planted"')],
+            intended={"stdout": "", "exit": 1, "stderr": 'sarina: cannot resume session odd%d: session id "%s" cannot name a file: %s\n'
+                      % (n, sid.replace("{W}", "W"), why)})
     for flag in (["--approve-plan"], ["--reject-plan"], ["--revise-plan", "smaller steps"], ["--revise-plan="]):
         add(f"resume plan {' '.join(flag)}", ["resume"] + flag + ["p1"], files=state(**{SESSIONS + "p1.json": planned}),
             http=[completion("Carrying on."), completion("ok")])
@@ -902,6 +917,12 @@ TOOLCHAIN_NORM = [(r'go1\.[0-9][^)"]*|rustc [0-9][^)"]*', "TOOLCHAIN"),
                   (r'"commit":"[^"]*","time":"[^"]*","modified":(?:true|false)', '"commit":STAMP')]
 
 
+# a difference on purpose in the usage (2026-12-08): the `crypto` command's summary is reworded in sarina-rs. Go's line is
+# rewritten to exactly sarina-rs's, so sarina-rs's must be that line byte for byte, and nothing else in the usage is touched
+CRYPTO_SUMMARY_NORM = [(re.escape("identify, decode, hash or crack a string in code: crypto "),
+                        "identify, decode or hash a string, or solve a classical cipher, in code: crypto ")]
+
+
 def usage_cases():
     """`sarina version` (both builds' stamps, from one tree) and Go's cli.Main for what is not a command: no command,
     help (-h, --help, help, with anything after it), an unknown command (quoted as Go's %q: odd characters, bytes that
@@ -910,7 +931,7 @@ def usage_cases():
     cs = []
 
     def add(name, args, closed=None, **k):
-        c = C(name, args, norm=TOOLCHAIN_NORM, **k)
+        c = C(name, args, norm=TOOLCHAIN_NORM + CRYPTO_SUMMARY_NORM, **k)
         if closed:
             c["closed_stdout"] = closed
         cs.append(c)
@@ -3619,6 +3640,12 @@ def start_servers(base):
     return Server(us), Server(ts), "http://127.0.0.1:%d" % ts.getsockname()[1]
 
 
+# The package's own folder is empty for every case: on a computer with Sarina installed, both builds would read its
+# skills (/usr/share/sarina/skills) into the `skill` tool, and sarina-rs leaves out a packaged skill whose `needs` names a
+# tool the case's session does not have, where Go lists it. The cases bring their own skills, in the made-up home.
+PACKAGED = {"/usr/share/sarina": {}}
+
+
 def run_case(case, go, rs, base):
     """Both builds on one case, in a child process in a network namespace of its own (made afresh for each case)."""
     r, w = os.pipe()
@@ -3626,7 +3653,7 @@ def run_case(case, go, rs, base):
     if pid == 0:
         os.close(r)
         try:
-            enter_netns(case.get("tmpfs"))
+            enter_netns(dict(PACKAGED, **(case.get("tmpfs") or {})))
             limbo, http, hurl = start_servers(base)
             global CURRENT_CONSOLE
             CURRENT_CONSOLE = LineServer() if "console" in case else None

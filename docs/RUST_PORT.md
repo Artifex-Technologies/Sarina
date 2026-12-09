@@ -288,7 +288,7 @@ deleted ("The Go side"). Their check() still runs `tests/sarina_rs.rs`.
 | `agent/limits.rs`, `agent/prompt.rs`, `agent/compact.rs` | `limits.go` (tokens, the window from a model's name, `TakeSnapshot`, `Cost`, `checkBudget`), `prompt.go` and `lessons.go` (the system prompt's parts, the lessons file's rules, the guidance files on a made-up tree, the git snapshot against a stand-in git in bash, the curated-memory block), `clear.go`, `compact.go` (`reduce`: snip, fold, reactive), the pure parts of `notes.go` and `summarize.go` (coverage, `normaliseNotes`, the transcript, `tailWithin`, `cleanSummary`); session files compared by sha256 | `agentpure.json` | 368 |
 | `agent/run.rs` | `agent.go` with the agent's parts of `plan.go`, `notes.go`, `summarize.go`, `window.go`, `tiers.go` and `subagent.go`: the drive loop against a scripted model from a loopback server, the Go agent and the port given the same answers (go/agent/run_parity_test.go): plain answers, tools, writes, the claim check, empty and thinking-only replies, continuations, every nudge kind the corpus reaches, the no-think rule, budgets, the turn limit, duplicate and broken calls, missing usage, streaming with a secret, backend errors, the repeat-limit retry, the reactive retry, plan mode with each decision, resume, notes by cadence and by window, notes the scan blocks, summaries and a failed one, snipping and compaction thresholds, the hard limit, cancellation, schema and reasoning, sub-agents and refused ones | `agentrun.json` | 41 tasks, 794 comparisons (every request body, the events, results, session files, notes, child sessions, the workspace) |
 | `bin/sarina-rs.rs`, `cli/mod.rs` (`ported`), `cli/sessionmigrate.rs`, `cli/limbocmd.rs`, `cli/tiercmd.rs`, `goflag.rs` (repeatable flags, a usage line of the command's own, back-quoted names) | the commands sarina-rs runs itself: the memory commands above, `cli/sessionmigrate.go`, `limbo/integration.go`'s limbo-profiles and limbo-validate, `cli/tiercmd.go`'s tiers status with `runkit.EscalationFlags`; whole binaries side by side ("The CLI differential") | `rust/parity/cli-differential.py` | 195 cases, 975 comparisons (of the 289 the differential now has) |
-| `cli/chatopts.rs`, `goflag.rs` (float flags with Go's `%v` and range rules, the flags given) | `cli/chat.go`'s `newOpts` (every flag, its order and usage) and `opts.build`: a fresh run, a stored session (given flags only; permissions only widen), another account's session (server, permissions, folders, escalation from this run), the access tier, budgets, the context switches, the schema file, the allowlist | `chatopts.json` | 37 |
+| `cli/chatopts.rs`, `goflag.rs` (float flags with Go's `%v` and range rules, the flags given) | `cli/chat.go`'s `newOpts` (every flag, its order and usage) and `opts.build`: a fresh run, a stored session (given flags only; permissions only widen), another account's session (server, permissions, folders, escalation from this run), the access tier, budgets, the context switches, the schema file, the allowlist; `resume` narrows `build`'s answer for a stored session afterwards (`resumed`, not in Go: "Differences") | `chatopts.json` | 37 |
 | `cli/chat.rs` | `cli/chat.go` (`opts.agent`, `conversation`, `report`, the event printing, `runTurn` with Ctrl-C), `slash.go` (/help), `plancmd.go` (/plan, `askPlanDecision`), `skillcmd.go` (skill list, skill run, /skill), `tiercmd.go` (`tierRouter`, `stdinConfirm`, `linesConfirm`, /tier), `memorycmd.go` (memory-review, the review when a conversation ends), `owner_unix.go`; the default tools in the Go build's order (`sarina_doctor` in-process since doctor was ported) | the CLI differential's chat cases (scripted model) | 94 cases |
 | `session/readfile.rs` | `session/readfile.go` (new 2026-11-12): a session file or a session's notes as a bounded regular file; `Load`, `LoadByID` | Go's tests, `tests/session_reads.rs` | 1 each |
 | `runkit.rs` | `runkit`: `Scrubber` (literals, the redactor's shapes, bearer tokens, secret-named JSON keys, key=value), `Entry`, `Transcript`, `Result` as the service and the GUI send them; `Build` from plain settings (allowlists, policy, compute tiers, the claude CLI escalation, sub-agents, prompt options), each built agent run once against the same scripted model as Go's | `runkit.json`, `runkitbuild.json` | 17 + 11 (every request body) |
@@ -338,6 +338,67 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   run` on standard error (N from 1 after the command, the argument quoted as `%q`: `\xHH`), exit status 2. Heimdall's lock
   and the usage answer first, as before. The CLI differential's `not_utf8_cases` hold the refusal as written answers
   (`intended`), with Go still run as the reference and required to answer otherwise.
+
+- **A resumed session gets what a new chat gets now, not what its file says** (2026-12-08): Go's `opts.build` took a
+  stored session's runtime and model as the base and only widened the permissions ("one's own file keeps what was
+  granted"), so a session saved with the shell kept it after the access tier was lowered or Heimdall's cap set, and a
+  file planted in a workspace (a cloned repository, or `write_file` at tier 1) chose the permissions, the workspace, the
+  extra folders and the server this run's API key went to. `build` still answers as Go's (`chatopts.json` proves the
+  port), and `resume` no longer uses that answer as it is: `ChatOpts::resumed` replaces everything that decides access or
+  where the conversation goes (permissions, `cwd`, extra folders, the session and scratchpad folders, escalation, the
+  server and the model) with what `build` answers for a new chat on the same command line, keeps the file's preferences
+  (turns, temperature, timeout, pricing, streaming, compaction, budgets, the context switches, the schema), and says on
+  standard error what was not carried over. The memory review when a conversation ends stages its proposals in this
+  run's workspace as well: Go took the folder from the session, which for a session resumed and left before a turn was
+  the folder its file names. Two refusals come first, each one line on standard error with exit status 1
+  and nothing sent or written: a file that names another model server than this run's (`--base-url` names the one to
+  continue on; another account's file taken with `--accept-foreign-session` goes on this run's server, as in Go), and a
+  `session_id` inside the file that cannot name a file. Go checked that id only in `Save`, after the scratchpad folder
+  and the notes file had been made from it; `Agent::resume` now checks it first, for the service and the console too,
+  and `check_id` also refuses `.` and `..`. The service and the console take a session's permissions from the request
+  and their own settings, as before. The CLI differential holds the refusals as written answers (`intended`: "resume old
+  server", "resume id in the file ..."); the narrowing itself changes what is sent to a model, and that harness's
+  written answers are for refusals only, so it is proved by `cli::chatopts::resumed_tests`, `agent::run::resume_id_tests`
+  and `tests/resume_now.rs` (the binary against a stand-in model).
+
+- **`auto` is judged on the question alone** (2026-12-08): Go's `cli.Main` decided `SARINA_CRYPTO=auto` and
+  `SARINA_MATH=auto` from every argument after the command that starts with neither `-` nor `/`. That took in flag
+  values and a session id, so the crypto set was on for every spoken question (its `--tools` value names
+  `crypto_identify`, its persona and looked-up notes hold words such as "token" and "hash") and for every resumed session
+  (an id is 32 hexadecimal characters, which the pattern takes for data). sarina-rs judges what was said when the voice
+  program passes it (`SARINA_SAID`, not empty), else, for `chat`, `resume`, `skill run` and `memory-review`, the words
+  those commands take as positional, without the session id; a skill's name still counts. Other commands, and a line the
+  command refuses, keep Go's rule. Of Go's words only some are left out, so the change can turn a set off where Go had it
+  on, never the other way. `trachtenberg::auto_decisions`; unit tests there and `tests/lazy_start.rs` (the binary). The
+  CLI differential's cases with `auto` give the same answer under both rules and stay as they are.
+
+- **An MCP server is started only when the tool list can name it** (2026-12-08): Go's `Connect` started every configured
+  server before the allowlist was applied. sarina-rs picks the servers first (`mcp::manager::reachable`): all of them with
+  no `--tools`; with a list, those it names a tool of (`mcp__<server>__...`), or all when it names a resource tool; names
+  the policy denies do not count. A server left out is not handed to the manager, so nothing starts it later, and its
+  problems are not reported (it was not tried). No tool list is cached: a server that starts lists its own tools.
+  `tests/lazy_start.rs` runs two stand-in servers.
+
+- **No skill is read when no skill tool can be offered** (2026-12-08): with a tool list that names none of `skill`,
+  `skill_section` and `skill_search` (or a policy that denies all three), `chat` and `resume` do not discover skills, so
+  their notices about skill files are not printed either; `/skill` and `skill run` read them when used.
+  `tests/lazy_start.rs` watches the folders (inotify): nothing is opened.
+
+- **A skill's `needs`** (2026-12-08): a front-matter key Go does not know (it ignores unknown keys), naming the tools a
+  skill is pointless without. In a conversation the `skill` tool lists and runs, and the section tools name, read and
+  search, only skills whose needed tools are all registered: on the tool list when there is one, not denied by the
+  policy, and counted before permissions and plan mode hide any (a skill does not vanish because the shell is off). A
+  long skill left out this way is closed to `skill_section` and `skill_search` as one the model may not invoke is
+  (`skills::recall::Library::hide`), so a search makes no index of it, until I run it myself (`/skill`, `skill run`).
+  `tests/lazy_start.rs` runs the packaged skills with each optional tool set off and on. `skills::tool::skill_tool`
+  without a session's set lists every model_invocable skill, as Go does (testdata/parity/skills.json). The CLI
+  differential runs each case with the installed package's folder (/usr/share/sarina) empty, so packaged skills with the
+  key cannot differ between the builds on a computer that has Sarina installed.
+
+- **The `crypto` command's summary in the usage is reworded** (2026-12-08): "identify, decode or hash a string, or solve
+  a classical cipher, in code" where Go says "identify, decode, hash or crack a string in code". The CLI differential's
+  usage cases rewrite Go's line to exactly the new one (`CRYPTO_SUMMARY_NORM`), so the rest of the usage is still
+  compared byte for byte.
 
 - **`sarina version` names rustc where Go named Go** (2026-11-18): the Rust build's stamp (`rust/sarina/build.rs`) is
   made as the Go toolchain makes the Go build's (`git status --porcelain`, then `git log -1 --format=%H:%ct`: commit,
@@ -1034,7 +1095,8 @@ session_search, sarina_doctor, the max-turns stop, the budget stop), the allowli
 schema, guidance files, plan mode (entered, a plan pending: exit 3), every slash command, skills (/skill, skill list and
 run, hidden and unknown ones), interactive conversations (two turns, end of input, /exit, --interactive, the plan
 question answered and revised, the memory review at the end proposing an entry), resume (own and broken files, the plan
-flags on a session waiting on a plan, flags over a stored session, retired tool names, an old server), memory-review,
+flags on a session waiting on a plan, flags over a stored session, retired tool names; a file naming an old server and
+ids inside a file that cannot name one, refused by sarina-rs on purpose since 2026-12-08), memory-review,
 compute tiers (a fall-over to a second tier, /tier, a damaged file), the operator policy (and a damaged one), and Ctrl-C
 at the prompt, after a turn (the review still runs), during a one-shot turn and during an interactive turn.
 
