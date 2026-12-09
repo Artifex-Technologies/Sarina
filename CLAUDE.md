@@ -32,8 +32,9 @@ bash evals/install-dev.sh                               # the build the evals me
 
 Two tests of `rust/sarina/tests/checks.rs` run a made-up project in the real bubblewrap sandbox of the check after a code
 change; where that sandbox cannot be made (no user namespaces, a bubblewrap before 0.11, cargo under a home it does not
-hold) they print `SKIPPED` and pass, as on CI's runner. `SARINA_CHECKS_NEED_SANDBOX=1` makes that a failure: set it for
-a run on a machine with bubblewrap whenever `tools/verify.rs` changed.
+hold) they print `SKIPPED` and pass. `SARINA_CHECKS_NEED_SANDBOX=1` makes that a failure: CI sets it (its runner gets
+bubblewrap, user namespaces and the distribution's cargo for these two tests), and so should a run on a machine with
+bubblewrap whenever `tools/verify.rs` changed.
 
 Put `CARGO_TARGET_DIR` outside the tree for throwaway builds and delete it afterwards. Never set `RUST_MIN_STACK` around
 cargo (rustc reads it too). CI (`.github/workflows/rust.yml`, `packaging.yml`) runs fmt, clippy, the tests and the

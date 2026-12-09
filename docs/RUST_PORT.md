@@ -713,8 +713,8 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
     laid all of `~/.cargo`, `~/go` and `~/.local/lib` back over the home. A project's build script or test runs there
     and the model reads what it prints, so a hostile project could print `~/.cargo/credentials.toml` (or a token in
     `~/.cargo/config.toml`, or a file on another drive) into the check's output. The port's sandbox starts empty and is
-    given, where they exist: `/usr`, `/bin`, `/sbin`, `/lib`, `/lib32`, `/lib64`, `/libx32`, `/etc` and `/opt`
-    read-only; `/dev`, `/proc` and an empty `/tmp`; of the home `.cargo/registry`, `.cargo/git`, `.rustup` and
+    given, where they exist: `/usr`, `/bin`, `/sbin`, `/lib`, `/lib32`, `/lib64`, `/libx32` and `/opt` read-only
+    (and, at first, all of `/etc`: the next point); `/dev`, `/proc` and an empty `/tmp`; of the home `.cargo/registry`, `.cargo/git`, `.rustup` and
     `.local/lib` (laid over themselves: a write goes to memory) and `.cargo/bin` and `go/bin` (read-only), each linked
     from the sandbox's own home; the temporary folder with the copy (the step's home) and
     `~/.cache/sarina/sandbox-go`, both writable; everything else read-only. The environment is cleared and set as
@@ -749,6 +749,42 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   Tests: `rust/sarina/tests/checks.rs` (the real bubblewrap with a made-up home that holds a made-up credential in
   every usual place and tokens in the environment: a project's test prints all it can read, and none of them comes
   back; the command line; the copy; each way a copy can fail), `agent::claims::tests`.
+- **The sandbox after its second reading (2026-12-09).** Five more answers that are not Go's, each with its test in
+  `rust/sarina/tests/checks.rs` or `agent::claims::tests`:
+  - *`/etc` is not in the sandbox whole.* The folder names the machine (`hostname`, `machine-id`, `hosts`), its people
+    (`passwd`), its disks and its networks, and holds other programs' settings that anyone may read; a project's test
+    could print all of it into what the model reads. The sandbox gets, where they exist, `ld.so.cache`, `ld.so.conf`,
+    `ld.so.conf.d`, `alternatives`, `ssl`, `ca-certificates`, `pki`, `crypto-policies`, `os-release`, `debian_version`,
+    `mime.types`, `protocols`, `services` and `terminfo`, and four files of its own (written into `.sandbox-etc` of
+    its temporary folder): a `passwd` and `group` with one user named `user`, a `hosts` with `localhost`, and an
+    `nsswitch.conf` that looks names up in files only. The machine in it is named `sandbox` (`--hostname`), and the
+    time zone is UTC (no `localtime`). A build that reads another file of `/etc` does not find it.
+  - *PATH is not passed through whole.* Of this process's PATH the sandbox gets the folders that are in it (under the
+    system's folders or the home's folders named above), cleaned, in their order; a folder that is not absolute would
+    be looked up in the project's copy, where the project chooses what `cargo` is.
+  - *A sandbox that could not be made is no failed check.* When bubblewrap cannot make the sandbox (no user
+    namespaces, a bubblewrap before 0.11 that does not know `--overlay-src`, the step's program in a folder the
+    sandbox does not hold) it prints its own line (`bwrap: ...`) first and ends with status 1; Go, and the port until
+    now, answered `CHECK FAILED ... Fix this` for a change that was never checked. The port answers as it does when the
+    copy fails: `Check skipped: the project could not be put in a sandbox (bubblewrap could not make the sandbox:
+    ...)` for a build, `Check passed: the build. Tests were not run (...)` when only the tests were to run there, Go's
+    `go vet` in place of `go test`. A project whose own program prints that line first and ends with 1 is told its
+    check was skipped, never that it passed.
+  - *What the file tools refuse to read is not copied.* A model that may not run shell commands still has its tests
+    run in the sandbox, and a test it wrote could print the project's `.env` into the check's output, past the guard
+    that keeps `read_file` from it. The copy of every project leaves out the files the secret guard refuses by name
+    (and another name of one in the same folder) and the folders the owner keeps private (`SARINA_PRIVATE_DIRS`, the
+    credential stores); a link to one is copied as a link and leads nowhere. A check that fails there says which were
+    left out, since a test that needs one (a test certificate named `server.key`) fails without it. In a project that
+    is not cargo's, what lies inside `.git`, `node_modules` and `target` is still copied whole.
+  - *A code file without a checker* (`.ts`, `.c`, `.h`, `.cpp`, `.java`, `.lua`) cannot pass a check of its own, so
+    `codeWorksUnverified` asks none of it: as in Go, "it works" then needs a check that passed in the task, and such a
+    file changed alone leaves nothing checked. Only the files `verify_run` has a checker for are judged by their own
+    latest check.
+
+  `sandboxArgs` in `checks.json`: its three cases changed by hand again (`--hostname sandbox` in each; in the second,
+  two parts of `/etc` and two of the sandbox's own files exist in place of `/etc`; in the third, PATH is given as
+  `/x:/bin:rel::/h/go/bin:/h/.ssh` and comes out as `/bin:/h/go/bin`).
 - **hasPyTests reads the folder, not a glob.** Go globs `<dir>/test_*.py`, so a folder whose name holds `*`, `?` or `[`
   is read as a pattern and its tests may be missed; the port lists the folder and matches the names. Same answer for
   every ordinary folder.
