@@ -184,6 +184,36 @@ pub fn abs(path: &[u8]) -> std::io::Result<Vec<u8>> {
     Ok(join(&[&wd, path]))
 }
 
+/// The path with every link followed in the part that exists, and the part that does not exist yet joined on (not
+/// Go's: `EvalSymlinks` fails as soon as one part is missing, so a check built on it alone says nothing about a path
+/// whose last folders are still to be made). An error when a part exists and does not resolve (a link that leads
+/// nowhere, a loop of links, a folder that cannot be looked into): where such a path would end cannot be known.
+pub fn eval_existing(path: &[u8]) -> Result<Vec<u8>, String> {
+    let mut rest: Vec<Vec<u8>> = Vec::new();
+    let mut q = clean(path);
+    loop {
+        let why = match eval_symlinks(&q) {
+            Ok(r) => {
+                let mut parts: Vec<&[u8]> = vec![&r];
+                parts.extend(rest.iter().rev().map(Vec::as_slice));
+                return Ok(join(&parts));
+            }
+            Err(e) => e,
+        };
+        match std::fs::symlink_metadata(os_path(&q)) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound || e.raw_os_error() == Some(ENOTDIR) => {}
+            Ok(_) => return Err(why),
+            Err(e) => return Err(goerr::path("lstat", &q, &e)),
+        }
+        let d = dir(&q);
+        if d == q {
+            return Err(why);
+        }
+        rest.push(base(&q));
+        q = d;
+    }
+}
+
 /// `filepath.EvalSymlinks`: the path with every link followed, cleaned; an error, with Go's text, when a part is missing, a
 /// file stands where a folder must be, or there are more than 255 links.
 pub fn eval_symlinks(path: &[u8]) -> Result<Vec<u8>, String> {

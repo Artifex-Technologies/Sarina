@@ -1117,6 +1117,8 @@ pub fn log_talk(question: &str, answer: &str, env: &Env) -> PyResult<()> {
         return Ok(());
     }
     let path = py::join(&d, &format!("{}.md", now.year_month()));
+    // `sarina vault-tidy` rewrites the log: under the folder's lock it sees this line or writes before it is added
+    let _held = py::lock_dir(&d);
     let mut text = String::new();
     if !py::exists(&path) {
         text.push_str(&format!(

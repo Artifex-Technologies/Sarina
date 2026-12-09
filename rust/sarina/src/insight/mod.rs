@@ -236,13 +236,15 @@ fn parse_local(s: &str) -> Option<i64> {
 }
 
 /// Go's `Tidy`: the log's lines kept, and the ones dropped with why: her own voice heard back (at any age), small talk
-/// older than `older_than_ns`.
-pub fn tidy(text: &str, now_ns: i128, older_than_ns: i64) -> (Vec<String>, Vec<String>, Vec<&'static str>) {
+/// older than `older_than_ns`. The kept lines are the file's own bytes (a line that is not UTF-8 is judged as it reads
+/// and kept as it is); the dropped ones are as they are shown.
+pub fn tidy(text: &[u8], now_ns: i128, older_than_ns: i64) -> (Vec<&[u8]>, Vec<String>, Vec<&'static str>) {
     let (mut kept, mut dropped, mut why) = (Vec::new(), Vec::new(), Vec::new());
     let mut seen: Vec<Line> = Vec::new();
-    for raw in text.split('\n') {
-        let Some(m) = TALK_RE.captures(gotext::trim_space(raw)) else {
-            kept.push(raw.to_string());
+    for bytes in text.split(|&c| c == b'\n') {
+        let raw = lossy(bytes);
+        let Some(m) = TALK_RE.captures(gotext::trim_space(&raw)) else {
+            kept.push(bytes);
             continue;
         };
         let l = Line { when: parse_local(&m[1]), said: m[2].to_string(), me: m[3].to_string() };
@@ -258,11 +260,62 @@ pub fn tidy(text: &str, now_ns: i128, older_than_ns: i64) -> (Vec<String>, Vec<S
             dropped.push(raw.to_string());
             why.push("small talk");
         } else {
-            kept.push(raw.to_string());
+            kept.push(bytes);
         }
         seen.push(l);
     }
     (kept, dropped, why)
+}
+
+/// One file of the talk log rewritten after the owner's yes: `kept` in place of `snapshot`, the bytes the lines shown
+/// to the owner were read from. Go wrote `kept` over whatever the file held by then, in place, so an exchange spoken
+/// while the question stood was lost. Here the file is read again under the lock its other writer takes (the
+/// spoken-question program appends a line after every exchange: crate::dirlock): when it still is the snapshot, or the
+/// snapshot with more after it, `kept` is written with what was added after it, through a new file renamed over the
+/// name (never through a link put there meanwhile; with the file's own mode); anything else is left alone. Whether
+/// it was written.
+pub fn tidy_apply(file: &[u8], snapshot: &[u8], kept: &[u8]) -> Result<bool, String> {
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    crate::testguard::allow(file)?;
+    let dir = gopath::dir(file);
+    // the folder was one of its own when the file was listed; a link put in its place since is not written into
+    if !own_dir(&dir) {
+        return Ok(false);
+    }
+    let _held = crate::dirlock::exclusive(&dir).ok();
+    let Ok(st) = std::fs::symlink_metadata(gopath::os_path(file)) else { return Ok(false) };
+    if !st.file_type().is_file() {
+        return Ok(false);
+    }
+    let Ok(now) = crate::session::readfile::read_regular(file, MAX_TALK_BYTES) else { return Ok(false) };
+    let Some(added) = now.strip_prefix(snapshot) else { return Ok(false) };
+    let mut out = kept.to_vec();
+    if !added.is_empty() {
+        // the snapshot's last line had no end and was dropped: what was added starts a line of its own
+        if !out.is_empty() && !out.ends_with(b"\n") {
+            out.push(b'\n');
+        }
+        out.extend_from_slice(added);
+    }
+    // hidden, and not "20*.md": never read as a month of the log; "*.tmp" is in the vault's .gitignore
+    let (mut f, tmp) = crate::goos::create_temp(&dir, ".tidy-*.tmp")?;
+    let tmp_os = gopath::os_path(&tmp);
+    let written = f.write_all(&out).map_err(|e| crate::goerr::path("write", &tmp, &e));
+    drop(f);
+    let done = written
+        .and_then(|()| {
+            let mode = std::fs::Permissions::from_mode(st.permissions().mode() & 0o7777);
+            std::fs::set_permissions(tmp_os, mode).map_err(|e| crate::goerr::path("chmod", &tmp, &e))
+        })
+        .and_then(|()| {
+            std::fs::rename(tmp_os, gopath::os_path(file))
+                .map_err(|e| format!("rename {} {}: {}", lossy(&tmp), lossy(file), crate::goerr::text(&e)))
+        });
+    if done.is_err() {
+        let _ = std::fs::remove_file(tmp_os);
+    }
+    done.map(|()| true)
 }
 
 /// Go's `maxTalkBytes`: one month of the talk log as read.
@@ -362,6 +415,17 @@ fn write_state(path: &[u8], b: &[u8]) {
     }
 }
 
+/// What vault-tidy would do to one talk log, held while the owner is asked.
+struct TidyChange {
+    file: Vec<u8>,
+    /// the bytes its lines were read from
+    snapshot: Vec<u8>,
+    /// the bytes to keep
+    kept: Vec<u8>,
+    /// how many lines would go
+    lines: usize,
+}
+
 /// `sarina vault-tidy [--path VAULT] [--older-than DAYS] [--yes] [--dry-run]`.
 pub fn tidy_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     let mut fs = crate::goflag::FlagSet::new("vault-tidy");
@@ -388,12 +452,12 @@ pub fn tidy_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     // Go's time.Duration(days) * 24 * time.Hour, wrapping as Go's does
     let older = fs.num("older-than").wrapping_mul(24).wrapping_mul(3_600_000_000_000);
     let now_ns = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as i128);
-    let mut changes: Vec<(Vec<u8>, String)> = Vec::new();
+    let mut changes: Vec<TidyChange> = Vec::new();
     let mut total = 0;
     // only a regular file in Talks/ (a folder of its own) is tidied: see talk_files
     for f in talk_files(v.root.as_bytes()) {
         let Ok(b) = crate::session::readfile::read_regular(&f, MAX_TALK_BYTES) else { continue };
-        let (kept, dropped, why) = tidy(&lossy(&b), now_ns, older);
+        let (kept, dropped, why) = tidy(&b, now_ns, older);
         if dropped.is_empty() {
             continue;
         }
@@ -407,7 +471,8 @@ pub fn tidy_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         env.stdout.extend_from_slice(o.as_bytes());
         env.flush();
         total += dropped.len();
-        changes.push((f, kept.join("\n")));
+        let kept = kept.join(&b"\n"[..]);
+        changes.push(TidyChange { file: f, snapshot: b, kept, lines: dropped.len() });
     }
     if total == 0 {
         env.println("nothing to tidy");
@@ -438,13 +503,24 @@ pub fn tidy_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
             return 0;
         }
     }
-    for (f, text) in &changes {
-        if let Err(e) = crate::testguard::allow(f).and_then(|()| crate::goos::write_file(f, text.as_bytes(), 0o644)) {
-            env.eprintln(&format!("sarina vault-tidy: {e}"));
-            return 1;
+    // the answer may have taken minutes, and the log has another writer: each file is looked at again (tidy_apply)
+    let mut removed = 0;
+    for TidyChange { file: f, snapshot, kept, lines } in &changes {
+        match tidy_apply(f, snapshot, kept) {
+            Ok(true) => removed += lines,
+            Ok(false) => {
+                let rel = lossy(&gopath::rel(v.root.as_bytes(), f).unwrap_or_default());
+                env.println(&format!("{rel} changed while I was asking; left alone, run vault-tidy again"));
+            }
+            Err(e) => {
+                env.eprintln(&format!("sarina vault-tidy: {e}"));
+                return 1;
+            }
         }
     }
-    v.commit(&format!("talk log tidied: {total} line(s) of small talk or my own voice removed"));
-    env.println(&format!("removed {total} line(s)"));
+    if removed > 0 {
+        v.commit(&format!("talk log tidied: {removed} line(s) of small talk or my own voice removed"));
+    }
+    env.println(&format!("removed {removed} line(s)"));
     0
 }

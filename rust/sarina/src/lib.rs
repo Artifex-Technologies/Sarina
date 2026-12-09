@@ -11,6 +11,7 @@ pub mod council;
 pub mod cryptotools;
 pub mod daily;
 pub mod desktop;
+pub mod dirlock;
 pub mod doctor;
 pub mod embed;
 pub mod flagx;

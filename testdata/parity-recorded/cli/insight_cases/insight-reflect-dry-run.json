@@ -1,8 +1,9 @@
 {
  "case": "insight reflect dry run",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-123: a line of the About note written by hand (no count, no date) is written back as it was; it no longer gets \" — seen 1×, last .\" after it, which grew with every write",
  "result": {
-  "stdout": {"@shared": "text:08f64380de05f487"},
+  "stdout": {"@shared": "text:77fc64b5fdc84ab4"},
   "stderr": "",
   "exit": 0,
   "requests": {

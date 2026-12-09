@@ -1,6 +1,7 @@
 {
  "case": "daily command report planted tmp link",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-123: daily-report writes through a temp name of its own, so it no longer removes what lies at <date>.md.tmp (here a planted link, left where it is and not followed)",
  "result": {
   "stdout": {"@shared": "text:62d714acda161710"},
   "stderr": "",
@@ -12,6 +13,6 @@
     {"method": "GET", "target": "/v1/quarantine", "version": "HTTP/1.1", "host": "127.0.0.1:39001", "content-type": null, "authorization": null, "x-api-key": null, "other headers": [], "body": ""}
    ]
   },
-  "files": {"changed": {"vault/Daily/DATE.md": {"@pre": "file 644 087f501690f0b813 ", "@text": {"@shared": "text:087f501690f0b813"}}}, "removed": ["vault/Daily/DATE.md.tmp"]}
+  "files": {"changed": {"vault/Daily/DATE.md": {"@pre": "file 644 087f501690f0b813 ", "@text": {"@shared": "text:087f501690f0b813"}}}, "removed": []}
  }
 }
