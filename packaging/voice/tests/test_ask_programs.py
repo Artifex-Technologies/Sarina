@@ -2,6 +2,7 @@
 fakes (fakes.py; PATH holds nothing else, so the real sarina, model, coredumpctl or sarina-tone can never be reached), and the
 same exit status, output, files, and calls to the fakes (arguments, working folder and the whole environment) must come out.
 A fake embedding server answers the meaning lookups with fixed vectors."""
+import datetime
 import hashlib
 import http.server
 import json
@@ -10,7 +11,7 @@ import threading
 import unittest
 
 import fakes
-from parity import run_both, write_exe
+from parity import run_both, today, write_exe
 
 ASK = "labyrinth-ask-sarina"
 
@@ -61,7 +62,9 @@ def base_env(**extra):
     return env
 
 
-def vault_files(d, persona=True, guides=True, about=True):
+def vault_files(d, persona=True, guides=True, about=True, seen_yesterday=False):
+    """A made-up vault. `seen_yesterday`: one more observation, seen once and only the day before the run (the programs
+    read the real clock: one seen once counts for a week, and the one below dated 2026-11-08 no longer does)."""
     v = os.path.join(d, "vault")
     for sub in ("Entities", "Jokes", "Talks", "Guides", "Daily"):
         os.makedirs(os.path.join(v, sub), exist_ok=True)
@@ -88,8 +91,10 @@ def vault_files(d, persona=True, guides=True, about=True):
                     "- Sam is learning to draw — seen 1×, last 2026-11-08.\n"
                     "- Sam likes the cat videos — seen 2×, last 2026-09-01.\n"
                     "- Sam once mentioned rain — seen 1×, last 2026-09-01.\n"
-                    "- Sam plays Dead Space at night — seen 5×, last 2026-11-01.\n"
-                    "\n## Forgotten\n\n- Sam's sister is called Ana — seen 4×, last 2026-10-21.\n")
+                    "- Sam plays Dead Space at night — seen 5×, last 2026-11-01.\n")
+            if seen_yesterday:
+                f.write("- Sam took the cat to the vet — seen 1×, last %s.\n" % (today() - datetime.timedelta(days=1)).isoformat())
+            f.write("\n## Forgotten\n\n- Sam's sister is called Ana — seen 4×, last 2026-10-21.\n")
     return v
 
 
@@ -198,13 +203,16 @@ class Programs(unittest.TestCase):
                 "sarina chat": [{"stream": ["Pixel is probably asleep. ", "Want me to remind you to feed her? ", "Is there anything else?"]}]}
 
         def setup(d):
-            vault_files(d)
+            vault_files(d, seen_yesterday=True)
         env = base_env(SARINA_VAULT="<D>/vault", SARINA_OWNER_NAME="Sam", SARINA_EMBED_URL=embed_url())
         r = self.compare(["--voice", "(Style hint, never mention it: be brief.) how is my cat doing, do you think"], env, scen, setup)
         self.assertEqual(r[1], "Pixel is probably asleep.\n")
         prompt = [c for c in fakes.calls(r[3]) if c["args"][:1] == ["chat"]][0]["args"][1]
         self.assertIn("What you have learned about them that bears on this", prompt)
         self.assertIn("Sam has a cat named Pixel", prompt)
+        # seen once: the one of yesterday is known, the one of 2026-11-08 is too long ago
+        self.assertIn("Sam took the cat to the vet", prompt)
+        self.assertNotIn("learning to draw", prompt)
         self.assertIn("They sound rushed  lately.", prompt)
         files = dict((f[0], f[2]) for f in r[3])
         self.assertIn("run/labyrinth-sarina/embed-cache.json", files)
