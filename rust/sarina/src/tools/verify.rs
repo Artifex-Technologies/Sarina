@@ -4,6 +4,10 @@
 //! that says which test failed and where its function is, and `check_code`, which runs the same checks on demand
 //! (testdata/parity/checks.json, against stand-ins for every program). Everything read from a check is bounded: the
 //! first and the last MiB of its output.
+//!
+//! A check's output is untrusted: the project's own code writes it, and so does the file just changed (`bash -n` prints
+//! the line it cannot parse). The lines of a file it names are shown only where the file tools would read that file
+//! ([`Shown`]): inside the workspace after links are followed, never a secret-bearing or private path.
 
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
@@ -472,6 +476,7 @@ pub fn verify_run(path: &str, tc: &Context, tests: bool, trusted: bool, sandbox:
             );
         }
         let mut _guard = None;
+        let mut copy = None;
         if sandbox && (i >= test_from || builds) && step[0] != "shellcheck" {
             match sandbox_step(&dir, step, deadline, tc) {
                 Err(why) => {
@@ -482,6 +487,7 @@ pub fn verify_run(path: &str, tc: &Context, tests: bool, trusted: bool, sandbox:
                     return (format!("\nCheck passed: the build. Tests were not run ({why}): do not say the tests pass."), md);
                 }
                 Ok((sd, sargv, guard)) => {
+                    copy = Some(sd.clone());
                     run_dir = sd;
                     argv = sargv;
                     _guard = Some(guard);
@@ -505,9 +511,10 @@ pub fn verify_run(path: &str, tc: &Context, tests: bool, trusted: bool, sandbox:
             md.insert("verify_output".into(), s(&clip_text(&text, 12000)));
             let what = if i >= test_from && !GO_BUILD_BAD_RE.is_match(&text) { "tests" } else { "build" };
             md.insert("verify_kind".into(), s(what));
-            let (mut head, mut tail) = (String::new(), around(&text, &dir, path));
+            let shown = Shown { root: &tc.root, copy: copy.as_deref().map(|c| (c, dir.as_str())) };
+            let (mut head, mut tail) = (String::new(), around(&text, &dir, path, &shown));
             if what == "tests" {
-                let (summary, lines) = localise(&text, &dir_of(path));
+                let (summary, lines) = localise(&text, &dir_of(path), &shown);
                 if !summary.is_empty() {
                     head = format!("{summary}\n");
                 }
@@ -583,7 +590,7 @@ fn vet_only(
                 "\nCHECK FAILED (build, {}):\n{}{}\nFix this before you answer; do not say the code works.",
                 step.join(" "),
                 clip_text(&clip_lines(&text, 40), 3000),
-                around(&text, dir, path)
+                around(&text, dir, path, &Shown { root: &tc.root, copy: None })
             ),
             md,
         );
@@ -592,25 +599,62 @@ fn vet_only(
     (format!("\nCheck passed: the build ({}). Tests were not run ({why}): do not say the tests pass.", step.join(" ")), md)
 }
 
+/// Where the lines a failed check points at may be read from. The check's output names the files, and that output is
+/// written by the project's code and by the file just changed, so a named path gets what a path from the model gets in
+/// read_file and no more: it must resolve inside the workspace (links followed), must not be a secret-bearing or
+/// private path, and must be a regular file (opening a FIFO would wait for a writer). Anything else shows no lines.
+struct Shown<'a> {
+    /// the workspace
+    root: &'a str,
+    /// the sandbox copy the failed step ran in and the folder it is a copy of: the step names files under the copy
+    copy: Option<(&'a str, &'a str)>,
+}
+
+impl Shown<'_> {
+    /// A path the check printed, as the project's: one under the sandbox copy is the same file of the project.
+    fn project(&self, p: &str) -> String {
+        if let Some((copy, src)) = self.copy {
+            if let Some(rest) = p.strip_prefix(copy).filter(|r| r.is_empty() || r.starts_with('/')) {
+                return format!("{src}{rest}");
+            }
+        }
+        p.to_owned()
+    }
+
+    /// p as the file tools would read it, or None where they would refuse.
+    fn allowed(&self, p: &str) -> Option<Vec<u8>> {
+        let resolved = resolve_in_root(self.root, p).ok()?;
+        secret_guard(p, &resolved, "read").and_then(|_| private_guard(p, &resolved, "read")).ok()?;
+        std::fs::metadata(gopath::os_path(&resolved)).is_ok_and(|m| m.is_file()).then_some(resolved)
+    }
+
+    /// Lines start to end of p, numbered, or "" (refused, missing, too long).
+    fn lines(&self, p: &str, start: i64, end: i64) -> String {
+        self.allowed(p).and_then(|r| read_lines(&r, start, end).ok()).unwrap_or_default()
+    }
+
+    /// The whole of p (bounded), or None.
+    fn whole(&self, p: &str) -> Option<Vec<u8>> {
+        self.allowed(p).and_then(|r| read_bounded(&r).ok())
+    }
+}
+
 /// Go's `around`: the lines of the file the first error points at, as they are now.
-fn around(out: &str, dir: &str, edited: &str) -> String {
+fn around(out: &str, dir: &str, edited: &str, shown: &Shown) -> String {
     let Some(m) = ERR_AT_RE.captures(out) else { return String::new() };
     let (name, num) = match m.get(1) {
         Some(n) if !n.as_str().is_empty() => (n.as_str().to_owned(), m.get(2).map_or("", |x| x.as_str()).to_owned()),
         _ => (m.get(3).map_or("", |x| x.as_str()).to_owned(), m.get(4).map_or("", |x| x.as_str()).to_owned()),
     };
     let line = atoi(&num);
-    let mut p = name.clone();
+    let mut p = shown.project(&name);
     if !is_abs(&p) {
         p = join(dir, &p);
         if std::fs::metadata(&p).is_err() {
             p = join(&dir_of(edited), &name);
         }
     }
-    let text = match read_lines(p.as_bytes(), (line - 5).max(1), line.wrapping_add(3)) {
-        Ok(t) => t,
-        Err(_) => return String::new(),
-    };
+    let text = shown.lines(&p, (line - 5).max(1), line.wrapping_add(3));
     if text.is_empty() || line <= 0 {
         return String::new();
     }
@@ -632,11 +676,11 @@ fn around(out: &str, dir: &str, edited: &str) -> String {
 // ---- localise.go --------------------------------------------------------------------------------------------------------------
 
 /// Go's `localise`: the computed line that says which test failed and where, and the lines of the function under test.
-pub fn localise(out: &str, pkg_dir: &str) -> (String, String) {
+fn localise(out: &str, pkg_dir: &str, shown: &Shown) -> (String, String) {
     if out.contains("Traceback (most recent call last)") || PY_TEST_RE.is_match(out) {
-        return localise_python(out, pkg_dir);
+        return localise_python(out, pkg_dir, shown);
     }
-    localise_go(out, pkg_dir)
+    localise_go(out, pkg_dir, shown)
 }
 
 fn or_word(s: &str, alt: &str) -> String {
@@ -654,11 +698,7 @@ fn last_dot(s: &str) -> &str {
     }
 }
 
-fn lines_of(p: &str, start: i64, end: i64) -> String {
-    read_lines(p.as_bytes(), start, end).unwrap_or_default()
-}
-
-fn localise_go(out: &str, pkg_dir: &str) -> (String, String) {
+fn localise_go(out: &str, pkg_dir: &str, shown: &Shown) -> (String, String) {
     let mut test = GO_FAIL_RE.captures(out).map(|c| c[1].to_owned()).unwrap_or_default();
     if let Some(pm) = GO_PANIC_RE.captures(out) {
         let what = pm.get(1).map_or("", |x| x.as_str());
@@ -670,10 +710,10 @@ fn localise_go(out: &str, pkg_dir: &str) -> (String, String) {
                 }
                 continue;
             }
-            let p = project_file(file, pkg_dir);
+            let p = project_file(file, pkg_dir, shown);
             let line = atoi(num);
             let s = format!("{} panicked: {what}, in {} at {}:{line}.", or_word(&test, "A test"), last_dot(func), base_of(file));
-            return (s, lines_of(&p, (line - 3).max(1), line.wrapping_add(3)));
+            return (s, shown.lines(&p, (line - 3).max(1), line.wrapping_add(3)));
         }
         return (format!("{} panicked: {what}.", or_word(&test, "A test")), String::new());
     }
@@ -681,7 +721,7 @@ fn localise_go(out: &str, pkg_dir: &str) -> (String, String) {
     let mut m = None;
     for c in &all {
         let n = atoi(&c[2]);
-        if read_lines(join(pkg_dir, &c[1]).as_bytes(), n, n).is_ok_and(|src| GO_FAIL_CALL_RE.is_match(&src)) {
+        if GO_FAIL_CALL_RE.is_match(&shown.lines(&join(pkg_dir, &c[1]), n, n)) {
             m = Some(c);
             break;
         }
@@ -697,15 +737,15 @@ fn localise_go(out: &str, pkg_dir: &str) -> (String, String) {
     };
     let (file, line, msg) = (m[1].to_owned(), atoi(&m[2]), trim_space(&m[3]).to_owned());
     let s = format!("{} in {file}:{line} failed: {}", or_word(&test, "A test"), clip_text(&msg, 200));
-    let mut names = calls_before(&join(pkg_dir, &file), line, "func ");
+    let mut names = calls_before(&join(pkg_dir, &file), line, "func ", shown);
     names.extend(call_names(&msg));
-    if let Some((name, at, text)) = find_def(pkg_dir, &names, ".go") {
+    if let Some((name, at, text)) = find_def(pkg_dir, &names, ".go", shown) {
         return (format!("{s}; {name} is at {at}."), text);
     }
     (s, String::new())
 }
 
-fn localise_python(out: &str, pkg_dir: &str) -> (String, String) {
+fn localise_python(out: &str, pkg_dir: &str, shown: &Shown) -> (String, String) {
     let mut block = out;
     const TB: &str = "Traceback (most recent call last)";
     if let Some(i) = out.find(TB) {
@@ -742,12 +782,12 @@ fn localise_python(out: &str, pkg_dir: &str) -> (String, String) {
         s.push_str(&format!(": {}", clip_text(&err_line, 200)));
     }
     if !is_py_test_file(&base) {
-        let text = lines_of(&project_file(&file, pkg_dir), (line - 3).max(1), line.wrapping_add(3));
+        let text = shown.lines(&project_file(&file, pkg_dir, shown), (line - 3).max(1), line.wrapping_add(3));
         return (format!("{s}."), text);
     }
     let mut names = call_names(&src);
-    names.extend(calls_before(&project_file(&file, pkg_dir), line, "def "));
-    if let Some((name, at, text)) = find_def(pkg_dir, &names, ".py") {
+    names.extend(calls_before(&project_file(&file, pkg_dir, shown), line, "def ", shown));
+    if let Some((name, at, text)) = find_def(pkg_dir, &names, ".py", shown) {
         return (format!("{s}; {name} is at {at}."), text);
     }
     (format!("{s}."), String::new())
@@ -759,8 +799,11 @@ fn call_names(src: &str) -> Vec<String> {
 }
 
 /// Go's `callsBefore`: the names called on the failing line and the lines above it, up to the start of the test.
-fn calls_before(path: &str, line: i64, stop: &str) -> Vec<String> {
-    let Ok(text) = read_lines(path.as_bytes(), (line - 15).max(1), line) else { return Vec::new() };
+fn calls_before(path: &str, line: i64, stop: &str, shown: &Shown) -> Vec<String> {
+    let text = shown.lines(path, (line - 15).max(1), line);
+    if text.is_empty() {
+        return Vec::new();
+    }
     let mut out = Vec::new();
     for l in text.split('\n').rev() {
         let code = match l.find(": ") {
@@ -777,7 +820,7 @@ fn calls_before(path: &str, line: i64, stop: &str) -> Vec<String> {
 
 /// Go's `findDef`: the first of names the project's non-test files with the extension define, "file:line", and the
 /// definition's first lines.
-fn find_def(dir: &str, names: &[String], ext: &str) -> Option<(String, String, String)> {
+fn find_def(dir: &str, names: &[String], ext: &str, shown: &Shown) -> Option<(String, String, String)> {
     let entries = gopath::read_dir(dir.as_bytes()).ok()?;
     let mut seen = std::collections::HashSet::new();
     for name in names {
@@ -796,11 +839,11 @@ fn find_def(dir: &str, names: &[String], ext: &str) -> Option<(String, String, S
                 continue;
             }
             let p = join(dir, &fname);
-            // a planted file of gigabytes is skipped, not read
-            let Ok(data) = read_bounded(p.as_bytes()) else { continue };
+            // a planted file of gigabytes is skipped, not read; so is a link out of the workspace and a FIFO
+            let Some(data) = shown.whole(&p) else { continue };
             for (i, l) in lossy(&data).split('\n').enumerate() {
                 if re.is_match(l) {
-                    let text = lines_of(&p, i as i64 + 1, i as i64 + 12);
+                    let text = shown.lines(&p, i as i64 + 1, i as i64 + 12);
                     return Some((name.clone(), format!("{fname}:{}", i + 1), def_body(&text)));
                 }
             }
@@ -827,15 +870,18 @@ fn def_body(text: &str) -> String {
     text.to_owned()
 }
 
-/// Go's `projectFile`: a path the check printed, mapped to the project (the sandbox copy is gone by now).
-fn project_file(p: &str, pkg_dir: &str) -> String {
+/// Go's `projectFile`: a path the check printed, mapped to the project: a relative one against the package's folder,
+/// one under the sandbox copy to the file it is a copy of, another absolute one as it is when it exists and else by its
+/// name in the package's folder.
+fn project_file(p: &str, pkg_dir: &str, shown: &Shown) -> String {
     if !is_abs(p) {
         return join(pkg_dir, p);
     }
-    if std::fs::metadata(p).is_ok() {
-        return p.to_owned();
+    let p = shown.project(p);
+    if std::fs::metadata(&p).is_ok() {
+        return p;
     }
-    join(pkg_dir, &base_of(p))
+    join(pkg_dir, &base_of(&p))
 }
 
 fn is_py_test_file(name: &str) -> bool {
