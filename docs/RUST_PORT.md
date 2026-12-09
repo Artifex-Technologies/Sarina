@@ -487,8 +487,12 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   writing its backup. Now `CheckID` refuses an id with a slash or a NUL byte (or an empty one) before anything is written,
   and `MigrateDir` reports a file it cannot write in `Failed` ("<name>: why"), leaves it as it was, writes no backup for
   it and goes on with the rest (`sarina session-migrate` prints the failures and exits with an error). Kept as Go: a
-  `.bak` that exists as anything (a folder too) means no new backup, and a session file that is a link is replaced by a
-  regular file (the safer outcome).
+  `.bak` that exists as a file or a folder means no new backup, and a session file that is a link is replaced by a
+  regular file (the safer outcome). Not as Go since 2026-12-09: the backup is opened as a new file only (`O_EXCL`).
+  Go asked with `Stat` and wrote with `WriteFile`, so a `.bak` that was a link to nothing counted as "no backup yet"
+  and the write made the link's target with the session's bytes: a cloned workspace could ship such a link, aimed at
+  a settings file in my home that did not exist yet. A session whose `.bak` is such a link is now reported in
+  `Failed` and left as it was.
 - **Texts that are not UTF-8 in profiles become U+FFFD when read.** Go keeps a profile's name, description, prompt and
   tools as the file's bytes; the port keeps strings, so a byte that is not UTF-8 is U+FFFD at once, which is what Go's
   JSON encoder writes when those texts reach the model. Error texts quote the original bytes as Go does.
@@ -639,9 +643,19 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   (Go waits for its output without a limit).
 - **The claude CLI hand-off's answer is not redacted.** The previews in the session record are, as in Go; the answer text
   is the turn's content as the CLI wrote it (kept as Go; the session redactor applies to tool output, not to answers).
-- **The review queue keeps two Go behaviours.** A queue file that does not read as JSON counts as empty, so the next
-  proposal overwrites it (only proposals are lost; memory itself is never written over an unreadable file); and of two
-  entries with the same id only the first can be approved or rejected (ids are 12 random hex digits).
+- **The review queue: an unusable file is kept, the file is bounded, and its writers take a lock (2026-12-09).** Go
+  read a queue file it could not use as an empty queue, so the next review wrote over it, and it never removed an
+  entry: the file grew until it passed the 1 MiB it is read at, and from then on every review replaced it in silence.
+  Now a file that is not a queue (not JSON, not an object, not a regular file, over the bound) is an error for
+  `memory-review-list` (exit 1), approve and reject ("cannot use the review queue, so nothing was changed: ..."), and
+  for the console's memory page (`pending_review_error`); the next review moves it to
+  `pending_review.json.unreadable-N`, starts a new queue and says so in its result line. The file never passes the
+  bound: when it would, the oldest entries go, those decided or blocked before those still waiting (the result line
+  says how many waiting ones went), and a proposal's rationale is cut to 500 characters and a content or old text
+  longer than a memory entry may be is queued as blocked, cut. Reading, changing and writing the queue happens under
+  a lock on its folder, so a review that ends in one process while another approves loses neither. Kept as Go: no
+  file or an empty one is an empty queue, and of two entries with the same id only the first can be approved or
+  rejected (ids are 12 random hex digits). The fixture's `damaged` and `notobject` queue cases hold the new answers.
 - **The git snapshot and the guidance files are read with a bound, in Go and Rust (2026-11-12).** Each git command of the
   snapshot a session starts with was read whole (a status of millions of changed files, of which 2,000 characters are
   kept), and a workspace's CLAUDE.md (and the other guidance files) was read whole into memory: a sparse file of
@@ -727,6 +741,44 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   only place this could show is the 3,500-byte cut of a "status" prefetch or the 8 KiB budget of a skill's prefetched
   context, falling a byte or two elsewhere when such a byte is in a summary. Heimdall's audit and quarantine are read
   with gohttp, so a redirect is not followed and a compressed answer is not read (as everywhere, above).
+- **The vault: what differs from Go's since 2026-12-09.**
+  - *A note's folder is checked when it does not exist yet.* Go's `SafePath` resolved the links of the note's folder
+    only when the whole folder existed, so `Shared/new/Note` below a link `Shared` that led out of the vault passed,
+    and `MkdirAll` and the write followed the link. Now the part that exists is resolved and must be inside the vault
+    (`gopath::eval_existing`), a part that exists and does not resolve (a link to nothing, a loop) is refused, and the
+    missing folders are made one at a time, a link found there meanwhile refused. Every case of the fixture answers
+    as before.
+  - *Links are looked up once.* Go's `Resolve` walked every note for every link and lower-cased each path again:
+    measured 0.9 s for one search of 1,500 notes and 9.6 s for 5,000. `vault::Resolver` builds the two lookups once
+    for a search, a read, a lint or a write; a test compares it with the walk on some 4,000 links of a made-up vault.
+    A write hands back the notes it read after writing, so `vault_write` reads the vault twice, not three times.
+  - *`vault_read` takes `offset`.* It showed the first 6,000 characters of a note and had no way to the rest, while
+    one `vault_write` may write 12,000. The optional `offset` (characters) starts further in, and the cut line says
+    which to ask for ("[cut: the note is longer; read on with offset 6000]"; Go: "[cut: the note is longer]"). The
+    tool's definition is 28 bytes longer than Go's (`"offset":{"type":"integer"},`), changed by hand in
+    `tools/defs.json` and in the fixture `tooldefs.json`.
+  - *A write holds the folder's lock* from reading the note to renaming its new copy (`dirlock`), as every writer of
+    the day's note and the talk log does.
+- **The day's note is saved under a lock, through a name of its own (2026-12-09).** Go's `daily-report` read the note,
+  probed the computer for some seconds and wrote the note it had read, through the one name `<note>.tmp`: a check-up
+  line added meanwhile was lost, and two reports at once could rename each other's half-written copy into place. Now
+  the note is read again after the probe, under an exclusive `flock` on the vault's `Daily` folder, and written
+  through `.daily-N.tmp` (mode 0644, as before); the check-up (`packaging/voice`) takes the same lock and writes its
+  line the same way. A file somebody left under `<note>.tmp` is no longer removed.
+- **vault-tidy looks at the talk log again after its question (2026-12-09).** Go wrote the lines it had decided to
+  keep over the file, in place, whatever had been said while the question stood. Now each file is read again under a
+  lock on `Talks` (which the spoken-question program takes to add its line): unchanged, or with more after it, the
+  kept lines are written with what was added, through a new file renamed over the name and with the file's own mode;
+  changed in any other way, or no longer a regular file, it is left alone ("... changed while I was asking; left
+  alone, run vault-tidy again") and its lines are not counted as removed. The kept lines are the file's own bytes
+  (the port had turned bytes that are not UTF-8 into U+FFFD, which Go did not).
+- **reflect keeps the About note within the vault's bound (2026-12-09).** Go only ever added observations, so after
+  some weeks of talk the note passed the 12,000 characters a note may hold, the write failed, the place in the talk
+  log was not moved on, and every day's run sent the whole growing log to the model again and learned nothing. Now
+  the weakest observations go until the note fits (seen least often, then last seen longest ago; a line I wrote by
+  hand last of all, the Forgotten list never), each named on standard output ("pruned ..."), in a dry run too. When
+  the Forgotten list alone is over the bound the write fails as before and the place is not moved. A quote is kept
+  at 240 characters at most, the length the talk log's writer cuts to.
 - **Paths**: `realRoot` follows links with a port of Go's `EvalSymlinks` (not `std::fs::canonicalize`, which differs for
   relative paths and missing parts).
 
