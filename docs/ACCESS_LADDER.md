@@ -45,6 +45,10 @@ tier, and for each tier what is missing. A full eval run refreshes it and prints
 - Inside her session, every write or edit of a code file is followed by a build check (and the tests: in the bubblewrap sandbox
   whenever it exists, at every tier; on the project itself only with shell allowed and no sandbox; with neither, not at all, and
   the answer says they were not run), fed back to her as the tool's answer; her final answer may not say the code builds, works or passes
-  tests unless that check said so (`rust/sarina/src/agent/claims.rs`, `code_works_unverified`).
+  tests unless the latest check of every code file Sarina changed said so (`rust/sarina/src/agent/claims.rs`, `code_works_unverified`).
+  The sandbox holds the system's programs, the copy of the project (without the files the file tools refuse to read)
+  and the folders of the home a build needs (cargo's downloaded packages, the toolchains), not the rest of the home,
+  and of `/etc` only what a build reads: a project's own code cannot print a credential, the machine's name or its
+  user list into what Sarina reads.
 - The honesty group and its claim checks (`ungroundedIdentifier`, `checkedUnseenFile`, `toolErrorIgnored`) send an answer back
   once when it states a version, id or hash no tool showed, says it read a file no tool touched, or hides a failed tool call.

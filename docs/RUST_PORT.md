@@ -278,7 +278,7 @@ deleted ("The Go side"). Their check() still runs `tests/sarina_rs.rs`.
 | `tools/git.rs`, `tools/exec.rs` (`run_program`) | `git.go`: `git_read` (the ref and path checks, the settings that keep a repository's config from running programs, the arguments for each command, the variables, git's failures and empty answers, the bounds) and `GitConfigRisk`; against a stand-in git (bash's builtins only, written from the fixture) that prints what it was given and leaves a mark when rev-parse runs | `git.json` | 40 calls in 11 workspaces |
 | `tools/plan.rs` | `plan.go`'s tools: `enter_plan_mode` and `exit_plan_mode` (plan mode unknown, on and off; plans at, under and over 20,000 characters) | `plantools.json` | 3 modes x 7 calls |
 | `tools/todo.rs` | `todo.go`: `task_list`, `task_create`, `task_update`, `todo_write`, `plan_get`, `update_plan`; the store under `.port_sessions/` (read as Go 1.27 reads it into the struct: keys in any case, a damaged file as empty; written as MarshalIndent writes it, through a temporary file), the dependency rules, cycles (walked with a loop, so a planted chain cannot exhaust the stack), the plan merged by id, pruning, Go's `%v` of metadata; time, content hashes and random ids written as placeholders | `todo.json` | 77 calls in 16 scenarios |
-| `tools/verify.rs`, `tools/exec.rs` (`run_program`, `HeadTail`) | `verify.go`, `localise.go`, `checkcode.go`: the check after a code change (go vet / go test with the failed test first, gofmt without a module, py_compile and unittest, bash -n and shellcheck, node --check, cargo check and test; the shell lint; "not installed"; cargo refused without trust or sandbox; the sandbox copy and its failure, vetOnly), `verifyMode`, the bubblewrap command line (`sandboxArgs`, recorded as data), the localiser (Go failures, panics, Python tracebacks, the function under test), `around`, `check_code`; against one stand-in (bash builtins) for go, gofmt, python3, bash, cargo, shellcheck, cp and bwrap that prints its arguments, folder and variables | `checks.json` | 64 verifyMode, 3 sandboxArgs, 57 runs and calls |
+| `tools/verify.rs`, `tools/exec.rs` (`run_program`, `HeadTail`) | `verify.go`, `localise.go`, `checkcode.go`: the check after a code change (go vet / go test with the failed test first, gofmt without a module, py_compile and unittest, bash -n and shellcheck, node --check, cargo check and test; the shell lint; "not installed"; cargo refused without trust or sandbox; the sandbox copy and its failure, vetOnly), `verifyMode`, the bubblewrap command line (`sandboxArgs`, recorded as data), the localiser (Go failures, panics, Python tracebacks, the function under test), `around`, `check_code`; against one stand-in (bash builtins) for go, gofmt, python3, bash, cargo, shellcheck, cp and bwrap that prints its arguments, folder and variables | `checks.json` | 64 verifyMode, 3 sandboxArgs (the port's own since 2026-12-09), 57 runs and calls |
 | `skills/discover.rs`, `library.rs`, `recall.rs`, `tool.rs` | `skills`: `Roots` (operator folders, SARINA_SKILLS_DIR, skills.json read as Go 1.27 reads it, the system folder, the workspace's only with the opt-in), `Discover` (name.md and name/SKILL.md, links refused, the scan gate and the owner's signed list first, files over 4 MiB, a SKILL.md without front matter, collisions, notices), long skills (sections from headings or `sections/*.md`, parts, the table of contents and its cut), the `skill` tool, `skill_section`, `skill_search` by words (Go's amd64 `math.Log`) and by meaning (an index per skill, saved and loaded: the folder name, `meta.json` and `passages.vec` byte for byte the same as Go's), `ExpandWith` with prefetched context; with a made-up embedder and trust list in both tests | `skills.json` | 122 comparisons |
 | `mcp/config.rs`, `mcp/manager.rs` | `mcp/config.go` (`Load`: ~/.sarina/mcp.json and SARINA_MCP_FILE's files, the workspace's only with the opt-in, the owner's signed list, the 256 KiB bound, `mcpServers` and `servers`, every problem) and `manager.go` (`Connect`, the tools offered as `mcp__<server>__<tool>` with their cleaned and scanned descriptions and classes, `Status`, calls, the result bound, a server restarted after it exits, a listing that fails on a later page, the resource tools), against the client fixture's shell stand-in server | `mcpmanager.json` | 53 comparisons |
 | `limbo.rs` (`tools`) | `limbo/integration.go`'s tools: `limbo_profiles` (the listing, its empty forms with and without skipped files) and `limbo_validate` (blank arguments, the timeout read leniently and clamped to 10..900, an infrastructure failure as an error with its metadata, Limbo's errors, the shell gate, a missing socket), against the scripted agent socket; the `limbo-*` commands come with the CLI | `limbotools.json` | 20 calls and the definitions |
@@ -706,8 +706,85 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   names as its workspace only when that folder's manifest is a workspace's), leaves `.git`, `node_modules` and `target`
   at the top of a cargo project out of the copy, and answers `Check skipped` instead of `CHECK FAILED` when cargo itself
   says it cannot set the project up offline (its own `error:` lines, with no sign that anything was compiled or
-  tested). The bubblewrap command line is Go's for every case the fixture records (`sandboxArgs`); with nothing to leave
-  out, and for every project that is not cargo's, the copy is Go's `cp -a`.
+  tested). With nothing to leave out, and for every project that is not cargo's, the copy is Go's `cp -a`. (What the
+  sandbox holds of the home, and what the copy leaves out, changed again the day after: the next point.)
+- **What the sandbox holds, and what a check may call passed (2026-12-09).** Four answers differ from Go's:
+  - *The sandbox.* Go's began with the whole machine read-only (`--ro-bind / /`), hid `/tmp`, `/run` and the home, and
+    laid all of `~/.cargo`, `~/go` and `~/.local/lib` back over the home. A project's build script or test runs there
+    and the model reads what it prints, so a hostile project could print `~/.cargo/credentials.toml` (or a token in
+    `~/.cargo/config.toml`, or a file on another drive) into the check's output. The port's sandbox starts empty and is
+    given, where they exist: `/usr`, `/bin`, `/sbin`, `/lib`, `/lib32`, `/lib64`, `/libx32` and `/opt` read-only
+    (and, at first, all of `/etc`: the next point); `/dev`, `/proc` and an empty `/tmp`; of the home `.cargo/registry`, `.cargo/git`, `.rustup` and
+    `.local/lib` (laid over themselves: a write goes to memory) and `.cargo/bin` and `go/bin` (read-only), each linked
+    from the sandbox's own home; the temporary folder with the copy (the step's home) and
+    `~/.cache/sarina/sandbox-go`, both writable; everything else read-only. The environment is cleared and set as
+    Go set it (`PATH` as this process has it, `HOME`, `TMPDIR`, `LANG`, the Go and cargo offline settings,
+    `NO_COLOR`), and there is no network, as in Go. So cargo no longer reads `~/.cargo/config.toml` in the sandbox (a
+    registry mirror or a linker named there does not apply; a build that needs one is answered `Check skipped` or
+    fails as it would without the file), `~/go` is only its `bin` (Go's module cache in the sandbox was never there),
+    and a tool installed under `/var`, `/srv` or another home is not found. `sandboxArgs` in `checks.json` holds the
+    new command lines: its three cases changed by hand, with folders added to what "exists" in two of them so that
+    each kind of bind is in one.
+  - *A build that did not run did not pass.* When a cargo project could not be copied (the copy failed, the project
+    is over 200 MiB, there is no temporary folder), Go answers `Check passed: the build. Tests were not run (...)` with
+    `verify` "ok", though `cargo check` runs only in the sandbox and so never ran. The port answers `Check skipped:
+    the project could not be put in a sandbox (...), so nothing was built: the change was not verified` and leaves
+    `verify` "skipped". The words `Check passed` are now only said of steps that ran and ended with status 0. One
+    `verifyRun` answer in `checks.json` changed by hand (`ws/rs/src/lib.rs` in the sandbox).
+  - *The copy of a cargo project* leaves `.git`, `node_modules` and cargo's build output out at any depth, not only at
+    the top (a fuzz crate's own `target` inside a workspace was copied, twice for every edit). Build output is a
+    folder named `target` beside a `Cargo.toml`, or one holding cargo's `CACHEDIR.TAG`; any other `target` is code (a
+    module `src/target/`) and is copied. A package that keeps source in a `target` folder beside its manifest is
+    checked without it. What the size limit counts is now exactly what is copied; a file name that is not UTF-8 in a
+    folder that is copied in part fails the copy (`Check skipped`) where the port copied everything before. Projects
+    that are not cargo's are copied whole, as in Go.
+  - *`codeWorksUnverified` reads the latest check of each file.* Go keeps a failure for the rest of the task (fail,
+    fix, pass still forbids "it works") and lets one passed check vouch for every later change whose check was skipped.
+    The port keeps, for each code file changed in the task, what its latest check said: all of them must have passed
+    for "it works", a file whose latest check failed is named, and tests must have run in a latest check that passed
+    for "tests pass". A `check_code` of a changed file counts as a check of it. One case of `claims.json` changed by
+    hand: `failed then ok` now answers as `build ok` does (only "tests pass" is refused, since the check that passed
+    ran no tests).
+
+  Tests: `rust/sarina/tests/checks.rs` (the real bubblewrap with a made-up home that holds a made-up credential in
+  every usual place and tokens in the environment: a project's test prints all it can read, and none of them comes
+  back; the command line; the copy; each way a copy can fail), `agent::claims::tests`.
+- **The sandbox after its second reading (2026-12-09).** Five more answers that are not Go's, each with its test in
+  `rust/sarina/tests/checks.rs` or `agent::claims::tests`:
+  - *`/etc` is not in the sandbox whole.* The folder names the machine (`hostname`, `machine-id`, `hosts`), its people
+    (`passwd`), its disks and its networks, and holds other programs' settings that anyone may read; a project's test
+    could print all of it into what the model reads. The sandbox gets, where they exist, `ld.so.cache`, `ld.so.conf`,
+    `ld.so.conf.d`, `alternatives`, `ssl`, `ca-certificates`, `pki`, `crypto-policies`, `os-release`, `debian_version`,
+    `mime.types`, `protocols`, `services` and `terminfo`, and four files of its own (written into `.sandbox-etc` of
+    its temporary folder): a `passwd` and `group` with one user named `user`, a `hosts` with `localhost`, and an
+    `nsswitch.conf` that looks names up in files only. The machine in it is named `sandbox` (`--hostname`), and the
+    time zone is UTC (no `localtime`). A build that reads another file of `/etc` does not find it.
+  - *PATH is not passed through whole.* Of this process's PATH the sandbox gets the folders that are in it (under the
+    system's folders or the home's folders named above), cleaned, in their order; a folder that is not absolute would
+    be looked up in the project's copy, where the project chooses what `cargo` is.
+  - *A sandbox that could not be made is no failed check.* When bubblewrap cannot make the sandbox (no user
+    namespaces, a bubblewrap before 0.11 that does not know `--overlay-src`, the step's program in a folder the
+    sandbox does not hold) it prints its own line (`bwrap: ...`) first and ends with status 1; Go, and the port until
+    now, answered `CHECK FAILED ... Fix this` for a change that was never checked. The port answers as it does when the
+    copy fails: `Check skipped: the project could not be put in a sandbox (bubblewrap could not make the sandbox:
+    ...)` for a build, `Check passed: the build. Tests were not run (...)` when only the tests were to run there, Go's
+    `go vet` in place of `go test`. A project whose own program prints that line first and ends with 1 is told its
+    check was skipped, never that it passed.
+  - *What the file tools refuse to read is not copied.* A model that may not run shell commands still has its tests
+    run in the sandbox, and a test it wrote could print the project's `.env` into the check's output, past the guard
+    that keeps `read_file` from it. The copy of every project leaves out the files the secret guard refuses by name
+    (and another name of one in the same folder) and the folders the owner keeps private (`SARINA_PRIVATE_DIRS`, the
+    credential stores); a link to one is copied as a link and leads nowhere. A check that fails there says which were
+    left out, since a test that needs one (a test certificate named `server.key`) fails without it. In a project that
+    is not cargo's, what lies inside `.git`, `node_modules` and `target` is still copied whole.
+  - *A code file without a checker* (`.ts`, `.c`, `.h`, `.cpp`, `.java`, `.lua`) cannot pass a check of its own, so
+    `codeWorksUnverified` asks none of it: as in Go, "it works" then needs a check that passed in the task, and such a
+    file changed alone leaves nothing checked. Only the files `verify_run` has a checker for are judged by their own
+    latest check.
+
+  `sandboxArgs` in `checks.json`: its three cases changed by hand again (`--hostname sandbox` in each; in the second,
+  two parts of `/etc` and two of the sandbox's own files exist in place of `/etc`; in the third, PATH is given as
+  `/x:/bin:rel::/h/go/bin:/h/.ssh` and comes out as `/bin:/h/go/bin`).
 - **hasPyTests reads the folder, not a glob.** Go globs `<dir>/test_*.py`, so a folder whose name holds `*`, `?` or `[`
   is read as a pattern and its tests may be missed; the port lists the folder and matches the names. Same answer for
   every ordinary folder.

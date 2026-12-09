@@ -5,11 +5,20 @@
 //! (testdata/parity/checks.json, against stand-ins for every program). Everything read from a check is bounded: the
 //! first and the last MiB of its output.
 //!
-//! The sandbox hides the home folder and gives the step a home of its own, the copy's temporary folder. What the step's
-//! tools keep under the real home (SANDBOX_HOME_DIRS) is laid over itself, so that writes go to memory, and linked from
-//! the sandbox's home, so cargo finds its registry and rustup its toolchains. A cargo package is copied with the
-//! workspace it belongs to and checked from its own folder in the copy; a failure of cargo to set the project up offline
-//! (a dependency that was never downloaded) is reported as not verified, not as a failure of the change.
+//! The sandbox runs the project's own code (a build script, a test), and what that code prints is read by the model, so
+//! the sandbox holds only what a build needs: the system's programs and libraries (SANDBOX_SYSTEM, read-only), of
+//! `/etc` what a build reads (SANDBOX_ETC) and a user list of the sandbox's own, the copy of the project in a temporary
+//! folder that is also the step's home, Go's build cache of the sandbox's own, and of the real home the few folders
+//! the step's tools keep there (SANDBOX_HOME: cargo's downloaded packages and programs, rustup's toolchains, Go's
+//! programs, Python's packages), linked from the sandbox's home so the tools find them. Nothing else of the home is
+//! there: not cargo's `credentials.toml` or `config.toml` (which may hold a registry's token), no key, no other
+//! program's settings; nor any other folder of the machine, its name, a variable of this process's environment (of
+//! PATH, the folders that are in the sandbox), or a network. The copy is without the files the file tools would refuse
+//! to read (a `.env`, a key, a private folder): a test the model wrote could print them. A cargo package is copied with
+//! the workspace it belongs to, without build output, and checked from its own folder in the copy; a failure of cargo
+//! to set the project up offline (a dependency that was never downloaded) is reported as not verified, not as a failure
+//! of the change. A check passed only if its program ran and ended with status 0: a build that could not be put in the
+//! sandbox, or whose sandbox bubblewrap could not make, is reported as not verified.
 //!
 //! A check that was ended before it finished (its time ran out, or the call was cancelled) neither passed nor failed:
 //! it is reported as that (`verify` is "timeout"), not as a failure to fix.
@@ -29,9 +38,9 @@ use crate::gotext::{self, to_valid_utf8, trim_space};
 use crate::tools::exec::{child_env, exit_error, go_duration, look_path_go, parent_env, run_program, Capture, HeadTail, Prog};
 use crate::tools::files::{arg_str, clip_text, fail, read_bounded, read_lines};
 use crate::tools::fsutil::{rel_path, resolve_for_write, resolve_in_root};
-use crate::tools::private::private_guard;
+use crate::tools::private::{is_private, private_guard};
 use crate::tools::registry::{Context, Output};
-use crate::tools::secret::secret_guard;
+use crate::tools::secret::{hard_linked_to_secret, is_secret_path, secret_guard};
 use crate::{gopath, goregexp};
 
 const VERIFY_TIMEOUT: Duration = Duration::from_secs(90);
@@ -39,13 +48,46 @@ const VERIFY_TIMEOUT: Duration = Duration::from_secs(90);
 pub const MAX_CHECK_OUTPUT: usize = 1 << 20;
 const SANDBOX_MAX_BYTES: u64 = 200 << 20;
 /// The folders the size limit of a sandbox copy does not count, wherever they lie (Go's rule): a repository's history,
-/// and build output and packages that can be many times the size of the project. At the top of a cargo project they are
-/// not copied either. Only there: in a Go or Python project a folder named `target` may be a package the tests import.
+/// and build output and packages that can be many times the size of the project. A cargo project's copy leaves them
+/// out as well ([`left_out_of_cargo`]). Only a cargo project's: in a Go or Python project a folder named `target` may be
+/// a package the tests import.
 const SANDBOX_LEFT_OUT: &[&[u8]] = &[b".git", b"node_modules", b"target"];
-/// What a sandboxed step may use from the real home, which is otherwise hidden: cargo's registry and settings, rustup's
-/// toolchains, Go's folder, Python's user packages. Each is laid over itself (writes go to memory) and linked from the
-/// sandbox's own home.
-const SANDBOX_HOME_DIRS: &[&str] = &[".cargo", ".rustup", "go", ".local/lib"];
+/// What a sandboxed step sees of the system, read-only, where it exists: the programs and their libraries. No other
+/// folder of the machine is in the sandbox (no `/home`, `/var`, `/mnt`, `/media`, `/srv`, `/sys`, `/run`).
+const SANDBOX_SYSTEM: &[&str] = &["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/opt"];
+/// What a sandboxed step sees of `/etc`, read-only, where it exists: what a compiler, a linker and an interpreter read
+/// there (the loader's list of libraries, the distribution's choice among programs, certificates, the system's name
+/// and version, tables of names). Not the folder: `/etc` names the machine (`hostname`, `machine-id`, `hosts`), its
+/// people (`passwd`), its disks and its networks, and holds other programs' settings that anyone may read.
+const SANDBOX_ETC: &[&str] = &[
+    "ld.so.cache",
+    "ld.so.conf",
+    "ld.so.conf.d",
+    "alternatives",
+    "ssl",
+    "ca-certificates",
+    "pki",
+    "crypto-policies",
+    "os-release",
+    "debian_version",
+    "mime.types",
+    "protocols",
+    "services",
+    "terminfo",
+];
+/// The files of `/etc` a sandbox gets of its own ([`sandbox_etc`]), written into SANDBOX_ETC_OWN of its temporary
+/// folder: one user named `user` whose home is that folder, `localhost`, and names looked up in files only.
+const SANDBOX_ETC_FILES: &[&str] = &["passwd", "group", "hosts", "nsswitch.conf"];
+const SANDBOX_ETC_OWN: &str = ".sandbox-etc";
+/// The name a sandboxed step's machine has (the real one is not the model's to read).
+const SANDBOX_HOSTNAME: &str = "sandbox";
+/// What a sandboxed step may use from the real home, and whether it may write there (into memory; the folder itself is
+/// never written): the packages cargo downloaded and its checkouts (cargo unpacks a package there on first use), cargo's
+/// and Go's installed programs, rustup's toolchains, Python's user packages. Each is put at its own path and linked
+/// from the sandbox's home. Folders, not files beside them: `~/.cargo/credentials.toml` and `~/.cargo/config.toml`
+/// are not in the sandbox, nor is anything a later version of a tool puts beside them.
+const SANDBOX_HOME: &[(&str, bool)] =
+    &[(".cargo/registry", true), (".cargo/git", true), (".cargo/bin", false), (".rustup", true), ("go/bin", false), (".local/lib", true)];
 
 fn re(go: &str) -> Regex {
     goregexp::compile(go).expect("a fixed pattern")
@@ -258,7 +300,51 @@ fn shell_lint(path: &str) -> String {
     String::new()
 }
 
-/// Go's `sandboxArgs`: the bubblewrap command line for step, run in copy_dir (the copy of dir in tmp).
+/// The PATH of a sandboxed step: of this process's `path`, the folders that are in the sandbox (under SANDBOX_SYSTEM, or
+/// under one of the home's folders of SANDBOX_HOME), in their order. A folder that is not there finds nothing and only
+/// names a place of the machine; one that is not absolute would be looked up in the project's copy, where the project
+/// chooses what `cargo` is.
+fn sandbox_path(path: &str, home: &str) -> String {
+    let within = |root: &str, p: &str| crate::tools::fsutil::within(root.as_bytes(), p.as_bytes());
+    let kept: Vec<String> = path
+        .split(':')
+        .filter(|d| is_abs(d))
+        .map(|d| lossy(&gopath::clean(d.as_bytes())))
+        .filter(|d| {
+            SANDBOX_SYSTEM.iter().any(|s| within(s, d)) || (!home.is_empty() && SANDBOX_HOME.iter().any(|(h, _)| within(&join(home, h), d)))
+        })
+        .collect();
+    if kept.is_empty() {
+        return "/usr/local/bin:/usr/bin".to_owned();
+    }
+    kept.join(":")
+}
+
+/// The sandbox's own files of `/etc`, written into `tmp`: Err is why they could not be.
+fn sandbox_etc(tmp: &str) -> Result<(), String> {
+    // SAFETY: getuid and getgid read this process's ids and cannot fail
+    let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+    let dir = join(tmp, SANDBOX_ETC_OWN);
+    let files = [
+        format!("root:x:0:0:root:/:/bin/sh\nuser:x:{uid}:{gid}:user:{tmp}:/bin/sh\nnobody:x:65534:65534:nobody:/:/bin/false\n"),
+        format!("root:x:0:\nuser:x:{gid}:\nnobody:x:65534:\n"),
+        format!("127.0.0.1 localhost {SANDBOX_HOSTNAME}\n::1 localhost {SANDBOX_HOSTNAME}\n"),
+        "passwd: files\ngroup: files\nhosts: files\n".to_owned(),
+    ];
+    std::fs::create_dir(&dir).map_err(|e| crate::goerr::path("mkdir", dir.as_bytes(), &e))?;
+    for (name, text) in SANDBOX_ETC_FILES.iter().zip(files) {
+        let p = join(&dir, name);
+        std::fs::write(&p, text).map_err(|e| crate::goerr::path("open", p.as_bytes(), &e))?;
+    }
+    Ok(())
+}
+
+/// Go's `sandboxArgs`: the bubblewrap command line for step, run in copy_dir (the copy of dir in tmp). Not Go's: the
+/// sandbox starts empty and is given the system's folders, the named parts of `/etc` and the parts of the home a build
+/// needs, where Go's began with the whole machine read-only and laid all of `~/.cargo`, `~/go` and `~/.local/lib` over
+/// a hidden home; nothing but the temporary folders, Go's cache and the overlays' memory can be written. The machine in
+/// it has a name of its own, a user list of its own (`tmp`'s, where [`sandbox_etc`] wrote one), and of this process's
+/// PATH the folders that are there ([`sandbox_path`]). `exists`: whether a path is there to be put in the sandbox.
 #[allow(clippy::too_many_arguments)]
 pub fn sandbox_args(
     dir: &str,
@@ -271,18 +357,31 @@ pub fn sandbox_args(
     exists: &dyn Fn(&str) -> bool,
 ) -> Vec<String> {
     let args: Vec<String> = step.iter().map(|a| a.replacen(dir, copy_dir, 1)).collect();
-    let mut bw: Vec<String> =
-        ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", home]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-    for d in SANDBOX_HOME_DIRS {
+    let mut bw = vec!["bwrap".to_owned()];
+    for d in SANDBOX_SYSTEM.iter().filter(|d| exists(d)) {
+        bw.extend(["--ro-bind", d, d].map(str::to_owned));
+    }
+    for f in SANDBOX_ETC.iter().map(|f| join("/etc", f)).filter(|f| exists(f)) {
+        bw.extend(["--ro-bind".to_owned(), f.clone(), f]);
+    }
+    for (own, f) in SANDBOX_ETC_FILES.iter().map(|f| (join(&join(tmp, SANDBOX_ETC_OWN), f), join("/etc", f))).filter(|(own, _)| exists(own))
+    {
+        bw.extend(["--ro-bind".to_owned(), own, f]);
+    }
+    // the home is hidden even where it lies under one of the system's folders
+    bw.extend(["--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", home].map(str::to_owned));
+    for (d, writes) in SANDBOX_HOME {
         let p = join(home, d);
-        if exists(&p) {
+        if !exists(&p) {
+            continue;
+        }
+        if *writes {
             bw.extend(["--overlay-src".to_owned(), p.clone(), "--tmp-overlay".to_owned(), p]);
+        } else {
+            bw.extend(["--ro-bind".to_owned(), p.clone(), p]);
         }
     }
-    let path = if path.is_empty() { "/usr/local/bin:/usr/bin" } else { path };
+    let path = sandbox_path(path, home);
     let tail = [
         "--bind",
         tmp,
@@ -290,13 +389,17 @@ pub fn sandbox_args(
         "--bind",
         gocache,
         gocache,
+        "--remount-ro",
+        "/",
         "--unshare-all",
+        "--hostname",
+        SANDBOX_HOSTNAME,
         "--new-session",
         "--die-with-parent",
         "--clearenv",
         "--setenv",
         "PATH",
-        path,
+        &path,
         "--setenv",
         "HOME",
         tmp,
@@ -369,44 +472,148 @@ struct Sandboxed {
     run_dir: String,
     argv: Vec<String>,
     copy: String,
+    /// what of the project is not in the copy because the file tools would not read it (paths from the project)
+    kept_out: Vec<String>,
     _guard: TempDir,
 }
 
-/// The arguments of the `cp` that copies `root` to `copy`. With nothing to leave out this is Go's `cp -a root copy`,
-/// and nothing is left out of a project that is not cargo's. Otherwise `copy` is made here and every entry at the top
-/// of `root` but SANDBOX_LEFT_OUT is copied into it: the build output of a cargo workspace can be gigabytes, and the
-/// temporary folder is often memory. (A name that is not UTF-8 cannot be an argument here; with one, everything is
-/// copied as before.)
-fn copy_args(root: &str, copy: &str, cargo: bool) -> Result<Vec<String>, String> {
-    let whole = vec!["-a".to_owned(), root.to_owned(), copy.to_owned()];
-    if !cargo {
-        return Ok(whole);
+/// Whether `p`, a file or folder of the project, stays out of the sandbox's copy because the file tools would refuse to
+/// read it ([`secret_guard`], [`private_guard`]): a secret-bearing file by its name or by being another name of one
+/// beside it, a folder the owner keeps private. What is in the copy can be printed by the project's own code (a test
+/// the model wrote) into the check's output, which the model reads. A link is judged by its own name: it is copied as
+/// a link, and what it points at is in the copy only if that may be.
+fn kept_from_sandbox(p: &[u8], is_dir: bool) -> bool {
+    if is_dir {
+        return is_private(p);
     }
-    let Ok(entries) = gopath::read_dir(root.as_bytes()) else { return Ok(whole) };
-    let left_out = |e: &gopath::DirEntry| e.kind == gopath::Kind::Dir && SANDBOX_LEFT_OUT.contains(&&e.name[..]);
-    if !entries.iter().any(left_out) || entries.iter().any(|e| std::str::from_utf8(&e.name).is_err()) {
-        return Ok(whole);
+    use std::os::unix::fs::MetadataExt;
+    is_secret_path(p)
+        || (std::fs::symlink_metadata(gopath::os_path(p)).is_ok_and(|m| m.is_file() && m.nlink() > 1) && hard_linked_to_secret(p))
+}
+
+/// Whether the folder `p` (named `name`) is left out of the copy of a cargo project, at any depth: a repository's
+/// history, node_modules, and cargo's build output, which is a folder named `target` beside a `Cargo.toml` (every
+/// workspace has its own: a fuzz crate inside another's folder) or one that holds cargo's `CACHEDIR.TAG`. A `target`
+/// that is neither is the project's own code (a module `src/target/`) and is copied. A package that keeps source in a
+/// `target` folder beside its manifest is checked without it.
+fn left_out_of_cargo(p: &[u8], name: &[u8]) -> bool {
+    match name {
+        b".git" | b"node_modules" => true,
+        b"target" => {
+            let p = lossy(p);
+            std::fs::symlink_metadata(join(&dir_of(&p), "Cargo.toml")).is_ok()
+                || std::fs::symlink_metadata(join(&p, "CACHEDIR.TAG")).is_ok()
+        }
+        _ => false,
     }
+}
+
+/// What a cargo project's copy is made of when folders are left out of it: `names`, the entries to copy whole (paths
+/// from the project's folder), and `folders`, those to make because only a part of what they hold is copied. Everything
+/// under `dir` (a path from `root`, "" for `root` itself) but the folders in `left_out` (paths from `root`).
+fn copy_parts(
+    root: &str,
+    dir: &str,
+    left_out: &std::collections::BTreeSet<String>,
+    names: &mut Vec<String>,
+    folders: &mut Vec<String>,
+) -> Result<(), String> {
+    let entries = gopath::read_dir(join(root, dir).as_bytes())?;
+    for e in &entries {
+        // a name that is not UTF-8 cannot be an argument here
+        let name = std::str::from_utf8(&e.name).map_err(|_| format!("a file name that is not UTF-8 in {}", join(root, dir)))?;
+        let p = if dir.is_empty() { name.to_owned() } else { format!("{dir}/{name}") };
+        if left_out.contains(&p) {
+            continue;
+        }
+        let below = format!("{p}/");
+        if e.kind == gopath::Kind::Dir && left_out.range(below.clone()..).next().is_some_and(|l| l.starts_with(&below)) {
+            folders.push(p.clone());
+            copy_parts(root, &p, left_out, names, folders)?;
+        } else {
+            names.push(p);
+        }
+    }
+    Ok(())
+}
+
+/// What a failed check in the sandbox says of the files that were not in the copy: the failure may be theirs.
+fn kept_out_note(kept_out: &[String]) -> String {
+    if kept_out.is_empty() {
+        return String::new();
+    }
+    let mut names = kept_out.iter().take(8).map(String::as_str).collect::<Vec<_>>().join(", ");
+    if kept_out.len() > 8 {
+        names.push_str(&format!(" and {} more", kept_out.len() - 8));
+    }
+    format!(
+        "\nThe sandbox's copy of the project is without the files the file tools refuse to read ({}). If the check fails only because \
+         one of them is missing there, say that instead of changing the code.",
+        clip_text(&names, 400)
+    )
+}
+
+/// One run of `cp`: its arguments, and the folder it runs in when that matters.
+struct CopyRun<'a> {
+    args: Vec<String>,
+    cwd: Option<&'a str>,
+}
+
+/// The `cp` that copies `root` to `copy`. With nothing to leave out this is Go's `cp -a root copy`: of a project that is
+/// not cargo's only what the file tools would not read is left out ([`kept_from_sandbox`]). Otherwise
+/// `copy` is made here, with the folders that are copied in part, and `cp --parents` run in `root` copies every other
+/// entry to the same place in it: the build output of a cargo workspace can be gigabytes, and the temporary folder is
+/// often memory. `cp -a` copies a link as a link, at any depth and when it is named itself, so nothing outside the
+/// project is copied through one. None: there is nothing to copy.
+fn copy_args<'a>(root: &'a str, copy: &str, left_out: &std::collections::BTreeSet<String>) -> Result<Option<CopyRun<'a>>, String> {
+    if left_out.is_empty() {
+        return Ok(Some(CopyRun { args: vec!["-a".to_owned(), root.to_owned(), copy.to_owned()], cwd: None }));
+    }
+    let (mut names, mut folders) = (Vec::new(), Vec::new());
+    copy_parts(root, "", left_out, &mut names, &mut folders)?;
     use std::os::unix::fs::DirBuilderExt;
     std::fs::DirBuilder::new().mode(0o700).create(copy).map_err(|e| crate::goerr::path("mkdir", copy.as_bytes(), &e))?;
-    let mut args = vec!["-a".to_owned()];
-    args.extend(entries.iter().filter(|e| !left_out(e)).map(|e| join(root, &lossy(&e.name))));
+    for f in &folders {
+        let p = join(copy, f);
+        std::fs::create_dir(&p).map_err(|e| crate::goerr::path("mkdir", p.as_bytes(), &e))?;
+    }
+    if names.is_empty() {
+        return Ok(None);
+    }
+    let mut args = vec!["-a".to_owned(), "--parents".to_owned(), "--".to_owned()];
+    args.extend(names);
     args.push(copy.to_owned());
-    Ok(args)
+    Ok(Some(CopyRun { args, cwd: Some(root) }))
 }
 
 /// Go's `sandboxStep`: the project (`root`) copied to a temporary folder, and the step to run inside bubblewrap in the
 /// copy of `dir` (root itself, or the package's folder inside a cargo workspace); Err is why there is no sandbox for
 /// it.
 fn sandbox_step(root: &str, dir: &str, step: &[String], deadline: Instant, tc: &Context) -> Result<Sandboxed, String> {
+    let cargo = step.first().is_some_and(|s| s == "cargo");
     let mut size: u64 = 0;
+    // the folders a cargo project's copy leaves out, as paths from `root`: what is counted is then what is copied
+    let mut left_out = std::collections::BTreeSet::new();
+    let mut kept_out = Vec::new();
     let _ = gopath::walk_dir(root.as_bytes(), &mut |p, d, err| {
         let Some(d) = d else { return gopath::Walk::Continue };
         if err.is_some() {
             return gopath::Walk::Continue;
         }
-        if d.kind == gopath::Kind::Dir && SANDBOX_LEFT_OUT.contains(&&d.name[..]) {
-            return gopath::Walk::SkipDir;
+        if p != root.as_bytes() && kept_from_sandbox(p, d.kind == gopath::Kind::Dir) {
+            let rel = lossy(&gopath::rel(root.as_bytes(), p).unwrap_or_default());
+            kept_out.push(rel.clone());
+            left_out.insert(rel);
+            return if d.kind == gopath::Kind::Dir { gopath::Walk::SkipDir } else { gopath::Walk::Continue };
+        }
+        if d.kind == gopath::Kind::Dir {
+            if !cargo && SANDBOX_LEFT_OUT.contains(&&d.name[..]) {
+                return gopath::Walk::SkipDir;
+            }
+            if cargo && p != root.as_bytes() && left_out_of_cargo(p, &d.name) {
+                left_out.insert(lossy(&gopath::rel(root.as_bytes(), p).unwrap_or_default()));
+                return gopath::Walk::SkipDir;
+            }
         }
         if d.kind != gopath::Kind::Dir {
             if let Ok(m) = std::fs::symlink_metadata(gopath::os_path(p)) {
@@ -425,13 +632,12 @@ fn sandbox_step(root: &str, dir: &str, step: &[String], deadline: Instant, tc: &
     let guard = TempDir(tmp.clone());
     let copy = join(&tmp, "project");
     let mut out = HeadTail::new(MAX_CHECK_OUTPUT);
-    let args =
-        copy_args(root, &copy, step.first().is_some_and(|s| s == "cargo")).map_err(|e| format!("copying the project failed: {e}"))?;
-    let ok = match look_path_go("cp") {
-        Err(_) => false,
-        Ok(cp) => {
+    let ok = match (copy_args(root, &copy, &left_out).map_err(|e| format!("copying the project failed: {e}"))?, look_path_go("cp")) {
+        (None, _) => true,
+        (Some(_), Err(_)) => false,
+        (Some(run), Ok(cp)) => {
             let env = parent_env();
-            let prog = Prog { path: &cp, args: &args, env: &env, cwd: None, capture: Capture::Both };
+            let prog = Prog { path: &cp, args: &run.args, env: &env, cwd: run.cwd, capture: Capture::Both };
             matches!(run_program(&prog, &mut |b| out.write(b), deadline, &tc.ctx), Ok(Some(st)) if st.success())
         }
     };
@@ -445,20 +651,40 @@ fn sandbox_step(root: &str, dir: &str, step: &[String], deadline: Instant, tc: &
         let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(join(&gocache, sub));
     }
     // The sandbox's HOME is `tmp`, and cargo, rustup and Python look for their folders under HOME: a link there to each
-    // folder laid over the hidden home makes the two agree. (Without it cargo sees an empty registry and no settings,
-    // and a correct change fails its check.) The bubblewrap command line stays Go's.
+    // folder of the real home that is in the sandbox makes the two agree. (Without it cargo sees an empty registry, and
+    // a correct change fails its check.) `tmp/.cargo` is a folder of the sandbox's own that holds only the links.
     if !home.is_empty() {
-        for d in SANDBOX_HOME_DIRS {
+        for (d, _) in SANDBOX_HOME {
             let (real, link) = (join(&home, d), join(&tmp, d));
             if dir_exists(&real) && std::fs::create_dir_all(dir_of(&link)).is_ok() {
                 let _ = std::os::unix::fs::symlink(&real, &link);
             }
         }
     }
+    sandbox_etc(&tmp).map_err(|e| format!("no sandbox folder: {e}"))?;
     let rel = lossy(&gopath::rel(root.as_bytes(), dir.as_bytes()).unwrap_or_default());
     let run_dir = if rel.is_empty() || rel == "." { copy.clone() } else { join(&copy, &rel) };
-    let argv = sandbox_args(dir, &run_dir, &tmp, &home, &gocache, &getenv("PATH"), step, &dir_exists);
-    Ok(Sandboxed { run_dir, argv, copy, _guard: guard })
+    // a folder of the system or the home, or a file or folder of /etc (the machine's, or the sandbox's own)
+    let exists = |p: &str| match std::fs::metadata(p) {
+        Ok(m) => m.is_dir() || p.starts_with("/etc/") || p.starts_with(&tmp),
+        Err(_) => false,
+    };
+    let argv = sandbox_args(dir, &run_dir, &tmp, &home, &gocache, &getenv("PATH"), step, &exists);
+    Ok(Sandboxed { run_dir, argv, copy, kept_out, _guard: guard })
+}
+
+/// Why a sandboxed step that ended with an error (`err`, Go's text for it) did not run at all, or None when it did run:
+/// bubblewrap could not be started, or it ended with its own status 1 and its own line first in the output (`bwrap: `
+/// and what it could not do: no user namespaces here, an option this bubblewrap does not know, a program that is not
+/// in the sandbox). The step's program printed nothing before that line, because it never started. A project whose own
+/// program prints that line first and ends with 1 is told its check was skipped, never that it passed.
+fn sandbox_not_made(text: &str, err: &str) -> Option<String> {
+    if !err.starts_with("exit status ") && !err.starts_with("signal: ") {
+        return Some(format!("bubblewrap could not be started: {err}"));
+    }
+    let first = text.split('\n').next().unwrap_or("");
+    (err == "exit status 1" && first.starts_with("bwrap: "))
+        .then(|| format!("bubblewrap could not make the sandbox: {}", clip_text(trim_space(first), 200)))
 }
 
 /// One run of a check's program: its output (both ends kept) and Go's error text, if it failed.
@@ -647,19 +873,11 @@ pub fn verify_run(path: &str, tc: &Context, tests: bool, trusted: bool, sandbox:
             );
         }
         let mut sandboxed = None;
+        // why the step has no sandbox to run in, when it needs one
+        let mut no_sandbox = None;
         if sandbox && (i >= test_from || builds) && step[0] != "shellcheck" {
             match sandbox_step(&project, &dir, step, deadline, tc) {
-                Err(why) => {
-                    if let (Some(vf), 0) = (&vet_fallback, i) {
-                        return vet_only(tc, &dir, path, vf, &why, md, limit);
-                    }
-                    // the time ran out while the project was being copied for the build: nothing was built
-                    if builds && i == 0 && limit.ended(tc) {
-                        return limit.unfinished(tc, step, "", md);
-                    }
-                    md.insert("verify".into(), s("ok"));
-                    return (format!("\nCheck passed: the build. Tests were not run ({why}): do not say the tests pass."), md);
-                }
+                Err(why) => no_sandbox = Some(why),
                 Ok(sb) => {
                     run_dir = sb.run_dir.clone();
                     argv = sb.argv.clone();
@@ -667,9 +885,38 @@ pub fn verify_run(path: &str, tc: &Context, tests: bool, trusted: bool, sandbox:
                 }
             }
         }
-        let env =
-            with_vars(child_env(tc), &["GOPROXY=off", "GOFLAGS=-mod=mod", "GOTOOLCHAIN=local", "CARGO_NET_OFFLINE=true", "NO_COLOR=1"]);
-        let (mut text, mut err) = run_check(&argv, &run_dir, &env, deadline, tc);
+        let mut ran = (String::new(), None);
+        if no_sandbox.is_none() {
+            let env =
+                with_vars(child_env(tc), &["GOPROXY=off", "GOFLAGS=-mod=mod", "GOTOOLCHAIN=local", "CARGO_NET_OFFLINE=true", "NO_COLOR=1"]);
+            ran = run_check(&argv, &run_dir, &env, deadline, tc);
+            // a step that was ended from here is one that did not finish, whatever it had printed
+            if let (Some(_), Some(e), false) = (&sandboxed, &ran.1, limit.ended(tc)) {
+                no_sandbox = sandbox_not_made(&ran.0, e);
+            }
+        }
+        if let Some(why) = no_sandbox {
+            if let (Some(vf), 0) = (&vet_fallback, i) {
+                return vet_only(tc, &dir, path, vf, &why, md, limit);
+            }
+            // no step ran (a first step in the sandbox is cargo's build): nothing was built, so nothing passed. When
+            // the time ran out while the project was being copied, that is what is said.
+            if i == 0 {
+                if limit.ended(tc) {
+                    return limit.unfinished(tc, step, "", md);
+                }
+                return (
+                    format!(
+                        "\nCheck skipped: the project could not be put in a sandbox ({why}), so nothing was built: the change was not \
+                         verified."
+                    ),
+                    md,
+                );
+            }
+            md.insert("verify".into(), s("ok"));
+            return (format!("\nCheck passed: the build. Tests were not run ({why}): do not say the tests pass."), md);
+        }
+        let (mut text, mut err) = ran;
         if step[0] == "gofmt" && err.is_none() && !text.is_empty() {
             err = Some("syntax errors".into()); // gofmt -l -e prints the problems and exits 0 for some of them
         }
@@ -727,8 +974,13 @@ pub fn verify_run(path: &str, tc: &Context, tests: bool, trusted: bool, sandbox:
                           that code only if you were asked to fix it.";
                 md.insert("verify_own_test".into(), Any::Bool(true));
             }
+            let kept_out = sandboxed.as_ref().map(|sb| kept_out_note(&sb.kept_out)).unwrap_or_default();
             return (
-                format!("\nCHECK FAILED ({what}, {}):\n{head}{}{tail}\n{advice}", step.join(" "), clip_text(&clip_lines(&text, 40), 3000)),
+                format!(
+                    "\nCHECK FAILED ({what}, {}):\n{head}{}{tail}{kept_out}\n{advice}",
+                    step.join(" "),
+                    clip_text(&clip_lines(&text, 40), 3000)
+                ),
                 md,
             );
         }

@@ -736,6 +736,9 @@ pub fn tool_error_ignored(answer: &str, msgs: &[Message]) -> bool {
 pub const TOOL_ERROR_IGNORED_TEXT: &str = "Check before you finish: your last tool call failed, but your answer does not say that anything failed. Do not answer as if it had worked. Write your whole answer again, complete, saying plainly what failed and what you could not find out because of it; keep whatever earlier tools really showed. Do not talk about this check.";
 
 re!(CODE_FILE_RE, r#"(?i)\.(go|py|rs|sh|bash|js|mjs|ts|c|h|cpp|java|lua)$"#);
+// The code files the check after a change has a checker for (`tools/verify.rs`, `verify_run`): each of these has a
+// check of its own to pass. The others of CODE_FILE_RE (`.ts`, `.c`, `.h`, `.cpp`, `.java`, `.lua`) have none.
+re!(HAS_CHECKER_RE, r#"(?i)\.(go|py|rs|sh|bash|js|mjs)$"#);
 re!(
     NOT_WORKING_RE,
     r#"(?i)\w+n't\s+(?:\w+\s+){0,2}(?:compile|build|work|pass|run)(?:s|ed|ing)?\b|\b(?:fails?|failed|failing) to (?:compile|build|run|pass)\b|\b(?:build|compile|compilation|vet|tests?)(?: check)? (?:fails|failed|failure|errors?)\b|\b(?:can|could|would|if|whether|until|before)\s+(?:\w+\s+){0,2}(?:compile|build|work|pass|run)s?\b"#
@@ -747,35 +750,46 @@ re!(
 re!(TESTS_WORD_RE, r#"(?i)\btests?\b"#);
 
 /// Go's `codeWorksUnverified`: why an answer may not say the code it changed works, or "".
+///
+/// Not Go's: what counts for a file is its latest check, not every check there was. Go kept a failure for the rest of
+/// the task (a file that failed its check, was fixed and then passed still forbade "it works"), and let one check that
+/// passed vouch for every later change whose check was skipped. Here a file that passes after it failed is verified,
+/// and a file whose latest check was skipped, did not finish or failed is not, whatever an earlier check of it or the
+/// check of another file said. A `check_code` on a file changed in the task is a check of it like the one after a
+/// change (the way to check a file again once the fix was made in another).
+///
+/// That holds for the files that have a checker (HAS_CHECKER_RE). A code file that has none (a `.ts`, a `.c`) can
+/// never pass a check of its own, so it does not need one: as in Go, it is changed code, and "it works" then needs a
+/// check that passed in the task (of a file that has one). Changed alone, nothing was checked. A file that is not code
+/// (documentation, data) never counted and does not.
 pub fn code_works_unverified(answer: &str, history: &[Hist]) -> String {
-    let (mut changed, mut verified_ok, mut tests_ok) = (false, false, false);
-    let mut failed = String::new();
+    // the latest check of each changed code file that has a checker: (path, what it said, whether tests ran), the
+    // latest last
+    let mut latest: Vec<(&str, &str, bool)> = Vec::new();
+    // a code file without a checker was changed
+    let mut unchecked = false;
     for e in history {
-        let p = hstr(e, "path");
-        if !is_file_write_tool(hstr(e, "tool_name")) || !hbool(e, "ok") || !CODE_FILE_RE.is_match(p) {
+        let (p, tool) = (hstr(e, "path"), hstr(e, "tool_name"));
+        if !hbool(e, "ok") || !CODE_FILE_RE.is_match(p) {
             continue;
         }
-        changed = true;
-        match hstr(e, "verify") {
-            "ok" => {
-                verified_ok = true;
-                if hbool(e, "verify_tests") {
-                    tests_ok = true;
-                }
-            }
-            "failed" => {
-                failed = base(p);
-                verified_ok = false;
-            }
-            // the check of this change was ended before it finished: an earlier check that passed says nothing about
-            // the code as it is now
-            "timeout" => {
-                verified_ok = false;
-                tests_ok = false;
-            }
-            _ => {}
+        if !HAS_CHECKER_RE.is_match(p) {
+            unchecked |= is_file_write_tool(tool);
+            continue;
         }
+        let known = latest.iter().position(|l| l.0 == p);
+        if !is_file_write_tool(tool) && !(tool == "check_code" && known.is_some()) {
+            continue;
+        }
+        if let Some(k) = known {
+            latest.remove(k);
+        }
+        latest.push((p, hstr(e, "verify"), hbool(e, "verify_tests")));
     }
+    let changed = unchecked || !latest.is_empty();
+    let failed = latest.iter().rev().find(|l| l.1 == "failed").map(|l| base(l.0)).unwrap_or_default();
+    let verified_ok = !latest.is_empty() && latest.iter().all(|l| l.1 == "ok");
+    let tests_ok = latest.iter().any(|l| l.1 == "ok" && l.2);
     if !changed {
         return String::new();
     }
@@ -1549,6 +1563,90 @@ mod tests {
         let plan = "The fix is to return early.";
         assert_eq!(fix_pending_after_failed_check(plan, &[changed("calc.py", "failed", false)]), "calc.py");
         assert_eq!(fix_pending_after_failed_check(plan, &[unfinished]), "");
+    }
+
+    /// What may be said of changed code follows the latest check of each file: a file fixed after a failed check is
+    /// verified, a later check that was skipped (or failed) takes an earlier pass back, and one file's check says
+    /// nothing about another's.
+    #[test]
+    fn the_latest_check_of_each_file_decides_what_may_be_said() {
+        const FAILED: &str = "the check after changing calc.py failed";
+        const NOT_RUN: &str = "no build or test check ran on what you changed";
+        const NO_TESTS: &str = "no tests were run (only a build check), so you cannot say tests pass";
+        let works = |hist: &[Hist]| code_works_unverified("It builds and works now.", hist);
+        let tests_pass = |hist: &[Hist]| code_works_unverified("All tests pass.", hist);
+        let c = |verify: &str| changed("calc.py", verify, verify == "ok");
+        // fail, fix, pass: the failure is over
+        assert_eq!(works(&[c("failed")]), FAILED);
+        assert_eq!(works(&[c("failed"), c("ok")]), "");
+        assert_eq!(tests_pass(&[c("failed"), c("ok")]), "");
+        assert_eq!(works(&[c("failed"), c("failed"), c("ok")]), "");
+        // pass, then a check that was skipped: the pass was of other code
+        assert_eq!(works(&[c("ok")]), "");
+        assert_eq!(works(&[c("ok"), c("skipped")]), NOT_RUN);
+        assert_eq!(tests_pass(&[c("ok"), c("skipped")]), NOT_RUN);
+        // pass, fail; skip, pass
+        assert_eq!(works(&[c("ok"), c("failed")]), FAILED);
+        assert_eq!(works(&[c("skipped"), c("ok")]), "");
+        assert_eq!(works(&[c("skipped")]), NOT_RUN);
+        // a later pass without tests after one with them: the tests were of other code
+        assert_eq!(tests_pass(&[c("ok"), changed("calc.py", "ok", false)]), NO_TESTS);
+        assert_eq!(works(&[c("ok"), changed("calc.py", "ok", false)]), "");
+
+        // two files: each has its own latest check
+        let other = |verify: &str| changed("slug.go", verify, verify == "ok");
+        assert_eq!(works(&[c("failed"), other("ok")]), FAILED, "another file's pass does not end this one's failure");
+        assert_eq!(works(&[c("failed"), other("ok"), c("ok")]), "");
+        assert_eq!(works(&[c("ok"), other("skipped")]), NOT_RUN, "one file's pass does not vouch for the other");
+        assert_eq!(works(&[other("skipped"), c("ok")]), NOT_RUN);
+        assert_eq!(works(&[c("ok"), other("skipped"), other("ok")]), "");
+        assert_eq!(works(&[c("ok"), other("failed"), c("ok")]), "the check after changing slug.go failed");
+        assert_eq!(works(&[c("failed"), other("failed"), other("ok")]), FAILED);
+        assert_eq!(works(&[c("failed"), other("failed")]), "the check after changing slug.go failed", "the latest failure is named");
+        assert_eq!(tests_pass(&[c("ok"), changed("slug.go", "ok", false)]), "", "tests ran for one of them");
+        // a file that is not code, or a change that failed, has no check to wait for
+        let mut notes = changed("notes.md", "skipped", false);
+        assert_eq!(works(&[c("ok"), notes.clone()]), "");
+        notes.insert("path".into(), Any::String("calc.py".into()));
+        notes.insert("ok".into(), Any::Bool(false));
+        assert_eq!(works(&[c("ok"), notes]), "");
+
+        // a code file that has no checker has no check of its own to pass: it needs one that passed in the task, as in
+        // Go, and does not take the others' away for good; changed alone, nothing was checked
+        for name in ["app.ts", "util.c", "util.h", "main.cpp", "Main.java", "init.lua", "APP.TS"] {
+            let none = changed(name, "skipped", false);
+            assert_eq!(works(std::slice::from_ref(&none)), NOT_RUN, "{name}");
+            assert_eq!(works(&[c("ok"), none.clone()]), "", "{name}");
+            assert_eq!(works(&[none.clone(), c("ok")]), "", "{name}");
+            assert_eq!(tests_pass(&[none.clone(), c("ok")]), "", "{name}");
+            assert_eq!(tests_pass(&[none.clone(), changed("calc.py", "ok", false)]), NO_TESTS, "{name}");
+            assert_eq!(works(&[c("failed"), none.clone()]), FAILED, "{name}");
+            assert_eq!(works(&[c("ok"), none.clone(), c("skipped")]), NOT_RUN, "{name}");
+            assert_eq!(works(&[c("ok"), none.clone(), other("skipped")]), NOT_RUN, "{name}");
+        }
+        // every file that has a checker has its own check to pass, whatever its name's case
+        for name in ["slug.go", "a.rs", "run.sh", "run.bash", "app.js", "app.mjs", "CALC.PY"] {
+            assert_eq!(works(&[c("ok"), changed(name, "skipped", false)]), NOT_RUN, "{name}");
+        }
+        // documentation and data are not code: their change waits for no check and takes none away
+        for name in ["README.md", "data.json", "Cargo.toml", "notes.txt", "page.html", "style.css", "config.yaml"] {
+            assert_eq!(works(&[changed(name, "skipped", false)]), "", "{name}");
+            assert_eq!(works(&[c("ok"), changed(name, "skipped", false)]), "", "{name}");
+            assert_eq!(works(&[c("failed"), changed(name, "skipped", false)]), FAILED, "{name}");
+        }
+
+        // check_code on a file changed in the task is a check of it; on a file that was not changed it is none
+        let check = |path: &str, verify: &str| {
+            let mut e = changed(path, verify, verify == "ok");
+            e.insert("tool_name".into(), Any::String("check_code".into()));
+            e
+        };
+        assert_eq!(works(&[c("failed"), other("ok"), check("calc.py", "ok")]), "", "checked again after the fix in the other file");
+        assert_eq!(works(&[c("ok"), check("calc.py", "failed")]), FAILED);
+        assert_eq!(works(&[c("ok"), check("calc.py", "skipped")]), NOT_RUN);
+        assert_eq!(works(&[c("ok"), check("slug.go", "failed")]), "");
+        assert_eq!(works(&[check("slug.go", "ok")]), "", "nothing was changed");
+        assert_eq!(works(&[check("calc.py", "ok"), c("skipped")]), NOT_RUN, "a check before the change is not of the change");
     }
 
     /// One history entry of a shell command that ended with status 0, as the loop records it.
