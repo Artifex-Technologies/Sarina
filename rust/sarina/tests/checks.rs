@@ -412,6 +412,39 @@ fn cargo_failing_to_set_the_project_up_is_not_a_failed_check() {
     assert!(note.starts_with("\nCHECK FAILED (build, cargo check --offline --quiet):\n") && note.contains("Fix this"), "{note}");
     assert!(note.contains("\nlib.rs as it is now, around line 2 ") && note.contains("\n2:     a::one() + \"1\"\n"), "{note}");
     assert_eq!(verify(&md), "failed");
+    // cargo's causes, as it prints them beneath its error
+    const NO_ROOT: &str =
+        "error: failed to parse manifest at `/w/b/Cargo.toml`\n\nCaused by:\n  error inheriting `edition` from workspace \
+                           root manifest's `workspace.package.edition`\n\nCaused by:\n  failed to find a workspace root\n";
+    let (note, md) = run("check", NO_ROOT);
+    assert!(
+        note.starts_with("\nCheck skipped: cargo could not set the project up for an offline build (failed to find a workspace root)"),
+        "{note}"
+    );
+    assert_eq!(verify(&md), "skipped");
+    let (note, _) = run(
+        "check",
+        "error: failed to download `cfg-if v1.0.0`\n\nCaused by:\n  attempting to make an HTTP request, but --offline was specified\n",
+    );
+    assert!(
+        note.starts_with("\nCheck skipped: cargo could not set the project up for an offline build (error: failed to download "),
+        "{note}"
+    );
+    // cargo's words in a source line that rustc quotes, in a compile_error!, or in what a failing test printed are not
+    // cargo's: the build or the tests did run, and what failed is the code
+    for output in [
+        "error[E0308]: mismatched types\n --> b/src/lib.rs:2:5\n  |\n2 |     \"failed to download\"\n  |     ^^^^ expected `u32`, found `&str`\n",
+        "error[E0308]: mismatched types\n2 |     \"no matching package named `serde` found\"\n",
+        "error: no matching package named `serde` found\n --> b/src/lib.rs:1:1\n  |\n1 | compile_error!(\"no matching package named `serde` found\");\n",
+    ] {
+        let (note, md) = run("check", output);
+        assert!(note.starts_with("\nCHECK FAILED (build, cargo check --offline --quiet):\n") && note.contains("Fix this"), "{note}");
+        assert_eq!(verify(&md), "failed", "{output}");
+    }
+    let (note, md) =
+        run("test", "running 1 test\nerror: no matching package named `serde` found\ntest result: FAILED. 0 passed; 1 failed; 0 ignored\n");
+    assert!(note.starts_with("\nCHECK FAILED (tests, cargo test --offline --quiet):\n"), "{note}");
+    assert_eq!(verify(&md), "failed");
 }
 
 /// Whether bubblewrap can make the checks' sandbox here and cargo runs inside it with a home of its own (not in a

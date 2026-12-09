@@ -55,14 +55,20 @@ static CARGO_WORKSPACE_RE: LazyLock<Regex> = LazyLock::new(|| re(r"(?m)^\[worksp
 static CARGO_PACKAGE_TABLE_RE: LazyLock<Regex> = LazyLock::new(|| re(r"(?ms)^\[package\]$(.*?)(?:^\[|\z)"));
 static CARGO_PACKAGE_WORKSPACE_RE: LazyLock<Regex> = LazyLock::new(|| re(r#"(?m)^workspace\s*=\s*"([^"\n]+)""#));
 /// What cargo prints when it cannot set a project up offline: a dependency that was never downloaded or lies outside
-/// what the sandbox holds, a workspace it cannot find. The change under check did not cause these.
+/// what the sandbox holds, a workspace it cannot find. The change under check did not cause these. Cargo's own lines
+/// only, as it writes them: its `error: ` at the start of a line, or a cause two spaces in beneath it. The same words
+/// in a source line that rustc quotes, or in what a test printed, are not cargo's.
 static CARGO_SETUP_RE: LazyLock<Regex> = LazyLock::new(|| {
     re(concat!(
-        r"(?m)^.*(?:failed to find a workspace root|no matching package (?:named|found)|failed to load source for dependency",
-        r"|failed to get `[^`\n]*` as a dependency|failed to load manifest for (?:workspace member|dependency)",
-        r"|you are in the offline mode|but --offline was specified|failed to download).*$"
+        r"(?m)^(?:error: (?:no matching package (?:named|found)|failed to get `[^`\n]*` as a dependency",
+        r"|failed to load manifest for (?:workspace member|dependency)|failed to download)",
+        r"|  (?:failed to find a workspace root|failed to load source for dependency",
+        r"|.*(?:you are in the offline mode|but --offline was specified))).*$"
     ))
 });
+/// What shows that cargo did set the project up: rustc pointing at a source line, the test harness's summary. A step
+/// that got this far failed on the code, whatever else its output says.
+static CARGO_RAN_RE: LazyLock<Regex> = LazyLock::new(|| re(r"(?m)^ *--> |^test result: "));
 static ERR_AT_RE: LazyLock<Regex> =
     LazyLock::new(|| re(r#"(?m)(?:^|[\s"(])((?:\.{0,2}/)?[\w./-]+\.(?:go|py|rs|sh|js|mjs)):(\d+)(?::\d+)?|File "([^"]+)", line (\d+)"#));
 static INNER_QUOTE_RE: LazyLock<Regex> = LazyLock::new(|| re(r#""[^"\\\n]*[A-Za-z:=] ?"[^",)\n]+"[^"\n]*%[a-z]"#));
@@ -660,7 +666,7 @@ pub fn verify_run(path: &str, tc: &Context, tests: bool, trusted: bool, sandbox:
             if limit.ended(tc) {
                 return limit.unfinished(tc, step, &text, md);
             }
-            if let Some(why) = builds.then(|| CARGO_SETUP_RE.find(&text)).flatten() {
+            if let Some(why) = (builds && !CARGO_RAN_RE.is_match(&text)).then(|| CARGO_SETUP_RE.find(&text)).flatten() {
                 // not the change's doing, and nothing of it was built: no failure to fix
                 let why = clip_text(trim_space(why.as_str()), 200);
                 if i == 0 {
