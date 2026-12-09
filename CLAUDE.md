@@ -162,7 +162,8 @@ rust/
   tone.rs            how something was said (pace, pitch) for sarina-tone
   testguard.rs       under SARINA_TEST=1 nothing writes outside the test's folders
   go*.rs, gotext/    Go's behaviour where the answers must match byte for byte (JSON, flags, time, paths, math, ...)
-  sarina/tests/      parity_*.rs against testdata/parity/, sarina_rs.rs (the binary), fleet_invariant.rs
+  sarina/tests/      parity_*.rs against testdata/parity/, sarina_rs.rs (the binary), fleet_invariant.rs, checks.rs (the
+                     checks after a change: hostile output, timeouts, cargo in the real sandbox)
   parity/            cli-, service-, gui- and tone-differential.py: the Go referee and Rust side by side; go-sarina.sh
                      builds the referee from the pinned commit (go-final)
   fuzz/              cargo-fuzz targets (nightly, not part of the normal build)
