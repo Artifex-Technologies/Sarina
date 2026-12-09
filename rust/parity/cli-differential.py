@@ -696,7 +696,13 @@ def chat_cases():
         http=[completion("ok")])
     add("resume retired tools", ["resume", "r2", "x"], http=[completion("ok")], files=state(**{SESSIONS + "r2.json": session("r2", [
         u("plan"), call("c0", "task_get", '{"task_id":"a"}'), result("c0", "task_get", "done"), a("done")], **here)}))
-    add("resume old server", ["resume", "r3", "x"], files=state(**{SESSIONS + "r3.json": session("r3", [u("q"), a("a")])}))
+    # a difference on purpose (2026-12-08): Go dialled the server a session file names, with this run's key; sarina-rs
+    # refuses the file before anything is sent (--base-url names the server to go on with). This run's server is the
+    # harness's, on a port of the moment.
+    add("resume old server", ["resume", "r3", "x"], files=state(**{SESSIONS + "r3.json": session("r3", [u("q"), a("a")])}),
+        norm=[(r'this run\'s \("http://127\.0\.0\.1:\d+/v1"\)', 'this run\'s ("NOW")')],
+        intended={"stdout": "", "exit": 1, "stderr": 'sarina: session r3 was saved for another model server ("http://127.0.0.1:9/v1"), '
+                  'not this run\'s ("NOW"); nothing was sent. Add --base-url to name the server it continues on\n'})
     # a difference on purpose (2026-12-08): the id inside a session file names the scratchpad folder and the notes file.
     # Go made both from it and refused the id only when saving; sarina-rs refuses it before anything is made or sent.
     for n, (sid, why) in enumerate([("../../planted", "it holds a slash or a NUL byte"), ("{W}/planted", "it holds a slash or a NUL byte"),

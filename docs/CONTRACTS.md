@@ -22,7 +22,15 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   messages as objects with a `role`; the API key is never written. `sarina doctor` checks the shape.
 - **Who uses it:** Heimdall polls them (`agent_session_dir` in its config), and reads the file-writing tool calls'
   arguments by name (`write_file`, `vault_write`, `edit_file`, `forge_write`) for its watermark scan.
-- **Where:** `rust/sarina/src/session/`. ECOSYSTEM.md section 4a.
+- **Read back as a transcript only:** `model_config` (`base_url`, `model`) and `runtime_config`'s `permissions`, `cwd`,
+  `additional_working_directories`, `session_directory`, `scratchpad_root` and `escalation_config` record the run that
+  wrote the file; nothing reads them back as a grant. `sarina resume <id>` runs with what a new `sarina chat` on the same
+  command line gets (the flags given, the environment, the access tier under Heimdall's cap), so a caller passes
+  `--allow-write`, `--allow-shell`, `--cwd`, `--add-dir` and `--session-dir` on every turn, as the spoken-question programs
+  do. It answers with exit status 1 and one line on standard error, before anything is sent or written, when the file
+  names another model server than this run's (`--base-url` names the one to continue on) or when its `session_id` cannot
+  name a file (a slash, a NUL byte, `.`, `..`). The model is this run's too (`OPENAI_MODEL` or `--model`).
+- **Where:** `rust/sarina/src/session/`, `rust/sarina/src/cli/chatopts.rs` (`resumed`). ECOSYSTEM.md section 4a.
 
 ## The integration service (port 8899)
 

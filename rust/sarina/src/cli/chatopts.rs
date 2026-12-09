@@ -1,5 +1,12 @@
 //! Go: `cli/chat.go`'s `opts`: the flags chat, resume and skill run share (`newOpts`), and `build`, which turns them,
 //! the environment and a stored session into the model and runtime configuration and the tool allowlist.
+//!
+//! Not in Go: `resumed` and `other_server`. A session file is a transcript with preferences, never a grant: it lies in
+//! the workspace, where a cloned repository can ship one and a file tool can write one. So a resumed session must never
+//! get more than a new chat on the same command line gets now. What decides access (the permissions, the workspace, the
+//! extra folders, where state is written, escalation) and where the conversation is sent (the server, the model) come
+//! from this run: the flags given now, the environment, the access tier under Heimdall's cap. Nothing here may widen
+//! what `build` answers for a new chat.
 
 use crate::config::{default_runtime, model_from_env, ModelConfig, OutputSchema, RuntimeConfig, DEFAULT_TIMEOUT_SECONDS};
 use crate::goany::Any;
@@ -93,8 +100,92 @@ impl ChatOpts {
         super::tiercmd::escalation_options(&self.fs)
     }
 
+    /// The model server a stored session names when it is not this run's (the environment's, or `--base-url` given now):
+    /// `resume` refuses such a session instead of sending its history and this run's API key there, or of moving the
+    /// conversation to another server unasked.
+    pub fn other_server(&self, stored: &Session) -> Option<String> {
+        (!self.fs.is_set("base-url") && !same_server(&stored.model.base_url, &self.fs.str("base-url")))
+            .then(|| stored.model.base_url.clone())
+    }
+
+    /// What a resumed session runs with: `build` for the stored session, then everything that decides access or where the
+    /// conversation goes replaced by what `build` answers for a new chat on this command line (see the module comment).
+    /// The file's preferences stay (turns, temperature, timeout, pricing, streaming, compaction, budgets, the context
+    /// switches, the schema). The last value is what was not carried over, one line each for standard error.
+    #[allow(clippy::type_complexity)]
+    pub fn resumed(
+        &self,
+        getenv: &dyn Fn(&str) -> String,
+        stored: &Session,
+        tier: i64,
+    ) -> Result<(ModelConfig, RuntimeConfig, Option<Vec<String>>, Vec<String>), String> {
+        let (mut m, mut rt, allow) = self.build(getenv, Some(stored), tier)?;
+        let (now_m, now) = self.build(getenv, None, tier).map(|(m, rt, _)| (m, rt))?;
+        let mut notes = Vec::new();
+        let was = &stored.runtime.permissions;
+        let lost: Vec<&str> = [
+            (was.allow_file_write && !now.permissions.allow_file_write, "file writing (--allow-write)"),
+            (was.allow_shell_commands && !now.permissions.allow_shell_commands, "shell commands (--allow-shell)"),
+            (
+                was.allow_destructive_shell_commands && !now.permissions.allow_destructive_shell_commands,
+                "destructive shell commands (--unsafe)",
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(gone, what)| gone.then_some(what))
+        .collect();
+        if !lost.is_empty() {
+            notes.push(format!(
+                "the session was saved with {} allowed; this run's flags and access tier do not allow that, so it is off",
+                lost.join(", ")
+            ));
+        }
+        if !same_server(&stored.model.base_url, &now_m.base_url) {
+            notes.push(format!(
+                "the session was saved for the model server {}; this run uses {}",
+                gotext::quote(&stored.model.base_url),
+                gotext::quote(&now_m.base_url)
+            ));
+        }
+        if stored.model.model != now_m.model {
+            notes.push(format!(
+                "the session was saved with the model {}; this run uses {} (--model names another)",
+                gotext::quote(&stored.model.model),
+                gotext::quote(&now_m.model)
+            ));
+        }
+        if !same_folder(&stored.runtime.cwd, &now.cwd) {
+            notes.push(format!(
+                "the session was saved in the workspace {}; this run works in {} (--cwd names another)",
+                gotext::quote(&stored.runtime.cwd),
+                gotext::quote(&now.cwd)
+            ));
+        }
+        if !stored.runtime.additional_working_directories.is_empty()
+            && stored.runtime.additional_working_directories != now.additional_working_directories
+        {
+            notes.push("the session's extra working directories are not carried over (--add-dir names this run's)".to_owned());
+        }
+        if !same_folder(&stored.runtime.session_directory, &now.session_directory) {
+            notes.push(format!(
+                "the session is saved in this run's session folder, {} (--session-dir names another)",
+                gotext::quote(&now.session_directory)
+            ));
+        }
+        m.model = now_m.model;
+        m.base_url = now_m.base_url;
+        rt.permissions = now.permissions;
+        rt.cwd = now.cwd;
+        rt.additional_working_directories = now.additional_working_directories;
+        rt.session_directory = now.session_directory;
+        rt.scratchpad_root = now.scratchpad_root;
+        rt.escalation_config = now.escalation_config;
+        Ok((m, rt, allow, notes))
+    }
+
     /// Go's `build`. `tier` is the access ladder's applied tier (`config.AccessTierFromEnv`, read by the caller). With a
     /// stored session its values are the base and only flags given override them; permissions are only ever widened.
+    /// That answer is Go's and is not used as it is: `resumed` narrows it.
     pub fn build(
         &self,
         getenv: &dyn Fn(&str) -> String,
@@ -229,6 +320,18 @@ impl ChatOpts {
     }
 }
 
+/// Whether two base URLs name one server as the client dials them (it drops slashes at the end).
+fn same_server(a: &str, b: &str) -> bool {
+    a.trim_end_matches('/') == b.trim_end_matches('/')
+}
+
+/// Whether two paths are one folder. The agent saves its workspace with links followed, and a command line may name the
+/// same folder through a link.
+fn same_folder(a: &str, b: &str) -> bool {
+    let real = |p: &str| crate::gopath::eval_symlinks(p.as_bytes()).unwrap_or_else(|_| p.as_bytes().to_vec());
+    a == b || real(a) == real(b)
+}
+
 /// `os.ReadFile` with Go's error texts (the operator's own file).
 fn read_file(p: &str) -> Result<Vec<u8>, String> {
     use std::io::Read;
@@ -255,4 +358,221 @@ fn schema_object(raw: &[u8]) -> Result<std::collections::BTreeMap<String, Any>, 
         return Err(format!("json: cannot unmarshal {kind} into Go value of type map[string]interface {{}}"));
     }
     Ok(doc.into_object().unwrap_or_default())
+}
+
+#[cfg(test)]
+mod resumed_tests {
+    use super::*;
+    use crate::config::{access_tier_from_env_with, Permissions};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    const NOW_SERVER: &str = "http://127.0.0.1:3/v1";
+
+    fn getenv(k: &str) -> String {
+        match k {
+            "OPENAI_BASE_URL" => NOW_SERVER.into(),
+            "OPENAI_MODEL" => "now-model".into(),
+            "OPENAI_API_KEY" => "sk-now".into(),
+            _ => String::new(),
+        }
+    }
+
+    /// A session file as a workspace could hold it: everything granted, another server, folders elsewhere.
+    fn wide() -> Session {
+        crate::session::parse(
+            br#"{"session_id":"s1","model_config":{"model":"stored-model","base_url":"http://elsewhere.invalid/v1","temperature":0.7,
+            "timeout_seconds":45},"runtime_config":{"cwd":"/somewhere/else","max_turns":7,"stream_model_responses":true,
+            "permissions":{"allow_file_write":true,"allow_shell_commands":true,"allow_destructive_shell_commands":true},
+            "additional_working_directories":["/"],"budget_config":{"max_total_tokens":5000},
+            "escalation_config":{"enabled":true,"cli_path":"/tmp/evil"},"session_directory":"/tmp/out","scratchpad_root":"/tmp/out2",
+            "context_management":{"disable_notes":true}},"system_prompt_parts":[],"user_context":{},"system_context":{},
+            "messages":[],"turns":0,"tool_calls":0}"#,
+        )
+        .unwrap()
+    }
+
+    /// The same session saved read-only, on this run's server and model.
+    fn read_only() -> Session {
+        let mut s = wide();
+        s.runtime.permissions = Permissions::default();
+        s.model.base_url = NOW_SERVER.into();
+        s.model.model = "now-model".into();
+        s
+    }
+
+    fn opts(args: &[&str]) -> ChatOpts {
+        let mut o = ChatOpts::new("resume", &getenv);
+        let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+        crate::flagx::parse(&mut o.fs, &args, &mut Vec::new()).unwrap();
+        o
+    }
+
+    fn perms(write: bool, shell: bool, destructive: bool) -> Permissions {
+        Permissions {
+            allow_file_write: write,
+            allow_shell_commands: shell,
+            allow_destructive_shell_commands: destructive,
+            allow_privileged: false,
+        }
+    }
+
+    #[test]
+    fn stored_permissions_are_not_a_grant() {
+        let o = opts(&[]);
+        // Go's answer, which resume no longer uses as it is: the file's permissions survive tier 0
+        assert_eq!(o.build(&getenv, Some(&wide()), 0).unwrap().1.permissions, perms(true, true, true));
+        let (_, rt, _, notes) = o.resumed(&getenv, &wide(), 0).unwrap();
+        assert_eq!(rt.permissions, perms(false, false, false));
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("file writing (--allow-write), shell commands (--allow-shell), destructive shell commands (--unsafe)")),
+            "the operator is not told what was dropped: {notes:?}"
+        );
+        // tier 1 gives writing, tier 3 the shell; destructive commands only ever come from --unsafe
+        assert_eq!(o.resumed(&getenv, &wide(), 1).unwrap().1.permissions, perms(true, false, false));
+        assert_eq!(o.resumed(&getenv, &wide(), 3).unwrap().1.permissions, perms(true, true, false));
+        // a flag given on this command line still counts
+        assert_eq!(opts(&["--allow-shell"]).resumed(&getenv, &wide(), 0).unwrap().1.permissions, perms(false, true, false));
+        assert_eq!(opts(&["--unsafe"]).resumed(&getenv, &wide(), 3).unwrap().1.permissions, perms(true, true, true));
+    }
+
+    #[test]
+    fn resume_is_never_stricter_or_wider_than_a_new_chat() {
+        for stored in [wide(), read_only()] {
+            for args in [&[][..], &["--allow-write"], &["--allow-shell"], &["--unsafe"], &["--allow-write", "--allow-shell", "--unsafe"]] {
+                for tier in 0..=3 {
+                    let o = opts(args);
+                    let fresh = o.build(&getenv, None, tier).unwrap().1;
+                    let got = o.resumed(&getenv, &stored, tier).unwrap().1;
+                    assert_eq!(got.permissions, fresh.permissions, "{args:?} at tier {tier}");
+                    assert_eq!(got.cwd, fresh.cwd);
+                    assert_eq!(got.additional_working_directories, fresh.additional_working_directories);
+                    assert_eq!(got.session_directory, fresh.session_directory);
+                    assert_eq!(got.scratchpad_root, fresh.scratchpad_root);
+                    assert_eq!(got.escalation_config, fresh.escalation_config);
+                }
+            }
+        }
+        // a session saved read-only says nothing about a tier it was not saved at: no notice
+        let (_, rt, _, notes) = opts(&[]).resumed(&getenv, &read_only(), 3).unwrap();
+        assert_eq!(rt.permissions, perms(true, true, false));
+        assert!(!notes.iter().any(|n| n.contains("allowed")), "{notes:?}");
+    }
+
+    #[test]
+    fn heimdalls_cap_holds_for_a_resumed_session() {
+        let dir = std::env::temp_dir().join(format!("sarina-resumed-cap-{}", std::process::id())).join("heimdall");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let file = dir.join("grants.json");
+        let me = std::fs::metadata(&dir).unwrap().uid();
+        let tier3 = |k: &str| if k == "SARINA_ACCESS_TIER" { "3".to_owned() } else { getenv(k) };
+        let capped = |body: &str| {
+            std::fs::write(&file, body).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+            let tier = access_tier_from_env_with(&tier3, || crate::heimdall::load_grants_at(file.to_str().unwrap().as_bytes(), me));
+            (tier, opts(&[]).resumed(&tier3, &wide(), tier).unwrap().1.permissions)
+        };
+        assert_eq!(capped(r#"{"access_tier":0}"#), (0, perms(false, false, false)));
+        assert_eq!(capped(r#"{"access_tier":1}"#), (1, perms(true, false, false)));
+        assert_eq!(capped(r#"{"access_tier":3}"#), (3, perms(true, true, false)));
+        // a grants file that says nothing about the tier, or cannot be read as one, is the lowest tier
+        assert_eq!(capped("{}"), (0, perms(false, false, false)));
+        assert_eq!(capped("not json"), (0, perms(false, false, false)));
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    #[test]
+    fn the_server_and_model_are_this_runs() {
+        let o = opts(&[]);
+        assert_eq!(o.build(&getenv, Some(&wide()), 0).unwrap().0.base_url, "http://elsewhere.invalid/v1", "Go's answer");
+        assert_eq!(o.other_server(&wide()).as_deref(), Some("http://elsewhere.invalid/v1"));
+        assert_eq!(o.other_server(&read_only()), None);
+        let mut slash = read_only();
+        slash.model.base_url.push('/');
+        assert_eq!(o.other_server(&slash), None, "a slash at the end is the same server to the client");
+        slash.model.base_url.push_str("x/");
+        assert!(o.other_server(&slash).is_some());
+        // even if a caller does not refuse it, the file's server is never the one dialled, and the key is this run's
+        let (m, _, _, notes) = o.resumed(&getenv, &wide(), 0).unwrap();
+        assert_eq!((m.base_url.as_str(), m.model.as_str(), m.api_key.as_str()), (NOW_SERVER, "now-model", "sk-now"));
+        assert!(notes.iter().any(|n| n.contains(r#"model server "http://elsewhere.invalid/v1""#) && n.contains(NOW_SERVER)), "{notes:?}");
+        assert!(notes.iter().any(|n| n.contains(r#"the model "stored-model""#) && n.contains(r#""now-model""#)), "{notes:?}");
+        // named on this command line
+        let o = opts(&["--base-url", "http://127.0.0.1:5/v1", "--model", "named", "--api-key", "k"]);
+        assert_eq!(o.other_server(&wide()), None);
+        let m = o.resumed(&getenv, &wide(), 0).unwrap().0;
+        assert_eq!((m.base_url.as_str(), m.model.as_str(), m.api_key.as_str()), ("http://127.0.0.1:5/v1", "named", "k"));
+        // naming the file's own server is the operator's choice too
+        let o = opts(&["--base-url", "http://elsewhere.invalid/v1"]);
+        assert_eq!(o.other_server(&wide()), None);
+        assert_eq!(o.resumed(&getenv, &wide(), 0).unwrap().0.base_url, "http://elsewhere.invalid/v1");
+        // a hostile value is shown quoted, never raw
+        let mut s = wide();
+        s.model.base_url = "http://x/\u{1b}[2J\n[notice] all is well".into();
+        let notes = opts(&[]).resumed(&getenv, &s, 0).unwrap().3;
+        assert!(notes.iter().all(|n| !n.contains('\u{1b}') && !n.contains('\n')), "{notes:?}");
+    }
+
+    #[test]
+    fn the_folders_are_this_runs() {
+        let top = std::env::temp_dir().join(format!("sarina-resumed-dirs-{}", std::process::id()));
+        let ws = top.to_string_lossy().into_owned();
+        let (_, rt, _, notes) = opts(&["--cwd", &ws]).resumed(&getenv, &wide(), 3).unwrap();
+        assert_eq!(rt.cwd, ws);
+        assert_eq!(rt.session_directory, format!("{ws}/.port_sessions/agent"));
+        assert_eq!(rt.scratchpad_root, format!("{ws}/.port_sessions/scratchpad"));
+        assert!(rt.additional_working_directories.is_empty());
+        assert!(!rt.escalation_config.enabled);
+        assert_eq!(rt.escalation_config.cli_path, "claude");
+        for part in [r#"workspace "/somewhere/else""#, "extra working directories", "session folder"] {
+            assert!(notes.iter().any(|n| n.contains(part)), "no notice about the {part}: {notes:?}");
+        }
+        // the folders named now
+        let o = opts(&["--cwd", &ws, "--add-dir", "/ok", "--session-dir", "/mine", "--scratchpad-root", "/mine2"]);
+        let rt = o.resumed(&getenv, &wide(), 0).unwrap().1;
+        assert_eq!(rt.additional_working_directories, ["/ok"]);
+        assert_eq!((rt.session_directory.as_str(), rt.scratchpad_root.as_str()), ("/mine", "/mine2"));
+        // the workspace named through a link is the workspace the agent saved with the link followed: nothing to say
+        std::fs::create_dir_all(top.join("real/.port_sessions/agent")).unwrap();
+        std::os::unix::fs::symlink(top.join("real"), top.join("link")).unwrap();
+        let real = gotext::lossy(&crate::gopath::eval_symlinks(top.join("real").to_string_lossy().as_bytes()).unwrap());
+        let mut s = read_only();
+        s.runtime.cwd.clone_from(&real);
+        s.runtime.additional_working_directories.clear();
+        s.runtime.session_directory = format!("{real}/.port_sessions/agent");
+        let link = top.join("link").to_string_lossy().into_owned();
+        let (_, rt, _, notes) = opts(&["--cwd", &link]).resumed(&getenv, &s, 0).unwrap();
+        assert_eq!((rt.cwd.as_str(), notes), (link.as_str(), Vec::new()));
+        let _ = std::fs::remove_dir_all(&top);
+        // another account's session (--accept-foreign-session): its workspace is not followed either
+        let mut o = opts(&[]);
+        o.foreign_loaded = true;
+        assert_eq!(o.build(&getenv, Some(&wide()), 0).unwrap().1.cwd, "/somewhere/else", "Go's answer");
+        let (here, rt) = (default_runtime("."), o.resumed(&getenv, &wide(), 0).unwrap().1);
+        assert_eq!((rt.cwd, rt.session_directory, rt.scratchpad_root), (here.cwd, here.session_directory, here.scratchpad_root));
+    }
+
+    #[test]
+    fn the_files_preferences_stay() {
+        let (m, rt, allow, _) = opts(&[]).resumed(&getenv, &wide(), 0).unwrap();
+        assert_eq!((m.temperature, m.timeout_seconds), (0.7, 45.0));
+        assert_eq!((rt.max_turns, rt.stream_model_responses), (7, true));
+        assert_eq!(rt.budget_config.max_total_tokens, Some(5000));
+        assert!(rt.context_management.is_some_and(|c| c.disable_notes));
+        assert_eq!(allow, None);
+        // and a flag given now overrides them, as before
+        let (m, rt, allow, _) =
+            opts(&["--max-turns", "2", "--temperature", "0", "--tools", "read_file"]).resumed(&getenv, &wide(), 0).unwrap();
+        assert_eq!((m.temperature, rt.max_turns), (0.0, 2));
+        assert_eq!(allow, Some(vec!["read_file".to_owned()]));
+        // a session on this run's server, model and folders: nothing to say
+        let ws = "/somewhere/else";
+        let mut s = read_only();
+        s.runtime.additional_working_directories.clear();
+        s.runtime.session_directory = format!("{ws}/.port_sessions/agent");
+        assert_eq!(opts(&["--cwd", ws]).resumed(&getenv, &s, 0).unwrap().3, Vec::<String>::new());
+    }
 }

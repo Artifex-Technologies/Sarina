@@ -19,6 +19,13 @@ the default permissions (`config.AccessTierFromEnv`): tier 1 turns the file tool
 her changes (`tools/verify.go`), tier 3 turns shell commands on. The `--allow-write` and `--allow-shell` flags still add to it
 for one run; `python3 evals/ladder.py lower N` takes a tier away at once.
 
+A session that is resumed is held to the tier of the moment too. `sarina resume` takes nothing that decides access from the
+session file: the permissions are the applied tier (under Heimdall's cap, below) and the flags given on that command line,
+exactly what a new `sarina chat` with the same flags gets. A session saved at tier 3, or with `--allow-shell --unsafe`, and
+resumed at tier 0 is offered neither the file tools nor the shell, and Sarina says on standard error what was not carried
+over. I decided this on 2026-12-08: a session file lies in the workspace, where a cloned repository can ship one and the file
+tools can write one, so it is a transcript and never a grant (`rust/sarina/src/cli/chatopts.rs`, `resumed`).
+
 **Heimdall's grant gate.** `sarina.env` sits in a folder Sarina's own account can write, so with a shell she could raise her
 own tier. When the owner switches Heimdall's gate on (`sudo heimdalld grant tier N`, Heimdall's `docs/GRANTS.md`), the tier
 used is the lower of `SARINA_ACCESS_TIER` and the cap in `/etc/heimdall/grants.json`, a file only root can write
