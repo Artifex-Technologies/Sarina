@@ -11,6 +11,10 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   `README.md` and `LICENSE` stay where they are.
   The binary answers to `sarina`, `sarina-gui` and `sarina-service`; the package also installs `sarina-tone`, `sarina-voice`,
   `sarina-voiced` and `/usr/lib/sarina/sarina-helpers`. A new run-time dependency must exist in Arch's repositories.
+  The recipe builds and checks without any cargo feature (since 2026-12-09): the feature `testhook` of `rust/sarina`
+  makes `SARINA_CONTAINED_PATH` and `SARINA_TRUST_DIR` name another Heimdall lock and signed list, for the tests and
+  the differentials only, and must never be in a build that is installed. The recipe's check, `cargo test --release
+  --test sarina_rs`, passes without it (its cases with a made-up lock are left out there).
 - **Who uses it:** Labyrinth_OS (`packages/pkgbuilds/sarina-git`, both copies), LykanOS (installs the package from
   Labyrinth's repository).
 - **Where:** `packaging/arch/PKGBUILD` (the reference recipe), `rust/sarina/src/bin/sarina-rs.rs` (the names it answers to).
@@ -82,8 +86,6 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   of its tools, `mcp__<server>__<tool>` (the server's name with every character outside `A-Za-z0-9_-` written as `_`), or
   a resource tool (`mcp_list_resources`, `mcp_read_resource`: then all start). Names the operator's policy denies do not
   count. The choice is made once, before anything starts; a server left out is not started later in that conversation.
-- **Who uses it:** Icarus (`icarus mcp`, opt-in through a file named in `SARINA_MCP_FILE`); Heimdall's trust list watches
-  `~/.sarina/mcp.json` (`heimdalld trust`).
 - **Where:** `rust/sarina/src/mcp/config.rs` (`load`, `parse_server`), `mcp/manager.rs`.
 
 ## Menu categorisation (`sarina desktop-audit`)

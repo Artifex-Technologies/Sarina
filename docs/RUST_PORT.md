@@ -183,7 +183,9 @@ deleted ("The Go side"). Their check() still runs `tests/sarina_rs.rs`.
 1. **Start, in Go's order** (`cmd/sarina/main.go`): the name it was started as picks the command (`sarina-service` is
    `service`, `sarina-gui` is `gui`: the lower-cased base name, `.exe` cut); then **Heimdall's containment lock**
    (`trust::contained`, already ported): while it is set, everything but `version`, `help` and `--help` prints Go's
-   message and exits 3, before any command runs or is handed over, so a contained Sarina starts neither build.
+   message and exits 3, before any command runs or is handed over, so a contained Sarina starts neither build. (Since
+   2026-12-09 the variable that names another lock, `SARINA_CONTAINED_PATH`, exists only in a build with the `testhook`
+   feature: "Differences from Go".)
 2. **Dispatch**: an argument that is not UTF-8, or a command not in the Rust table, is handed over; no command, `help`,
    `-h` and `--help` are handed over too until the whole table is Rust (the usage lists every command, and only the Go
    build knows them all). **Since 2026-11-18** the whole table is Rust: no command, help and an unknown command (a name
@@ -939,6 +941,19 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   at 240 characters at most, the length the talk log's writer cuts to. A line written by hand (it has no count and
   date) is written back as it was: Go wrote it as "- X — seen 1×, last .", which does not read back as a count and a
   date, so it grew by " — seen 1×, last ." with every write; such endings are taken off when the note is read.
+- **The variables that name another Heimdall lock and signed list are not in the installed build (2026-12-09).** Go
+  read `SARINA_CONTAINED_PATH` and `SARINA_TRUST_DIR` in every build ("tests"), so whoever started Sarina, a script or
+  Sarina's own shell tool starting a second Sarina, could switch off the containment lock and the check of the
+  behaviour files with one variable. They exist now only in a build with the cargo feature `testhook`
+  (`rust/sarina/Cargo.toml`, `trust.rs`), which nothing turns on by itself. The builds that have it: the tests'
+  (`cargo test --features testhook`) and the one the three differentials run (`cargo build -p sarina --features
+  testhook --bin sarina-rs`), on my PC and in CI. The builds that do not: every other one, so `cargo build --release`,
+  the package's build and its check (`cargo test --release --test sarina_rs`, into the same target folder as the
+  build) and `evals/install-dev.sh`. `rust/parity/shipped-build.py` shows it on a build (the names are not in the
+  program; a lock and an enforcing folder named by the variables change no answer) and, with `--hooked`, the opposite
+  on a build with the feature; CI runs both. A differential started with a build without the feature stops at once
+  and says how to build it; a test that needs the hooks does the same. `tests/sarina_rs.rs` also runs without the
+  feature, for the package's check: its cases with a made-up lock are left out there.
 - **Paths**: `realRoot` follows links with a port of Go's `EvalSymlinks` (not `std::fs::canonicalize`, which differs for
   relative paths and missing parts).
 
@@ -1011,10 +1026,11 @@ UTC waits for it first. Every zone a case sets has its hours from UTC in `ZONE_H
 whose zone is not there, and a test checks the hours against the zone files): `Asia/Kolkata` was read as UTC, so its
 case named tomorrow's date `{DAY+1}` from 18:30 UTC to midnight.
 
-**The modes**, the same for the three scripts:
+**The modes**, the same for the three scripts (the build they run has the `testhook` feature, so that a case can name
+its own Heimdall lock and signed list; a build without it is refused at the start):
 
 ```bash
-RS=rust/target/debug/sarina-rs
+RS=rust/target/debug/sarina-rs   # cargo build -p sarina --features testhook --bin sarina-rs
 python3 -I rust/parity/cli-differential.py --rs $RS [--jobs N] [--only NAME] [--group GROUP] [--show]   # with the recordings
 python3 -I rust/parity/service-differential.py --rs $RS [--only NAME] [--show]
 python3 -I rust/parity/gui-differential.py --rs $RS [--only NAME] [--skip-slow] [--show]
@@ -1160,7 +1176,7 @@ argument; `version`, `note` with a vault Go writes into, `vault-init`, `chat` wi
 `--rs` naming the same file; sarina-rs has no way to reach a Go build, so the Go build is only ever the reference.
 
 ```bash
-(cd rust && cargo build -j4 --offline --bin sarina-rs)
+(cd rust && cargo build -j4 --offline -p sarina --features testhook --bin sarina-rs)
 python3 -I rust/parity/cli-differential.py --rs rust/target/debug/sarina-rs [--jobs N] [--only NAME] [--show]
 ```
 
@@ -1821,9 +1837,10 @@ took the editor with it):
 ```bash
 CAP="systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 nice -n 19"
 cd rust
-$CAP cargo test -j4 --offline                 # every fixture, the properties, the fuzz bodies
-$CAP cargo clippy -j4 --offline --all-targets -- -D warnings
-cd .. && RS="${CARGO_TARGET_DIR:-rust/target}/debug/sarina-rs"   # after: cargo build -j4 --offline --bin sarina-rs
+$CAP cargo test -j4 --offline --features testhook     # every fixture, the properties, the fuzz bodies
+$CAP cargo clippy -j4 --offline --all-targets --features testhook -- -D warnings   # and once without the feature
+$CAP cargo build -j4 --offline -p sarina --features testhook --bin sarina-rs       # the differentials' build
+cd .. && RS="${CARGO_TARGET_DIR:-rust/target}/debug/sarina-rs"
 $CAP python3 -I rust/parity/cli-differential.py --rs "$RS" --jobs 4      # against the recordings ("The recorded referee")
 $CAP python3 -I rust/parity/service-differential.py --rs "$RS"
 $CAP python3 -I rust/parity/gui-differential.py --rs "$RS"

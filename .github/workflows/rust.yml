@@ -27,10 +27,14 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
       - working-directory: rust
         run: cargo fmt --all --check
+      # twice: as the tests and the differentials are built (the `testhook` feature, rust/sarina/Cargo.toml: Heimdall's
+      # lock and signed list named by a variable), and as the package is built (without it)
+      - working-directory: rust
+        run: cargo clippy --locked --workspace --all-targets --features testhook -- -D warnings
       - working-directory: rust
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - working-directory: rust
-        run: cargo test --locked --workspace
+        run: cargo test --locked --workspace --features testhook
       # the add-on's program built on its own (as its package does), and that it starts and lists its tools
       - name: the tarot add-on's program
         working-directory: rust
@@ -44,11 +48,21 @@ jobs:
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           python3 -I rust/parity/test_recorded.py
-      # sarina-rs on every case's command line, compared with the case's recording (rust/parity/cli-differential.py)
-      - name: the CLI differential
+      # sarina-rs built as the package builds it (no feature), by the test the package's check runs: the two variables
+      # that point Heimdall's lock and signed list at made-up files do nothing in it, and their names are not in it
+      # (rust/parity/shipped-build.py); then the same checks the other way round on the differentials' build, so a
+      # check that cannot fail is noticed
+      - name: the installed build has no test hooks
         run: |
-          (cd rust && cargo build --locked --bin sarina-rs)
-          python3 -I rust/parity/cli-differential.py --rs rust/target/debug/sarina-rs --jobs 4
+          (cd rust && cargo test --locked -p sarina --test sarina_rs)
+          python3 -I rust/parity/shipped-build.py --rs rust/target/debug/sarina-rs
+          (cd rust && cargo build --locked -p sarina --features testhook --bin sarina-rs)
+          python3 -I rust/parity/shipped-build.py --rs rust/target/debug/sarina-rs --hooked
+      # sarina-rs on every case's command line, compared with the case's recording (rust/parity/cli-differential.py);
+      # the differentials' build has the `testhook` feature (the step above built it): the cases name their own lock
+      # and signed list
+      - name: the CLI differential
+        run: python3 -I rust/parity/cli-differential.py --rs rust/target/debug/sarina-rs --jobs 4
       # sarina-rs's service on the scripted requests, compared with the recordings (rust/parity/service-differential.py)
       - name: the service differential
         run: python3 -I rust/parity/service-differential.py --rs rust/target/debug/sarina-rs
