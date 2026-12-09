@@ -5,6 +5,9 @@
 //! (testdata/parity/checks.json, against stand-ins for every program). Everything read from a check is bounded: the
 //! first and the last MiB of its output.
 //!
+//! A check that was ended before it finished (its time ran out, or the call was cancelled) neither passed nor failed:
+//! it is reported as that (`verify` is "timeout"), not as a failure to fix.
+//!
 //! A check's output is untrusted: the project's own code writes it, and so does the file just changed (`bash -n` prints
 //! the line it cannot parse). The lines of a file it names are shown only where the file tools would read that file
 //! ([`Shown`]): inside the workspace after links are followed, never a secret-bearing or private path.
@@ -364,6 +367,59 @@ fn run_check(argv: &[String], dir: &str, env: &[Vec<u8>], deadline: Instant, tc:
     (trim_space(&to_valid_utf8(&out.bytes())).to_owned(), err)
 }
 
+/// How long a check may run: until when, and how long that was from its start (the 90 s of VERIFY_TIMEOUT, or less when
+/// the call's own context ends sooner).
+#[derive(Clone, Copy)]
+struct Limit {
+    until: Instant,
+    allowed: Duration,
+}
+
+impl Limit {
+    fn new(tc: &Context) -> Limit {
+        let start = Instant::now();
+        let mut until = start + VERIFY_TIMEOUT;
+        if let Some(d) = tc.ctx.deadline() {
+            until = until.min(d);
+        }
+        Limit { until, allowed: until.saturating_duration_since(start) }
+    }
+
+    /// Whether a step that just failed was ended from here (the time ran out or the call was cancelled) instead of
+    /// failing by itself.
+    fn ended(&self, tc: &Context) -> bool {
+        Instant::now() >= self.until || tc.ctx.err().is_some()
+    }
+
+    /// The answer for a step that was ended before it finished. It neither passed nor failed, so this is no CHECK
+    /// FAILED and asks for no fix (the code may be right and the build merely slow); it does say that nothing was
+    /// verified, and keeps what the step had printed.
+    fn unfinished(&self, tc: &Context, step: &[String], text: &str, mut md: BTreeMap<String, Any>) -> (String, BTreeMap<String, Any>) {
+        md.insert("verify".into(), s("timeout"));
+        if !text.is_empty() {
+            md.insert("verify_output".into(), s(&clip_text(text, 12000)));
+        }
+        let why = if tc.ctx.err() == Some(crate::goctx::CANCELED) {
+            "it was stopped".to_owned()
+        } else {
+            // whole seconds read better than Go's fractions; under a second, milliseconds
+            let t = self.allowed;
+            let t = if t.as_secs() > 0 { Duration::from_secs(t.as_secs()) } else { Duration::from_millis(t.as_millis() as u64) };
+            format!("it ran out of time after {}", go_duration(t))
+        };
+        let mut note = format!(
+            "\nCheck did not finish ({}): {why}, so it neither passed nor failed and the change was not verified. Do not say the code \
+             builds or that its tests pass. If what you changed could loop or wait for ever, look at that; otherwise do not change the \
+             code again because of this.",
+            step.join(" ")
+        );
+        if !text.is_empty() {
+            note.push_str(&format!("\nWhat it had printed:\n{}", clip_text(&clip_lines(text, 40), 3000)));
+        }
+        (note, md)
+    }
+}
+
 fn with_vars(mut env: Vec<Vec<u8>>, vars: &[&str]) -> Vec<Vec<u8>> {
     env.extend(vars.iter().map(|v| v.as_bytes().to_vec()));
     env
@@ -453,10 +509,8 @@ pub fn verify_run(path: &str, tc: &Context, tests: bool, trusted: bool, sandbox:
     if steps.is_empty() {
         return (String::new(), md);
     }
-    let mut deadline = Instant::now() + VERIFY_TIMEOUT;
-    if let Some(d) = tc.ctx.deadline() {
-        deadline = deadline.min(d);
-    }
+    let limit = Limit::new(tc);
+    let deadline = limit.until;
     let mut out = String::new();
     for (i, step) in steps.iter().enumerate() {
         if look_path_go(&step[0]).is_err() {
@@ -481,7 +535,7 @@ pub fn verify_run(path: &str, tc: &Context, tests: bool, trusted: bool, sandbox:
             match sandbox_step(&dir, step, deadline, tc) {
                 Err(why) => {
                     if let (Some(vf), 0) = (&vet_fallback, i) {
-                        return vet_only(tc, &dir, path, vf, &why, md, deadline);
+                        return vet_only(tc, &dir, path, vf, &why, md, limit);
                     }
                     md.insert("verify".into(), s("ok"));
                     return (format!("\nCheck passed: the build. Tests were not run ({why}): do not say the tests pass."), md);
@@ -501,8 +555,8 @@ pub fn verify_run(path: &str, tc: &Context, tests: bool, trusted: bool, sandbox:
             err = Some("syntax errors".into()); // gofmt -l -e prints the problems and exits 0 for some of them
         }
         if let Some(e) = err {
-            if Instant::now() >= deadline || tc.ctx.err().is_some() {
-                text = format!("the check ran out of time ({})", go_duration(VERIFY_TIMEOUT));
+            if limit.ended(tc) {
+                return limit.unfinished(tc, step, &text, md);
             }
             if text.is_empty() {
                 text = e;
@@ -574,11 +628,14 @@ fn vet_only(
     step: &[String],
     why: &str,
     mut md: BTreeMap<String, Any>,
-    deadline: Instant,
+    limit: Limit,
 ) -> (String, BTreeMap<String, Any>) {
     let env = with_vars(child_env(tc), &["GOPROXY=off", "GOFLAGS=-mod=mod", "GOTOOLCHAIN=local", "NO_COLOR=1"]);
-    let (mut text, err) = run_check(step, dir, &env, deadline, tc);
+    let (mut text, err) = run_check(step, dir, &env, limit.until, tc);
     if let Some(e) = err {
+        if limit.ended(tc) {
+            return limit.unfinished(tc, step, &text, md);
+        }
         if text.is_empty() {
             text = e;
         }

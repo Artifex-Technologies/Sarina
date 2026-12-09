@@ -1,7 +1,8 @@
 //! The checks after a code change (`tools/verify.rs`) where the Go build's fixture does not go: a check's output that
-//! names files the file tools would not read. Made-up workspaces and homes; the shell cases run the real `bash -n`
-//! (it prints the line it cannot parse, which is how a file just written gets to choose the output), the others
-//! stand-ins for python3 and bwrap (bash scripts that print what the test wrote for them). Nothing is built.
+//! names files the file tools would not read, and a check that does not finish. Made-up workspaces and homes; the shell
+//! cases run the real `bash -n` (it prints the line it cannot parse, which is how a file just written gets to choose the
+//! output), the others stand-ins for python3 and bwrap (bash scripts that print what the test wrote for them, or wait).
+//! Nothing is built.
 //!
 //! PATH, HOME, TMPDIR and SARINA_PRIVATE_DIRS belong to the whole process, so every test holds one lock while it runs.
 
@@ -207,4 +208,50 @@ fn a_sandboxed_steps_files_are_the_projects() {
     assert!(note.contains(&format!("{}/tmp/sarina-sandbox-", lab.top)), "the step did not run in a copy: {note}");
     assert!(note.contains("\nA test failed at slug.py:2 (in slugify): ValueError: boom.\n"), "{note}");
     assert!(note.contains("as it is now") && note.contains("\n2:     return s.lower()\n"), "{note}");
+}
+
+/// A check that is still running when its time is up neither passed nor failed: the answer says so, keeps what the
+/// check had printed, and does not ask for a fix. The same when the call is cancelled.
+#[test]
+fn a_check_that_does_not_finish_is_not_a_failure() {
+    let lab = Lab::new("unfinished");
+    let ws = lab.ws();
+    lab.standin("python3", "echo 'compiling slug'\nexec sleep 300");
+    lab.write("ws/slug.py", "def slugify(s):\n    return s.lower()\n");
+    let path = format!("{ws}/slug.py");
+    let unfinished = |note: &str, md: &std::collections::BTreeMap<String, Any>, why: &str| {
+        assert!(
+            note.starts_with(&format!("\nCheck did not finish (python3 -I -m py_compile {path}): {why}, so it neither passed")),
+            "{note}"
+        );
+        assert!(!note.contains("CHECK FAILED") && !note.contains("Fix this"), "{note}");
+        assert!(note.contains("the change was not verified") && note.ends_with("\nWhat it had printed:\ncompiling slug"), "{note}");
+        assert_eq!(verify(md), "timeout");
+        assert_eq!(md.get("verify_output"), Some(&Any::String("compiling slug".into())));
+        assert!(!md.contains_key("verify_kind") && !md.contains_key("verify_tests"), "{md:?}");
+    };
+    // the time allowed is the call's own when that ends before the check's 90 s
+    let mut tc = lab.tc();
+    tc.ctx = sarina::goctx::Ctx::with_deadline(std::time::Instant::now() + Duration::from_millis(600));
+    let (p, t) = (path.clone(), tc.clone());
+    let (note, md) = within("a check past its time", move || verify_run(&p, &t, true, true, false, ""));
+    let allowed = note.split("it ran out of time after ").nth(1).and_then(|r| r.split("ms,").next()).and_then(|n| n.parse::<u64>().ok());
+    assert!(allowed.is_some_and(|ms| (500..=600).contains(&ms)), "{note}");
+    unfinished(&note, &md, &format!("it ran out of time after {}ms", allowed.unwrap_or(0)));
+    // a cancel
+    tc.ctx = sarina::goctx::Ctx::background();
+    let ctx = tc.ctx.clone();
+    let cancel = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(400));
+        ctx.cancel();
+    });
+    let (p, t) = (path.clone(), tc.clone());
+    let (note, md) = within("a cancelled check", move || verify_run(&p, &t, true, true, false, ""));
+    cancel.join().unwrap();
+    unfinished(&note, &md, "it was stopped");
+    // a check that fails by itself is still a failure
+    lab.standin("python3", "echo 'SyntaxError: invalid syntax'\nexit 1");
+    let (note, md) = verify_run(&path, &lab.tc(), true, true, false, "");
+    assert!(note.starts_with("\nCHECK FAILED (build, python3 -I -m py_compile ") && note.contains("Fix this"), "{note}");
+    assert_eq!(verify(&md), "failed");
 }
