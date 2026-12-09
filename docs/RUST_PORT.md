@@ -446,7 +446,14 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   differently. The port takes Go's path on the same CPU (AVX and FMA), so the fixture holds on this PC and on CI.
 - **Deep JSON.** Go reads 10,000 levels; a recursive Rust reader needed over 4 MB of stack for that (release), so the
   reader, the conversion to `any`, the writer and the drops of `Value` and `Any` are loops. `Any` therefore has its own
-  `Drop` (parts are taken out with `into_object`/`into_array`/`into_string`); `Clone` and `==` are still recursive.
+  `Drop` (parts are taken out with `into_object`/`into_array`/`into_string`). `Clone` is a loop too
+  (`Any::map_leaves`), and so are the two walks a file's values go through when a session file is read and shown:
+  the scrub of secrets (`runkit::scrub_any`) and Go's `fmt.Sprint` (`session::sprint`). A session file may hold
+  free-form values (a `file_history` entry, a message's metadata, a context value) nested as deep as the reader
+  allows, and a copy part by part of one 9,000 levels deep overflowed the 1 MiB stack of an HTTP connection's thread,
+  which ends the whole process (Go shares the maps and its stacks grow). `==` and `Debug` are still recursive; the
+  connection threads now reserve 8 MiB like the session threads. Tests copy, scrub, print and read 9,990 levels on
+  small stacks (256 KiB; the session file on 1 MiB).
 
 - **Go 1.27 reads a time in JSON loosely.** The v1 API on the v2 engine keeps `time.Parse(time.RFC3339, ...)`, not the
   strict RFC 3339 reading `Time.UnmarshalJSON` does since Go 1.20: a one-digit hour (`T1:00:00Z`), an offset up to
@@ -688,9 +695,28 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   own bytes where Go counts what its 4 KiB reads took from the socket, so the two may differ within 4 KiB of the limit
   (both answer 431 well past it); a trailer after a chunked body must already be buffered with the last chunk (Go waits
   for it within its buffer, the same in practice); at most 256 connections are served at once (a thread each), a
-  further one is closed at once (Go has no limit); `--host` with a name other than localhost (only allowed with a token)
-  is resolved by the system's resolver and a failure reads "lookup NAME: no such host". Each pooled session's agent runs
-  on a thread of its own (8 MiB of stack reserved, used as needed); nothing of it shows on the wire.
+  further one is closed at once (Go has no limit). A connection is one descriptor (its reader, the handler's hang-up
+  watch and the shutdown's list share it), so 256 connections stay far below the usual limit of 1024 descriptors, where
+  Go lifts the process's limit instead (a lifted limit would be inherited by every tool Sarina starts); a failed accept
+  is tried again after Go's pause (5 ms doubling to 1 s), and a handler's panic closes its connection and gives its
+  place back, as Go's recover does. A chunk-size line is read within Go's 4096 bytes (`readChunkLine`): the bytes of a
+  line that never ends are not gathered. Each pooled session's agent runs on a thread of its own (8 MiB of stack
+  reserved, used as needed); nothing of it shows on the wire.
+- **The body of a request refused for its `Expect` header is not read** (`gohttpd.rs`). Go answers 417 and then drains
+  up to 256 KiB of the body with no deadline, since no handler ran to set one; with a thread per connection and 256 of
+  them, 256 stalled bodies would have held the service for as long as a client cared to. The 417 is written, the
+  writing side closed and the connection dropped after Go's 500 ms (so a body already sent does not turn the answer
+  into a reset): the same bytes on the wire.
+- **`sarina service --host` takes a loopback address only** (`cli/servicecmd.rs`). Go allowed any address once a token
+  was set, but its guard (and the port's) answers only a request whose `Host` is a loopback name, so such a listener
+  could answer no one; docs/CONTRACTS.md says loopback only. Any other host is refused at start, with a token or
+  without one ("refusing to listen on HOST. The service answers only on a loopback address ..."), the flag's help says
+  so, and the banner's warning about a listener beyond loopback is gone with the case.
+- **The service's own API key stays with the service's own backend** (`service.rs`). Go started a session from the
+  operator's `base_url` and `api_key` and replaced each only when the caller sent it, so a caller that named another
+  `base_url` and no key had the operator's key sent to the address it chose (in the chat's requests and the
+  context-window probes), though the service removes that key from everything it answers. Such a session now has the
+  key the caller sent, or none. A caller that sends the operator's key itself may: it holds it.
 - **Go 1.27.4 against 1.27.3.** A body past the 8 MiB limit is answered with `Connection: close` after the length in Go
   1.27.4 (CI's Go), where 1.27.3 (this PC's, 2026-11-12) put it first, into the handler's own header. The port writes
   1.27.4's form; the service differential reads the Go build's version (`go version FILE`) and compares an older build's
