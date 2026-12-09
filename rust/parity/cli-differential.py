@@ -1095,6 +1095,8 @@ def doctor_cases():
     add("doctor tiers", files=tf([local, desk, down, claude, cli, cli_here, off]),
         table={"/down/v1/models": resp("down", "503 Service Unavailable", ctype="text/plain")})
     add("doctor tiers with a key", files=tf([local, claude]), e={"TEST_CLAUDE_KEY": "sk-ant-made-up-0123456789"})
+    # a claude executable that is there and does not run: the finding is the health check's, not "not found"
+    add("doctor tiers cli does not run", files=dict(tf([local, cli_here]), **{"bin/claude*": "#!/bin/sh\necho 'claude: made-up failure' >&2\nexit 3\n"}))
     add("doctor tiers warnings", files=tf([local, dict(cli, triggers=["context_overflow"]), dict(desk, allow_data=["no_secrets", "made_up"])]))
     # user information in a tier's URL: left out of the Host and sent as Basic credentials (no key of its own)
     add("doctor tiers url with user information", files=tf([local, dict(desk, base_url="http://u%40x:p%3Ass@{H_HOSTPORT}/desk/v1")]))
