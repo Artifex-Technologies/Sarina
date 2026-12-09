@@ -372,6 +372,28 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   on, never the other way. `trachtenberg::auto_decisions`; unit tests there and `tests/lazy_start.rs` (the binary). The
   CLI differential's cases with `auto` give the same answer under both rules and stay as they are.
 
+- **A resumed conversation keeps the tool set it already used** (2026-12-09): judged on the question alone, a follow-up
+  that does not name its subject again ("and the next one?") got neither set, in a conversation that had just used one.
+  Go never showed this for the crypto set, by the accident above: the session id switched it on for every `resume`. So
+  for `resume`, a set on `auto` that the question leaves off is on when the session's stored history holds a call of
+  one of the set's tools (`crypto_*` and `stego_*` for `SARINA_CRYPTO`, `trachtenberg` for `SARINA_MATH`). This only
+  adds: the question still switches a set on as before, what was said (`SARINA_SAID`) does not take a used set away,
+  and `on` and `off` are not decided at all. It is the one case where a set can be on where Go had it off (the math
+  set, or the crypto set under a session id that is not hexadecimal). The decision is still made once, in `main`,
+  before any thread starts. The session file is found as the command finds it (`cli::chat::resumed_session` reads the
+  line with `resume`'s own flags: `--session-dir`, else the default folder of the `--cwd` workspace) and read once by
+  the session loader, so never past its bound of 64 MiB, and only when the question left a set off. An id that cannot
+  name a file (`session::save::check_id`), a file that is missing, too long, not a regular file or not a session, and a
+  file that belongs to another account are all "no history", never an error: `resume` reports its own when it runs.
+  The tool names in the file are compared with the sets' own and nothing else is done with them. A call counts as the
+  model made it, also one of a tool that was not offered then and was answered "unknown tool": the model reached for
+  the set, so the follow-up has it. Which tools exist and what a run may do with them is untouched: `stego_clean` still
+  needs a run that may write. The command reads the file again when it runs; the decision's read took 5 ms for a
+  session of 1 MiB and 250 ms for one at the bound (the release build on my desktop, 2026-12-09), about what the
+  command's own read takes. Unit tests in `trachtenberg.rs` (the decision, the folder, the hostile files, another
+  account's file, the bound) and `tests/lazy_start.rs` (the binary against a stand-in model: the tool names in the
+  request).
+
 - **An MCP server is started only when the tool list can name it** (2026-12-08): Go's `Connect` started every configured
   server before the allowlist was applied. sarina-rs picks the servers first (`mcp::manager::reachable`): all of them with
   no `--tools`; with a list, those it names a tool of (`mcp__<server>__...`), or all when it names a resource tool; names
