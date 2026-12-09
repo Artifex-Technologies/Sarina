@@ -511,6 +511,56 @@ fn grants(dir: &str, escalations: &str) -> Grants {
     g
 }
 
+#[test]
+fn a_session_id_matches_an_approval_whole_or_not_at_all() {
+    let dir = scratch("grants-words");
+    let now = Time::from_unix(1_800_000_000, 0);
+    let approval = |n: usize, session: &str| {
+        let session = serde_json::to_string(session).unwrap();
+        grants(&format!("{dir}/{n}"), &format!(r#"{{"tier":"far","session_id":{session},"until":"2033-01-01T00:00:00Z"}}"#))
+    };
+    let g = approval(0, "session-a");
+    assert!(g.escalation_allowed("far", "session-a", &now));
+    // no session, a pattern, another case, a longer or shorter word, blanks, a path, a look-alike: none is that session
+    for other in [
+        "",
+        "*",
+        "?",
+        "session-*",
+        "session-a*",
+        ".*",
+        "%",
+        "session-",
+        "session",
+        "session-aa",
+        "session-a2",
+        "xsession-a",
+        "SESSION-A",
+        "Session-a",
+        " session-a",
+        "session-a ",
+        "session-a\n",
+        "session-a\0",
+        "session-a\0x",
+        "./session-a",
+        "x/../session-a",
+        "session\u{2010}a",
+        "\u{feff}session-a",
+        "session-b",
+    ] {
+        assert!(!g.escalation_allowed("far", other, &now), "{other:?} was taken for session-a");
+        assert!(!g.escalation_allowed("fa", "session-a", &now) && !g.escalation_allowed("far ", "session-a", &now));
+    }
+    // an approval whose session is itself an odd word is good for that word only, never as a pattern
+    for (n, odd) in ["*", "session-*", ".*", " ", "%"].into_iter().enumerate() {
+        let g = approval(n + 1, odd);
+        assert!(g.escalation_allowed("far", odd, &now), "{odd:?}");
+        for other in ["", "session-a", "session-b", "x", "**", "a"] {
+            assert!(!g.escalation_allowed("far", other, &now), "the approval for {odd:?} was good for {other:?}");
+        }
+    }
+}
+
 const CLAUDE_OK: &str = r#"{"type":"message","content":[{"type":"text","text":"from the far tier"}],"stop_reason":"end_turn"}"#;
 
 #[test]
