@@ -40,8 +40,16 @@ fn verdict(why: Vec<u8>) -> Verdict {
 /// Go's `CheckDestructive`: whether a bash command should be refused when destructive commands are not allowed. `root` is the
 /// workspace; redirections and tee targets outside it are refused.
 pub fn check_destructive(command: &[u8], root: &[u8]) -> Verdict {
+    check_destructive_keeping(command, root, &[])
+}
+
+/// Not in Go: [`check_destructive`] with folders inside the workspace that no redirection or `tee` may write into
+/// (`kept`: the folder of the saved sessions, as `fsutil::session_store` names it). A redirection is the one write the
+/// command's own text shows; what a program writes by itself is not seen here, as everywhere in this guard.
+pub fn check_destructive_keeping(command: &[u8], root: &[u8], kept: &[Vec<u8>]) -> Verdict {
     let mut checker = Checker::new(root, false);
     checker.cdpath = contains(command, b"CDPATH");
+    checker.kept = Rc::from(kept);
     verdict(checker.checked(command))
 }
 
@@ -105,6 +113,8 @@ struct Checker {
     left: Rc<Cell<usize>>,
     /// where the folders asked about so far really are (`real`): the file system is asked once for each
     links: RefCell<HashMap<Vec<u8>, Vec<u8>>>,
+    /// folders inside the workspace that a redirection or `tee` may not write into (`check_destructive_keeping`)
+    kept: Rc<[Vec<u8>]>,
 }
 
 /// The texts a command may read on standard input. Shared, not copied: every command inside `echo TEXT | { ...; }`
@@ -755,6 +765,7 @@ impl Checker {
             start,
             left: Rc::clone(&self.left),
             links: RefCell::default(),
+            kept: Rc::clone(&self.kept),
         };
         let why = sub.script(src);
         if same_shell {
@@ -1212,7 +1223,7 @@ impl Checker {
             if starts(t, "~") || self.outside_root(&gopath::clean(t)) {
                 return cat(&[b"a ", what.as_bytes(), b" writes to ", t, b", outside the workspace"]);
             }
-            return Vec::new();
+            return self.kept_target(&gopath::clean(t), t, what);
         }
         // relative: it must stay in the workspace from the folder the shell is in, or from every folder it may be in
         let place = self.place.borrow();
@@ -1232,14 +1243,24 @@ impl Checker {
                 continue;
             };
             if *dir == self.root {
-                if self.outside_root(&gopath::clean(&gopath::join(&[dir, t]))) {
+                let full = gopath::clean(&gopath::join(&[dir, t]));
+                if self.outside_root(&full) {
                     return cat(&[b"a ", what.as_bytes(), b" writes to ", t, b", outside the workspace"]);
+                }
+                let why = self.kept_target(&full, t, what);
+                if !why.is_empty() {
+                    return why;
                 }
                 continue;
             }
             // a folder the command changed to: where it really is, when it exists (a link may lead out of the workspace)
             let real = self.real(dir);
-            if self.outside_root(&gopath::clean(&gopath::join(&[&real, t]))) {
+            let full = gopath::clean(&gopath::join(&[&real, t]));
+            let why = self.kept_target(&full, t, what);
+            if !why.is_empty() {
+                return why;
+            }
+            if self.outside_root(&full) {
                 // where the list does not say which `cd` ran, the shell may be in a folder the command never meant
                 let hint: &[u8] = if certain {
                     b""
@@ -1258,6 +1279,27 @@ impl Checker {
                     hint,
                 ]);
             }
+        }
+        Vec::new()
+    }
+
+    /// Refuses a write whose cleaned path `full` lies in a kept folder, as it is named or with the links of its folder
+    /// followed (the file itself may not exist yet).
+    fn kept_target(&self, full: &[u8], t: &[u8], what: &str) -> Vec<u8> {
+        if self.kept.is_empty() {
+            return Vec::new();
+        }
+        let real = gopath::join(&[&self.real(&gopath::dir(full)), &gopath::base(full)]);
+        // the file's own name may be a link into the folder
+        let target = gopath::eval_symlinks(full).unwrap_or_else(|_| real.clone());
+        if self.kept.iter().any(|k| within(k, full) || within(k, &real) || within(k, &target)) {
+            return cat(&[
+                b"a ",
+                what.as_bytes(),
+                b" writes to ",
+                t,
+                b", in the folder of the saved sessions (a saved conversation can be read, never changed or added)",
+            ]);
         }
         Vec::new()
     }
@@ -1292,6 +1334,7 @@ impl Checker {
             start: Some(root.to_vec()).filter(|r| !r.is_empty()),
             left: Rc::new(Cell::new(MAX_CHECKED)),
             links: RefCell::default(),
+            kept: Rc::from([]),
         }
     }
 }
