@@ -227,18 +227,43 @@ pub fn is_format(c: char) -> bool {
 
 /// Whether a character does not show as itself on a terminal: a control character other than a newline or a tab (ESC, a
 /// carriage return, DEL, the C1 block with its one-byte CSI), a format character (the direction overrides and isolates,
-/// the zero-width characters, the byte-order mark) or a line or paragraph separator.
+/// the zero-width characters, the byte-order mark, the tag characters), a line or paragraph separator, or another
+/// character a terminal draws nothing for: the variation selectors (256 of them, so a run of them carries any bytes
+/// unseen), the grapheme joiner, the Hangul and Khmer fillers and the rest of the unassigned tag block.
 pub fn is_hidden(c: char) -> bool {
-    (c.is_control() && c != '\n' && c != '\t') || is_format(c) || c == '\u{2028}' || c == '\u{2029}'
+    (c.is_control() && c != '\n' && c != '\t')
+        || is_format(c)
+        || matches!(c as u32,
+            0x2028 | 0x2029 | 0x034f | 0x115f | 0x1160 | 0x17b4 | 0x17b5 | 0x180b..=0x180d | 0x180f | 0x3164 | 0xfe00..=0xfe0f
+            | 0xffa0 | 0xe0000..=0xe0fff)
 }
 
-/// Not Go's: text from a model or a file, for an operator to read on a terminal before a yes. Every character that
-/// [`is_hidden`] is written out (`\x1b`, `\u{202e}`), so an escape sequence cannot move the cursor, clear the screen,
-/// hide or reorder what is shown; newlines and tabs stay. What is shown is what is there.
+/// Not Go's: text from a model or a file, for an operator to read on a terminal before a yes. A text with nothing
+/// [`is_hidden`] in it is shown as it is. In any other, every such character is written out (`\x1b`, `\u{202e}`), so an
+/// escape sequence cannot move the cursor, clear the screen, hide or reorder what is shown, and every backslash of the
+/// text's own is doubled, so a text that spells `\x1b` out is not shown as the text that holds the character. Newlines
+/// and tabs stay. A caller that shows the result says when it differs from the text (the two forms must be told apart).
 pub fn visible(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
+    write_out(s, false)
+}
+
+/// [`visible`] for a text that has one line to itself: a line break and a tab count as hidden too (`\n`, `\t`), so the
+/// text cannot start a line of its own under the one it is shown on.
+pub fn visible_line(s: &str) -> String {
+    write_out(s, true)
+}
+
+fn write_out(s: &str, one_line: bool) -> String {
+    let hidden = |c: char| is_hidden(c) || (one_line && (c == '\n' || c == '\t'));
+    if !s.chars().any(hidden) {
+        return s.to_owned();
+    }
+    let mut out = String::with_capacity(s.len() + 16);
     for c in s.chars() {
         match c as u32 {
+            _ if c == '\\' => out.push_str("\\\\"),
+            _ if c == '\n' && one_line => out.push_str("\\n"),
+            _ if c == '\t' && one_line => out.push_str("\\t"),
             _ if !is_hidden(c) => out.push(c),
             u if u < 0x100 => out.push_str(&format!("\\x{u:02x}")),
             u => out.push_str(&format!("\\u{{{u:04x}}}")),

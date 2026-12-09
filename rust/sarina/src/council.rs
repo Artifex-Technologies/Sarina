@@ -764,13 +764,14 @@ fn ask_handler(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
 /// What the operator is asked before a question leaves the machine: who would get it, and the text. Not Go's (it wrote
 /// the text as it came): the question is a model's, so it is shown through [`gotext::visible`]. An escape sequence in
 /// it cannot clear the screen, move the cursor or hide a part and so show another question than the one approved; the
-/// operator is told when something was written out.
+/// operator is told when something was written out, so a question that only spells an escape out (shown as it is, with
+/// no note) is not taken for one that holds it.
 pub fn confirm_prompt(remote: &[String], question: &str) -> String {
     let shown = gotext::visible(question);
     let note = if shown == question {
         ""
     } else {
-        "(The text holds characters that do not show on a terminal. They are written out here, as \\x1b or \\u{202e}, and would be sent as they are.)\n"
+        "(The text holds characters that do not show on a terminal. They are written out here, as \\x1b or \\u{202e}, and would be sent as they are; a backslash of the text's own is shown twice.)\n"
     };
     format!(
         "Sarina wants to ask other models for advice. This exact text would be sent to:\n{}\n---\n{shown}\n---\n{note}Send it? [y/N] ",

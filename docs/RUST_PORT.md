@@ -1032,10 +1032,17 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   code off the screen or reorder them. Both now go through `gotext::visible`: every control character but a newline
   and a tab (ESC, a carriage return, DEL, the C1 block), every format character (direction overrides and isolates,
   zero-width characters, the byte-order mark) and the line and paragraph separators are written out (`\x1b`,
-  `\u{202e}`), and the confirmation says so when it happened. The question is sent as it was shown (a `\r\n` is one
-  line ending; nothing else is taken out), and an agent's hash is of its files as they are. `forge-list` writes an
-  agent's purpose on its one line. Text without such characters is shown byte for byte as before.
-  `tests/confirm_text.rs`.
+  `\u{202e}`), and the confirmation says so when it happened. So are the characters a terminal draws nothing for that
+  are no format characters: the variation selectors (a run of them carries any bytes unseen), the grapheme joiner and
+  the fillers. In a text where something was written out, a backslash of the text's own is shown twice, and the
+  confirmation names what was written out (forge-approve: which of the purpose, the command and the files), so a text
+  that only spells `\x1b` out and the text that holds the character never look the same. The question is sent as it
+  was shown (a `\r\n` is one line ending; nothing else is taken out), and an agent's hash is of its files as they are.
+  An agent's purpose and command have a line each: a line break in a purpose is written out (`\n`), in forge-approve
+  and in `forge-list`, so it cannot write a second "Starts with" line. The same holds for the two other places that
+  show a model's text before a decision: the plan a chat asks me to approve, and the talk-log lines `vault-tidy` would
+  remove. Text without such characters is shown byte for byte as before. What a chat prints of the model's answer
+  while it comes is not changed by this. `tests/confirm_text.rs`.
 - **A run in a Limbo guest can be interrupted (2026-12-09).** Go's `Validate` took no context and slept between its
   status checks: Ctrl-C during `limbo_validate` or `forge_run` did nothing until Limbo answered, up to the run's time
   limit and five minutes more. The wait now runs under the turn's context (`limbo.rs`, `gohttp::request_ctx`): a

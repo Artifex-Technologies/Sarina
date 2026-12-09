@@ -466,7 +466,8 @@ pub fn tidy_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         for (d, w) in dropped.iter().zip(&why) {
             let line = gotext::trim_space(d);
             let line = if line.chars().count() > 140 { line.chars().take(140).collect::<String>() + "..." } else { line.to_string() };
-            o += &format!("  - ({w}) {line}\n");
+            // a line of the vault is a model's text: nothing in it may hide another line that would go
+            o += &format!("  - ({w}) {}\n", gotext::visible(&line));
         }
         env.stdout.extend_from_slice(o.as_bytes());
         env.flush();

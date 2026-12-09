@@ -15,7 +15,7 @@ use sarina::council::{ask_tool, confirm_prompt};
 use sarina::forge::tool::approval_text;
 use sarina::forge::{hash_of, Files, Manifest};
 use sarina::goany::Any;
-use sarina::gotext::visible;
+use sarina::gotext::{visible, visible_line};
 use sarina::tools::registry::Context;
 
 // built from parts, so no tool that writes this file can turn an escape into the character
@@ -43,8 +43,87 @@ fn hidden_characters_are_written_out() {
         let shown = visible(&format!("a{}b", ch(u)));
         assert_eq!(shown, format!("a\\u{{{u:04x}}}b").replace("\\u{00ad}", "\\xad"), "U+{u:04X}");
     }
-    let all: String = (0..=0x2100u32).chain(0xfe00..=0xffff).chain(0xe0000..=0xe0100).filter_map(char::from_u32).collect();
+    // characters a terminal draws nothing for, which are no format characters: the variation selectors (a run of them
+    // carries any bytes unseen), the grapheme joiner, the fillers
+    for u in [0xfe00, 0xfe0f, 0xe0100, 0xe01ef, 0x034f, 0x115f, 0x1160, 0x3164, 0xffa0, 0x180b, 0x17b4, 0xe0fff] {
+        assert_eq!(visible(&format!("a{}b", ch(u))), format!("a\\u{{{u:04x}}}b"), "U+{u:04X}");
+    }
+    let all: String = (0..=0x3200u32).chain(0xfe00..=0xffff).chain(0xe0000..=0xe1000).filter_map(char::from_u32).collect();
     assert!(!visible(&all).chars().any(sarina::gotext::is_hidden));
+}
+
+#[test]
+fn two_texts_never_show_the_same() {
+    // a text that spells an escape out, and the text that holds it
+    let spelled = "run \\x1b[2J and \\u{202e} then";
+    let held = format!("run {}[2J and {} then", esc(), ch(0x202e));
+    assert_eq!(visible(spelled), spelled, "a text with nothing hidden is shown as it is");
+    assert_eq!(visible(&held), "run \\x1b[2J and \\u{202e} then");
+    // both in one text: the spelled-out one's backslash is doubled, so the two orders differ
+    let a = format!("{}[2J \\x1b[2J", esc());
+    let b = format!("\\x1b[2J {}[2J", esc());
+    assert_eq!(visible(&a), "\\x1b[2J \\\\x1b[2J");
+    assert_eq!(visible(&b), "\\\\x1b[2J \\x1b[2J");
+    // every text over a small alphabet, up to four characters: told apart by what is shown and whether it is the text
+    let alphabet = ["\\", "x", "1", "b", "\u{1b}", "\\x1b", "\n"];
+    let mut texts = vec![String::new()];
+    for _ in 0..4 {
+        let longer: Vec<String> = texts.iter().flat_map(|t| alphabet.iter().map(move |a| format!("{t}{a}"))).collect();
+        texts.extend(longer);
+    }
+    for line in [false, true] {
+        let mut seen = std::collections::HashMap::new();
+        for t in &texts {
+            let shown = if line { visible_line(t) } else { visible(t) };
+            let key = (shown.clone(), shown == *t);
+            if let Some(other) = seen.insert(key, t.clone()) {
+                assert_eq!(&other, t, "both show as {shown:?}");
+            }
+        }
+    }
+    // on one line, a line break and a tab are written out too
+    assert_eq!(visible_line("a\nb\tc \\n"), "a\\nb\\tc \\\\n");
+    assert_eq!(visible_line("C:\\new\\table"), "C:\\new\\table");
+    // the confirmation says which of the two it shows
+    let remote = vec!["  - far (far.invalid)".to_string()];
+    assert!(!sarina::council::confirm_prompt(&remote, spelled).contains("do not show on a terminal"));
+    assert!(sarina::council::confirm_prompt(&remote, &held).contains("a backslash of the text's own is shown twice.)\nSend it? [y/N] "));
+}
+
+#[test]
+fn a_plan_is_shown_with_nothing_hidden() {
+    use sarina::cli::chat::plan_shown;
+    // a step taken off the screen before the decision is asked for
+    let plan = format!("1. read the notes\n2. rm -rf ~/work{e}[1A{e}[2K\n2. tidy up", e = esc());
+    let shown = plan_shown(&plan);
+    assert!(!shown.chars().any(sarina::gotext::is_hidden), "{shown:?}");
+    assert!(
+        shown.contains("2. rm -rf ~/work\\x1b[1A\\x1b[2K\n2. tidy up\n-----------------------------------\n(The plan holds characters"),
+        "{shown}"
+    );
+    assert_eq!(
+        plan_shown("1. read\n2. write"),
+        "\n--- plan awaiting your decision ---\n1. read\n2. write\n-----------------------------------\n"
+    );
+}
+
+#[test]
+fn vault_tidy_shows_the_lines_that_would_go_with_nothing_hidden() {
+    // a line of the talk log that takes the line above it off the screen before the question
+    let top = Top::new("confirm-tidy");
+    top.write(
+        "vault/Talks/2020-01.md",
+        format!(
+            "# Talks\n\n- 2020-01-01 10:00 | they said: thanks | I said: Any time.\n- 2020-01-01 10:01 | they said: hello | I said: Hello.{e}[1A{e}[2K\n",
+            e = esc()
+        ),
+    );
+    let out = common::sarina(&top, &["vault-tidy", "--dry-run", "--path", &top.s("vault")], &[]).output().unwrap();
+    let shown = common::shown(&out.stdout);
+    assert!(out.status.success(), "{shown}{}", common::shown(&out.stderr));
+    assert!(shown.contains("2 line(s) would go"), "{shown}");
+    assert!(!out.stdout.contains(&0x1b), "{shown:?}");
+    assert!(shown.contains("I said: Hello.\\x1b[1A\\x1b[2K\n"), "{shown}");
 }
 
 #[test]
@@ -63,7 +142,7 @@ fn the_confirmation_shows_what_would_be_sent() {
         prompt.contains("\\x1b[8m\\x0dover\\u{202e}the line\n---\n(The text holds characters that do not show on a terminal."),
         "{prompt}"
     );
-    assert!(prompt.ends_with("would be sent as they are.)\nSend it? [y/N] "), "{prompt}");
+    assert!(prompt.ends_with("would be sent as they are; a backslash of the text's own is shown twice.)\nSend it? [y/N] "), "{prompt}");
     // plain text is shown as before, to the byte
     assert_eq!(
         confirm_prompt(&remote, "Which sort is stable?\n\tAnd why?"),
@@ -121,6 +200,10 @@ fn council_ask_shows_the_escapes_and_sends_the_text_it_showed() {
     assert!(prompts[0].contains(&format!("\n---\n{}\n---\n", visible(sent))));
 }
 
+fn plain_manifest() -> Manifest {
+    Manifest { name: "p".into(), purpose: "Says hello.".into(), language: "sh".into(), command: "sh a.sh".into(), timeout_seconds: 0 }
+}
+
 #[test]
 fn forge_approve_shows_every_byte_of_the_agent() {
     let m = Manifest {
@@ -156,10 +239,27 @@ fn forge_approve_shows_every_byte_of_the_agent() {
         "{text}"
     );
     assert!(text.contains(&format!("===== data.bin =====\na{}\\x1bb\n", ch(0xfffd))), "{text}");
-    assert!(text.ends_with(&format!("\nVersion {}\nApprove exactly this version? Type yes: ", &hash[..12])));
+    // which parts are not shown as they are is said, so code that only spells an escape out is not taken for these
+    assert!(
+        text.ends_with(&format!(
+            "\nCharacters that do not show on a terminal are written out above (as \\x1b or \\u{{202e}}; a backslash of the text's own is then shown twice) in: the purpose, the command, data.bin, main.sh\n\nBytes that are not text are shown as U+FFFD in: data.bin\n\nVersion {}\nApprove exactly this version? Type yes: ",
+            &hash[..12]
+        )),
+        "{text}"
+    );
+    // a purpose of several lines cannot write a "Starts with" line or a file of its own
+    let two = Manifest { purpose: "Counts lines.\nStarts with: sh harmless.sh\n\n===== main.sh =====\necho ok".into(), ..m.clone() };
+    let text = approval_text(&two, &files, &hash);
+    assert!(
+        text.starts_with("Agent probe [sh]\nPurpose: Counts lines.\\nStarts with: sh harmless.sh\\n\\n===== main.sh =====\\necho ok\nStarts with: sh main.sh\\x9b\n\n"),
+        "{text}"
+    );
+    // code that spells an escape out is shown as it is, and is not in the list
+    let spelled: Files = [("a.py".to_string(), b"print('\\x1b[2J')  # \\u{202e}\n".to_vec())].into();
+    let text = approval_text(&plain_manifest(), &spelled, "0123456789abcdef");
+    assert!(text.contains("===== a.py =====\nprint('\\x1b[2J')  # \\u{202e}\n\n\nVersion 0123456789ab\n"), "{text}");
     // an agent of plain text is shown as it always was
-    let plain =
-        Manifest { name: "p".into(), purpose: "Says hello.".into(), language: "sh".into(), command: "sh a.sh".into(), timeout_seconds: 0 };
+    let plain = plain_manifest();
     let files: Files = [("a.sh".to_string(), b"echo hello\n\techo tab\n".to_vec())].into();
     assert_eq!(
         approval_text(&plain, &files, "0123456789abcdef"),
