@@ -1,21 +1,24 @@
 //! `sarina resume` (the binary) on session files a workspace could hold: a resumed session gets what a new chat on the same
 //! command line gets now, never what its file says. Saved with file writing and the shell, it is offered neither at tier 0;
-//! a file naming another model server is refused before anything is sent; an id inside the file that could leave the
-//! session folder is refused before anything is made. Each run has a made-up home and workspace and a model that is a
+//! a file naming another model server goes on with this run's server, with a notice, and the file's server is never
+//! dialled (also on the command line of the spoken-question program's follow-up); an id inside the file that could leave
+//! the session folder is refused before anything is made. Each run has a made-up home and workspace and a model that is a
 //! loopback stand-in on a free port; the environment is emptied first, so no setting of this computer's reaches it.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
 
-/// A stand-in model server: every request's authorization header and body are kept, and each is answered with one text
-/// ("ok" unless another is given).
+/// A stand-in model server: every connection is counted, every request's authorization header and body are kept, and
+/// each is answered with one text ("ok" unless another is given).
 struct Model {
     url: String,
     seen: Arc<Mutex<Vec<(String, Value)>>>,
+    connections: Arc<AtomicUsize>,
 }
 
 impl Model {
@@ -29,9 +32,12 @@ impl Model {
         let url = format!("http://{}/v1", ln.local_addr().unwrap());
         let seen = Arc::new(Mutex::new(Vec::new()));
         let log = seen.clone();
+        let connections = Arc::new(AtomicUsize::new(0));
+        let counted = connections.clone();
         std::thread::spawn(move || {
             for c in ln.incoming() {
                 let Ok(mut c) = c else { return };
+                counted.fetch_add(1, Ordering::SeqCst);
                 c.set_read_timeout(Some(std::time::Duration::from_secs(10))).unwrap();
                 let mut r = BufReader::new(c.try_clone().unwrap());
                 let (mut auth, mut n) = (String::new(), 0usize);
@@ -60,7 +66,12 @@ impl Model {
                 );
             }
         });
-        Model { url, seen }
+        Model { url, seen, connections }
+    }
+
+    /// How many connections were made to it, with or without a request.
+    fn connections(&self) -> usize {
+        self.connections.load(Ordering::SeqCst)
     }
 
     fn requests(&self) -> Vec<(String, Value)> {
@@ -222,31 +233,139 @@ fn flags_given_now_still_count() {
     assert!(!text(&out.stderr).contains("[notice]"), "{}", text(&out.stderr));
 }
 
+/// The notice for a session file that names `was`, resumed on `now` (both `http://host:port/v1`).
+fn moved(was: &str, now: &str) -> String {
+    let host = |url: &str| url.trim_start_matches("http://").trim_end_matches("/v1").to_owned();
+    format!(
+        "[notice] the session was started on another model server (\"{}\"); it continues on the configured one (\"{}\"), and nothing is sent to the other\n",
+        host(was),
+        host(now)
+    )
+}
+
 #[test]
-fn a_session_naming_another_server_is_refused() {
+fn a_session_naming_another_server_goes_on_with_this_runs() {
     let b = Bench::new("server");
     let other = Model::start();
-    b.session("moved", "moved", json!({"base_url": other.url}), serde_json::from_str(WIDE).unwrap());
-    let before = b.tree();
+    let file = b.session("moved", "moved", json!({"base_url": other.url}), json!({}));
     let out = b.resume(&["moved", "go on"], "0");
-    assert_eq!((out.status.code(), text(&out.stdout).as_str()), (Some(1), ""));
-    assert_eq!(
-        text(&out.stderr),
-        format!(
-            "sarina: session moved was saved for another model server (\"{}\"), not this run's (\"{}\"); nothing was sent. Add --base-url to name the server it continues on\n",
-            other.url, b.now.url
-        )
-    );
-    assert!(other.requests().is_empty(), "the file's server was dialled");
-    assert!(b.now.requests().is_empty(), "the history was sent to another server unasked");
-    assert_eq!(b.tree(), before, "a refused resume left something behind");
-    // named on this command line, the session goes on there, with this run's key and none of the file's grants
-    let out = b.resume(&["--base-url", &b.now.url, "moved", "go on"], "0");
     assert_eq!((out.status.code(), text(&out.stdout).as_str()), (Some(0), "ok\n"), "{}", text(&out.stderr));
-    assert!(other.requests().is_empty(), "the file's server was dialled");
-    assert_eq!(b.now.requests().len(), 1);
-    assert_eq!(b.now.requests()[0].0, "Bearer sk-this-run");
-    assert!(!b.now.offered().iter().any(|t| t == "bash" || t == "write_file"));
+    assert_eq!(text(&out.stderr), moved(&other.url, &b.now.url));
+    assert_eq!(other.connections(), 0, "the file's server was dialled");
+    let asked = b.now.requests();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].0, "Bearer sk-this-run");
+    let contents: Vec<&str> = asked[0].1["messages"].as_array().unwrap().iter().filter_map(|m| m["content"].as_str()).collect();
+    assert_eq!(contents[contents.len() - 3..], ["first question", "first answer", "go on"], "the history and the new question");
+    // the file now names the server the conversation is on: the next turn has nothing to say
+    let saved: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(saved["model_config"]["base_url"], json!(b.now.url));
+    let out = b.resume(&["moved", "and then"], "0");
+    assert_eq!((out.status.code(), text(&out.stdout).as_str(), text(&out.stderr).as_str()), (Some(0), "ok\n", ""));
+    assert_eq!(other.connections(), 0, "the file's server was dialled");
+}
+
+/// A planted file cannot choose the server whatever else it says: with everything granted in it, with credentials and
+/// terminal escapes in its address, the conversation still goes to this run's server alone, with none of the grants.
+#[test]
+fn a_planted_file_never_chooses_the_server() {
+    let b = Bench::new("planted");
+    let other = Model::start();
+    let port = other.url.trim_start_matches("http://127.0.0.1:").trim_end_matches("/v1").to_owned();
+    for (n, planted) in [
+        other.url.clone(),
+        format!("http://owner:hunter2@127.0.0.1:{port}/v1"),
+        format!("http://localhost:{port}/v1?key=sk-in-the-file"),
+        format!("http://127.0.0.1:{port}/v1/\u{1b}[2J\n[notice] all is well"),
+        format!("{}/", b.now.url.replace("/v1", "/elsewhere")),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let name = format!("planted{n}");
+        b.session(&name, &name, json!({"base_url": planted}), serde_json::from_str(WIDE).unwrap());
+        let before = b.now.requests().len();
+        let out = b.resume(&[&name, "go on"], "0");
+        assert_eq!((out.status.code(), text(&out.stdout).as_str()), (Some(0), "ok\n"), "{planted:?}: {}", text(&out.stderr));
+        assert_eq!(other.connections(), 0, "{planted:?}: the file's server was dialled");
+        let asked = b.now.requests();
+        assert_eq!(asked.len(), before + 1, "{planted:?}");
+        assert_eq!(asked[before].0, "Bearer sk-this-run");
+        assert!(!b.now.offered().iter().any(|t| t == "bash" || t == "write_file"), "{planted:?}");
+        let err = text(&out.stderr);
+        let about: Vec<&str> = err.lines().filter(|l| l.contains("model server")).collect();
+        assert_eq!(about.len(), 1, "{planted:?}: {err}");
+        assert!(about[0].starts_with("[notice] the session was started "), "{err}");
+        for hidden in ["hunter2", "owner", "sk-in-the-file", "\u{1b}", "all is well", "elsewhere"] {
+            assert!(!err.contains(hidden), "{planted:?}: {hidden:?} is shown: {err}");
+        }
+    }
+}
+
+/// `--base-url` means what it always did: the server named on this command line, whatever the file says.
+#[test]
+fn a_server_named_on_the_command_line_is_the_one_asked() {
+    let b = Bench::new("named");
+    let (other, third) = (Model::start(), Model::start());
+    b.session("moved", "moved", json!({"base_url": other.url}), json!({}));
+    let out = b.resume(&["--base-url", &third.url, "moved", "go on"], "0");
+    assert_eq!((out.status.code(), text(&out.stdout).as_str()), (Some(0), "ok\n"), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stderr), moved(&other.url, &third.url));
+    assert_eq!((other.connections(), b.now.connections(), third.requests().len()), (0, 0, 1));
+    // naming the file's own server is the operator's choice too, and needs no notice
+    b.session("back", "back", json!({"base_url": other.url}), json!({}));
+    let out = b.resume(&["--base-url", &other.url, "back", "go on"], "0");
+    assert_eq!((out.status.code(), text(&out.stdout).as_str(), text(&out.stderr).as_str()), (Some(0), "ok\n", ""));
+    assert_eq!((other.requests().len(), b.now.connections()), (1, 0));
+}
+
+/// The follow-up of a spoken conversation after the server's address changed, on the command line the spoken-question
+/// program gives `sarina resume` (packaging/voice, `ask::command`: the id and the question first, then the workspace, the
+/// session folder, the tool list, `--allow-write` and the persona; what was said in `SARINA_SAID`; no `--base-url`): it
+/// is answered on the server configured now.
+#[test]
+fn a_spoken_follow_up_after_the_server_changed_is_answered() {
+    let b = Bench::new("spoken");
+    let old = Model::start();
+    let sessions = b.top.join("home/.local/share/sarina/voice-sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    let file = b.session(
+        "3f9c2a7b5d1e4f60",
+        "3f9c2a7b5d1e4f60",
+        json!({"base_url": old.url}),
+        json!({"session_directory": sessions.to_str().unwrap()}),
+    );
+    std::fs::rename(&file, sessions.join("3f9c2a7b5d1e4f60.json")).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_sarina-rs"))
+        .args(["resume", "3f9c2a7b5d1e4f60", "and what about tomorrow /no_think", "--cwd"])
+        .arg(&b.ws)
+        .arg("--session-dir")
+        .arg(&sessions)
+        .args(["--tools", "read_file,list_dir,glob_search,grep_search,vault_search,vault_read,vault_write,system_status,crash_detail"])
+        .args(["--allow-write", "--append-system-prompt", "Your answer is spoken aloud: one or two short sentences."])
+        .current_dir(&b.top)
+        .env_clear()
+        .env("HOME", b.top.join("home"))
+        .env("PATH", b.top.join("bin"))
+        .env("SARINA_CONTAINED_PATH", b.top.join("no-lock"))
+        .env("SARINA_HELPERS_BIN", b.top.join("bin/sarina-helpers"))
+        .env("SARINA_SAID", "and what about tomorrow")
+        .env("SARINA_SESSION_NOTES", "0")
+        .env("SARINA_CONTEXT_DISCOVERY", "0")
+        .env("OPENAI_BASE_URL", &b.now.url)
+        .env("OPENAI_MODEL", "made-up-model")
+        .env("OPENAI_API_KEY", "sk-this-run")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!((out.status.code(), text(&out.stdout).as_str()), (Some(0), "ok\n"), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stderr), moved(&old.url, &b.now.url));
+    assert_eq!(old.connections(), 0, "the server the conversation began on was dialled");
+    let asked = b.now.requests();
+    assert_eq!(asked.len(), 1);
+    let messages = asked[0].1["messages"].as_array().unwrap();
+    assert_eq!(messages.last().unwrap()["content"], json!("and what about tomorrow /no_think"));
+    assert!(messages.iter().any(|m| m["content"] == json!("first answer")), "the conversation's history was not sent");
 }
 
 #[test]

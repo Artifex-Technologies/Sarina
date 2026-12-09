@@ -12407,6 +12407,12 @@
   "\r",
   ""
  ],
+ "982db885443ce022": [
+  "[notice] the session was started on another model server (\"127.0.0.1:9\"); it continues on the configured one (\"127.0.0.1:39001\"), and nothing is sent to the other",
+  "[notice] the session was saved in the workspace \"/nowhere\"; this run works in \"/tmp/parity/w/ws\" (--cwd names another)",
+  "[notice] the session is saved in this run's session folder, \"/tmp/parity/w/ws/.port_sessions/agent\" (--session-dir names another)",
+  ""
+ ],
  "984e0f47a4a49543": [
   "{",
   "  \"tool\": \"system_fix\",",
