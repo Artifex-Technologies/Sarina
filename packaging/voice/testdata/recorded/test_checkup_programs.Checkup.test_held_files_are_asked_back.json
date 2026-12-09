@@ -1,0 +1,181 @@
+{
+ "case": "test_checkup_programs.Checkup.test_held_files_are_asked_back",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    0,
+    {
+     "@lines": [
+      "asked Heimdall to release (if it can prove it was there before): /home/u/.local/bin/mytool: the service mytool.service failed",
+      "asked Heimdall to release (if it can prove it was there before): /srv/tool: the service srv.service failed (your session)",
+      ""
+     ]
+    },
+    "",
+    {
+     "changed": [
+      [
+       "bin/calls.log",
+       "0o644",
+       {
+        "@jsonl": [
+         {
+          "prog": "systemctl",
+          "args": [
+           "--failed",
+           "--no-legend",
+           "--plain",
+           "--no-pager"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "systemctl",
+          "args": [
+           "show",
+           "-p",
+           "ExecStart",
+           "-p",
+           "ExecStartPre",
+           "--value",
+           "mytool.service"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "systemctl",
+          "args": [
+           "--user",
+           "--failed",
+           "--no-legend",
+           "--plain",
+           "--no-pager"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "systemctl",
+          "args": [
+           "--user",
+           "show",
+           "-p",
+           "ExecStart",
+           "-p",
+           "ExecStartPre",
+           "--value",
+           "srv.service"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         },
+         {
+          "prog": "coredumpctl",
+          "args": [
+           "list",
+           "--no-pager",
+           "--no-legend",
+           "--since={2 HOURS AGO}"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         }
+        ]
+       }
+      ],
+      [
+       "bin/calls.log.coredumpctl.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.systemctl.n",
+       "0o644",
+       "4"
+      ],
+      [
+       "heimdall.log",
+       "0o644",
+       "GET /v1/quarantine\n"
+      ],
+      [
+       "requests/sarina-abababababab-<pid>.json",
+       "0o644",
+       "{\"release_if_proven\": \"abababababababababababababababababababababababababababababababab\", \"why\": \"the service mytool.service failed, and it runs /home/u/.local/bin/mytool, which Heimdall holds\"}"
+      ],
+      [
+       "requests/sarina-efefefefefef-<pid>.json",
+       "0o644",
+       "{\"release_if_proven\": \"efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef\", \"why\": \"the service srv.service failed (your session), and it runs /srv/tool, which Heimdall holds\"}"
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  }
+ ]
+}

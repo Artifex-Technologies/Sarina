@@ -1,0 +1,69 @@
+{
+ "case": "test_checkup.Held.test_a_broken_program_whose_file_is_held_asks_heimdall",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    [
+     [
+      "held_check",
+      [
+       [
+        [
+         [
+          "sha256",
+          "abababababababababababababababababababababababababababababababab"
+         ],
+         [
+          "original",
+          "/home/u/.local/bin/mytool"
+         ],
+         [
+          "status",
+          "held"
+         ]
+        ],
+        [
+         [
+          "sha256",
+          "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+         ],
+         [
+          "original",
+          "/home/u/.sarina/skills/evil.md"
+         ],
+         [
+          "status",
+          "held"
+         ]
+        ]
+       ],
+       [
+        [
+         "{ path=/home/u/.local/bin/mytool ; argv[]=/home/u/.local/bin/mytool --serve ; }",
+         "the service mytool.service failed (your session)"
+        ],
+        [
+         "/usr/bin/spotify",
+         "spotify crashed"
+        ]
+       ]
+      ],
+      [],
+      [
+       "/home/u/.local/bin/mytool: the service mytool.service failed (your session)"
+      ]
+     ]
+    ],
+    [
+     [
+      "t1/request.json",
+      "0o644",
+      "{\"release_if_proven\": \"abababababababababababababababababababababababababababababababab\", \"why\": \"the service mytool.service failed (your session), and it runs /home/u/.local/bin/mytool, which Heimdall holds\"}"
+     ]
+    ]
+   ]
+  }
+ ]
+}

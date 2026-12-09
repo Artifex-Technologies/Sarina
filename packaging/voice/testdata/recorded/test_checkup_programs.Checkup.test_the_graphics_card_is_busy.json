@@ -1,0 +1,53 @@
+{
+ "case": "test_checkup_programs.Checkup.test_the_graphics_card_is_busy",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    75,
+    "the graphics card is busy; trying again later\n",
+    "",
+    {
+     "changed": [
+      [
+       "bin/calls.log",
+       "0o644",
+       {
+        "@jsonl": [
+         {
+          "prog": "nvidia-smi",
+          "args": [
+           "--query-gpu=utilization.gpu",
+           "--format=csv,noheader,nounits"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_VAULT": "<D>/vault",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_DATA_HOME": "<D>/data",
+           "XDG_STATE_HOME": "<D>/state"
+          }
+         }
+        ]
+       }
+      ],
+      [
+       "bin/calls.log.nvidia-smi.n",
+       "0o644",
+       "1"
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  }
+ ]
+}

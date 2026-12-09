@@ -1,0 +1,194 @@
+{
+ "case": "test_ask_companion.Companion.test_small_talk_gets_what_a_friend_would_know",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    [
+     [
+      "companion",
+      [
+       "(They laughed.) the cat did it once more, tell me a joke about cats",
+       [
+        [
+         "SARINA_VAULT",
+         "<D>/t1/vault"
+        ],
+        [
+         "PATH",
+         "<D>/t1/bin:/usr/bin:/bin"
+        ]
+       ],
+       "2026-10-22T22:40:00"
+      ],
+      [],
+      {
+       "@lines": [
+        "About this moment (for you, not to recite):",
+        "It is Thursday late evening, 22:40.",
+        "",
+        "How they have sounded lately (from their voice only; do not bring it up unless the moment really fits, and if asked how you know, say so honestly): This week they have sounded low or tired in 5 of 12 questions.",
+        "",
+        "Your inside jokes with them (they may be asking about one of these):",
+        "- 2026-10-17: Slothmothra is Sloth plus Mothra.",
+        "",
+        "Earlier moments and inside jokes that may be about this (from your notes; use one only if it clearly is):",
+        "- 2026-10-20 21:00 | they said: my cat knocked the mug over | I said: Gravity tests.",
+        "",
+        "What they said: "
+       ]
+      }
+     ],
+     [
+      "companion",
+      [
+       "the cat did it once more",
+       [
+        [
+         "SARINA_VAULT",
+         "<D>/t1/vault"
+        ],
+        [
+         "PATH",
+         "<D>/t1/bin:/usr/bin:/bin"
+        ]
+       ]
+      ],
+      [],
+      {
+       "@lines": [
+        "About this moment (for you, not to recite):",
+        "It is Wednesday evening, 21:17.",
+        "",
+        "How they have sounded lately (from their voice only; do not bring it up unless the moment really fits, and if asked how you know, say so honestly): This week they have sounded low or tired in 5 of 12 questions.",
+        "",
+        "Earlier moments and inside jokes that may be about this (from your notes; use one only if it clearly is):",
+        "- 2026-10-20 21:00 | they said: my cat knocked the mug over | I said: Gravity tests.",
+        "- 2026-10-17: Slothmothra is Sloth plus Mothra.",
+        "",
+        "What they said: "
+       ]
+      }
+     ],
+     [
+      "companion",
+      [
+       "why is my name funny again",
+       [
+        [
+         "SARINA_VAULT",
+         "<D>/t1/vault"
+        ],
+        [
+         "PATH",
+         "<D>/t1/bin:/usr/bin:/bin"
+        ],
+        [
+         "LABYRINTH_TONE",
+         "0"
+        ]
+       ]
+      ],
+      [],
+      {
+       "@lines": [
+        "About this moment (for you, not to recite):",
+        "It is Wednesday evening, 21:17.",
+        "",
+        "Your inside jokes with them (they may be asking about one of these):",
+        "- 2026-10-17: Slothmothra is Sloth plus Mothra.",
+        "",
+        "Earlier moments and inside jokes that may be about this (from your notes; use one only if it clearly is):",
+        "- 2026-10-20 21:00 | they said: my cat knocked the mug over | I said: Gravity tests.",
+        "",
+        "What they said: "
+       ]
+      }
+     ],
+     [
+      "companion",
+      [
+       "hello",
+       [
+        [
+         "SARINA_VAULT",
+         "<D>/t1/vault"
+        ],
+        [
+         "PATH",
+         "<D>/t1/bin:/usr/bin:/bin"
+        ],
+        [
+         "LABYRINTH_TONE",
+         "0"
+        ]
+       ]
+      ],
+      [],
+      {
+       "@lines": [
+        "About this moment (for you, not to recite):",
+        "It is Wednesday evening, 21:17.",
+        "",
+        "Earlier moments and inside jokes that may be about this (from your notes; use one only if it clearly is):",
+        "- 2026-10-20 21:00 | they said: my cat knocked the mug over | I said: Gravity tests.",
+        "- 2026-10-17: Slothmothra is Sloth plus Mothra.",
+        "",
+        "What they said: "
+       ]
+      }
+     ]
+    ],
+    [
+     [
+      "t1/bin/sarina",
+      "0o744",
+      {
+       "@lines": [
+        "#!/bin/sh",
+        "printf 'Talks/2026-10.md  [meaning]\\n  - 2026-10-20 21:00 | they said: my cat knocked the mug over | I said: Gravity tests.\\nEntities/Inside jokes.md  [meaning]\\n  - 2026-10-17: Slothmothra is Sloth plus Mothra.\\nHome.md  [keywords]\\n  - 2026-10-01 not a moment\\n'",
+        ""
+       ]
+      }
+     ],
+     [
+      "t1/bin/sarina-tone",
+      "0o744",
+      {
+       "@lines": [
+        "#!/bin/sh",
+        "echo 'This week they have sounded low or tired in 5 of 12 questions.'",
+        ""
+       ]
+      }
+     ],
+     [
+      "t1/vault/Entities/Inside jokes.md",
+      "0o644",
+      {
+       "@lines": [
+        "# Inside jokes",
+        "",
+        "- 2026-10-17: Slothmothra is Sloth plus Mothra.",
+        ""
+       ]
+      }
+     ],
+     [
+      "t1/vault/Jokes/2026-10.md",
+      "0o644",
+      {
+       "@lines": [
+        "# Jokes",
+        "",
+        "- 2026-10-22 09:09 | they said: a printer joke | I said: It had a paper cut.",
+        ""
+       ]
+      }
+     ]
+    ]
+   ]
+  }
+ ]
+}

@@ -5,7 +5,7 @@ import os
 import re
 import unittest
 
-from parity import run_both, skip_without_originals, write_exe
+from parity import run_both, write_exe
 
 FAKE_SARINA = """#!/bin/sh
 case "$1" in
@@ -24,7 +24,6 @@ def blank_times(files):
     return out
 
 
-@skip_without_originals
 class Timing(unittest.TestCase):
     maxDiff = None
 
@@ -32,17 +31,18 @@ class Timing(unittest.TestCase):
         def setup(d):
             os.makedirs(os.path.join(d, "bin"))
             write_exe(os.path.join(d, "bin", "sarina"), FAKE_SARINA)
-        env = {"PATH": "<D>/bin:/usr/bin:/bin", "HOME": "<D>", "XDG_CONFIG_HOME": "<D>/.config", "XDG_RUNTIME_DIR": "<D>",
+        env = {"PATH": "<D>/bin", "HOME": "<D>", "XDG_CONFIG_HOME": "<D>/.config", "XDG_RUNTIME_DIR": "<D>",
                "SARINA_SESSION_DIR": "<D>/sessions", "SARINA_VAULT": "<D>/vault", "LABYRINTH_TALK_LOG": "0",
                "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed"}
         if timing:
             env["LABYRINTH_VOICE_TIMING"] = "1"
         if whisper:
             env["LABYRINTH_VOICE_WHISPER_S"] = whisper
-        out = run_both("labyrinth-ask-sarina", ["--voice", "--cwd", "<D>", "is my computer running slow right now"], env, setup)
+        out = run_both("labyrinth-ask-sarina", ["--voice", "--cwd", "<D>", "is my computer running slow right now"], env, setup,
+                       blank=blank_times)
         py, rs = out["python"], out["rust"]
         self.assertEqual(py[:3], rs[:3], "exit status or output differ")
-        self.assertEqual(blank_times(py[3]), blank_times(rs[3]), "files differ")
+        self.assertEqual(py[3], rs[3], "files differ")
         log = dict((f[0], f[2]) for f in rs[3]).get("labyrinth-sarina/timing.log")
         return rs, log
 
@@ -52,11 +52,9 @@ class Timing(unittest.TestCase):
         self.assertIsNotNone(log)
         lines = log.splitlines()
         self.assertEqual(len(lines), 1, log)
-        stages = re.findall(r"(\w+)=(\d+\.\d\d)", lines[0])
+        stages = re.findall(r"(\w+)=(\d+\.\d\d|<s>)", lines[0])
         self.assertEqual([s for s, _ in stages], ["whisper", "route", "prefetch", "first_token", "first_sentence", "done"], lines[0])
         self.assertEqual(stages[0][1], "1.25")
-        after = [float(v) for _, v in stages[1:]]
-        self.assertEqual(after, sorted(after), lines[0])
 
     def test_nothing_written_when_off(self):
         r, log = self.run_it(False)

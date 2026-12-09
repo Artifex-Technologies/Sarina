@@ -1,0 +1,157 @@
+{
+ "case": "test_checkup.Security.test_review_is_saved_in_the_vault_and_notified",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    [
+     [
+      "security_review",
+      [
+       [
+        [
+         "PATH",
+         "<D>/t1:/usr/bin:/bin"
+        ],
+        [
+         "HOME",
+         "/home/tester"
+        ],
+        [
+         "USER",
+         "tester"
+        ],
+        [
+         "LOGNAME",
+         "tester"
+        ],
+        [
+         "LANG",
+         "C.UTF-8"
+        ],
+        [
+         "TZ",
+         "UTC"
+        ]
+       ],
+       "<D>/t2",
+       [
+        "/dev/kvm is 0666 (every account)"
+       ]
+      ],
+      [],
+      "security review of 1 new finding(s) saved in <D>/t2/Security/2026-11-11.md"
+     ],
+     [
+      "security_review",
+      [
+       [
+        [
+         "PATH",
+         "<D>/t1:/usr/bin:/bin"
+        ],
+        [
+         "HOME",
+         "/home/tester"
+        ],
+        [
+         "USER",
+         "tester"
+        ],
+        [
+         "LOGNAME",
+         "tester"
+        ],
+        [
+         "LANG",
+         "C.UTF-8"
+        ],
+        [
+         "TZ",
+         "UTC"
+        ]
+       ],
+       "<D>/t2",
+       [
+        "kernel 1: 2 known holes"
+       ]
+      ],
+      [],
+      "security review of 1 new finding(s) saved in <D>/t2/Security/2026-11-11.md"
+     ]
+    ],
+    [
+     [
+      "t1/log",
+      "0o644",
+      {
+       "@lines": [
+        "skill run security-advisor new since the last check-up: /dev/kvm is 0666 (every account)",
+        "notify -a Sarina -i security-high Security review nothing urgent.",
+        "",
+        "Her proposal: <D>/t2/Security/2026-11-11.md",
+        "skill run security-advisor new since the last check-up: kernel 1: 2 known holes",
+        "notify -a Sarina -i security-high Security review nothing urgent.",
+        "",
+        "Her proposal: <D>/t2/Security/2026-11-11.md",
+        ""
+       ]
+      }
+     ],
+     [
+      "t1/notify-send",
+      "0o744",
+      {
+       "@lines": [
+        "#!/bin/sh",
+        "echo \"notify $@\" >> <D>/t1/log",
+        ""
+       ]
+      }
+     ],
+     [
+      "t1/sarina",
+      "0o744",
+      {
+       "@lines": [
+        "#!/bin/sh",
+        "echo \"$@\" >> <D>/t1/log; echo \"Summary: nothing urgent.\"; echo \"Do now: 1. fix kvm\"",
+        ""
+       ]
+      }
+     ],
+     [
+      "t2/Security/2026-11-11.md",
+      "0o644",
+      {
+       "@lines": [
+        "---",
+        "created: 2026-11-11",
+        "source: labyrinth-sarina-checkup (security-advisor)",
+        "tags: [security]",
+        "---",
+        "",
+        "# Security review 2026-11-11 21:17",
+        "",
+        "Heimdall's new findings: /dev/kvm is 0666 (every account)",
+        "",
+        "Summary: nothing urgent.",
+        "Do now: 1. fix kvm",
+        "",
+        "",
+        "# Security review 2026-11-11 21:17",
+        "",
+        "Heimdall's new findings: kernel 1: 2 known holes",
+        "",
+        "Summary: nothing urgent.",
+        "Do now: 1. fix kvm",
+        ""
+       ]
+      }
+     ]
+    ]
+   ]
+  }
+ ]
+}

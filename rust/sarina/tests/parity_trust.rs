@@ -4,7 +4,7 @@
 mod common;
 
 use ring::signature::{Ed25519KeyPair, KeyPair};
-use sarina::trust::{contained, std_base64, verify, Checker, ENV_CONTAINED};
+use sarina::trust::{contained_at, std_base64, verify, Checker};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::path::Path;
@@ -165,8 +165,7 @@ fn trust_matches_go() {
                     Value::String(s) if s == "folder" => std::fs::create_dir_all(&p).unwrap(),
                     _ => std::fs::write(&p, common::bytes(input)).unwrap(),
                 }
-                let ps = p.to_str().unwrap().to_string();
-                let (on, why) = contained(&|k| if k == ENV_CONTAINED { ps.clone() } else { String::new() });
+                let (on, why) = contained_at(p.to_str().unwrap());
                 json!([on, why])
             }
             other => panic!("unknown fn {other}"),

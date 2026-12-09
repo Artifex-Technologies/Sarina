@@ -1,6 +1,7 @@
 {
  "case": "forge tool run limbo fails",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-124: a run is written to the forge's audit log as 'started' before the guest starts and its outcome after it, so a run that cannot be logged does not happen and a run whose outcome was never written still counts",
  "result": {
   "stdout": "backend returned HTTP 599: no answer scripted\n",
   "stderr": "[tool] forge_run\n[stopped: backend_error]\n",
@@ -181,8 +182,14 @@
    "changed": {
     "fstate": "dir 700",
     "fstate/forge-audit.jsonl": {
-     "@pre": "file 600 d681e8c93c3a7e32 ",
-     "@text": "{\"action\":\"run\",\"agent\":\"tally\",\"detail\":\"Limbo could not run it\",\"hash\":\"SESSIONIDSESSIONID\",\"outcome\":\"infrastructure\",\"time\":\"TIME\"}\n"
+     "@pre": "file 600 33ee7ef581912f1f ",
+     "@text": {
+      "@lines": [
+       "{\"action\":\"run\",\"agent\":\"tally\",\"detail\":\"profile agent-run\",\"hash\":\"SESSIONIDSESSIONID\",\"outcome\":\"started\",\"time\":\"TIME\"}",
+       "{\"action\":\"run\",\"agent\":\"tally\",\"detail\":\"Limbo could not run it\",\"hash\":\"SESSIONIDSESSIONID\",\"outcome\":\"infrastructure\",\"time\":\"TIME\"}",
+       ""
+      ]
+     }
     },
     "ws/.port_sessions/agent/SESSIONID.json": {
      "@pre": "file 600 b0c37be758d20d9a ",

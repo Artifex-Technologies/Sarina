@@ -1,0 +1,24 @@
+{
+ "case": "test_speak_voiced.SpeakVoiced.test_an_error_from_the_service",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    1,
+    "",
+    "voiced: ['model', 'failed']\n",
+    {
+     "changed": [
+      [
+       "service.log",
+       "0o644",
+       "request {\"op\": \"speak\", \"text\": \"Hi\"}\n"
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,42 @@
+{
+ "case": "test_checkup.DailyNote.test_a_new_note_gets_a_header_and_the_line",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    [
+     [
+      "note",
+      [
+       "<D>/t1",
+       "all fine"
+      ],
+      [],
+      null
+     ]
+    ],
+    [
+     [
+      "t1/Daily/2026-11-11.md",
+      "0o644",
+      {
+       "@lines": [
+        "---",
+        "created: 2026-11-11",
+        "source: labyrinth-sarina-checkup",
+        "tags: [daily]",
+        "---",
+        "",
+        "# 2026-11-11",
+        "",
+        "- 21:17 check-up: all fine",
+        ""
+       ]
+      }
+     ]
+    ]
+   ]
+  }
+ ]
+}

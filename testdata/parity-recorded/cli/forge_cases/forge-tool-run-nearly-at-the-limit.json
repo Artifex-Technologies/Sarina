@@ -1,6 +1,7 @@
 {
  "case": "forge tool run nearly at the limit",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-124: a run is written to the forge's audit log as 'started' before the guest starts and its outcome after it, so a run that cannot be logged does not happen and a run whose outcome was never written still counts",
  "result": {
   "stdout": "Done.\n",
   "stderr": "[tool] forge_run\n",
@@ -121,7 +122,7 @@
   },
   "files": {
    "changed": {
-    "fstate/forge-audit.jsonl": {"@pre": "file 644 f251d18dc070d96b ", "@text": {"@shared": "text:f251d18dc070d96b"}},
+    "fstate/forge-audit.jsonl": {"@pre": "file 644 162970beaf140ab0 ", "@text": {"@shared": "text:162970beaf140ab0"}},
     "ws/.port_sessions/agent/SESSIONID.json": {
      "@pre": "file 600 80e25226fa12160e ",
      "@text": {

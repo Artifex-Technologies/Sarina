@@ -1,0 +1,35 @@
+{
+ "case": "test_ask_timing.Timing.test_one_line_with_every_stage_in_order",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    0,
+    {
+     "@lines": [
+      "Nothing is slowing it down.",
+      "The load is low.",
+      ""
+     ]
+    },
+    "",
+    {
+     "changed": [
+      [
+       "labyrinth-sarina/route-cache.json",
+       "0o644",
+       "{\"is my computer running slow right now\": [\"services\"]}"
+      ],
+      [
+       "labyrinth-sarina/timing.log",
+       "0o644",
+       "<when> whisper=1.25 route=<s> prefetch=<s> first_token=<s> first_sentence=<s> done=<s>\n"
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  }
+ ]
+}

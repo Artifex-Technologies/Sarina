@@ -1,0 +1,107 @@
+{
+ "case": "test_checkup.Security.test_keys",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    [
+     [
+      "security_keys",
+      [
+       [
+        [
+         "packages",
+         [
+          [
+           [
+            "package",
+            "lua51"
+           ],
+           [
+            "installed",
+            "5.1.5-13.1"
+           ],
+           [
+            "severity",
+            "Low"
+           ],
+           [
+            "advisory",
+            "AVG-1302"
+           ]
+          ]
+         ]
+        ],
+        [
+         "kernels",
+         [
+          [
+           [
+            "kernel",
+            "7.3.0-4-cachyos"
+           ],
+           [
+            "running",
+            true
+           ],
+           [
+            "count",
+            0
+           ]
+          ],
+          [
+           [
+            "kernel",
+            "6.18.55-2-cachyos-lts"
+           ],
+           [
+            "running",
+            false
+           ],
+           [
+            "count",
+            733
+           ]
+          ]
+         ]
+        ],
+        [
+         "hardening",
+         [
+          [
+           [
+            "id",
+            "kvm-world-writable"
+           ],
+           [
+            "now",
+            "/dev/kvm is 0666 (every account)"
+           ]
+          ]
+         ]
+        ]
+       ]
+      ],
+      [],
+      [
+       [
+        "pkg|lua51|5.1.5-13.1|AVG-1302",
+        "lua51 5.1.5-13.1: low vulnerability"
+       ],
+       [
+        "kernel|6.18.55-2-cachyos-lts|733",
+        "kernel 6.18.55-2-cachyos-lts: 733 known holes"
+       ],
+       [
+        "hard|kvm-world-writable|/dev/kvm is 0666 (every account)",
+        "/dev/kvm is 0666 (every account)"
+       ]
+      ]
+     ]
+    ],
+    []
+   ]
+  }
+ ]
+}

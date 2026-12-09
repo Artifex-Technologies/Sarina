@@ -4,6 +4,7 @@
 
 mod common;
 
+use sarina::goctx::Ctx;
 use sarina::limbo::{Client, RunResult};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -67,9 +68,9 @@ fn limbo_matches_go() {
                     }
                     call => {
                         let r = if call == "bundle" {
-                            client.validate_bundle(profile, command, &common::bytes(&input["bundle"]), timeout, &no_env)
+                            client.validate_bundle(&Ctx::background(), profile, command, &common::bytes(&input["bundle"]), timeout, &no_env)
                         } else {
-                            client.validate(profile, command, timeout, &no_env)
+                            client.validate(&Ctx::background(), profile, command, timeout, &no_env)
                         };
                         let (r, e) = match r {
                             Ok(r) => (r, None),

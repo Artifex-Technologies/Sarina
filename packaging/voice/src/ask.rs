@@ -22,6 +22,10 @@ pub const VOICE_TOOLS: &str = "read_file,list_dir,glob_search,grep_search,vault_
 // One or two sentences by default (2026-11-11): details only when asked for them.
 pub const SPOKEN_BRIEF: &str = "Your answer is spoken aloud: one or two short sentences, about 30 words. Give the answer itself or the one thing to do; details, alternatives and background only when asked for them.";
 
+/// The most words of an answer that are spoken (the Python's `limit=75`, in `shorten` and in its Streamer): what comes after
+/// the last whole sentence that fits is left out.
+pub const SPOKEN_WORDS: usize = 75;
+
 /// What the program reads from the process around it: os.environ as it was at start, and ~/.config/labyrinth/sarina.env.
 pub struct Ctx {
     pub environ: Env,
@@ -1280,7 +1284,7 @@ impl Streamer {
         Streamer {
             said: s(py::strip(said)),
             chat,
-            limit: 75,
+            limit: SPOKEN_WORDS,
             raw: String::new(),
             pos: 0,
             out: Vec::new(),
@@ -1764,7 +1768,7 @@ fn run(ctx: &Ctx, prog: &str, args: &[String], timing: &mut Timing) -> PyResult<
         if py::clen(&said) > 12 && py::lower(py::lstrip(&answer)).starts_with(py::lower(&said).as_str()) {
             answer = s(py::lstrip_chars(py::skip(py::lstrip(&answer), py::clen(&said)), " .?!,"));
         }
-        let mut answer = shorten(&flatten(&answer), 75);
+        let mut answer = shorten(&flatten(&answer), SPOKEN_WORDS);
         if chat {
             answer = drop_offers(&answer);
         }

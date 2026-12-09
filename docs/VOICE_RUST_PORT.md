@@ -28,8 +28,9 @@ read with universal newlines, `json.dumps` (key order, `ensure_ascii`, float `re
 Python's look-behinds and back-references written by hand, and Python's `\b`, `\w` and `re.IGNORECASE` (`rx::pyb`: "ı" and "İ"
 match "i", a combining mark or U+FE0F after a word is a word boundary).
 
-`packaging/voice/tests/` runs the Python original and the Rust port side by side (`python -m unittest discover -s
-packaging/voice/tests`; it finds the Python in `LABYRINTH_OS_DIR` or a `Labyrinth_OS` checkout next to this one):
+`packaging/voice/tests/` ran the Python original and the Rust port side by side. Since the originals left Labyrinth_OS the
+Python's answers are recorded in `packaging/voice/testdata/recorded/` and the same tests compare the Rust with them
+(`cargo test --features testhook`; "The recorded answers" below):
 
 - every Labyrinth test of these programs, carried over: `test_labyrinth_ask_sarina_companion.py` (including the ten tests that
   sat below `unittest.main()` and never ran), `_rules.py`, `_timing.py`, `test_sarina_checkup_daily.py`, `_security.py`. Each
@@ -130,8 +131,26 @@ What I test after switching:
 ## After the switch (2026-11-11)
 
 The switch is in Labyrinth_OS main (4ecd342, branch deleted), so the Rust programs are the programs; the Python originals stay
-in Labyrinth_OS's history. The side-by-side tests (`packaging/voice/tests`) skip unless `LABYRINTH_OS_DIR` names a checkout from
-before the switch (`git worktree add DIR 1c905fe`).
+in Labyrinth_OS's history.
+
+### The recorded answers
+
+The tests in `packaging/voice/tests` no longer need the originals: `tests/run.py --record --originals DIR` ran every test
+against the Python of Labyrinth_OS `1c905fe` once and wrote what it answered (results, output, exit status, every call to a
+stand-in program, every file left behind) to `testdata/recorded/`, one file per test, 70 for the 81 tests (eleven need
+none: five check what only the port does, telling the core what was said; two compare with Python's own library; four
+are the harness's own, of the names the clock is written by). `cargo test --features testhook` runs the tests against
+the Rust and compares with the recordings; a test without a recording, or a recording without a test, fails. As in the
+core's recorded referee the run happens in a made-up view of the system (its own user, mount, network and process
+namespaces, a made-up home and PATH), so nothing of the computer reaches a recording, and the clock is written by name
+(`{DAY}`, `{HH:MM}`, `{2 HOURS AGO}`) where a program reads the real one, so a recording holds at any hour of any day.
+`cargo test` without the feature runs the plain Rust tests: the command line handed to the core (`tests/command.rs`)
+and the 75-word limit of a spoken answer (`tests/spoken_limit.rs`).
+
+Where the Rust now differs from the originals on purpose, the test's recording was written again from the Rust with the
+reason in it (`--regen TEST --why "..."`; `--list-changed` lists them): 25 tests, all for the two changes below (the
+wording of the spoken-answer rule, and thinking off unless `LABYRINTH_VOICE_THINK` asks for it). With those two changes
+made to a copy of the originals every test agrees, so none of the 25 is a defect of the port.
 
 Found while measuring: on my PC `~/.local/bin` comes first in the desktop's PATH, and it still held a Python
 `labyrinth-ask-sarina` (and a dev `sarina`) from 2026-11-10. So Super+S ran those, not `/usr/bin/sarina-voice`: the voice test

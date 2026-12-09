@@ -2,13 +2,12 @@
 the day's note (above the status `sarina daily-report` keeps), Heimdall's findings turned into keys, Sarina's proposal saved with
 one notification (sarina and notify-send are stand-ins), and a held file asked back. Each body runs against the Python original
 and the Rust port; the calls, answers and files must be identical."""
-import datetime
 import os
 import stat
 import tempfile
 import unittest
 
-from parity import ParityCase, RustCheckup, skip_without_originals
+from parity import ParityCase, RustCheckup
 
 AUDIT = {
     "packages": [{"package": "lua51", "installed": "5.1.5-13.1", "severity": "Low", "advisory": "AVG-1302"}],
@@ -31,20 +30,19 @@ class Base(ParityCase):
         return self.m
 
 
-@skip_without_originals
 @side_by_side
 class DailyNote(Base):
     def check_a_new_note_gets_a_header_and_the_line(self):
         vault = tempfile.mkdtemp()
         self.load().note(vault, "all fine")
-        today = datetime.date.today().isoformat()
+        today = self.at.date().isoformat()
         text = open(os.path.join(vault, "Daily", today + ".md")).read()
         self.assertTrue(text.startswith("---\ncreated: %s\nsource: labyrinth-sarina-checkup\ntags: [daily]\n---\n\n# %s\n\n- " % (today, today)))
         self.assertIn("check-up: all fine\n", text)
 
     def check_the_line_goes_above_the_status_sections(self):
         vault = tempfile.mkdtemp()
-        today = datetime.date.today().isoformat()
+        today = self.at.date().isoformat()
         os.makedirs(os.path.join(vault, "Daily"))
         p = os.path.join(vault, "Daily", today + ".md")
         with open(p, "w") as f:
@@ -57,7 +55,6 @@ class DailyNote(Base):
         self.assertEqual(text.count("## Status"), 1)
 
 
-@skip_without_originals
 @side_by_side
 class Security(Base):
     def check_keys(self):
@@ -106,7 +103,6 @@ class Security(Base):
         self.assertIn("could not review them", out)
 
 
-@skip_without_originals
 @side_by_side
 class Held(Base):
     def check_a_broken_program_whose_file_is_held_asks_heimdall(self):

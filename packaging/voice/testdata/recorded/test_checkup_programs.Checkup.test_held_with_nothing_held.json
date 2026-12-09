@@ -1,0 +1,24 @@
+{
+ "case": "test_checkup_programs.Checkup.test_held_with_nothing_held",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    0,
+    "",
+    "",
+    {
+     "changed": [
+      [
+       "heimdall.log",
+       "0o644",
+       "GET /v1/quarantine\n"
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  }
+ ]
+}

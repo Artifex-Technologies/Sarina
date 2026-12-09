@@ -1,0 +1,18 @@
+{
+ "case": "test_ask_programs.Programs.test_sarina_not_installed",
+ "from": "python",
+ "exchanges": [
+  {
+   "from": "python",
+   "result": [
+    1,
+    "",
+    "",
+    {
+     "changed": [],
+     "removed": []
+    }
+   ]
+  }
+ ]
+}

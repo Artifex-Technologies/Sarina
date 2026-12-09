@@ -1,7 +1,7 @@
 {
  "case": "forge tool write then run",
  "from": "sarina-rs",
- "changed": "SAR-116: forge_write reports the files it wrote (changed_paths in its result) and the session's history keeps them (an entry of kind files_written), so the file-claim check knows them",
+ "changed": "SAR-124: a run is written to the forge's audit log as 'started' before the guest starts and its outcome after it, so a run that cannot be logged does not happen and a run whose outcome was never written still counts; before that SAR-116: forge_write reports the files it wrote (changed_paths in its result) and the session's history keeps them (an entry of kind files_written), so the file-claim check knows them",
  "result": {
   "stdout": "Done.\n",
   "stderr": "[tool] forge_write\n[tool] forge_run\n",
@@ -185,16 +185,7 @@
      "@text": {"@lines": ["{", "  \"name\": \"words\",", "  \"purpose\": \"Counts words.\",", "  \"language\": \"python\",", "  \"command\": \"python3 main.py\"", "}", ""]}
     },
     "fstate": "dir 700",
-    "fstate/forge-audit.jsonl": {
-     "@pre": "file 600 fff50925633df592 ",
-     "@text": {
-      "@lines": [
-       "{\"action\":\"create\",\"agent\":\"words\",\"detail\":\"2 files, Counts words.\",\"hash\":\"SESSIONIDSESSIONID\",\"outcome\":\"ok\",\"time\":\"TIME\"}",
-       "{\"action\":\"run\",\"agent\":\"words\",\"detail\":\"profile agent-run\",\"hash\":\"SESSIONIDSESSIONID\",\"outcome\":\"ok\",\"time\":\"TIME\"}",
-       ""
-      ]
-     }
-    },
+    "fstate/forge-audit.jsonl": {"@pre": "file 600 691212b01dc8dde3 ", "@text": {"@shared": "text:691212b01dc8dde3"}},
     "ws/.port_sessions/agent/SESSIONID.json": {
      "@pre": "file 600 72c81ce415ad3317 ",
      "@text": {

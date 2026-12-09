@@ -1,0 +1,103 @@
+{
+ "case": "test_ask_programs.Programs.test_a_failed_model_keeps_its_exit_status",
+ "from": "sarina-voice",
+ "changed": "SAR-115: the spoken brief asks for one or two short sentences, about 30 words, and LABYRINTH_VOICE_THINK defaults to off, so this spoken question ends in /no_think (both changed on purpose after the switch, commit 6c3221e, 2026-11-11); the Python original asks for at most three sentences and thinks about a question on the computer",
+ "exchanges": [
+  {
+   "from": "sarina-voice",
+   "result": [
+    7,
+    "Half an ans\n",
+    "",
+    {
+     "changed": [
+      [
+       "bin/calls.log",
+       "0o644",
+       {
+        "@jsonl": [
+         {
+          "prog": "sarina",
+          "args": [
+           "route",
+           "is the internet up right now"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_PRIVATE_DIRS": "~/.mozilla:~/.config/vivaldi:~/.config/chromium:~/.config/google-chrome:~/.local/share/keyrings:~/.password-store:~/.gnupg:~/.ssh",
+           "SARINA_REQUEST_MAX_TOKENS": "6000",
+           "SARINA_SEMANTIC": "on",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_TEMPERATURE": "0.6",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         },
+         {
+          "prog": "sarina",
+          "args": [
+           "chat",
+           "is the internet up right now /no_think",
+           "--cwd",
+           "<D>",
+           "--session-dir",
+           "<D>/sessions",
+           "--tools",
+           "read_file,list_dir,glob_search,grep_search,vault_search,vault_read,vault_write,system_status,crash_detail,stage_binary,reverse_engineer,crypto_identify,crypto_decode,crypto_classic,crypto_hash,crypto_modern,stego_inspect",
+           "--allow-write",
+           "--append-system-prompt",
+           "Your answer is spoken aloud: one or two short sentences, about 30 words. Give the answer itself or the one thing to do; details, alternatives and background only when asked for them.",
+           "-stream"
+          ],
+          "cwd": "<D>",
+          "env": {
+           "FAKE_LOG": "<D>/bin/calls.log",
+           "FAKE_SCENARIO": "<D>/bin/scenario.json",
+           "HOME": "<D>/home",
+           "LC_CTYPE": "C.UTF-8",
+           "PATH": "<D>/bin",
+           "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed",
+           "SARINA_PRIVATE_DIRS": "~/.mozilla:~/.config/vivaldi:~/.config/chromium:~/.config/google-chrome:~/.local/share/keyrings:~/.password-store:~/.gnupg:~/.ssh",
+           "SARINA_REQUEST_MAX_TOKENS": "6000",
+           "SARINA_SEMANTIC": "on",
+           "SARINA_SESSION_DIR": "<D>/sessions",
+           "SARINA_TEMPERATURE": "0.6",
+           "TZ": "UTC",
+           "XDG_CONFIG_HOME": "<D>/home/.config",
+           "XDG_RUNTIME_DIR": "<D>/run",
+           "XDG_STATE_HOME": "<D>/home/.local/state"
+          }
+         }
+        ]
+       }
+      ],
+      [
+       "bin/calls.log.sarina_chat.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "bin/calls.log.sarina_route.n",
+       "0o644",
+       "1"
+      ],
+      [
+       "run/labyrinth-sarina/route-cache.json",
+       "0o644",
+       "{\"is the internet up right now\": [\"network\"]}"
+      ]
+     ],
+     "removed": []
+    }
+   ]
+  }
+ ]
+}

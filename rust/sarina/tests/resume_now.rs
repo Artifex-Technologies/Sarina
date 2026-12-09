@@ -121,6 +121,9 @@ impl Bench {
 
     /// `sarina resume` with `first` before `args`; standard input is at its end.
     fn resume_with(&self, first: &[&str], args: &[&str], tier: &str) -> Output {
+        if !cfg!(feature = "testhook") {
+            panic!("this test gives Sarina a made-up Heimdall lock and signed list, which only a build with the test hooks reads: run the tests with `--features testhook` (rust/sarina/Cargo.toml)");
+        }
         Command::new(env!("CARGO_BIN_EXE_sarina-rs"))
             .arg("resume")
             .args(["--no-context-discovery", "--no-session-notes"])

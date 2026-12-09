@@ -1,6 +1,7 @@
 {
  "case": "forge tool run with timeout",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-124: a run is written to the forge's audit log as 'started' before the guest starts and its outcome after it, so a run that cannot be logged does not happen and a run whose outcome was never written still counts",
  "result": {
   "stdout": "Done.\n",
   "stderr": "[tool] forge_run\n",
@@ -123,8 +124,14 @@
    "changed": {
     "fstate": "dir 700",
     "fstate/forge-audit.jsonl": {
-     "@pre": "file 600 902e69619b25815d ",
-     "@text": "{\"action\":\"run\",\"agent\":\"slow\",\"detail\":\"profile agent-run\",\"hash\":\"SESSIONIDSESSIONID\",\"outcome\":\"ok\",\"time\":\"TIME\"}\n"
+     "@pre": "file 600 8feb0d4b16896c23 ",
+     "@text": {
+      "@lines": [
+       "{\"action\":\"run\",\"agent\":\"slow\",\"detail\":\"profile agent-run\",\"hash\":\"SESSIONIDSESSIONID\",\"outcome\":\"started\",\"time\":\"TIME\"}",
+       "{\"action\":\"run\",\"agent\":\"slow\",\"detail\":\"profile agent-run\",\"hash\":\"SESSIONIDSESSIONID\",\"outcome\":\"ok\",\"time\":\"TIME\"}",
+       ""
+      ]
+     }
     },
     "ws/.port_sessions/agent/SESSIONID.json": {
      "@pre": "file 600 278f6e6933efb78f ",

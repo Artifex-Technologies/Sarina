@@ -3,8 +3,15 @@
 //! result; nothing else. This client refuses any socket not named agent.sock, and treats everything that comes back as
 //! untrusted: control characters stripped, length capped, rendered as evidence, not instructions. Limbo's answers are read
 //! to at most 1 MiB (a longer one is refused with its own error, in Go and Rust since 2026-11-12).
+//!
+//! Not Go's: a run is waited for under the caller's context (the turn's, for the tools). Go's `Validate` slept between
+//! its status checks whatever happened, so Ctrl-C during limbo_validate or forge_run did nothing until Limbo answered,
+//! up to the run's time limit and five minutes more. Here a cancel ends the wait at once, in the middle of a request
+//! too, and the error says what became of the run: the agent socket has no call that stops one, so the guest ends at
+//! the run's own time limit, by Limbo's hand.
 
 use crate::goany::Any;
+use crate::goctx::Ctx;
 use crate::gohttp::{self, Dial};
 use crate::gojson::{self, Obj};
 use regex::Regex;
@@ -327,10 +334,10 @@ impl Client {
         Ok(p)
     }
 
-    fn request(&self, path: &str, method: &str, route: &str, body: Option<String>) -> Result<Any, Error> {
+    fn request(&self, ctx: &Ctx, path: &str, method: &str, route: &str, body: Option<String>) -> Result<Any, Error> {
         let timeout = if self.timeout.is_zero() { REQUEST_TIMEOUT } else { self.timeout };
         let body = body.as_ref().map(|b| ("application/json", b.as_bytes()));
-        let reply = gohttp::request(&Dial::Unix(path), method, &format!("http://limbo{route}"), body, timeout, MAX_BODY + 1)
+        let reply = gohttp::request_ctx(ctx, &Dial::Unix(path), method, &format!("http://limbo{route}"), body, timeout, MAX_BODY + 1)
             .map_err(|e| Error(format!("could not reach Limbo at {path}: {e}")))?;
         if let Some(e) = reply.body_err {
             return Err(Error(format!("could not reach Limbo at {path}: {e}")));
@@ -362,7 +369,7 @@ impl Client {
     /// Go's `ListProfiles`: the profile names a human has made available.
     pub fn list_profiles(&self, getenv: &dyn Fn(&str) -> String) -> Result<Vec<String>, Error> {
         let p = self.checked(getenv)?;
-        let data = self.request(&p, "GET", "/v1/profiles", None)?;
+        let data = self.request(&Ctx::background(), &p, "GET", "/v1/profiles", None)?;
         let mut out = Vec::new();
         if let Any::Object(m) = &data {
             if let Some(Any::Array(names)) = m.get("profiles") {
@@ -381,26 +388,28 @@ impl Client {
     /// Go's `DescribeProfilesAndSkipped`: the profiles with what they allow, and the files Limbo could not use.
     pub fn describe_profiles_and_skipped(&self, getenv: &dyn Fn(&str) -> String) -> Result<ProfileListing, Error> {
         let p = self.checked(getenv)?;
-        let data = self.request(&p, "GET", "/v1/profiles", None)?;
+        let data = self.request(&Ctx::background(), &p, "GET", "/v1/profiles", None)?;
         let Any::Object(m) = &data else { return Ok(ProfileListing::default()) };
         Ok(ProfileListing { skipped: parse_skipped(m.get("skipped")), profiles: describe_profiles(m) })
     }
 
     /// Go's `Validate`: `command` run in a disposable guest built from `profile`, waited for. A non-zero exit is a
-    /// result; only failing to run at all is an error.
+    /// result; only failing to run at all is an error. Not Go's: the wait ends when `ctx` does ([`interrupted`]).
     pub fn validate(
         &self,
+        ctx: &Ctx,
         profile: &str,
         command: &str,
         timeout_seconds: i64,
         getenv: &dyn Fn(&str) -> String,
     ) -> Result<RunResult, Error> {
-        self.run(profile, command, &[], timeout_seconds, getenv)
+        self.run(ctx, profile, command, &[], timeout_seconds, getenv)
     }
 
     /// Go's `ValidateBundle`: `validate` carrying a small tar of source files into the guest.
     pub fn validate_bundle(
         &self,
+        ctx: &Ctx,
         profile: &str,
         command: &str,
         bundle: &[u8],
@@ -410,11 +419,12 @@ impl Client {
         if bundle.is_empty() {
             return Err(Error("the bundle is empty".into()));
         }
-        self.run(profile, command, bundle, timeout_seconds, getenv)
+        self.run(ctx, profile, command, bundle, timeout_seconds, getenv)
     }
 
     fn run(
         &self,
+        ctx: &Ctx,
         profile: &str,
         command: &str,
         bundle: &[u8],
@@ -433,7 +443,20 @@ impl Client {
             o = o.str("bundle", &crate::trust::std_base64_encode(bundle));
         }
         let body = o.end().map_err(|e| Error(format!("cannot encode the request: {}", e.0)))?;
-        let started = self.request(&p, "POST", "/v1/runs", Some(body))?;
+        if let Some(why) = ctx.err() {
+            return Err(Error(format!("interrupted ({why}): nothing was sent to Limbo and no guest was started")));
+        }
+        let started = match self.request(ctx, &p, "POST", "/v1/runs", Some(body)) {
+            Ok(v) => v,
+            Err(e) => {
+                return Err(match ctx.err() {
+                    Some(why) => Error(format!(
+                        "interrupted ({why}) while Limbo was asked to start the run: if it started one, that guest ends at the run's own time limit ({timeout_seconds}s); its result was not read"
+                    )),
+                    None => e,
+                })
+            }
+        };
         let id = match &started {
             Any::Object(m) => match m.get("id") {
                 Some(Any::String(s)) => s.clone(),
@@ -451,7 +474,13 @@ impl Client {
         let now = Instant::now();
         let deadline = if nanos < 0 { Some(now) } else { now.checked_add(Duration::from_nanos(nanos as u64)) };
         loop {
-            let data = self.request(&p, "GET", &format!("/v1/runs/{id}"), None)?;
+            if let Some(why) = ctx.err() {
+                return Err(interrupted(why, &id, timeout_seconds));
+            }
+            let data = match self.request(ctx, &p, "GET", &format!("/v1/runs/{id}"), None) {
+                Ok(d) => d,
+                Err(e) => return Err(ctx.err().map_or(e, |why| interrupted(why, &id, timeout_seconds))),
+            };
             if let Any::Object(m) = &data {
                 if !matches!(m.get("status"), Some(Any::String(s)) if s == "running") {
                     return Ok(parse_result(m));
@@ -460,9 +489,20 @@ impl Client {
             if deadline.is_some_and(|d| Instant::now() > d) {
                 return Err(Error(format!("run {id} did not finish in time")));
             }
-            std::thread::sleep(poll);
+            // the wait wakes when the context ends
+            if !ctx.sleep(poll) {
+                return Err(interrupted(ctx.err().unwrap_or(crate::goctx::CANCELED), &id, timeout_seconds));
+            }
         }
     }
+}
+
+/// The error of a run whose wait was ended by its context (Ctrl-C, the turn's end): what stopped, and what did not.
+/// Limbo's agent socket has no call that stops a run, so the guest is not said to be gone.
+fn interrupted(why: &str, id: &str, timeout_seconds: i64) -> Error {
+    Error(format!(
+        "interrupted ({why}): stopped waiting for run {id}. This client cannot stop a run: the guest goes on until Limbo ends it at the run's time limit ({timeout_seconds}s), and its result was not read"
+    ))
 }
 
 /// The fuzz target's body: any bytes as a Limbo answer, read as a run, a profile listing and a skipped list. What comes
@@ -547,12 +587,12 @@ pub fn tools() -> Vec<crate::tools::registry::Tool> {
     );
     let validate = tool(
         "limbo_validate",
-        std::sync::Arc::new(|args, _| {
+        std::sync::Arc::new(|args, tc| {
             let (profile, command) = match (str_arg(args, "profile"), str_arg(args, "command")) {
                 (Err(e), _) | (_, Err(e)) => return fail(e),
                 (Ok(p), Ok(c)) => (p, c),
             };
-            let run = match Client::default().validate(&profile, &command, clamp_timeout(args), &tool_getenv) {
+            let run = match Client::default().validate(&tc.ctx, &profile, &command, clamp_timeout(args), &tool_getenv) {
                 Ok(r) => r,
                 Err(e) => return fail(e.0),
             };
