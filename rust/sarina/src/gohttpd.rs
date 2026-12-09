@@ -8,7 +8,10 @@
 //!
 //! What is not Go's (docs/RUST_PORT.md "Differences"): the head's 1 MiB limit counts the head's own bytes where Go counts
 //! what its 4 KiB reads took from the socket (the same answer but within 4 KiB of the limit); a trailer after a chunked
-//! body must arrive with the last chunk; past [`MAX_CONNS`] connections a new one is closed at once (Go has no limit).
+//! body must arrive with the last chunk; past [`MAX_CONNS`] connections a new one is closed at once (Go has no limit);
+//! the body of a request refused for its `Expect` header is left unread (Go drains it with no deadline). A connection
+//! is one descriptor, shared by its reader, the handler and the shutdown's list, so [`MAX_CONNS`] bounds the
+//! descriptors too (Go lifts the process's descriptor limit instead).
 
 use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read, Write};
@@ -30,6 +33,12 @@ const MAX_POST_HANDLER_READ: i64 = 256 << 10;
 const BUFFER_BEFORE_CHUNKING: usize = 2048;
 /// Go's `rstAvoidanceDelay`.
 const RST_AVOIDANCE: Duration = Duration::from_millis(500);
+/// The longest line of a chunked body with its `\r\n` (Go reads it within its 4096-byte buffer).
+const MAX_CHUNK_LINE: usize = 4096;
+/// Go's limit to what a chunked body may spend on chunk lines beyond 16 bytes a chunk and twice its data.
+const MAX_CHUNK_EXCESS: i64 = 16 << 10;
+/// The connection threads' stack: reserved, used as needed. A handler walks JSON up to 10,000 levels deep (Go's limit).
+const CONN_STACK: usize = 8 << 20;
 /// The most connections served at once (each is a thread); Go has no limit.
 pub const MAX_CONNS: usize = 256;
 
@@ -75,7 +84,8 @@ enum RErr {
 
 /// Go's `connReader` (a byte limit while the head is read, a read deadline) under a `bufio.Reader`.
 struct Conn {
-    stream: TcpStream,
+    /// the socket: one descriptor, shared with the shutdown's list ([`Tracker`])
+    stream: Arc<TcpStream>,
     buf: Vec<u8>,
     pos: usize,
     /// bytes the reader may still take from the socket (Go's `remain`)
@@ -119,7 +129,7 @@ impl Conn {
         let want = READ_CHUNK.min(self.remain.max(0) as usize);
         let mut tmp = [0u8; READ_CHUNK];
         loop {
-            match self.stream.read(&mut tmp[..want]) {
+            match (&*self.stream).read(&mut tmp[..want]) {
                 Ok(0) => {
                     self.eof = true;
                     return Ok(false);
@@ -166,6 +176,31 @@ impl Conn {
         }
     }
 
+    /// Go's `readChunkLine` over its 4096-byte buffer: a chunked body's line without its `\r\n`. `Other` when 4096 bytes
+    /// hold no end of line (Go's `ErrLineTooLong`), when the line ends in a bare `\n`, or when a `\r` stands before its
+    /// end; `Eof` when the input ends before the line does. Never more than two reads are held for it: a sender cannot
+    /// make the buffer grow by withholding the newline.
+    fn read_chunk_line(&mut self) -> Result<Vec<u8>, RErr> {
+        loop {
+            let held = self.buffered();
+            let within = &held[..held.len().min(MAX_CHUNK_LINE)];
+            if let Some(i) = within.iter().position(|&c| c == b'\n') {
+                let line = match &within[..i] {
+                    [line @ .., b'\r'] if !line.contains(&b'\r') => Ok(line.to_vec()),
+                    _ => Err(RErr::Other),
+                };
+                self.pos += i + 1;
+                return line;
+            }
+            if held.len() >= MAX_CHUNK_LINE {
+                return Err(RErr::Other);
+            }
+            if !self.fill()? {
+                return Err(RErr::Eof);
+            }
+        }
+    }
+
     /// Go's `Peek(n)`: at least `n` bytes buffered, or fewer at the end of input (with the reason).
     fn peek(&mut self, n: usize) -> Result<&[u8], (RErr, usize)> {
         while self.buffered().len() < n {
@@ -199,7 +234,7 @@ impl Conn {
     }
 
     fn write_all(&mut self, b: &[u8]) -> bool {
-        self.stream.write_all(b).is_ok()
+        (&*self.stream).write_all(b).is_ok()
     }
 }
 
@@ -599,6 +634,8 @@ enum Kind {
     Chunked {
         left: u64,
         started: bool,
+        /// Go's `excess`: the bytes spent on chunk lines beyond what the data read so far allows
+        excess: i64,
     },
 }
 
@@ -659,7 +696,7 @@ impl Body {
                 }
                 Ok(b)
             }
-            Kind::Chunked { left, started } => {
+            Kind::Chunked { left, started, excess } => {
                 if *left == 0 {
                     if *started {
                         // the CRLF after a chunk's data
@@ -672,16 +709,23 @@ impl Body {
                         }
                     }
                     *started = true;
-                    let line = c.read_line().map_err(|_| BodyErr::Broken)?;
-                    if line.len() >= 4096 {
+                    // Go's beginChunk: the line, spaces and tabs at its end dropped, then an extension; what is left is
+                    // the size, hexadecimal digits only (16 at most)
+                    let line = c.read_chunk_line().map_err(|_| BodyErr::Broken)?;
+                    let mut size = line.as_slice();
+                    while let [rest @ .., b' ' | b'\t'] = size {
+                        size = rest;
+                    }
+                    let size = size.split(|&b| b == b';').next().unwrap_or_default();
+                    if size.is_empty() || size.len() > 16 || !size.iter().all(u8::is_ascii_hexdigit) {
                         return Err(BodyErr::Broken);
                     }
-                    let line = line.split(|&b| b == b';').next().unwrap_or_default();
-                    let line = trim_ascii_space(line);
-                    if line.is_empty() || line.len() > 16 || !line.iter().all(u8::is_ascii_hexdigit) {
+                    let n = u64::from_str_radix(std::str::from_utf8(size).unwrap_or("x"), 16).map_err(|_| BodyErr::Broken)?;
+                    // a sender may not spend the body on chunk lines (long extensions around single bytes)
+                    *excess = (*excess + line.len() as i64 + 2 - 16 - 2 * (n.min(i64::MAX as u64 / 4) as i64)).max(0);
+                    if n != 0 && *excess > MAX_CHUNK_EXCESS {
                         return Err(BodyErr::Broken);
                     }
-                    let n = u64::from_str_radix(std::str::from_utf8(line).unwrap_or("x"), 16).map_err(|_| BodyErr::Broken)?;
                     if n == 0 {
                         read_trailer(c).map_err(|_| BodyErr::Broken)?;
                         self.saw_eof = true;
@@ -723,14 +767,20 @@ impl Body {
         }
     }
 
-    /// Go's `body.Close` with `doEarlyClose`.
+    /// Go's `body.Close` with `doEarlyClose`: the unread part drained up to 256 KiB to keep the connection. A body that
+    /// is too long for that, or that cannot be read to its end (cut short, too slow, badly chunked), closes the connection
+    /// after the answer: what is left on the wire must never be read as a next request.
     fn close(&mut self, c: &mut Conn) {
         if self.closed {
             return;
         }
         self.closed = true;
         let chunked = matches!(self.kind, Kind::Chunked { .. });
-        if self.saw_eof || matches!(self.kind, Kind::None) || !chunked && self.closing || self.failed {
+        if self.saw_eof || matches!(self.kind, Kind::None) || !chunked && self.closing {
+            return;
+        }
+        if self.failed {
+            self.early_close = true;
             return;
         }
         if let Kind::Length(n) = self.kind {
@@ -744,7 +794,7 @@ impl Body {
             match self.read(c, (MAX_POST_HANDLER_READ - n) as usize) {
                 Ok(b) if b.is_empty() => return,
                 Ok(b) => n += b.len() as i64,
-                Err(_) => return,
+                Err(_) => break,
             }
         }
         self.early_close = true;
@@ -812,8 +862,6 @@ pub struct Exchange<'a> {
     wrote_continue: bool,
     close_after: bool,
     limit_hit: bool,
-    /// the connection's state, shared with the server (for a shutdown)
-    peer: TcpStream,
     /// the server is shutting down (Go's `doKeepAlives` false)
     shutting: &'a AtomicBool,
     /// an answer whose head was written by [`Exchange::begin_stream`]
@@ -882,7 +930,7 @@ impl Exchange<'_> {
     /// error, cancels the request's context; a byte of a next request ends the watch). Some(true): hung up;
     /// Some(false): data came, stop asking; None: nothing yet.
     pub fn peer_gone(&self) -> Option<bool> {
-        let fd = std::os::fd::AsRawFd::as_raw_fd(&self.peer);
+        let fd = std::os::fd::AsRawFd::as_raw_fd(&*self.conn.stream);
         let mut b = [0u8; 1];
         // SAFETY: a non-blocking peek of one byte into a local buffer on our own socket.
         let n = unsafe { libc::recv(fd, b.as_mut_ptr().cast(), 1, libc::MSG_PEEK | libc::MSG_DONTWAIT) };
@@ -913,12 +961,36 @@ enum State {
     Idle,
 }
 
-/// The connections being served, for a shutdown (Go's `activeConn`).
+/// A connection in the [`Tracker`]: its socket (the connection's own descriptor, shared), its state and since when.
+type Entry = (Arc<TcpStream>, State, Instant);
+
+/// The connections being served, for a shutdown (Go's `activeConn`), and how many threads serve one.
 #[derive(Default)]
 pub struct Tracker {
     next: AtomicUsize,
-    conns: Mutex<BTreeMap<usize, (TcpStream, State, Instant)>>,
+    conns: Mutex<BTreeMap<usize, Entry>>,
+    /// the connection threads running (at most [`MAX_CONNS`])
+    live: AtomicUsize,
     pub shutting_down: AtomicBool,
+}
+
+/// A connection's entry in the [`Tracker`], taken out when its thread leaves `serve_conn`, also by a handler's panic
+/// (the socket then closes with the thread, as Go's `conn.serve` closes it after recovering).
+struct Tracked<'a>(&'a Tracker, usize);
+
+impl Drop for Tracked<'_> {
+    fn drop(&mut self) {
+        self.0.conns.lock().unwrap_or_else(|p| p.into_inner()).remove(&self.1);
+    }
+}
+
+/// One of the [`MAX_CONNS`] places, given back when the connection's thread ends, however it ends (or never starts).
+struct Place(Arc<Tracker>);
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.0.live.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl Tracker {
@@ -958,22 +1030,20 @@ pub struct Settings {
 /// Serves one connection until it ends (Go's `conn.serve`).
 pub fn serve_conn(stream: TcpStream, settings: &Settings, handler: &Handler, tracker: &Tracker) {
     let id = tracker.next.fetch_add(1, Ordering::SeqCst);
-    let Ok(peer) = stream.try_clone() else { return };
-    if let Ok(s) = stream.try_clone() {
-        tracker.conns.lock().unwrap_or_else(|p| p.into_inner()).insert(id, (s, State::New, Instant::now()));
-    }
+    let stream = Arc::new(stream);
+    tracker.conns.lock().unwrap_or_else(|p| p.into_inner()).insert(id, (stream.clone(), State::New, Instant::now()));
+    let _tracked = Tracked(tracker, id);
     let mut c = Conn { stream, buf: Vec::new(), pos: 0, remain: INITIAL_READ_LIMIT, deadline: None, eof: false };
-    serve_loop(&mut c, peer, settings, handler, tracker, id);
-    tracker.conns.lock().unwrap_or_else(|p| p.into_inner()).remove(&id);
+    serve_loop(&mut c, settings, handler, tracker, id);
 }
 
 fn close_write_and_wait(c: &mut Conn) {
-    let _ = c.stream.flush();
+    let _ = (&*c.stream).flush();
     let _ = c.stream.shutdown(Shutdown::Write);
     std::thread::sleep(RST_AVOIDANCE);
 }
 
-fn serve_loop(c: &mut Conn, peer: TcpStream, settings: &Settings, handler: &Handler, tracker: &Tracker, id: usize) {
+fn serve_loop(c: &mut Conn, settings: &Settings, handler: &Handler, tracker: &Tracker, id: usize) {
     const ERR_HEADERS: &str = "\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\n";
     let mut last_method = String::new();
     let mut first = true;
@@ -1023,7 +1093,7 @@ fn serve_loop(c: &mut Conn, peer: TcpStream, settings: &Settings, handler: &Hand
         c.remain = i64::MAX;
         c.deadline = None;
         let kind = if req.content_length == -1 {
-            Kind::Chunked { left: 0, started: false }
+            Kind::Chunked { left: 0, started: false, excess: 0 }
         } else if req.content_length > 0 {
             Kind::Length(req.content_length)
         } else {
@@ -1039,18 +1109,18 @@ fn serve_loop(c: &mut Conn, peer: TcpStream, settings: &Settings, handler: &Hand
             body,
             wrote_continue: false,
             limit_hit: false,
-            peer: match peer.try_clone() {
-                Ok(p) => p,
-                Err(_) => return,
-            },
             shutting: &tracker.shutting_down,
             stream: None,
         };
         if !expects && !ex.req.header("Expect").is_empty() {
-            // Go's sendExpectationFailed
+            // Go's sendExpectationFailed, but with the body left unread: no handler ran, so no deadline is set, and Go's
+            // drain would hold this thread for as long as the client stalls. The answer says the connection closes; the
+            // close waits as after any unread body, so a body already sent does not turn the 417 into a reset.
             let mut resp = Response::new(417);
             resp.set("Connection", "close");
+            ex.body.closed = true;
             finish(&mut ex, resp, tracker);
+            close_write_and_wait(ex.conn);
             return;
         }
         let resp = handler(&mut ex);
@@ -1270,27 +1340,45 @@ pub fn http_date(t: std::time::SystemTime) -> String {
     format!("{wd}, {d:02} {mon} {y:04} {h:02}:{mi:02}:{s:02} GMT")
 }
 
-/// Accepts connections on `listener` until `stop` is set, each served on a thread of its own (at most [`MAX_CONNS`]).
+/// Go's `Serve` after a failed accept: 5 ms, then twice the last pause, at most 1 s.
+fn accept_pause(last: Duration) -> Duration {
+    if last.is_zero() {
+        Duration::from_millis(5)
+    } else {
+        (last * 2).min(Duration::from_secs(1))
+    }
+}
+
+/// Accepts connections on `listener` until the tracker is shutting down, each served on a thread of its own (at most
+/// [`MAX_CONNS`]). A failed accept (no descriptor left) is tried again after a pause, as Go's `Serve` does: tried at
+/// once, it would fail again at once and take a whole core for as long as the descriptors are held.
 pub fn accept_loop(listener: std::net::TcpListener, settings: Arc<Settings>, handler: Arc<Handler>, tracker: Arc<Tracker>) {
-    let live = Arc::new(AtomicUsize::new(0));
+    let mut pause = Duration::ZERO;
     for conn in listener.incoming() {
         if tracker.shutting_down.load(Ordering::SeqCst) {
             return;
         }
-        let Ok(stream) = conn else { continue };
-        if live.load(Ordering::SeqCst) >= MAX_CONNS {
+        let Ok(stream) = conn else {
+            pause = accept_pause(pause);
+            std::thread::sleep(pause);
+            if tracker.shutting_down.load(Ordering::SeqCst) {
+                return;
+            }
+            continue;
+        };
+        pause = Duration::ZERO;
+        if tracker.live.load(Ordering::SeqCst) >= MAX_CONNS {
             drop(stream);
             continue;
         }
-        live.fetch_add(1, Ordering::SeqCst);
-        let (s, h, t, l) = (settings.clone(), handler.clone(), tracker.clone(), live.clone());
-        let spawned = std::thread::Builder::new().name("conn".into()).stack_size(1 << 20).spawn(move || {
+        tracker.live.fetch_add(1, Ordering::SeqCst);
+        let place = Place(tracker.clone());
+        let (s, h, t) = (settings.clone(), handler.clone(), tracker.clone());
+        // a thread that cannot start drops the closure, and with it the place and the connection
+        let _ = std::thread::Builder::new().name("conn".into()).stack_size(CONN_STACK).spawn(move || {
+            let _place = place;
             serve_conn(stream, &s, &*h, &t);
-            l.fetch_sub(1, Ordering::SeqCst);
         });
-        if spawned.is_err() {
-            live.fetch_sub(1, Ordering::SeqCst);
-        }
     }
 }
 
@@ -1440,5 +1528,369 @@ mod tests {
         assert_eq!(canonical_key(b"x-api-KEY").as_deref(), Some("X-Api-Key"));
         assert_eq!(canonical_key(b"X A").as_deref(), Some("X A"));
         assert_eq!(canonical_key(b"a\x01"), None);
+    }
+
+    // ---- a real server on a loopback port the kernel picks -----------------------------------------------------------
+
+    use std::net::{SocketAddr, TcpListener};
+
+    /// A server with `handler` on a loopback port the kernel picks: its address and its tracker.
+    fn server(handler: impl Fn(&mut Exchange) -> Response + Send + Sync + 'static) -> (SocketAddr, Arc<Tracker>) {
+        let ln = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = ln.local_addr().unwrap();
+        let tracker = Arc::new(Tracker::default());
+        let settings = Arc::new(Settings { read_header_timeout: Duration::from_secs(15), idle_timeout: Duration::from_secs(120) });
+        let t = tracker.clone();
+        std::thread::spawn(move || accept_loop(ln, settings, Arc::new(handler), t));
+        (addr, tracker)
+    }
+
+    /// A handler that answers without reading the body, as a refusal does (no token, an unknown path): 404 for `/nope`,
+    /// else 200; the paths it was asked for are kept.
+    fn refusing(seen: Arc<Mutex<Vec<String>>>) -> impl Fn(&mut Exchange) -> Response + Send + Sync + 'static {
+        move |ex: &mut Exchange| {
+            let path = String::from_utf8_lossy(&ex.req.url.path).into_owned();
+            let code = if path == "/nope" { 404 } else { 200 };
+            seen.lock().unwrap().push(path);
+            let mut r = Response::new(code);
+            r.body = b"answered\n".to_vec();
+            r
+        }
+    }
+
+    /// A handler that reads the whole body: 200 with its length, or 400 with `Connection: close` (the service's answer).
+    fn reading(ex: &mut Exchange) -> Response {
+        match ex.read_body(8 << 20) {
+            Ok(b) => {
+                let mut r = Response::new(200);
+                r.body = format!("{} bytes\n", b.len()).into_bytes();
+                r
+            }
+            Err(_) => {
+                let mut r = Response::new(400);
+                r.set("Connection", "close");
+                r
+            }
+        }
+    }
+
+    /// Sends `parts` one after the other (a failed write is the server having closed: not an error here), keeps its end
+    /// open, and reads until the server closes or `limit` passes: what came, whether the server closed, how long it took.
+    fn talk(addr: SocketAddr, parts: &[&[u8]], limit: Duration) -> (String, bool, Duration) {
+        let start = Instant::now();
+        let mut c = TcpStream::connect(addr).unwrap();
+        for p in parts {
+            if c.write_all(p).is_err() {
+                break;
+            }
+        }
+        let (got, closed) = read_to_close(&mut c, start + limit);
+        (got, closed, start.elapsed())
+    }
+
+    fn read_to_close(c: &mut TcpStream, until: Instant) -> (String, bool) {
+        let mut got = Vec::new();
+        let mut buf = [0u8; 4096];
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return (String::from_utf8_lossy(&got).into_owned(), false);
+            }
+            c.set_read_timeout(Some(left)).unwrap();
+            match c.read(&mut buf) {
+                Ok(0) => return (String::from_utf8_lossy(&got).into_owned(), true),
+                Ok(n) => got.extend_from_slice(&buf[..n]),
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+                // a reset: the server closed with bytes of ours unread
+                Err(_) => return (String::from_utf8_lossy(&got).into_owned(), true),
+            }
+        }
+    }
+
+    fn answers(text: &str) -> usize {
+        text.matches("HTTP/1.1 ").count()
+    }
+
+    const CHUNKED: &[u8] = b"POST /v1/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n";
+
+    /// The reader itself: a megabyte without a newline never makes it hold more than two reads, and the limit is Go's
+    /// (a line that is 4096 bytes with its end is refused, one byte less is read).
+    #[test]
+    fn a_chunk_size_line_is_read_within_its_bound() {
+        let conn = |bytes: Vec<u8>| {
+            let ln = TcpListener::bind("127.0.0.1:0").unwrap();
+            let mut w = TcpStream::connect(ln.local_addr().unwrap()).unwrap();
+            let (stream, _) = ln.accept().unwrap();
+            std::thread::spawn(move || {
+                let _ = w.write_all(&bytes);
+                // kept open: the reader must not need the end of input to give up
+                std::thread::sleep(Duration::from_secs(20));
+            });
+            let deadline = Some(Instant::now() + Duration::from_secs(10));
+            Conn { stream: Arc::new(stream), buf: Vec::new(), pos: 0, remain: i64::MAX, deadline, eof: false }
+        };
+        let mut c = conn(vec![b'A'; 1 << 20]);
+        assert_eq!(c.read_chunk_line(), Err(RErr::Other));
+        assert!(c.buf.len() <= 2 * READ_CHUNK, "{} bytes held for a line that never ends", c.buf.len());
+
+        let line = |n: usize| [vec![b'a'; n], b"\r\nrest".to_vec()].concat();
+        assert_eq!(conn(line(4094)).read_chunk_line().map(|l| l.len()), Ok(4094));
+        assert_eq!(conn(line(4095)).read_chunk_line(), Err(RErr::Other));
+        let mut c = conn(b"5\r\nhello".to_vec());
+        assert_eq!(c.read_chunk_line(), Ok(b"5".to_vec()));
+        assert_eq!(c.buffered(), b"hello");
+        // Go's line ends: `\r\n` only, and no `\r` before it
+        assert_eq!(conn(b"5\nhello".to_vec()).read_chunk_line(), Err(RErr::Other));
+        assert_eq!(conn(b"5\r;x\r\nhello".to_vec()).read_chunk_line(), Err(RErr::Other));
+        assert_eq!(conn(b"\r\n".to_vec()).read_chunk_line(), Ok(Vec::new()));
+        // the input ending before the line does is no line
+        let ln = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut w = TcpStream::connect(ln.local_addr().unwrap()).unwrap();
+        let (stream, _) = ln.accept().unwrap();
+        w.write_all(b"5").unwrap();
+        drop(w);
+        let mut c = Conn { stream: Arc::new(stream), buf: Vec::new(), pos: 0, remain: i64::MAX, deadline: None, eof: false };
+        assert_eq!(c.read_chunk_line(), Err(RErr::Eof));
+    }
+
+    /// An endless chunk-size line, sent without a token (the handler refuses without reading): the answer comes and the
+    /// connection closes at the line's bound, not at a deadline (this handler sets none) and not after a megabyte.
+    #[test]
+    fn an_endless_chunk_size_line_ends_the_connection() {
+        let (addr, tracker) = server(refusing(Arc::default()));
+        let (got, closed, took) = talk(addr, &[CHUNKED, &vec![b'A'; 1 << 20]], Duration::from_secs(10));
+        assert!(closed, "still open after {took:?}: {got:?}");
+        assert!(took < Duration::from_secs(5), "{took:?}");
+        assert!(got.starts_with("HTTP/1.1 200 OK\r\n") && got.contains("\r\nConnection: close\r\n"), "{got:?}");
+        assert_eq!(answers(&got), 1, "{got:?}");
+        // and the same when the handler does read the body, also after a first chunk that was fine
+        let (addr2, _) = server(reading);
+        for start in [&b""[..], &b"2\r\n{}\r\n"[..]] {
+            let (got, closed, took) = talk(addr2, &[CHUNKED, start, &vec![b'A'; 1 << 20]], Duration::from_secs(10));
+            assert!(closed && took < Duration::from_secs(5), "{took:?}: {got:?}");
+            assert!(got.starts_with("HTTP/1.1 400 Bad Request\r\n"), "{got:?}");
+        }
+        // Go's limit to the byte: a size line of 4096 bytes with its end is read, of 4097 refused
+        for (n, want) in [(4092, "HTTP/1.1 200 OK\r\n"), (4093, "HTTP/1.1 400 Bad Request\r\n")] {
+            let body = [b"2;".to_vec(), vec![b'x'; n], b"\r\n{}\r\n0\r\n\r\n".to_vec()].concat();
+            let (got, _, _) = talk(addr2, &[CHUNKED, &body], Duration::from_millis(1500));
+            assert!(got.starts_with(want), "an extension of {n} bytes: {got:?}");
+        }
+        wait_for(|| tracker.live.load(Ordering::SeqCst) == 0, "the connection's thread to end");
+    }
+
+    /// A chunk's size line is read as Go reads it: what Go refuses is refused, so the service and anything in front of it
+    /// that reads as Go does agree on where a body ends.
+    #[test]
+    fn a_chunk_size_line_is_read_as_go_reads_it() {
+        let (addr, _) = server(reading);
+        let answer = |body: &[u8]| {
+            let (got, _, _) = talk(addr, &[CHUNKED, body], Duration::from_millis(1500));
+            got.split("\r\n").next().unwrap_or_default().to_owned()
+        };
+        const OK: &str = "HTTP/1.1 200 OK";
+        const BAD: &str = "HTTP/1.1 400 Bad Request";
+        assert_eq!(answer(b"2\r\n{}\r\n0\r\n\r\n"), OK);
+        assert_eq!(answer(b"2 \t\r\n{}\r\n0\r\n\r\n"), OK, "spaces and tabs at the line's end");
+        assert_eq!(answer(b"2;ext=1\r\n{}\r\n0;last\r\n\r\n"), OK, "an extension");
+        assert_eq!(answer(b"2;ext \r\n{}\r\n0\r\n\r\n"), OK);
+        assert_eq!(answer(b"2\n{}\r\n0\r\n\r\n"), BAD, "a bare newline");
+        assert_eq!(answer(b"2\r;x\r\n{}\r\n0\r\n\r\n"), BAD, "a carriage return inside the line");
+        assert_eq!(answer(b" 2\r\n{}\r\n0\r\n\r\n"), BAD, "a space before the size");
+        assert_eq!(answer(b"2 ;ext\r\n{}\r\n0\r\n\r\n"), BAD, "a space between the size and the extension");
+        assert_eq!(answer(b"\r\n{}\r\n0\r\n\r\n"), BAD, "no size");
+        assert_eq!(answer(b"00000000000000002\r\n{}\r\n0\r\n\r\n"), BAD, "17 digits");
+        // a body spent on chunk lines: single bytes, each behind a kilobyte of extension (Go allows 16 KiB of it)
+        let wasteful = |chunks: usize| {
+            let one = [b"1;".to_vec(), vec![b'x'; 1000], b"\r\n \r\n".to_vec()].concat();
+            [one.repeat(chunks), b"0\r\n\r\n".to_vec()].concat()
+        };
+        assert_eq!(answer(&wasteful(16)), OK);
+        assert_eq!(answer(&wasteful(17)), BAD);
+    }
+
+    fn wait_for(done: impl Fn() -> bool, what: &str) {
+        let until = Instant::now() + Duration::from_secs(10);
+        while !done() {
+            assert!(Instant::now() < until, "waited 10 s for {what}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// An `Expect` the server does not know is answered 417 and the connection closes without waiting for the body the
+    /// request announced: no handler ran, so no deadline would ever end that wait.
+    #[test]
+    fn an_unknown_expect_does_not_wait_for_its_body() {
+        let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+        let (addr, tracker) = server(refusing(seen.clone()));
+        let stalled: [&[u8]; 3] = [
+            b"POST / HTTP/1.1\r\nHost: x\r\nExpect: nope\r\nContent-Length: 100\r\n\r\n",
+            b"POST / HTTP/1.1\r\nHost: x\r\nExpect: nope\r\nTransfer-Encoding: chunked\r\n\r\n",
+            // the body sent: the whole 417 still arrives (no reset in its place)
+            b"POST / HTTP/1.1\r\nHost: x\r\nExpect: something\r\nContent-Length: 2\r\n\r\n{}",
+        ];
+        for head in stalled {
+            let (got, closed, took) = talk(addr, &[head], Duration::from_secs(10));
+            assert!(closed, "still open after {took:?}: {got:?}");
+            assert!(took < Duration::from_secs(3), "{took:?}");
+            assert!(got.starts_with("HTTP/1.1 417 Expectation Failed\r\n") && got.contains("\r\nConnection: close\r\n"), "{got:?}");
+            assert!(got.ends_with("\r\n\r\n") && answers(&got) == 1, "{got:?}");
+        }
+        // an endless chunk-size line after it is not read at all
+        let head = b"POST / HTTP/1.1\r\nHost: x\r\nExpect: x\r\nTransfer-Encoding: chunked\r\n\r\n";
+        let (got, closed, took) = talk(addr, &[head, &vec![b'A'; 1 << 20]], Duration::from_secs(10));
+        assert!(closed && took < Duration::from_secs(3), "{took:?}: {got:?}");
+        assert!(got.starts_with("HTTP/1.1 417 "), "{got:?}");
+        assert!(seen.lock().unwrap().is_empty(), "no handler runs for a refused Expect");
+        wait_for(|| tracker.live.load(Ordering::SeqCst) == 0, "the connections' threads to end");
+    }
+
+    /// A body that cannot be drained closes the connection: the bytes after it are never read as a request.
+    #[test]
+    fn what_follows_a_broken_body_is_not_a_request() {
+        let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+        let (addr, _) = server(refusing(seen.clone()));
+        let smuggled = b"POST /nope HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n\
+            DELETE /v1/sessions/ID HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
+        let (got, closed, _) = talk(addr, &[smuggled], Duration::from_secs(10));
+        assert!(closed, "{got:?}");
+        assert_eq!(answers(&got), 1, "{got:?}");
+        assert!(got.starts_with("HTTP/1.1 404 Not Found\r\n") && got.contains("\r\nConnection: close\r\n"), "{got:?}");
+        assert_eq!(*seen.lock().unwrap(), ["/nope"]);
+
+        // a body that does not come within the handler's deadline: what comes late is not a request either
+        let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+        let inner = refusing(seen.clone());
+        let (addr, _) = server(move |ex: &mut Exchange| {
+            ex.set_read_deadline(Some(Instant::now() + Duration::from_millis(300)));
+            inner(ex)
+        });
+        let start = Instant::now();
+        let mut c = TcpStream::connect(addr).unwrap();
+        c.write_all(b"POST /nope HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 10\r\n\r\n").unwrap();
+        std::thread::sleep(Duration::from_millis(600));
+        let _ = c.write_all(b"GET /late HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+        let (got, closed) = read_to_close(&mut c, start + Duration::from_secs(10));
+        assert!(closed, "{got:?}");
+        assert_eq!(answers(&got), 1, "{got:?}");
+        assert!(got.contains("\r\nConnection: close\r\n"), "{got:?}");
+        assert_eq!(*seen.lock().unwrap(), ["/nope"]);
+        // a handler that read the broken body and says nothing about the connection in its answer
+        let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+        let inner = refusing(seen.clone());
+        let (addr, _) = server(move |ex: &mut Exchange| {
+            let _ = ex.read_body(8 << 20);
+            inner(ex)
+        });
+        let (got, closed, _) = talk(addr, &[smuggled], Duration::from_secs(10));
+        assert!(closed && answers(&got) == 1 && got.contains("\r\nConnection: close\r\n"), "{got:?}");
+        assert_eq!(*seen.lock().unwrap(), ["/nope"]);
+        // a body that is whole keeps the connection, as before
+        let (addr, _) = server(refusing(Arc::default()));
+        let two = b"POST /a HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\nGET /b HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
+        let (got, closed, _) = talk(addr, &[two], Duration::from_secs(10));
+        assert!(closed && answers(&got) == 2, "{got:?}");
+    }
+
+    /// A handler that panics: the client's connection closes, the connection's place and its entry in the shutdown's
+    /// list are given back, and the server goes on serving.
+    #[test]
+    fn a_handler_panic_gives_the_connection_back() {
+        let (addr, tracker) = server(|ex: &mut Exchange| {
+            if ex.req.url.path == b"/boom" {
+                panic!("a handler's own fault (this test's)");
+            }
+            let mut r = Response::new(200);
+            r.body = b"fine\n".to_vec();
+            r
+        });
+        for _ in 0..3 {
+            let (got, closed, took) = talk(addr, &[b"GET /boom HTTP/1.1\r\nHost: x\r\n\r\n"], Duration::from_secs(10));
+            assert!(closed && got.is_empty(), "after {took:?}: {got:?}");
+        }
+        wait_for(|| tracker.live.load(Ordering::SeqCst) == 0, "the places to come back");
+        assert!(tracker.conns.lock().unwrap().is_empty());
+        assert!(tracker.close_idle(), "a shutdown would wait for a connection that is gone");
+        let (got, _, _) = talk(addr, &[b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"], Duration::from_secs(10));
+        assert!(got.starts_with("HTTP/1.1 200 OK\r\n") && got.ends_with("fine\n"), "{got:?}");
+    }
+
+    /// The local and the peer's port of a descriptor that is a connected IPv4 socket.
+    fn socket_ports(fd: i32) -> Option<(u16, u16)> {
+        let port = |f: unsafe extern "C" fn(i32, *mut libc::sockaddr, *mut libc::socklen_t) -> i32| {
+            // SAFETY: the kernel fills at most `len` bytes of a zeroed sockaddr_in of our own; a descriptor that is
+            // closed or no socket is an error, read as None.
+            unsafe {
+                let mut a: libc::sockaddr_in = std::mem::zeroed();
+                let mut len = std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t;
+                let r = f(fd, (&raw mut a).cast(), &mut len);
+                (r == 0 && a.sin_family == libc::AF_INET as libc::sa_family_t).then(|| u16::from_be(a.sin_port))
+            }
+        };
+        Some((port(libc::getsockname)?, port(libc::getpeername)?))
+    }
+
+    /// A connection costs the server one descriptor, while a request is handled and while it waits for the next: with
+    /// [`MAX_CONNS`] connections the process stays far below the usual limit of 1024.
+    #[test]
+    fn a_connection_is_one_descriptor() {
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let release_rx = Mutex::new(release_rx);
+        let (addr, _) = server(move |ex: &mut Exchange| {
+            if ex.req.url.path == b"/held" {
+                let _ = release_rx.lock().unwrap().recv_timeout(Duration::from_secs(20));
+            }
+            Response::new(200)
+        });
+        // per connection of ours: the descriptors of the server's end of it
+        let count = |clients: &[TcpStream]| -> Vec<usize> {
+            let mine: Vec<u16> = clients.iter().map(|c| c.local_addr().unwrap().port()).collect();
+            let mut n = vec![0usize; mine.len()];
+            for e in std::fs::read_dir("/proc/self/fd").unwrap().flatten() {
+                let Some(fd) = e.file_name().to_str().and_then(|s| s.parse::<i32>().ok()) else { continue };
+                if let Some((local, peer)) = socket_ports(fd) {
+                    if let Some(i) = mine.iter().position(|&p| local == addr.port() && peer == p) {
+                        n[i] += 1;
+                    }
+                }
+            }
+            n
+        };
+        // waiting for the next request
+        let mut idle = Vec::new();
+        for _ in 0..8 {
+            let mut c = TcpStream::connect(addr).unwrap();
+            c.write_all(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+            let mut got = Vec::new();
+            let mut b = [0u8; 512];
+            while !got.ends_with(b"\r\n\r\n") {
+                let n = c.read(&mut b).unwrap();
+                assert!(n > 0);
+                got.extend_from_slice(&b[..n]);
+            }
+            idle.push(c);
+        }
+        // inside a handler
+        let mut busy = Vec::new();
+        for _ in 0..2 {
+            let mut c = TcpStream::connect(addr).unwrap();
+            c.write_all(b"GET /held HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+            busy.push(c);
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(count(&idle), vec![1; 8], "descriptors per connection that waits for a request");
+        assert_eq!(count(&busy), vec![1; 2], "descriptors per connection inside a handler");
+        drop(release_tx);
+    }
+
+    #[test]
+    fn a_failed_accept_is_tried_again_after_a_pause() {
+        let mut pause = Duration::ZERO;
+        let mut seen = Vec::new();
+        for _ in 0..10 {
+            pause = accept_pause(pause);
+            seen.push(pause.as_millis());
+        }
+        assert_eq!(seen, [5, 10, 20, 40, 80, 160, 320, 640, 1000, 1000]);
     }
 }
