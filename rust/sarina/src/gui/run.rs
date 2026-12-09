@@ -861,4 +861,101 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(state, "killed");
     }
+
+    /// A stand-in for a model's server: every connection is counted; with `answer` each request is read and answered
+    /// (a chat completion with one sentence, anything else with 404), without it the connection is closed.
+    fn stand_in(answer: bool) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let ln = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1", ln.local_addr().unwrap());
+        let connections = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = connections.clone();
+        std::thread::spawn(move || {
+            for mut c in ln.incoming().flatten() {
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if !answer {
+                    continue;
+                }
+                let _ = c.set_read_timeout(Some(Duration::from_secs(10)));
+                let Ok(clone) = c.try_clone() else { continue };
+                let mut r = BufReader::new(clone);
+                let (mut first, mut len) = (String::new(), 0usize);
+                let _ = r.read_line(&mut first);
+                loop {
+                    let mut h = String::new();
+                    if r.read_line(&mut h).unwrap_or(0) == 0 || h == "\r\n" {
+                        break;
+                    }
+                    if let Some((k, v)) = h.split_once(':') {
+                        if k.eq_ignore_ascii_case("content-length") {
+                            len = v.trim().parse().unwrap_or(0);
+                        }
+                    }
+                }
+                let _ = r.read_exact(&mut vec![0u8; len.min(4 << 20)]);
+                let reply = if first.contains("/chat/completions") {
+                    let b = r#"{"id":"c","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"Done."},"finish_reason":"stop"}],"usage":{"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}}"#;
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{b}",
+                        b.len()
+                    )
+                } else {
+                    "HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".to_owned()
+                };
+                let _ = c.write_all(reply.as_bytes());
+            }
+        });
+        (url, connections)
+    }
+
+    /// A session file is a transcript: the server it names is never dialled. A conversation the console carries on from
+    /// a file that names another model server goes on with the server in the console's settings, and the file then
+    /// names that one. Made-up home and workspace; both servers are loopback stand-ins.
+    #[test]
+    fn a_resumed_session_file_never_chooses_the_server() {
+        let dir = std::env::temp_dir().join(format!("sarina-gui-resume-server-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let d = dir.to_string_lossy().into_owned();
+        let (own_url, own) = stand_in(true);
+        let (file_url, dialled) = stand_in(false);
+        let file = dir.join("sessions/old1.json");
+        let doc = format!(
+            r#"{{"session_id":"old1","model_config":{{"model":"test","base_url":"{file_url}","temperature":0}},
+            "runtime_config":{{"cwd":"{d}","max_turns":12,"permissions":{{"allow_file_write":true,"allow_shell_commands":true}}}},
+            "system_prompt_parts":["You are a test."],"user_context":{{}},"system_context":{{}},
+            "messages":[{{"role":"user","content":"first question"}},{{"role":"assistant","content":"first answer"}}],"turns":1,"tool_calls":0}}"#
+        );
+        std::fs::write(&file, doc).unwrap();
+        let initial = super::super::state::State {
+            model: "test".into(),
+            base_url: own_url.clone(),
+            max_turns: 12,
+            cwd: d.clone(),
+            session_dir: format!("{d}/sessions"),
+            ..Default::default()
+        };
+        let server = Arc::new(Server::new(super::super::Config {
+            initial,
+            token: String::new(),
+            home: d.clone(),
+            getenv: Arc::new(|_: &str| String::new()),
+            discover: false,
+            approval_timeout: Duration::ZERO,
+            escalation: None,
+        }));
+        let body = r#"{"prompt":"and then?","resume_session_id":"old1"}"#;
+        let run =
+            server.start_run(&gostruct::unmarshal(&CHAT, body.as_bytes()).0).unwrap_or_else(|e| panic!("the run did not start: {}", e.msg));
+        let until = Instant::now() + Duration::from_secs(60);
+        assert!(run.wait(|| Instant::now() >= until), "the run did not end");
+        let saved = std::fs::read_to_string(&file).unwrap();
+        server.procs.stop_all();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(run.st().err, None);
+        assert_eq!(dialled.load(std::sync::atomic::Ordering::SeqCst), 0, "the server the session file names was dialled");
+        assert!(own.load(std::sync::atomic::Ordering::SeqCst) > 0, "the console's own server was not asked");
+        assert!(saved.contains(&own_url) && !saved.contains(&file_url), "{saved}");
+        assert!(saved.contains("first answer") && saved.contains("and then?") && saved.contains("Done."), "{saved}");
+    }
 }

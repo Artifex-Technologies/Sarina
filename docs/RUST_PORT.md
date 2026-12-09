@@ -352,16 +352,39 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   (turns, temperature, timeout, pricing, streaming, compaction, budgets, the context switches, the schema), and says on
   standard error what was not carried over. The memory review when a conversation ends stages its proposals in this
   run's workspace as well: Go took the folder from the session, which for a session resumed and left before a turn was
-  the folder its file names. Two refusals come first, each one line on standard error with exit status 1
-  and nothing sent or written: a file that names another model server than this run's (`--base-url` names the one to
-  continue on; another account's file taken with `--accept-foreign-session` goes on this run's server, as in Go), and a
-  `session_id` inside the file that cannot name a file. Go checked that id only in `Save`, after the scratchpad folder
-  and the notes file had been made from it; `Agent::resume` now checks it first, for the service and the console too,
-  and `check_id` also refuses `.` and `..`. The service and the console take a session's permissions from the request
-  and their own settings, as before. The CLI differential holds the refusals as written answers (`intended`: "resume old
-  server", "resume id in the file ..."); the narrowing itself changes what is sent to a model, and that harness's
-  written answers are for refusals only, so it is proved by `cli::chatopts::resumed_tests`, `agent::run::resume_id_tests`
-  and `tests/resume_now.rs` (the binary against a stand-in model).
+  the folder its file names. One refusal comes first, one line on standard error with exit status 1
+  and nothing sent or written: a `session_id` inside the file that cannot name a file. Go checked that id only in
+  `Save`, after the scratchpad folder and the notes file had been made from it; `Agent::resume` now checks it first, for
+  the service and the console too, and `check_id` also refuses `.` and `..`. The service and the console take a
+  session's permissions from the request and their own settings, as before. The CLI differential holds the refusal as
+  written answers (`intended`: "resume id in the file ..."); the narrowing itself changes what is sent to a model, and
+  that harness's written answers are for refusals only, so it is proved by `cli::chatopts::resumed_tests`,
+  `agent::run::resume_id_tests` and `tests/resume_now.rs` (the binary against a stand-in model).
+
+- **A session whose file names another model server goes on with the configured one** (2026-12-09): from 2026-12-08
+  `resume` refused such a file unless `--base-url` was given, so that a planted file could not choose where the
+  conversation, and with it my text and this run's API key, is sent. That refusal also met every session of my own once
+  the server's address in `sarina.env` had changed: each needed `--base-url` once, and a spoken follow-up on a
+  conversation still open (`labyrinth-ask-sarina` runs `sarina resume` with no `--base-url`) failed for that turn. I
+  decided that the conversation continues on the server configured now. What the refusal protected holds without it: the
+  server is this run's (`OPENAI_BASE_URL`, or `--base-url` when it is given, which means what it always did), the file's
+  is never dialled, and `resume` says so in one line on standard error: `[notice] the session was started on another
+  model server ("HOST"); it continues on the configured one ("HOST"), and nothing is sent to the other`. The address in
+  a file is its writer's text, so the notice shows only its host and port, quoted as Go quotes a string (an escape
+  sequence or a line end is shown as its escape) and cut at 80 characters: never the user part, which can hold a
+  password, nor the path or the query, which can hold a key. Nothing is said when the two addresses are one server
+  written another way (a slash at the end, the case of the scheme or the host, the scheme's own port 80 or 443); two
+  names of one machine (`localhost`, `127.0.0.1`) are two servers and are said. The fallback models
+  (`SARINA_FALLBACK_MODELS`) are this run's as well: a session file's list was never read, and a resumed session had
+  none, in Go too. The service and the console never took the server from a session file (`Agent::drive` puts the
+  configuration they were started with over the file's) and never refused one; they have no standard error a caller
+  reads and say nothing. Proved by `cli::chatopts::resumed_tests` (the notice for hostile addresses, the same server
+  written another way, the fallback models), `tests/resume_now.rs` (the binary with two stand-in servers: the one in the
+  file gets no connection at all, also for a file with everything granted in it, with `--base-url`, and on the command
+  line of the spoken-question program's follow-up), `service::tests::a_resumed_session_file_never_chooses_the_backend`
+  and `gui::run::tests::a_resumed_session_file_never_chooses_the_server`. The CLI differential's case "resume old
+  server" is regenerated from sarina-rs (the Go build dialled the file's server): the answer on the harness's server,
+  the notices, and the session saved in this run's workspace.
 
 - **`auto` is judged on the question alone** (2026-12-08): Go's `cli.Main` decided `SARINA_CRYPTO=auto` and
   `SARINA_MATH=auto` from every argument after the command that starts with neither `-` nor `/`. That took in flag

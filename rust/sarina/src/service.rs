@@ -1069,6 +1069,56 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// A stand-in for a server nothing may dial: every connection made to it is counted and closed.
+    fn untouched() -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+        let ln = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1", ln.local_addr().unwrap());
+        let connections = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = connections.clone();
+        std::thread::spawn(move || {
+            for _ in ln.incoming().flatten() {
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+        });
+        (url, connections)
+    }
+
+    /// A session file is a transcript: the server it names is never dialled. A conversation resumed from a file that
+    /// names another model server (the address changed since, or the file was planted) goes on with the service's own
+    /// backend and the operator's key, and the file then names that backend.
+    #[test]
+    fn a_resumed_session_file_never_chooses_the_backend() {
+        let d = temp("resume-server");
+        let (own_url, own) = backend();
+        let (file_url, dialled) = untouched();
+        let (addr, stop) = service_on_loopback(&d, &own_url);
+        std::fs::create_dir_all(format!("{d}/sessions")).unwrap();
+        let file = format!("{d}/sessions/old1.json");
+        let doc = format!(
+            r#"{{"session_id":"old1","model_config":{{"model":"made-up-model","base_url":"{file_url}","temperature":0}},
+            "runtime_config":{{"cwd":"{d}/ws","max_turns":12,"permissions":{{"allow_file_write":true,"allow_shell_commands":true}}}},
+            "system_prompt_parts":["You are a test."],"user_context":{{}},"system_context":{{}},
+            "messages":[{{"role":"user","content":"first question"}},{{"role":"assistant","content":"first answer"}}],"turns":1,"tool_calls":0}}"#
+        );
+        std::fs::write(&file, doc).unwrap();
+        let (status, body) = post(addr, "POST", "/v1/sessions", format!(r#"{{"cwd":"{d}/ws","tool_allowlist":[]}}"#).as_bytes());
+        assert_eq!(status, 200, "{body}");
+        let id = body.split(r#""session_id":""#).nth(1).and_then(|r| r.split('"').next()).unwrap_or_default().to_owned();
+        let (status, body) =
+            post(addr, "POST", &format!("/v1/sessions/{id}/chat"), br#"{"prompt":"and then?","resume_session_id":"old1"}"#);
+        assert_eq!(status, 200, "{body}");
+        assert!(body.contains("Done.") && body.contains(r#""session_id":"old1""#), "{body}");
+        assert_eq!(dialled.load(std::sync::atomic::Ordering::SeqCst), 0, "the server the session file names was dialled");
+        let asked: Vec<(String, String)> = own.lock().unwrap().clone();
+        assert!(asked.iter().any(|(line, _)| line.contains("/chat/completions")), "{asked:?}");
+        assert!(asked.iter().all(|(_, auth)| auth == &format!("Bearer {OPERATOR_KEY}")), "{asked:?}");
+        let saved = std::fs::read_to_string(&file).unwrap();
+        assert!(saved.contains(&own_url) && !saved.contains(&file_url), "{saved}");
+        assert!(saved.contains("first answer") && saved.contains("and then?"), "{saved}");
+        let _ = stop.send(());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// JSON nested 5,000 deep, and deeper than the reader allows, in a request's body: an error for the caller, and the
     /// service goes on answering.
     #[test]
