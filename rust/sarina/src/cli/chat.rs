@@ -1065,10 +1065,14 @@ pub fn chat_command(env: &mut Env, args: &[String]) -> i32 {
 
 /// Go's `ownedByOther`: the file's owner when it is not this account.
 fn owned_by_other(path: &str) -> Option<u32> {
+    // SAFETY: geteuid has no preconditions.
+    owner_other_than(path, unsafe { libc::geteuid() })
+}
+
+/// The owner of the file (of what a link points at) when it is not the account `me`.
+fn owner_other_than(path: &str, me: u32) -> Option<u32> {
     use std::os::unix::fs::MetadataExt;
     let st = std::fs::metadata(crate::gopath::os_path(path.as_bytes())).ok()?;
-    // SAFETY: geteuid has no preconditions.
-    let me = unsafe { libc::geteuid() };
     (st.uid() != me).then_some(st.uid())
 }
 
@@ -1126,6 +1130,12 @@ fn resume_folder(fs: &crate::goflag::FlagSet) -> String {
 /// file that cannot be read or parsed, and a file of another account (a transcript, not a configuration). Nothing is
 /// run, written or shown, and no thread is started; what the file holds is untrusted text, only to be compared.
 pub fn resumed_session(getenv: &dyn Fn(&str) -> String, command: &str, args: &[String]) -> Option<Session> {
+    // SAFETY: geteuid has no preconditions.
+    resumed_session_of(getenv, command, args, unsafe { libc::geteuid() })
+}
+
+/// [`resumed_session`] for the account `me`: the tests name another one, since a file cannot be given away without root.
+pub(crate) fn resumed_session_of(getenv: &dyn Fn(&str) -> String, command: &str, args: &[String], me: u32) -> Option<Session> {
     if command != "resume" {
         return None;
     }
@@ -1133,7 +1143,7 @@ pub fn resumed_session(getenv: &dyn Fn(&str) -> String, command: &str, args: &[S
     let id = words.first()?;
     crate::session::save::check_id(id).ok()?;
     let dir = resume_folder(&o.fs);
-    if owned_by_other(&crate::session::path(&dir, id)).is_some() {
+    if owner_other_than(&crate::session::path(&dir, id), me).is_some() {
         return None;
     }
     crate::session::readfile::load_by_id(&dir, id).ok()
