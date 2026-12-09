@@ -474,6 +474,25 @@ fn a_package_cannot_name_a_folder_above_it_to_be_copied() {
     assert!(note.contains("\nin project/pkg\ncopied: what lies beside the package"), "{note}");
 }
 
+/// The time running out while the project is copied for the build is no passed build: nothing was built.
+#[test]
+fn a_copy_that_runs_out_of_time_is_not_a_passed_build() {
+    let lab = Lab::new("copy-time");
+    let ws = lab.ws();
+    lab.standin("cargo", "exit 0");
+    lab.standin("bwrap", "exit 0");
+    lab.standin("cp", "exec sleep 300");
+    lab.write("ws/Cargo.toml", "[package]\nname = \"p\"\n");
+    lab.write("ws/src/lib.rs", "");
+    let mut tc = lab.tc();
+    tc.ctx = sarina::goctx::Ctx::with_deadline(std::time::Instant::now() + Duration::from_millis(600));
+    let path = format!("{ws}/src/lib.rs");
+    let (note, md) = within("a copy past its time", move || verify_run(&path, &tc, true, false, true, ""));
+    assert!(note.starts_with("\nCheck did not finish (cargo check --offline --quiet): it ran out of time after "), "{note}");
+    assert!(!note.contains("Check passed") && !note.contains("CHECK FAILED"), "{note}");
+    assert_eq!(verify(&md), "timeout");
+}
+
 /// Whether bubblewrap can make the checks' sandbox here and cargo runs inside it with a home of its own (not in a
 /// container that forbids user namespaces, and not where cargo is a rustup link that needs the real home).
 fn cargo_runs_in_a_sandbox(lab: &Lab) -> bool {

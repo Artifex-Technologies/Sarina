@@ -647,6 +647,10 @@ pub fn verify_run(path: &str, tc: &Context, tests: bool, trusted: bool, sandbox:
                     if let (Some(vf), 0) = (&vet_fallback, i) {
                         return vet_only(tc, &dir, path, vf, &why, md, limit);
                     }
+                    // the time ran out while the project was being copied for the build: nothing was built
+                    if builds && i == 0 && limit.ended(tc) {
+                        return limit.unfinished(tc, step, "", md);
+                    }
                     md.insert("verify".into(), s("ok"));
                     return (format!("\nCheck passed: the build. Tests were not run ({why}): do not say the tests pass."), md);
                 }
