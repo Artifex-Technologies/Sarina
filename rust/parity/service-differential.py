@@ -637,6 +637,11 @@ def cli_scenarios():
     sc.append(S("extra words", [R("GET", "/healthz")], args=["extra", "words"]))
     sc.append(S("non-loopback without a token", [], args=["--host", "0.0.0.0"]))
     sc.append(S("non-loopback name without a token", [], args=["--host", "example.invalid"]))
+    # with a token Go listened there, yet answered only a loopback Host: what a caller from beyond would have met
+    sc.append(S("non-loopback with a token", [
+        R("GET", "/healthz", host="192.0.2.7:{PORT}", token=TOKEN), R("GET", "/healthz", token=TOKEN),
+        R("GET", "/v1/sessions", host="192.0.2.7:{PORT}", token=TOKEN), R("GET", "/v1/sessions")],
+        args=["--host", "0.0.0.0"], env={"SARINA_SERVICE_TOKEN": TOKEN}))
     sc.append(S("bad port", [], args=["--port", "70000"]))
     sc.append(S("negative port", [], args=["--port", "-1"]))
     sc.append(S("port in use", [], args=["--port", "{BUSY}"]))

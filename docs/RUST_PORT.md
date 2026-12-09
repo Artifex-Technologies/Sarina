@@ -1078,7 +1078,10 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   was set, but its guard (and the port's) answers only a request whose `Host` is a loopback name, so such a listener
   could answer no one; docs/CONTRACTS.md says loopback only. Any other host is refused at start, with a token or
   without one ("refusing to listen on HOST. The service answers only on a loopback address ..."), the flag's help says
-  so, and the banner's warning about a listener beyond loopback is gone with the case.
+  so, and the banner's warning about a listener beyond loopback is gone with the case. The service differential asks
+  both ways ("non-loopback without a token", "non-loopback with a token"): asked with a token, Go listened on every
+  address, answered 403 to a request whose `Host` was the address a caller from beyond would use and 200 to a loopback
+  `Host`; sarina-rs's recording is the refusal, and nothing listens.
 - **The service's own API key stays with the service's own backend** (`service.rs`). Go started a session from the
   operator's `base_url` and `api_key` and replaced each only when the caller sent it, so a caller that named another
   `base_url` and no key had the operator's key sent to the address it chose (in the chat's requests and the
@@ -1462,9 +1465,9 @@ test; the hand edit is reviewed line by line instead.
 
 | | CLI | service | console |
 | --- | --- | --- | --- |
-| recorded from the Go build | 1,754 cases | 35 scenarios | 59 scenarios |
-| sarina-rs with the recordings | 8,770 comparisons, no difference | 283 steps, 245 comparisons, no difference | 531 steps, 413 comparisons, no difference |
-| both builds side by side (`--go`) | 8,770 comparisons, no difference | 283 steps, 245 comparisons, no difference | 531 steps, 413 comparisons, no difference |
+| recorded from the Go build | 1,754 cases | 36 scenarios | 59 scenarios |
+| sarina-rs with the recordings | 8,770 comparisons, no difference | 301 steps, 252 comparisons, no difference | 531 steps, 413 comparisons, no difference |
+| both builds side by side (`--go`) | 8,770 comparisons, no difference | 301 steps, 252 comparisons, no difference | 531 steps, 413 comparisons, no difference |
 | the same on main before, side by side in CI | 1,754 cases, 8,770 comparisons | 35 scenarios, 283 steps, 245 comparisons | 59 scenarios, 531 steps, 413 comparisons |
 
 - Recorded twice into two folders, the two sets are the same byte for byte (`diff -r`), also with the CLI cases run one
@@ -1956,7 +1959,8 @@ pipelining, CR/LF after a POST, bodies past 8 MiB and past the 256 KiB drain); t
 writes and bash refused then allowed, memory_add allowed and denied, limbo_profiles); backend failures (500, hang-ups),
 the turn limit, a tool budget, no tools; the pool's eviction with resume from disk; session folders of their own; a
 session folder that cannot be made (the 500 and its error type); the escalation flags with the grant gate; the command
-line (help with secrets in the environment, bad flags, extra words, non-loopback without a token, ports out of range or
+line (help with secrets in the environment, bad flags, extra words, a host beyond loopback without a token and
+with one, ports out of range or
 in use, localhost and ::1, the banner with every flag, the `sarina-service` name, Heimdall's lock, SIGINT, SIGTERM
 during a turn; the local time zone east and west of UTC). On 2026-11-12: 33 scenarios, 279 steps, no difference (35 and
 283 with the time zones, night); a mutation run of the port (10 changes: the
