@@ -696,8 +696,6 @@ pub fn write_file(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
             md.insert("before_exists".into(), Any::Bool(false));
         }
     }
-    // authored only once every refusal is behind (a refused write that marked it let the same write through on a retry)
-    st.mark_authored(&path);
     if let Err(e) = goos::mkdir_all(&gopath::dir(&path)) {
         return fail(format!("cannot create directories for {given}: {e}"));
     }
@@ -707,6 +705,10 @@ pub fn write_file(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
     if let Err(e) = verify_on_disk(&path, content.as_bytes()) {
         return fail(format!("wrote {given} but reading it back does not match: {e}"));
     }
+    // Authored only once the file holds what was written: a refused write that marked it let the same write through
+    // on a retry, and a write that failed (no permission, a full disk) let a later one replace what the file holds
+    // by then, unread.
+    st.mark_authored(&path);
     md.insert("after_sha256".into(), Any::String(sha256_hex(content.as_bytes())));
     md.insert("after_size".into(), int(content.len()));
     md.insert("after_preview".into(), Any::String(preview(&content, 240)));
@@ -807,8 +809,6 @@ pub fn edit_file(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
              and tell the user so"
         ));
     }
-    // authored only when it is changed (a failed edit let a later write_file replace the file unread)
-    st.mark_authored(&path);
     use std::os::unix::fs::PermissionsExt;
     if let Err(e) = goos::write_file(&path, &after, info.permissions().mode() & 0o777) {
         return fail(format!("cannot write {given}: {e}"));
@@ -830,6 +830,8 @@ pub fn edit_file(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
     if let Err(e) = verify_on_disk(&path, &after) {
         return fail(format!("edited {given} but reading it back does not match: {e}"));
     }
+    // authored only when it is changed (an edit that failed, at any point, let a later write_file replace the file unread)
+    st.mark_authored(&path);
     md.insert("verified_on_disk".into(), Any::Bool(true));
     let (note, vmd) = verify_code(&path, tc);
     md.extend(vmd);

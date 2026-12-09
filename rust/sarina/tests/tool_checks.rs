@@ -58,8 +58,6 @@ fn a_failed_read_does_not_unlock_an_overwrite() {
 
     // and in the same step: the failed read is no read, so it is the unread-content refusal, not the same-step one
     std::fs::write(format!("{ws}/gone.txt"), "old text\n").unwrap();
-    let mut perms = std::fs::metadata(format!("{ws}/many.txt")).unwrap().permissions();
-    std::os::unix::fs::PermissionsExt::set_mode(&mut perms, 0o644);
     tc.step = 3;
     let (ok, _) = call(&reg, &tc, "read_file", r#"{"path":"many.txt","start_line":1}"#);
     assert!(!ok);
@@ -76,6 +74,55 @@ fn a_failed_read_does_not_unlock_an_overwrite() {
     let (ok, text) = call(&reg, &tc, "write_file", r#"{"path":"gone.txt","content":"new text"}"#);
     assert!(ok, "{text}");
     assert_eq!(std::fs::read_to_string(format!("{ws}/gone.txt")).unwrap(), "new text\n");
+    let _ = std::fs::remove_dir_all(&ws);
+}
+
+/// A write or an edit that could not be put on disk makes the file no more Sarina's own than it was: what it holds
+/// later still has to be read before it is replaced.
+#[test]
+fn a_write_that_failed_does_not_unlock_an_overwrite() {
+    use std::os::unix::fs::PermissionsExt;
+    let ws = workspace("failed-write");
+    let reg = Registry::new(file_tools());
+    let mut tc = context(&ws);
+    let set_mode = |name: &str, mode: u32| {
+        std::fs::set_permissions(format!("{ws}/{name}"), std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    // an empty file that cannot be written (nothing to read first), and one whose edit cannot be written
+    std::fs::write(format!("{ws}/locked.txt"), "").unwrap();
+    std::fs::write(format!("{ws}/edited.txt"), "one\ntwo\n").unwrap();
+    set_mode("locked.txt", 0o444);
+    set_mode("edited.txt", 0o444);
+    if std::fs::OpenOptions::new().write(true).open(format!("{ws}/locked.txt")).is_ok() {
+        // root writes through the mode: nothing here can fail
+        let _ = std::fs::remove_dir_all(&ws);
+        return;
+    }
+    tc.step = 1;
+    let (ok, text) = call(&reg, &tc, "write_file", r#"{"path":"locked.txt","content":"mine"}"#);
+    assert!(!ok && text.starts_with("cannot write locked.txt"), "{text}");
+    let (ok, text) = call(&reg, &tc, "edit_file", r#"{"path":"edited.txt","old_text":"two","new_text":"2"}"#);
+    assert!(!ok && text.starts_with("cannot write edited.txt"), "{text}");
+
+    // someone else fills both; a write in a later step must not replace what was never read
+    set_mode("locked.txt", 0o644);
+    set_mode("edited.txt", 0o644);
+    std::fs::write(format!("{ws}/locked.txt"), "the owner's notes\n").unwrap();
+    std::fs::write(format!("{ws}/edited.txt"), "the owner's other notes\n").unwrap();
+    tc.step = 2;
+    for name in ["locked.txt", "edited.txt"] {
+        let (ok, text) = call(&reg, &tc, "write_file", &format!(r#"{{"path":"{name}","content":"all new"}}"#));
+        assert!(!ok && text.contains("already has content you have not read"), "{name}: {text}");
+    }
+    assert_eq!(std::fs::read_to_string(format!("{ws}/locked.txt")).unwrap(), "the owner's notes\n");
+    assert_eq!(std::fs::read_to_string(format!("{ws}/edited.txt")).unwrap(), "the owner's other notes\n");
+
+    // a write that worked still makes the file the session's own
+    let (ok, text) = call(&reg, &tc, "write_file", r#"{"path":"new.txt","content":"first"}"#);
+    assert!(ok, "{text}");
+    tc.step = 3;
+    let (ok, text) = call(&reg, &tc, "write_file", r#"{"path":"new.txt","content":"second"}"#);
+    assert!(ok, "{text}");
     let _ = std::fs::remove_dir_all(&ws);
 }
 

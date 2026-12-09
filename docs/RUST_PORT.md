@@ -941,9 +941,12 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   the ordinary commands beside it not). The guards stay a guard-rail: a script file (`sh x.sh`), a text that went
   through a program (`... | sed ... | sh`, `base64 -d`), a function called after the `cd` it was defined before, and
   a wrapper the table does not know are not seen.
-- **The file tools: a failed read, the edit loop, what grep left out (2026-12-09).** Three answers differ from Go's:
+- **The file tools: a failed read, the edit loop, what grep left out (2026-12-09).** Four answers differ from Go's:
   - `read_file` marked the file as read before it read it, so a read that failed (a line range holding more than
     the bound) let a later `write_file` replace the whole file unseen. The mark is set when the text is given.
+  - `write_file` and `edit_file` noted a file as written by the session before they wrote it, so a write that
+    failed (a file that cannot be replaced) let a later `write_file` replace it unread. The note is made once the
+    text is on disk.
   - The edit-loop guard counted every `write_file` and `edit_file` on a path and never forgot one, so the sixth
     change to a file in a session was refused for good, however well the first five went. It now counts the attempts
     since the last change that worked (a change whose check failed does not count as one that worked): six failed
