@@ -654,6 +654,13 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   backend sent is left alone, so one it sends again on a later turn is still refused. In `agentrun.json` the second of
   two calls a message gave the same id is `call_s1_1` now (Go: `call_1`), and `openai.json`'s `function_call` answer
   has no id before `normalize`. `tests/agent_loop.rs` runs each form on two turns and over a resume.
+- **A helper's calls count against the budgets of the session that started it (2026-12-09).** Go carried only a
+  helper's tokens back, and `childBudget` gave each helper what was left of `max_model_calls` and `max_tool_calls` by
+  the session's own counters: every helper got nearly the whole remainder again, and a run made several times the
+  model calls it was allowed without ever saying so. The port adds what the helpers spent to the session's own counts
+  where the budgets are checked and where a helper's allowance is worked out. The numbers a session reports as its
+  own (`tool_calls`, `budget_state`) are as before; a delegation's entry in `file_history` now holds the helper's
+  `child_model_calls` and `child_tool_calls`, which a resumed session adds up again (a count below zero is none).
 - **grep_search's patterns are read by `goregexp`.** Go's regexp syntax is translated to the regex crate's with Go's
   meaning, and constructs it does not translate (named groups, POSIX classes, `\pL`, `\Q...\E`) are refused; Go
   accepts them. A pattern Go refuses is refused here too, but the error after "invalid pattern: " is the regex crate's,

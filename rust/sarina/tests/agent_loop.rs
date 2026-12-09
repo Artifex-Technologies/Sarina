@@ -352,3 +352,162 @@ fn a_tools_output_reaches_the_listener_while_the_tool_runs() {
     assert_eq!(kinds, ["tool_start", "tool_delta", "tool_delta", "tool_result"]);
     assert!(res.events.iter().filter(|e| text(e, "type") == "tool_delta").all(|e| text(e, "tool_call_id") == "t1"));
 }
+
+// ---- a helper's calls and the budgets -------------------------------------------------------------------------------
+
+use sarina::agent::run::STOP_BUDGET_EXCEEDED;
+use sarina::config::BudgetConfig;
+
+/// A call to the `agent` tool: a helper of the `explorer` profile.
+fn delegate(id: &str) -> (&str, &str, Value) {
+    (id, "agent", json!({"profile": "explorer", "prompt": "Read the files and report.", "description": "files"}))
+}
+
+fn budget(model_calls: Option<i64>, tool_calls: Option<i64>) -> BudgetConfig {
+    BudgetConfig { max_model_calls: model_calls, max_tool_calls: tool_calls, ..BudgetConfig::default() }
+}
+
+/// What the session did itself, as its result and its file report it: a helper's calls are not in these numbers.
+fn own_counts(b: &Bench, rt: &RuntimeConfig, res: &RunResult) -> (i64, i64, i64, i64) {
+    let s = b.stored(rt, &res.session_id);
+    (res.model_calls, res.tool_calls, s.budget_state.model_calls, s.budget_state.tool_calls)
+}
+
+/// The model calls a helper makes are taken off what the session has left: with four allowed, a helper that used two
+/// leaves the next helper none, and the session ends on the budget instead of handing nearly four to every helper.
+#[test]
+fn a_helpers_model_calls_count_against_the_sessions_budget() {
+    let b = Bench::new(
+        "helper-model-calls",
+        vec![
+            calls(&[delegate("p1")]),          // the session's 1st
+            read("h1", "a.txt"),               // first helper
+            say("a.txt holds alpha-content."), // first helper, done: 2 calls, 1 tool call
+            calls(&[delegate("p2")]),          // the session's 2nd: 4 used, none left
+            read("h2", "b.txt"),               // second helper: its first call is one too many
+            say("never used"),                 // the session's 3rd: over the budget, its answer dropped
+            say("past the budget"),
+        ],
+    );
+    let mut rt = b.runtime();
+    rt.budget_config = budget(Some(4), None);
+    let mut a = b.agent(rt.clone(), vec![], true);
+    let res = run(&mut a, "Use helpers to read the files.");
+    assert_eq!(res.stop_reason, STOP_BUDGET_EXCEEDED);
+    assert_eq!(res.final_output, "model-call budget exceeded: 6 used, limit 4");
+    assert_eq!(b.requests(), 6);
+    let got = results(&res.transcript);
+    assert!(got[0].content.contains("stop: stop") && got[0].content.contains("alpha-content"), "{}", got[0].content);
+    assert!(got[1].content.contains("stop: budget_exceeded"), "{}", got[1].content);
+    assert!(got[1].content.contains("model-call budget exceeded: 1 used, limit 0"), "{}", got[1].content);
+    assert_eq!(own_counts(&b, &rt, &res), (3, 2, 3, 2));
+}
+
+/// Two helpers started in one reply: the second gets what the first left, not the same remainder again.
+#[test]
+fn the_second_helper_of_one_reply_gets_what_the_first_left() {
+    let b = Bench::new(
+        "helper-one-reply",
+        vec![
+            calls(&[delegate("p1"), delegate("p2")]), // the session's 1st
+            read("h1", "a.txt"),                      // first helper
+            say("a.txt holds alpha-content."),        // first helper, done: 3 of 4 used, 1 left
+            read("h2", "b.txt"),                      // second helper: its 1st
+            say("b.txt holds beta-content."),         // second helper: its 2nd, over its limit of 1
+            say("never used"),                        // the session's 2nd: over the budget
+            say("past the budget"),
+        ],
+    );
+    let mut rt = b.runtime();
+    rt.budget_config = budget(Some(4), None);
+    let mut a = b.agent(rt.clone(), vec![], true);
+    let res = run(&mut a, "Use two helpers to read the files.");
+    let got = results(&res.transcript);
+    assert!(got[0].content.contains("stop: stop"), "{}", got[0].content);
+    assert!(got[1].content.contains("model-call budget exceeded: 2 used, limit 1"), "{}", got[1].content);
+    assert_eq!(res.stop_reason, STOP_BUDGET_EXCEEDED);
+    assert_eq!(res.final_output, "model-call budget exceeded: 6 used, limit 4");
+    assert_eq!(b.requests(), 6);
+    assert_eq!(own_counts(&b, &rt, &res), (2, 2, 2, 2));
+}
+
+/// The same for tool calls: with three allowed, the session's own call and a helper's two leave none, and the next
+/// call is not run.
+#[test]
+fn a_helpers_tool_calls_count_against_the_sessions_budget() {
+    let b = Bench::new(
+        "helper-tool-calls",
+        vec![
+            calls(&[delegate("p1")]), // the session's 1st tool call; the helper may make 2
+            read("h1", "a.txt"),      // helper
+            read("h2", "b.txt"),      // helper
+            say("Both files read."),  // helper, done: 2 tool calls
+            calls(&[delegate("p2")]), // the session's 2nd tool call: the 4th of 3
+            say("past the budget"),
+        ],
+    );
+    let mut rt = b.runtime();
+    rt.budget_config = budget(None, Some(3));
+    let mut a = b.agent(rt.clone(), vec![], true);
+    let res = run(&mut a, "Use helpers to read the files.");
+    assert_eq!(res.stop_reason, STOP_BUDGET_EXCEEDED);
+    assert_eq!(res.final_output, "tool-call budget exceeded: 4 used, limit 3");
+    assert_eq!(b.requests(), 5);
+    let got = results(&res.transcript);
+    assert!(got[0].content.contains("stop: stop, turns: 3, tool calls: 2"), "{}", got[0].content);
+    assert!(got[1].content.contains("not run: tool-call budget exceeded"), "{}", got[1].content);
+    assert_eq!(own_counts(&b, &rt, &res), (2, 2, 2, 2));
+}
+
+/// The session's file keeps what each helper spent (in the delegation's history entry), so a resumed session goes on
+/// counting it. A count the file gives below zero is none: it cannot hand allowance out.
+#[test]
+fn a_resumed_session_still_counts_what_its_helpers_spent() {
+    let b = Bench::new(
+        "helper-resume",
+        vec![
+            calls(&[delegate("p1")]),          // the session's 1st
+            read("h1", "a.txt"),               // helper
+            say("a.txt holds alpha-content."), // helper, done: 2 calls, 1 tool call
+            say("The helper read a.txt."),     // the session's 2nd: 4 of 6 used
+            // resumed, as saved
+            calls(&[delegate("p2")]),         // the session's 3rd: 5 of 6 used, 1 left
+            read("h2", "b.txt"),              // helper: its 1st
+            say("b.txt holds beta-content."), // helper: its 2nd, over its limit of 1
+            say("never used"),                // the session's 4th: over the budget
+            // resumed again from the same file, the helper's count made negative: 3 of 6 used, 3 left, never 103
+            calls(&[delegate("p3")]),
+            read("h3", "a.txt"),
+            read("h4", "b.txt"),
+            read("h5", "c.txt"),
+            read("h6", "d.txt"), // helper: its 4th, over its limit of 3
+            say("never used"),
+        ],
+    );
+    let mut rt = b.runtime();
+    rt.budget_config = budget(Some(6), None);
+    let mut a = b.agent(rt.clone(), vec![], true);
+    let res = run(&mut a, "Use a helper to read a.txt.");
+    assert_eq!(res.final_output, "The helper read a.txt.");
+    let saved = b.stored(&rt, &res.session_id);
+    let delegation = saved.file_history.iter().find(|e| e.get("history_kind") == Some(&Any::String("delegation".into()))).unwrap();
+    let count = |k: &str| sarina::config::as_int(delegation.get(k));
+    assert_eq!((count("child_model_calls"), count("child_tool_calls")), (Some(2), Some(1)), "{delegation:?}");
+
+    let (res, err) = a.resume(&Ctx::background(), "And b.txt.", saved.clone());
+    let res = res.unwrap_or_else(|| panic!("{err:?}"));
+    let got = results(&res.transcript);
+    assert!(got[1].content.contains("model-call budget exceeded: 2 used, limit 1"), "{}", got[1].content);
+    assert_eq!(res.stop_reason, STOP_BUDGET_EXCEEDED);
+
+    let mut forged = saved;
+    for e in &mut forged.file_history {
+        if e.contains_key("child_model_calls") {
+            e.insert("child_model_calls".into(), Any::Number(-100.0));
+        }
+    }
+    let (res, err) = a.resume(&Ctx::background(), "And the others.", forged);
+    let res = res.unwrap_or_else(|| panic!("{err:?}"));
+    let got = results(&res.transcript);
+    assert!(got[1].content.contains("model-call budget exceeded: 4 used, limit 3"), "{}", got[1].content);
+}

@@ -127,6 +127,9 @@ pub struct RunResult {
     pub final_output: String,
     pub turns: i64,
     pub tool_calls: i64,
+    /// Not in Go: the model calls the session has made (as `tool_calls`, its own only), so that whoever started a helper
+    /// can count the helper's against its own budget.
+    pub model_calls: i64,
     pub transcript: Vec<Message>,
     pub events: Vec<Event>,
     pub usage: Usage,
@@ -213,6 +216,11 @@ struct Run {
     usage: Usage,
     cost: f64,
     counts: Counters,
+    /// Not in Go: the model calls and tool calls of the helpers this session started. They count against the session's
+    /// budgets with its own (`budget_text`, `child_budget`); `counts` stays what the session did itself, which is what
+    /// its file and its result report.
+    child_model_calls: i64,
+    child_tool_calls: i64,
     base_turn: i64,
     turns_run: i64,
     esc: i64,
@@ -827,7 +835,10 @@ impl Agent {
         r.counts.usage = r.usage;
         r.counts.cost = r.cost;
         r.counts.session_turns = r.base_turn + r.turns_run;
-        check_budget(&self.opts.runtime.budget_config, &r.counts)
+        let mut c = r.counts.clone();
+        c.model_calls = c.model_calls.saturating_add(r.child_model_calls);
+        c.tool_calls = c.tool_calls.saturating_add(r.child_tool_calls);
+        check_budget(&self.opts.runtime.budget_config, &c)
     }
 
     fn drive(&mut self, ctx: &Ctx, mut sess: Session, prompt: &str, resumed: bool) -> (Option<RunResult>, Option<String>) {
@@ -840,6 +851,8 @@ impl Agent {
             usage: Usage::default(),
             cost: 0.0,
             counts: Counters::default(),
+            child_model_calls: 0,
+            child_tool_calls: 0,
             base_turn: 0,
             turns_run: 0,
             esc: 0,
@@ -869,7 +882,11 @@ impl Agent {
             r.counts.model_calls = r.sess.budget_state.model_calls;
             r.esc = r.sess.budget_state.escalations;
             r.base_turn = r.sess.turns;
-            r.counts.delegated = r.sess.file_history.iter().filter(|e| e.get("history_kind") == Some(&s_any("delegation"))).count() as i64;
+            let delegations = || r.sess.file_history.iter().filter(|e| e.get("history_kind") == Some(&s_any("delegation")));
+            // a count the file gives below zero would hand allowance out, so it counts as none
+            let spent = |k: &str| delegations().fold(0i64, |n, e| n.saturating_add(as_int(e.get(k)).unwrap_or(0).max(0)));
+            r.counts.delegated = delegations().count() as i64;
+            (r.child_model_calls, r.child_tool_calls) = (spent("child_model_calls"), spent("child_tool_calls"));
         }
         r.cost = cost(&self.opts.model.pricing, &r.usage);
         let (start_usage, start_cost) = (r.usage, r.cost);
@@ -1279,6 +1296,7 @@ impl Agent {
             final_output: out.to_owned(),
             turns,
             tool_calls: r.counts.tool_calls,
+            model_calls: r.counts.model_calls,
             transcript: s.messages.clone(),
             events: std::mem::take(&mut r.events),
             usage: r.usage,
@@ -1651,11 +1669,13 @@ impl Agent {
             } else {
                 self.registry.execute(&call.name, call.arguments.clone(), &self.tool_ctx)
             };
+            let helpers_before = (r.child_model_calls, r.child_tool_calls);
             if res.metadata.get(SUBAGENT_MARKER) == Some(&Any::Bool(true)) {
                 let args = self.subagent_call.lock().unwrap_or_else(|p| p.into_inner()).take().unwrap_or_default();
                 let ctx = self.tool_ctx.ctx.clone();
                 res = self.run_subagent(&ctx, r, &args, &call.id);
             }
+            let helper_spent = (r.child_model_calls - helpers_before.0, r.child_tool_calls - helpers_before.1);
             if stream && res.metadata.get("streamed") != Some(&Any::Bool(true)) {
                 for chunk in chunks(&res.content, 400) {
                     self.emit(
@@ -1727,7 +1747,7 @@ impl Agent {
                     ("content", s(&clip_runes(&redact(&res.content), 20000))),
                 ]),
             );
-            self.record_history(r, call, &res, turn);
+            self.record_history(r, call, &res, turn, helper_spent);
             if !plan_pending.is_empty() {
                 answer_pending(r, &calls[ci + 1..], "not run: the plan is waiting for the operator's decision");
                 return (STOP_PLAN_PENDING.into(), plan_pending);
@@ -1742,8 +1762,9 @@ impl Agent {
         (String::new(), String::new())
     }
 
-    /// Go's `recordHistory`.
-    fn record_history(&self, r: &mut Run, call: &ToolCall, res: &ToolResult, turn: i64) {
+    /// Go's `recordHistory`. Not in Go: a delegation's entry holds the model calls and tool calls the helper made
+    /// (`helper_spent`), so a resumed session still counts them against its budgets.
+    fn record_history(&self, r: &mut Run, call: &ToolCall, res: &ToolResult, turn: i64, helper_spent: (i64, i64)) {
         let stamp = (self.opts.now)().format_rfc3339_utc();
         let entry_id = format!("{turn}:{}:{}", call.id, call.name);
         if res.metadata.get("delegation") == Some(&Any::Bool(true)) {
@@ -1759,6 +1780,8 @@ impl Agent {
                 ("child_session_id", g("child_session_id")),
                 ("subagent_profile", g("subagent_profile")),
                 ("child_stop_reason", g("child_stop_reason")),
+                ("child_model_calls", i(helper_spent.0)),
+                ("child_tool_calls", i(helper_spent.1)),
                 ("result_preview", s(&collapse(&res.content, 220))),
             ]));
             return;
@@ -2174,20 +2197,21 @@ impl Agent {
     }
 
     /// Go's `childBudget`: the parent's remaining allowance where it has a limit, a fixed tool-call cap, the turn limit, no
-    /// delegation.
+    /// delegation. Not in Go: what earlier helpers spent is taken off the model calls and tool calls that are left (Go
+    /// carried only a helper's tokens back, so every helper got nearly the whole remainder again).
     fn child_budget(&self, r: &Run, turns: i64) -> BudgetConfig {
         let b = &self.opts.runtime.budget_config;
-        let left = |limit: Option<i64>, have: i64| limit.map(|l| (l - have).max(0));
+        let left = |limit: Option<i64>, have: i64| limit.map(|l| l.saturating_sub(have).max(0));
         let mut tc = DEFAULT_CHILD_TOOL_CALLS;
         if let Some(l) = b.max_tool_calls {
-            tc = tc.min((l - r.counts.tool_calls).max(0));
+            tc = tc.min(l.saturating_sub(r.counts.tool_calls.saturating_add(r.child_tool_calls)).max(0));
         }
         BudgetConfig {
             max_input_tokens: b.max_input_tokens,
             max_output_tokens: b.max_output_tokens,
             max_total_tokens: left(b.max_total_tokens, r.usage.total()),
             max_reasoning_tokens: left(b.max_reasoning_tokens, r.usage.reasoning_tokens),
-            max_model_calls: left(b.max_model_calls, r.counts.model_calls),
+            max_model_calls: left(b.max_model_calls, r.counts.model_calls.saturating_add(r.child_model_calls)),
             max_total_cost_usd: b.max_total_cost_usd.map(|l| (l - cost(&self.opts.model.pricing, &r.usage)).max(0.0)),
             max_tool_calls: Some(tc),
             max_session_turns: Some(turns),
@@ -2282,6 +2306,8 @@ impl Agent {
         };
         r.usage = r.usage.add(&res.usage);
         r.cost = cost(&self.opts.model.pricing, &r.usage);
+        r.child_model_calls = r.child_model_calls.saturating_add(res.model_calls);
+        r.child_tool_calls = r.child_tool_calls.saturating_add(res.tool_calls);
         self.emit(
             r,
             ev(vec![

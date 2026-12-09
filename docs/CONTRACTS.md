@@ -30,7 +30,12 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   do. It answers with exit status 1 and one line on standard error, before anything is sent or written, when the file
   names another model server than this run's (`--base-url` names the one to continue on) or when its `session_id` cannot
   name a file (a slash, a NUL byte, `.`, `..`). The model is this run's too (`OPENAI_MODEL` or `--model`).
-- **Where:** `rust/sarina/src/session/`, `rust/sarina/src/cli/chatopts.rs` (`resumed`). ECOSYSTEM.md section 4a.
+- **`file_history`:** one entry for each tool call whose result names a path, a command or a helper, told apart by
+  `history_kind`: `file_change` (a file tool; `path`, `changed_paths`), `shell` (`command`) and `delegation` (a
+  helper; since 2026-12-09 with `child_model_calls` and `child_tool_calls`, what the helper spent, which a resumed
+  session counts against its budgets). A reader must accept a kind or a key it does not know.
+- **Where:** `rust/sarina/src/session/`, `rust/sarina/src/cli/chatopts.rs` (`resumed`),
+  `rust/sarina/src/agent/run.rs` (`record_history`). ECOSYSTEM.md section 4a.
 
 ## The integration service (port 8899)
 
