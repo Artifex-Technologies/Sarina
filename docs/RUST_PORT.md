@@ -640,6 +640,18 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   Go. Not in the Rust options yet: Go's `Confirm` (`tools.RuntimeOperatorConfirm`, for council_ask: no tool that asks
   the operator per call is ported). A run returns its result and its error separately (Go: both from one call). The
   reactive retry's halved tail (1 or 2 messages kept) is not told apart by the fixture (the one mutation it missed).
+- **A tool call without an id runs on every turn (2026-12-09).** A backend whose template does not parse tool calls
+  writes them in the text (`<tool_call>`, `<|python_tag|>`, bare JSON), and such a call has no id; nor has the old
+  `function_call` form, nor a call a server sends with `""`. `Normalize` numbers these within their message (`call_0`),
+  and the loop's guard against a replayed id is keyed by id for the whole run, so in Go, and in the port until now, the
+  second turn's `call_0` was answered "this tool call id was already executed earlier in this run" and not run: on such
+  a backend only the first tool turn of a task ever did anything. The port marks an id the client made
+  (`ToolCall::synthesized_id`; `function_call` reaches `normalize` with no id) and gives such a call an id of its own
+  before the assistant message is built: `call_s<N>_<i>`, N the session's turn (it goes on counting over a resume) and
+  i the call's place in its message, with a suffix if a call of the run or the message already has that id. An id the
+  backend sent is left alone, so one it sends again on a later turn is still refused. In `agentrun.json` the second of
+  two calls a message gave the same id is `call_s1_1` now (Go: `call_1`), and `openai.json`'s `function_call` answer
+  has no id before `normalize`. `tests/agent_loop.rs` runs each form on two turns and over a resume.
 - **grep_search's patterns are read by `goregexp`.** Go's regexp syntax is translated to the regex crate's with Go's
   meaning, and constructs it does not translate (named groups, POSIX classes, `\pL`, `\Q...\E`) are refused; Go
   accepts them. A pattern Go refuses is refused here too, but the error after "invalid pattern: " is the regex crate's,

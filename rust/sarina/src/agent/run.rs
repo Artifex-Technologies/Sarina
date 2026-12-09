@@ -1490,6 +1490,7 @@ impl Agent {
             }
         }
         let mut t = result.map_err(|e| e.text().to_owned())?;
+        name_own_ids(r, &mut t.tool_calls, turn);
         if !t.usage_reported {
             let input = message_tokens(&r.sess.messages) + tool_spec_tokens(&req.tools);
             let mut out = count_tokens(&t.content);
@@ -2325,6 +2326,32 @@ fn replay_count_matches(msgs: &[Message], n: i64) -> bool {
     match msgs.iter().rev().find(|m| m.kind() == KIND_FILE_HISTORY_REPLAY) {
         Some(m) => as_int(m.metadata.get("file_history_count")).unwrap_or(0) == n,
         None => false,
+    }
+}
+
+/// Not in Go: a call whose id is the client's own (the backend sent none) gets one no other call of the session has,
+/// before the assistant message is built, so the stored call, its result and the events all carry it. The client can
+/// only number such calls within their message (`call_0`), so the same id came back with every turn, and the guard
+/// against a replayed id (`Run::done`, kept for the whole run) answered every such call after the first turn's as a
+/// duplicate, without running it. The id holds the session's turn, which goes on counting over a resume, and the call's
+/// place in its message. An id the backend sent is left as it is: a replayed one is still refused.
+fn name_own_ids(r: &Run, calls: &mut [ToolCall], turn: i64) {
+    let own = |c: &ToolCall| c.synthesized_id || c.id.is_empty();
+    let mut taken: HashSet<String> = calls.iter().filter(|c| !own(c)).map(|c| c.id.clone()).collect();
+    for (i, c) in calls.iter_mut().enumerate() {
+        if !own(c) {
+            continue;
+        }
+        let base = format!("call_s{}_{i}", r.base_turn + turn);
+        let mut id = base.clone();
+        let mut n = 1;
+        while r.done.contains(&id) || taken.contains(&id) {
+            id = format!("{base}_{n}");
+            n += 1;
+        }
+        taken.insert(id.clone());
+        c.id = id;
+        c.synthesized_id = true;
     }
 }
 

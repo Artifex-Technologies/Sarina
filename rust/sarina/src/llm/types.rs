@@ -157,6 +157,10 @@ pub struct ToolCall {
     pub parse_error: String,
     /// the arguments only parsed after closing a cut-off structure (Go's unexported `truncated`)
     pub truncated: bool,
+    /// Not in Go: the id is the client's, not the backend's (the backend sent none, or one a call before it in the same
+    /// message already had). Such an id is only a position in its message, so the turn loop gives the call a name of its
+    /// own before anything is keyed by it.
+    pub synthesized_id: bool,
 }
 
 /// A model's answer (Go's `Turn`).

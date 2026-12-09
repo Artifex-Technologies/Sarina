@@ -1,0 +1,272 @@
+//! The agent loop where it answers otherwise than Go's did, on purpose, so no fixture of the Go tests holds the answer.
+//! Each test has a made-up workspace (its home too) and a scripted model on a loopback port: the n-th request is
+//! answered with the n-th scripted answer, and a request past the script gets no answer, which ends the run with a
+//! backend error.
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use common::Step;
+use sarina::agent::run::{Agent, Options, RunResult};
+use sarina::config::{default_runtime, ModelConfig, RuntimeConfig};
+use sarina::goctx::Ctx;
+use sarina::gotime::Time;
+use sarina::llm::client::Client;
+use sarina::session::{Message, Session};
+use sarina::tools::registry::{Builder, Tool};
+use serde_json::{json, Value};
+
+/// A made-up workspace with a few files, removed at the end, and the scripted model.
+struct Bench {
+    top: PathBuf,
+    ws: String,
+    srv: common::SeqServer,
+}
+
+impl Drop for Bench {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.top);
+    }
+}
+
+fn http(ctype: &str, body: &str) -> Vec<Step> {
+    let head = format!("HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+    vec![Step::Send(format!("{head}{body}").into_bytes())]
+}
+
+/// A chat completion with this assistant message.
+fn answer(message: Value) -> Vec<Step> {
+    let body = json!({"id": "c1", "object": "chat.completion", "model": "made-up-model",
+        "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 12, "completion_tokens": 5, "total_tokens": 17}});
+    http("application/json", &body.to_string())
+}
+
+fn say(text: &str) -> Vec<Step> {
+    answer(json!({"role": "assistant", "content": text}))
+}
+
+/// Structured tool calls; a call whose id is "" is sent without one.
+fn calls(list: &[(&str, &str, Value)]) -> Vec<Step> {
+    let list: Vec<Value> = list
+        .iter()
+        .map(|(id, name, args)| {
+            let mut c = json!({"type": "function", "function": {"name": name, "arguments": args.to_string()}});
+            if !id.is_empty() {
+                c["id"] = json!(id);
+            }
+            c
+        })
+        .collect();
+    answer(json!({"role": "assistant", "content": "", "tool_calls": list}))
+}
+
+fn read(id: &str, path: &str) -> Vec<Step> {
+    calls(&[(id, "read_file", json!({"path": path}))])
+}
+
+impl Bench {
+    fn new(name: &str, script: Vec<Vec<Step>>) -> Bench {
+        static ENV: std::sync::Once = std::sync::Once::new();
+        // set once, before any test's agent reads the environment: no lessons file of this computer in the prompt, and
+        // no Heimdall to ask about a shell command, whatever the environment the tests were started from names
+        ENV.call_once(|| {
+            std::env::set_var("SARINA_LESSONS_FILE", "off");
+            for k in ["HEIMDALL_REVIEW_URL", "SENTRY_REVIEW_URL"] {
+                std::env::set_var(k, "");
+            }
+        });
+        let top = std::env::temp_dir().join(format!("sarina-agent-loop-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        std::fs::create_dir_all(&top).unwrap();
+        let ws = String::from_utf8(sarina::gopath::eval_symlinks(top.to_str().unwrap().as_bytes()).unwrap()).unwrap();
+        for (f, body) in
+            [("a.txt", "alpha-content\n"), ("b.txt", "beta-content\n"), ("c.txt", "gamma-content\n"), ("d.txt", "delta-content\n")]
+        {
+            std::fs::write(format!("{ws}/{f}"), body).unwrap();
+        }
+        Bench { top, ws, srv: common::raw_seq(script, None) }
+    }
+
+    fn runtime(&self) -> RuntimeConfig {
+        let mut rt = default_runtime(&self.ws);
+        rt.disable_claude_md_discovery = true;
+        rt
+    }
+
+    /// An agent with read_file (and `extra`), the built-in helper profiles when `helpers`, and no notes or other side
+    /// calls to the model: every request the scripted model gets is a turn of the loop.
+    fn agent(&self, mut rt: RuntimeConfig, extra: Vec<Tool>, helpers: bool) -> Agent {
+        rt.context_management = Some(sarina::config::ContextConfig {
+            disable_notes: true,
+            disable_llm_compaction: true,
+            disable_discovery: true,
+            ..Default::default()
+        });
+        let model = ModelConfig {
+            model: "made-up-model".into(),
+            base_url: format!("http://{}", self.srv.addr),
+            api_key: "not-a-real-key".into(),
+            timeout_seconds: 5.0,
+            ..Default::default()
+        };
+        let mut client = Client::new(model.clone());
+        client.retry_delay = Duration::from_millis(1);
+        let mut tools: Vec<Tool> = sarina::tools::files::file_tools().into_iter().filter(|t| t.spec.name == "read_file").collect();
+        tools.extend(extra);
+        Agent::new(Options {
+            model,
+            runtime: rt,
+            client: Arc::new(client),
+            tools: Builder { extra: tools, ..Builder::default() },
+            prompt: Default::default(),
+            context_window: 100_000,
+            now: Arc::new(|| Time::from_unix(1_791_115_200, 0)),
+            home: self.ws.clone(),
+            on_event: None,
+            getenv: Arc::new(|_: &str| String::new()),
+            discoverer: None,
+            scanner: None,
+            tiers: None,
+            session_env: BTreeMap::new(),
+            parent_link: None,
+            approver: None,
+            confirm: None,
+            procs: None,
+            subagents: helpers.then(|| Arc::new(sarina::agents::Catalog { profiles: sarina::agents::builtins(), problems: vec![] })),
+        })
+        .unwrap()
+    }
+
+    /// How many requests the scripted model got.
+    fn requests(&self) -> usize {
+        common::settle(&self.srv.seen).len()
+    }
+
+    /// The session as its file holds it.
+    fn stored(&self, rt: &RuntimeConfig, id: &str) -> Session {
+        sarina::session::parse(&std::fs::read(sarina::session::path(&rt.session_directory, id)).unwrap()).unwrap()
+    }
+}
+
+fn run(a: &mut Agent, prompt: &str) -> RunResult {
+    let (res, err) = a.run(&Ctx::background(), prompt);
+    res.unwrap_or_else(|| panic!("no result: {err:?}"))
+}
+
+/// The tool results of a transcript, in order.
+fn results(msgs: &[Message]) -> Vec<&Message> {
+    msgs.iter().filter(|m| m.role == "tool").collect()
+}
+
+/// The ids of the tool calls the assistant made, in order.
+fn call_ids(msgs: &[Message]) -> Vec<String> {
+    msgs.iter().filter(|m| m.role == "assistant").flat_map(|m| m.tool_calls.iter().map(|c| c.id.clone())).collect()
+}
+
+fn all_different(ids: &[String]) -> bool {
+    ids.iter().collect::<std::collections::HashSet<_>>().len() == ids.len()
+}
+
+/// Every call was run and answered with its file: no result says it was a duplicate, each result carries the id of the
+/// call it answers, and no two calls of the session share one.
+fn assert_all_read(res: &RunResult, want: &[&str]) {
+    let got = results(&res.transcript);
+    assert_eq!(got.len(), want.len(), "{:?}", got.iter().map(|m| &m.content).collect::<Vec<_>>());
+    for (m, w) in got.iter().zip(want) {
+        assert!(m.content.contains(w), "the result does not hold {w}: {}", m.content);
+        assert!(!m.content.contains("already executed"), "{}", m.content);
+        assert_eq!(m.metadata.get("error_kind"), None, "{}", m.content);
+    }
+    let ids = call_ids(&res.transcript);
+    assert_eq!(ids, got.iter().map(|m| m.tool_call_id.clone()).collect::<Vec<_>>(), "a result does not carry its call's id");
+    assert!(all_different(&ids), "{ids:?}");
+    assert!(ids.iter().all(|id| !id.is_empty()), "{ids:?}");
+}
+
+// ---- tool calls without an id ---------------------------------------------------------------------------------------
+
+/// A backend whose template does not parse tool calls writes them in the text, and such a call has no id. The client
+/// numbers it within its message, so every turn's first call was `call_0`, and the guard against a replayed id refused
+/// all but the first turn's. Each call runs now, under an id of its own, and the session goes on doing so after a
+/// resume.
+#[test]
+fn calls_written_in_the_text_run_on_every_turn() {
+    let embedded = |path: &str| say(&format!(r#"<tool_call>{{"name":"read_file","arguments":{{"path":"{path}"}}}}</tool_call>"#));
+    let b = Bench::new(
+        "embedded",
+        vec![embedded("a.txt"), embedded("b.txt"), say("Both read."), embedded("c.txt"), embedded("a.txt"), say("Read again.")],
+    );
+    let rt = b.runtime();
+    let mut a = b.agent(rt.clone(), vec![], false);
+    let res = run(&mut a, "Read a.txt, then b.txt.");
+    assert_eq!((res.final_output.as_str(), res.tool_calls), ("Both read.", 2));
+    assert_all_read(&res, &["alpha-content", "beta-content"]);
+    let (res, err) = a.resume(&Ctx::background(), "Now c.txt, and a.txt once more.", b.stored(&rt, &res.session_id));
+    let res = res.unwrap_or_else(|| panic!("{err:?}"));
+    assert_eq!((res.final_output.as_str(), res.tool_calls), ("Read again.", 4));
+    // the same file read again is a new call, not a replay
+    assert_all_read(&res, &["alpha-content", "beta-content", "gamma-content", "alpha-content"]);
+    assert_eq!(b.requests(), 6);
+}
+
+/// The same for the old `function_call` form, which has no id either.
+#[test]
+fn calls_in_the_function_call_form_run_on_every_turn() {
+    let legacy = |path: &str| {
+        answer(json!({"role": "assistant", "content": "",
+            "function_call": {"name": "read_file", "arguments": json!({"path": path}).to_string()}}))
+    };
+    let b = Bench::new("legacy", vec![legacy("a.txt"), legacy("b.txt"), say("Both read.")]);
+    let mut a = b.agent(b.runtime(), vec![], false);
+    let res = run(&mut a, "Read a.txt, then b.txt.");
+    assert_eq!((res.final_output.as_str(), res.tool_calls), ("Both read.", 2));
+    assert_all_read(&res, &["alpha-content", "beta-content"]);
+}
+
+/// An id the backend sent itself is the backend's word that it is the same call: sent again on a later turn, it is
+/// answered as a duplicate and not run, as before.
+#[test]
+fn an_id_the_backend_sends_twice_is_still_refused() {
+    let b = Bench::new("replay", vec![read("c1", "a.txt"), read("c1", "b.txt"), say("Done.")]);
+    let mut a = b.agent(b.runtime(), vec![], false);
+    let res = run(&mut a, "Read a.txt, then b.txt.");
+    let got = results(&res.transcript);
+    assert_eq!(got.len(), 2);
+    assert!(got[0].content.contains("alpha-content"), "{}", got[0].content);
+    assert!(got[1].content.contains("already executed earlier in this run"), "{}", got[1].content);
+    assert!(!got[1].content.contains("beta-content"), "{}", got[1].content);
+    assert!(got[1].content.contains("duplicate_call"), "{}", got[1].content);
+    assert_eq!(res.tool_calls, 1, "a refused replay is not a tool call");
+    assert_eq!(call_ids(&res.transcript), ["c1", "c1"]);
+}
+
+/// A backend can send ids that look like the ones made here, beside calls with none. A call without an id never takes
+/// an id another call has, in its own message or earlier in the run, so each still runs once.
+#[test]
+fn a_call_without_an_id_never_takes_an_id_the_backend_used() {
+    let arg = |p: &str| json!({"path": p});
+    let b = Bench::new(
+        "lookalike",
+        vec![
+            calls(&[
+                ("", "read_file", arg("a.txt")),
+                ("call_s1_2", "read_file", arg("b.txt")),
+                ("", "read_file", arg("c.txt")), // the third of the first turn: `call_s1_2` is the backend's
+                ("call_s2_0", "read_file", arg("d.txt")),
+            ]),
+            read("", "a.txt"), // the first of the second turn: `call_s2_0` was the backend's, a turn earlier
+            say("All read."),
+        ],
+    );
+    let mut a = b.agent(b.runtime(), vec![], false);
+    let res = run(&mut a, "Read the four files, and the first again.");
+    assert_eq!((res.final_output.as_str(), res.tool_calls), ("All read.", 5));
+    assert_all_read(&res, &["alpha-content", "beta-content", "gamma-content", "delta-content", "alpha-content"]);
+    let ids = call_ids(&res.transcript);
+    assert_eq!((ids[1].as_str(), ids[3].as_str()), ("call_s1_2", "call_s2_0"), "the backend's own ids are kept");
+}
