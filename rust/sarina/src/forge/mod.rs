@@ -576,6 +576,15 @@ impl Store {
         }
     }
 
+    /// Whether the log's last byte is not a line's end (an empty log, or one that cannot be read: no).
+    fn ends_mid_line(&self) -> bool {
+        use std::os::unix::fs::FileExt;
+        let Ok(Some(f)) = self.open_audit(false) else { return false };
+        let Ok(len) = f.metadata().map(|m| m.len()) else { return false };
+        let mut last = [0u8; 1];
+        len > 0 && f.read_at(&mut last, len - 1).is_ok_and(|n| n == 1) && last[0] != b'\n'
+    }
+
     /// Go's `audit`: one JSON line; code never, only its hash and a short note. Best effort, as Go's: for the lines that
     /// record what did not run (a refusal) or what the owner did. A run's own lines go through [`Store::try_audit`].
     fn audit(&self, action: &str, name: &str, hash: &str, outcome: &str, detail: &str) {
@@ -616,6 +625,11 @@ impl Store {
             // the folder the log would be made in is not there
             None => return Err(os_err("open", &p, &std::io::Error::from_raw_os_error(libc::ENOENT))),
         };
+        // a line cut short before this one (a crash, a full disk) is ended first: glued to its rest, this line would
+        // be one line that does not read, and a run's "started" line would not count towards the hour
+        if self.ends_mid_line() {
+            line.insert(0, '\n');
+        }
         std::io::Write::write_all(&mut f, line.as_bytes()).map_err(|e| os_err("write", &p, &e))
     }
 
@@ -632,7 +646,10 @@ impl Store {
         let cannot =
             |why: String, verb: &str| format!("the forge's audit log cannot be {verb} ({why}): no agent runs until the owner looks at it");
         if let Some(why) = self.log_failed.lock().unwrap_or_else(|p| p.into_inner()).clone() {
-            return Err(cannot(why, "written"));
+            // said as it is: mending the log does not lift this, only a new start does
+            return Err(format!(
+                "the forge's audit log could not be written after an earlier run ({why}): no agent runs until the owner has looked at it and Sarina is started again"
+            ));
         }
         let cut = Time::now().add_nanos(-3_600_000_000_000);
         let mut n = 0;
@@ -733,7 +750,7 @@ impl Store {
                 Ok(()) => String::new(),
                 Err(why) => {
                     *self.log_failed.lock().unwrap_or_else(|p| p.into_inner()) = Some(why.clone());
-                    format!("\n\n[The forge's audit log could not be written after this run ({why}): no further agent runs until the owner looks at it.]")
+                    format!("\n\n[The forge's audit log could not be written after this run ({why}): no further agent runs until the owner has looked at it and Sarina is started again.]")
                 }
             }
         };

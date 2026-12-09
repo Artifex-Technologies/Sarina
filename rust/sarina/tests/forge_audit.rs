@@ -177,7 +177,12 @@ fn a_failed_write_after_a_run_stops_further_runs() {
     chmod(&log(&top), 0o600);
     let next = StandIn::default();
     let e = s.run_with_input(&Ctx::background(), &next, "probe", "agent-run", "two").unwrap_err();
-    assert!(e.starts_with(CANNOT) && e.ends_with(UNTIL), "{e}");
+    // said as it is: what lifts this is a new start, not the mended log
+    assert!(
+        e.starts_with("the forge's audit log could not be written after an earlier run (")
+            && e.ends_with("): no agent runs until the owner has looked at it and Sarina is started again"),
+        "{e}"
+    );
     assert_eq!(next.runs.load(Ordering::SeqCst), 0);
     assert_eq!(run_lines(&top).len(), 1);
     // a new start of Sarina (a new store) reads the log afresh
@@ -220,6 +225,27 @@ fn a_run_counts_once_towards_the_hourly_limit() {
     .unwrap();
     let r = StandIn::default();
     s.run_with_input(&Ctx::background(), &r, "probe", "agent-run", "").unwrap();
+    assert!(s.run_with_input(&Ctx::background(), &r, "probe", "agent-run", "x").unwrap_err().contains("runs in the last hour"));
+    assert_eq!(r.runs.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_line_cut_short_does_not_swallow_the_next_run() {
+    // a line that was cut short (a crash, a full disk) is the log's end: the next run's "started" line must not be
+    // glued to it, or it does not read and the run is not counted
+    let top = Top::new("forge-audit-cut");
+    let s = store(&top);
+    std::fs::write(log(&top), now_line("started").repeat(MAX_PER_HOUR - 1) + "{\"action\":\"run\",\"agent\":\"oth").unwrap();
+    let r = StandIn::default();
+    s.run_with_input(&Ctx::background(), &r, "probe", "agent-run", "").unwrap();
+    let text = std::fs::read_to_string(log(&top)).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[MAX_PER_HOUR - 1], "{\"action\":\"run\",\"agent\":\"oth", "the cut line was not left as it was");
+    for l in &lines[MAX_PER_HOUR..] {
+        assert!(serde_json::from_str::<serde_json::Value>(l).is_ok(), "not a line of its own: {l}");
+    }
+    assert_eq!(lines.len(), MAX_PER_HOUR + 2);
+    // that run was the twentieth of the hour
     assert!(s.run_with_input(&Ctx::background(), &r, "probe", "agent-run", "x").unwrap_err().contains("runs in the last hour"));
     assert_eq!(r.runs.load(Ordering::SeqCst), 1);
 }
