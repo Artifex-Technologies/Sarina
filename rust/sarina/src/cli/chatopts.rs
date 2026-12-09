@@ -1,14 +1,15 @@
 //! Go: `cli/chat.go`'s `opts`: the flags chat, resume and skill run share (`newOpts`), and `build`, which turns them,
 //! the environment and a stored session into the model and runtime configuration and the tool allowlist.
 //!
-//! Not in Go: `resumed`. A session file is a transcript with preferences, never a grant: it lies in
-//! the workspace, where a cloned repository can ship one and a file tool can write one. So a resumed session must never
-//! get more than a new chat on the same command line gets now. What decides access (the permissions, the workspace, the
-//! extra folders, where state is written, escalation) and where the conversation is sent (the server, the model) come
-//! from this run: the flags given now, the environment, the access tier under Heimdall's cap. Nothing here may widen
-//! what `build` answers for a new chat. A file that names another model server is therefore no reason to refuse it (the
-//! address in `sarina.env` changes, and the conversations begun before go on): the conversation continues on this run's
-//! server, the file's is never dialled, and a notice says so.
+//! Not Go's: what `build` answers for a stored session. A session file is a transcript with preferences, never a grant:
+//! it lies in the workspace, where a cloned repository can ship one and a file tool could write one. So a resumed
+//! session must never get more than a new chat on the same command line gets now. What decides access (the permissions,
+//! the workspace, the extra folders, where state is written, escalation) and where the conversation is sent (the
+//! server, the model) come from this run: the flags given now, the environment, the access tier under Heimdall's cap.
+//! The file's limits count only where they are lower than this run's. Nothing here may widen what `build` answers for a
+//! new chat, whoever the file belongs to. A file that names another model server is therefore no reason to refuse it
+//! (the address in `sarina.env` changes, and the conversations begun before go on): the conversation continues on this
+//! run's server, the file's is never dialled, and a notice says so (`resumed`).
 
 use crate::config::{default_runtime, model_from_env, ModelConfig, OutputSchema, RuntimeConfig, DEFAULT_TIMEOUT_SECONDS};
 use crate::goany::Any;
@@ -21,8 +22,6 @@ use crate::tiers::config::EscalationOptions;
 /// The shared flags (Go's `opts` as `newOpts` makes it).
 pub struct ChatOpts {
     pub fs: FlagSet,
-    /// --accept-foreign-session was needed: the session being resumed belongs to another account
-    pub foreign_loaded: bool,
 }
 
 impl ChatOpts {
@@ -94,7 +93,7 @@ impl ChatOpts {
         );
         f.bool("no-context-discovery", false, "do not ask the backend for its context window (env SARINA_CONTEXT_DISCOVERY=0)");
         super::tiercmd::register_escalation(&mut f);
-        ChatOpts { fs: f, foreign_loaded: false }
+        ChatOpts { fs: f }
     }
 
     /// The escalation flags' options (Go's `o.esc.Options()`).
@@ -102,10 +101,8 @@ impl ChatOpts {
         super::tiercmd::escalation_options(&self.fs)
     }
 
-    /// What a resumed session runs with: `build` for the stored session, then everything that decides access or where the
-    /// conversation goes replaced by what `build` answers for a new chat on this command line (see the module comment).
-    /// The file's preferences stay (turns, temperature, timeout, pricing, streaming, compaction, budgets, the context
-    /// switches, the schema). The last value is what was not carried over, one line each for standard error.
+    /// What a resumed session runs with (`build` for the stored session), and what of the file was not carried over, one
+    /// line each for standard error.
     #[allow(clippy::type_complexity)]
     pub fn resumed(
         &self,
@@ -113,15 +110,14 @@ impl ChatOpts {
         stored: &Session,
         tier: i64,
     ) -> Result<(ModelConfig, RuntimeConfig, Option<Vec<String>>, Vec<String>), String> {
-        let (mut m, mut rt, allow) = self.build(getenv, Some(stored), tier)?;
-        let (now_m, now) = self.build(getenv, None, tier).map(|(m, rt, _)| (m, rt))?;
+        let (m, rt, allow) = self.build(getenv, Some(stored), tier)?;
         let mut notes = Vec::new();
         let was = &stored.runtime.permissions;
         let lost: Vec<&str> = [
-            (was.allow_file_write && !now.permissions.allow_file_write, "file writing (--allow-write)"),
-            (was.allow_shell_commands && !now.permissions.allow_shell_commands, "shell commands (--allow-shell)"),
+            (was.allow_file_write && !rt.permissions.allow_file_write, "file writing (--allow-write)"),
+            (was.allow_shell_commands && !rt.permissions.allow_shell_commands, "shell commands (--allow-shell)"),
             (
-                was.allow_destructive_shell_commands && !now.permissions.allow_destructive_shell_commands,
+                was.allow_destructive_shell_commands && !rt.permissions.allow_destructive_shell_commands,
                 "destructive shell commands (--unsafe)",
             ),
         ]
@@ -134,50 +130,48 @@ impl ChatOpts {
                 lost.join(", ")
             ));
         }
-        if !same_server(&stored.model.base_url, &now_m.base_url) {
-            notes.push(moved_notice(&stored.model.base_url, &now_m.base_url));
+        if !same_server(&stored.model.base_url, &m.base_url) {
+            notes.push(moved_notice(&stored.model.base_url, &m.base_url));
         }
-        if stored.model.model != now_m.model {
+        if stored.model.model != m.model {
             notes.push(format!(
                 "the session was saved with the model {}; this run uses {} (--model names another)",
                 gotext::quote(&stored.model.model),
-                gotext::quote(&now_m.model)
+                gotext::quote(&m.model)
             ));
         }
-        if !same_folder(&stored.runtime.cwd, &now.cwd) {
+        if !same_folder(&stored.runtime.cwd, &rt.cwd) {
             notes.push(format!(
                 "the session was saved in the workspace {}; this run works in {} (--cwd names another)",
                 gotext::quote(&stored.runtime.cwd),
-                gotext::quote(&now.cwd)
+                gotext::quote(&rt.cwd)
             ));
         }
         if !stored.runtime.additional_working_directories.is_empty()
-            && stored.runtime.additional_working_directories != now.additional_working_directories
+            && stored.runtime.additional_working_directories != rt.additional_working_directories
         {
             notes.push("the session's extra working directories are not carried over (--add-dir names this run's)".to_owned());
         }
-        if !same_folder(&stored.runtime.session_directory, &now.session_directory) {
+        if !same_folder(&stored.runtime.session_directory, &rt.session_directory) {
             notes.push(format!(
                 "the session is saved in this run's session folder, {} (--session-dir names another)",
-                gotext::quote(&now.session_directory)
+                gotext::quote(&rt.session_directory)
             ));
         }
-        m.model = now_m.model;
-        m.base_url = now_m.base_url;
-        // the models tried when this run's model fails are this run's too (a session file holds none that is read)
-        m.fallbacks = now_m.fallbacks;
-        rt.permissions = now.permissions;
-        rt.cwd = now.cwd;
-        rt.additional_working_directories = now.additional_working_directories;
-        rt.session_directory = now.session_directory;
-        rt.scratchpad_root = now.scratchpad_root;
-        rt.escalation_config = now.escalation_config;
+        if stored.runtime.max_turns > rt.max_turns && !self.fs.is_set("max-turns") {
+            notes.push(format!(
+                "the session was saved with {} model turns allowed per call; this run allows {} (--max-turns names another)",
+                stored.runtime.max_turns, rt.max_turns
+            ));
+        }
         Ok((m, rt, allow, notes))
     }
 
-    /// Go's `build`. `tier` is the access ladder's applied tier (`config.AccessTierFromEnv`, read by the caller). With a
-    /// stored session its values are the base and only flags given override them; permissions are only ever widened.
-    /// That answer is Go's and is not used as it is: `resumed` narrows it.
+    /// Go's `build` for a new chat. `tier` is the access ladder's applied tier (`config.AccessTierFromEnv`, read by the
+    /// caller). Not Go's for a stored session (see the module comment): Go took the file's model and runtime as the base,
+    /// let only the flags given override them and only ever widened the permissions. Here a stored session gets what a
+    /// new chat on this command line gets, and of its file only the preferences ([`Self::keep_preferences`]), none of
+    /// them past what this run allows without a flag.
     pub fn build(
         &self,
         getenv: &dyn Fn(&str) -> String,
@@ -186,58 +180,19 @@ impl ChatOpts {
     ) -> Result<(ModelConfig, RuntimeConfig, Option<Vec<String>>), String> {
         let fs = &self.fs;
         let set = |n: &str| fs.is_set(n);
-        let (mut m, mut rt) = match stored {
-            Some(s) => {
-                let (mut m, mut rt) = (s.model.clone(), s.runtime.clone());
-                m.api_key = model_from_env(getenv).api_key;
-                if self.foreign_loaded {
-                    // another account's file is a transcript, not a configuration: the server, the permissions, the extra
-                    // folders, escalation and where files are written come from this run
-                    let fresh = model_from_env(getenv);
-                    m.base_url = fresh.base_url;
-                    m.fallbacks = fresh.fallbacks;
-                    let d = default_runtime(&rt.cwd);
-                    rt.permissions = d.permissions;
-                    rt.escalation_config = d.escalation_config;
-                    rt.additional_working_directories = Vec::new();
-                    rt.session_directory = d.session_directory;
-                    rt.scratchpad_root = d.scratchpad_root;
-                }
-                (m, rt)
-            }
-            None => (model_from_env(getenv), default_runtime(&fs.str("cwd"))),
-        };
-        let pick = |n: &str| stored.is_none() || set(n);
-        if pick("model") {
-            m.model = fs.str("model");
-        }
-        if pick("base-url") {
-            m.base_url = fs.str("base-url");
-        }
+        let (mut m, mut rt) = (model_from_env(getenv), default_runtime(&fs.str("cwd")));
+        m.model = fs.str("model");
+        m.base_url = fs.str("base-url");
         if set("api-key") {
             m.api_key = fs.str("api-key");
         }
-        if pick("temperature") {
-            m.temperature = fs.f64("temperature");
-        }
-        if pick("timeout-seconds") {
-            m.timeout_seconds = fs.f64("timeout-seconds");
-        }
+        m.temperature = fs.f64("temperature");
+        m.timeout_seconds = fs.f64("timeout-seconds");
         if set("input-cost-per-million") {
             m.pricing.input_per_million = fs.f64("input-cost-per-million");
         }
         if set("output-cost-per-million") {
             m.pricing.output_per_million = fs.f64("output-cost-per-million");
-        }
-        if stored.is_none() || set("cwd") {
-            let d = default_runtime(&fs.str("cwd"));
-            rt.cwd = d.cwd;
-            if stored.is_none() || !set("session-dir") {
-                rt.session_directory = d.session_directory;
-            }
-            if stored.is_none() || !set("scratchpad-root") {
-                rt.scratchpad_root = d.scratchpad_root;
-            }
         }
         if set("session-dir") {
             rt.session_directory = fs.str("session-dir");
@@ -245,29 +200,23 @@ impl ChatOpts {
         if set("scratchpad-root") {
             rt.scratchpad_root = fs.str("scratchpad-root");
         }
-        if pick("max-turns") {
-            rt.max_turns = fs.num("max-turns");
-        }
-        if pick("stream") {
-            rt.stream_model_responses = fs.is_true("stream");
-        }
+        rt.max_turns = fs.num("max-turns");
+        rt.stream_model_responses = fs.is_true("stream");
         if set("auto-snip-threshold") {
             rt.auto_snip_threshold_tokens = Some(fs.num("auto-snip-threshold"));
         }
         if set("auto-compact-threshold") {
             rt.auto_compact_threshold_tokens = Some(fs.num("auto-compact-threshold"));
         }
-        if pick("compact-preserve-messages") {
-            rt.compact_preserve_messages = fs.num("compact-preserve-messages").max(0);
+        rt.compact_preserve_messages = fs.num("compact-preserve-messages").max(0);
+        if let Some(s) = stored {
+            self.keep_preferences(s, &mut m, &mut rt);
         }
         let p = &mut rt.permissions;
-        p.allow_file_write = p.allow_file_write || fs.is_true("allow-write") || tier >= 1;
-        p.allow_shell_commands = p.allow_shell_commands || fs.is_true("allow-shell") || tier >= 3;
-        p.allow_destructive_shell_commands = p.allow_destructive_shell_commands || fs.is_true("unsafe");
-        let dirs = fs.values("add-dir");
-        if !dirs.is_empty() {
-            rt.additional_working_directories = dirs;
-        }
+        p.allow_file_write = fs.is_true("allow-write") || tier >= 1;
+        p.allow_shell_commands = fs.is_true("allow-shell") || tier >= 3;
+        p.allow_destructive_shell_commands = fs.is_true("unsafe");
+        rt.additional_working_directories = fs.values("add-dir");
         rt.disable_claude_md_discovery = rt.disable_claude_md_discovery || fs.is_true("disable-claude-md");
         let b = &mut rt.budget_config;
         for (flag, slot) in [
@@ -309,6 +258,76 @@ impl ChatOpts {
             None
         };
         Ok((m, rt, allow))
+    }
+
+    /// What a stored session's file may say about the run that continues it, put over a new chat's `m` and `rt` (the
+    /// flags given are applied by the caller afterwards, or were not given, so a flag always wins). Every value is the
+    /// file writer's: a preference that cannot widen anything is taken as it is (streaming, the compaction thresholds,
+    /// the budgets, the context switches, the schema, no guidance files); a limit is taken only where it is one this run
+    /// would allow without a flag, so a file can lower a limit and never raise it (the turns of a call, the time of a
+    /// model request and of a command, the length a tool's output is cut to); a number that feeds a calculation is
+    /// taken only when it is a number such a setting can be (a temperature from 0 to 2, a price that is not negative:
+    /// a negative one would make the cost fall and a cost budget never end the run). Everything else in the file's
+    /// configuration records the run that wrote it and is not read here: the server, the model, the permissions, the
+    /// workspace, the extra folders, where state is kept, escalation.
+    fn keep_preferences(&self, s: &Session, m: &mut ModelConfig, rt: &mut RuntimeConfig) {
+        let given = |n: &str| self.fs.is_set(n);
+        let (fm, frt) = (&s.model, &s.runtime);
+        if !given("temperature") && (0.0..=2.0).contains(&fm.temperature) {
+            m.temperature = fm.temperature;
+        }
+        if !given("timeout-seconds") {
+            m.timeout_seconds = lower_f64(fm.timeout_seconds, m.timeout_seconds);
+        }
+        let price = |file: f64, run: f64| if file.is_finite() && file >= 0.0 { file } else { run };
+        if !given("input-cost-per-million") {
+            m.pricing.input_per_million = price(fm.pricing.input_per_million, m.pricing.input_per_million);
+        }
+        if !given("output-cost-per-million") {
+            m.pricing.output_per_million = price(fm.pricing.output_per_million, m.pricing.output_per_million);
+        }
+        m.pricing.cache_creation_per_million = price(fm.pricing.cache_creation_per_million, m.pricing.cache_creation_per_million);
+        m.pricing.cache_read_per_million = price(fm.pricing.cache_read_per_million, m.pricing.cache_read_per_million);
+        if !given("max-turns") {
+            rt.max_turns = lower_i64(frt.max_turns, rt.max_turns);
+        }
+        rt.command_timeout_seconds = lower_f64(frt.command_timeout_seconds, rt.command_timeout_seconds);
+        rt.max_output_chars = lower_i64(frt.max_output_chars, rt.max_output_chars);
+        if !given("stream") {
+            rt.stream_model_responses = frt.stream_model_responses;
+        }
+        if !given("auto-snip-threshold") {
+            rt.auto_snip_threshold_tokens = frt.auto_snip_threshold_tokens;
+        }
+        if !given("auto-compact-threshold") {
+            rt.auto_compact_threshold_tokens = frt.auto_compact_threshold_tokens;
+        }
+        if !given("compact-preserve-messages") {
+            rt.compact_preserve_messages = frt.compact_preserve_messages.max(0);
+        }
+        rt.disable_claude_md_discovery = frt.disable_claude_md_discovery;
+        rt.budget_config = frt.budget_config.clone();
+        rt.output_schema = frt.output_schema.clone();
+        rt.context_management = frt.context_management.clone();
+    }
+}
+
+/// A limit a session file names, where it is one this run allows anyway (above nothing, at most `run`'s); else `run`'s.
+/// Nothing and less is no limit to several readers of these settings, so it is never taken from a file.
+fn lower_i64(file: i64, run: i64) -> i64 {
+    if file > 0 && file <= run {
+        file
+    } else {
+        run
+    }
+}
+
+/// [`lower_i64`] for seconds; a value that is no number is not below `run`'s and is not taken.
+fn lower_f64(file: f64, run: f64) -> f64 {
+    if file > 0.0 && file <= run {
+        file
+    } else {
+        run
     }
 }
 
@@ -459,8 +478,8 @@ mod resumed_tests {
     #[test]
     fn stored_permissions_are_not_a_grant() {
         let o = opts(&[]);
-        // Go's answer, which resume no longer uses as it is: the file's permissions survive tier 0
-        assert_eq!(o.build(&getenv, Some(&wide()), 0).unwrap().1.permissions, perms(true, true, true));
+        // `build` itself answers so (Go's kept the file's permissions at tier 0): no caller can take the wide answer
+        assert_eq!(o.build(&getenv, Some(&wide()), 0).unwrap().1.permissions, perms(false, false, false));
         let (_, rt, _, notes) = o.resumed(&getenv, &wide(), 0).unwrap();
         assert_eq!(rt.permissions, perms(false, false, false));
         assert!(
@@ -527,7 +546,7 @@ mod resumed_tests {
     #[test]
     fn the_server_and_model_are_this_runs() {
         let o = opts(&[]);
-        assert_eq!(o.build(&getenv, Some(&wide()), 0).unwrap().0.base_url, "http://elsewhere.invalid/v1", "Go's answer");
+        assert_eq!(o.build(&getenv, Some(&wide()), 0).unwrap().0.base_url, NOW_SERVER, "`build` itself answers so");
         let server_notes = |notes: &[String]| notes.iter().filter(|n| n.contains("model server")).cloned().collect::<Vec<String>>();
         // the file's server is never the one dialled, the key is this run's, and one notice says where it goes on
         let (m, _, _, notes) = o.resumed(&getenv, &wide(), 0).unwrap();
@@ -593,10 +612,6 @@ mod resumed_tests {
         let (m, _, _, notes) = o.resumed(&getenv, &wide(), 0).unwrap();
         assert_eq!(m.base_url, "http://elsewhere.invalid/v1");
         assert_eq!(server_notes(&notes), Vec::<String>::new());
-        // another account's file (--accept-foreign-session) goes on this run's server as well
-        let mut o = opts(&[]);
-        o.foreign_loaded = true;
-        assert_eq!(o.resumed(&getenv, &wide(), 0).unwrap().0.base_url, NOW_SERVER);
     }
 
     /// The fallback models (`SARINA_FALLBACK_MODELS`) of a resumed session are this run's, as its model and server are:
@@ -691,12 +706,94 @@ mod resumed_tests {
         let (_, rt, _, notes) = opts(&["--cwd", &link]).resumed(&getenv, &s, 0).unwrap();
         assert_eq!((rt.cwd.as_str(), notes), (link.as_str(), Vec::new()));
         let _ = std::fs::remove_dir_all(&top);
-        // another account's session (--accept-foreign-session): its workspace is not followed either
-        let mut o = opts(&[]);
-        o.foreign_loaded = true;
-        assert_eq!(o.build(&getenv, Some(&wide()), 0).unwrap().1.cwd, "/somewhere/else", "Go's answer");
-        let (here, rt) = (default_runtime("."), o.resumed(&getenv, &wide(), 0).unwrap().1);
+        // with no --cwd the workspace is the folder the command runs in, as a new chat's
+        let (here, rt) = (default_runtime("."), opts(&[]).build(&getenv, Some(&wide()), 0).unwrap().1);
         assert_eq!((rt.cwd, rt.session_directory, rt.scratchpad_root), (here.cwd, here.session_directory, here.scratchpad_root));
+    }
+
+    /// A session file with every limit set as `limits` says, and this run's server and model.
+    fn with_limits(model: &str, runtime: &str) -> Session {
+        crate::session::parse(
+            format!(
+                r#"{{"session_id":"s1","model_config":{{"model":"now-model","base_url":"{NOW_SERVER}"{model}}},
+                "runtime_config":{{"cwd":"/w"{runtime}}},"system_prompt_parts":[],"user_context":{{}},"system_context":{{}},
+                "messages":[],"turns":0,"tool_calls":0}}"#
+            )
+            .as_bytes(),
+        )
+        .unwrap()
+    }
+
+    /// A limit in a session file counts only where it is lower than this run's: a planted file cannot give a run a
+    /// million turns, commands that never time out or tool output of any length.
+    #[test]
+    fn a_files_limits_never_exceed_this_runs() {
+        let fresh = opts(&[]).build(&getenv, None, 0).unwrap();
+        assert_eq!((fresh.1.max_turns, fresh.1.command_timeout_seconds, fresh.1.max_output_chars), (12, 30.0, 12000));
+        assert_eq!(fresh.0.timeout_seconds, DEFAULT_TIMEOUT_SECONDS);
+        for (model, runtime) in [
+            (r#","timeout_seconds":1e12"#, r#","max_turns":1000000,"command_timeout_seconds":1e9,"max_output_chars":2000000000"#),
+            // nothing, less than nothing and what is no number: "no limit" to some readers of these settings
+            (r#","timeout_seconds":0"#, r#","max_turns":0,"command_timeout_seconds":0,"max_output_chars":0"#),
+            (r#","timeout_seconds":-1"#, r#","max_turns":-5,"command_timeout_seconds":-1,"max_output_chars":-1"#),
+            (
+                r#","timeout_seconds":"NaN""#,
+                r#","max_turns":"9223372036854775807","command_timeout_seconds":"+Inf","max_output_chars":1e300"#,
+            ),
+            // just above this run's
+            (r#","timeout_seconds":120.5"#, r#","max_turns":13,"command_timeout_seconds":30.001,"max_output_chars":12001"#),
+        ] {
+            let (m, rt, _, _) = opts(&[]).resumed(&getenv, &with_limits(model, runtime), 3).unwrap();
+            assert_eq!((rt.max_turns, rt.command_timeout_seconds, rt.max_output_chars), (12, 30.0, 12000), "{runtime}");
+            assert_eq!(m.timeout_seconds, DEFAULT_TIMEOUT_SECONDS, "{model}");
+        }
+        // a file may lower them
+        let lower = with_limits(r#","timeout_seconds":45"#, r#","max_turns":7,"command_timeout_seconds":5,"max_output_chars":500"#);
+        let about_turns = |notes: Vec<String>| notes.into_iter().filter(|n| n.contains("turns")).collect::<Vec<String>>();
+        let (m, rt, _, notes) = opts(&[]).resumed(&getenv, &lower, 0).unwrap();
+        assert_eq!((rt.max_turns, rt.command_timeout_seconds, rt.max_output_chars, m.timeout_seconds), (7, 5.0, 500, 45.0));
+        assert_eq!(about_turns(notes), Vec::<String>::new());
+        // the operator is told when the turns were not carried over, and a flag given now is the limit, above or below
+        let million = with_limits("", r#","max_turns":1000000"#);
+        let (_, rt, _, notes) = opts(&[]).resumed(&getenv, &million, 0).unwrap();
+        assert_eq!(rt.max_turns, 12);
+        assert_eq!(
+            about_turns(notes),
+            ["the session was saved with 1000000 model turns allowed per call; this run allows 12 (--max-turns names another)"]
+        );
+        for (given, want) in [("40", 40), ("3", 3)] {
+            let (_, rt, _, notes) = opts(&["--max-turns", given]).resumed(&getenv, &million, 0).unwrap();
+            assert_eq!((rt.max_turns, about_turns(notes)), (want, Vec::new()));
+        }
+        let (m, _, _, _) = opts(&["--timeout-seconds", "600"]).resumed(&getenv, &with_limits(r#","timeout_seconds":1e12"#, ""), 0).unwrap();
+        assert_eq!(m.timeout_seconds, 600.0);
+    }
+
+    /// Numbers a calculation is made with are taken from a file only when such a setting can have them: a price below
+    /// zero would make the cost fall as the tokens rise, so a cost budget given on this command line would never end
+    /// the run; a temperature is from 0 to 2.
+    #[test]
+    fn a_files_prices_and_temperature_are_numbers_such_settings_have() {
+        let pricing = |p: &str| format!(r#","temperature":0.7,"pricing":{{{p}}}"#);
+        let bad = with_limits(
+            r#","temperature":-3,"pricing":{"input_cost_per_million_tokens_usd":-1000000,"output_cost_per_million_tokens_usd":-0.5,
+            "cache_creation_input_cost_per_million_tokens_usd":-1,"cache_read_input_cost_per_million_tokens_usd":"-Inf"}"#,
+            "",
+        );
+        let (m, _, _, _) = opts(&["--max-cost-usd", "1"]).resumed(&getenv, &bad, 0).unwrap();
+        assert_eq!(m.pricing, crate::config::Pricing::default());
+        assert_eq!(m.temperature, 0.0, "this run's");
+        for t in ["2.5", "1e9", "\"NaN\""] {
+            let s = with_limits(&format!(r#","temperature":{t}"#), "");
+            assert_eq!(opts(&[]).resumed(&getenv, &s, 0).unwrap().0.temperature, 0.0, "{t}");
+        }
+        let good =
+            with_limits(&pricing(r#""input_cost_per_million_tokens_usd":1.5,"cache_read_input_cost_per_million_tokens_usd":0.25"#), "");
+        let (m, _, _, _) = opts(&[]).resumed(&getenv, &good, 0).unwrap();
+        assert_eq!((m.temperature, m.pricing.input_per_million, m.pricing.cache_read_per_million), (0.7, 1.5, 0.25));
+        // a price given now wins
+        let (m, _, _, _) = opts(&["--input-cost-per-million", "3"]).resumed(&getenv, &good, 0).unwrap();
+        assert_eq!(m.pricing.input_per_million, 3.0);
     }
 
     #[test]

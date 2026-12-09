@@ -25,6 +25,7 @@ use crate::gopath;
 use crate::gostruct::{self, Field, Ty, Val};
 use crate::gotext;
 use crate::runkit;
+use crate::session::valid_id;
 use crate::tiers::config::EscalationOptions;
 use crate::tools::exec::ProcManager;
 
@@ -519,11 +520,6 @@ fn result_response(res: &RunResult, scrub: &runkit::Scrub) -> Response {
 
 fn run_failed(msg: &str) -> Response {
     json(500, &obj(vec![("error", s(msg)), ("error_type", s("errorString"))]))
-}
-
-/// Go's `idRe`: `^[A-Za-z0-9_-]{1,64}$`.
-fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 // ---- the guard and the bodies --------------------------------------------------------------------------------------------
@@ -1115,6 +1111,55 @@ mod tests {
         let saved = std::fs::read_to_string(&file).unwrap();
         assert!(saved.contains(&own_url) && !saved.contains(&file_url), "{saved}");
         assert!(saved.contains("first answer") && saved.contains("and then?"), "{saved}");
+        let _ = stop.send(());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A session file names only itself: one that holds another session's id (`demo.json` saying it is `other`) would
+    /// be continued with the other session's notes and saved over the other session's file. It is not found, the
+    /// backend is not asked, and the other session and its notes are as they were.
+    #[test]
+    fn a_session_file_that_holds_another_id_is_not_resumed() {
+        let d = temp("resume-inner-id");
+        let (own_url, own) = backend();
+        let (addr, stop) = service_on_loopback(&d, &own_url);
+        std::fs::create_dir_all(format!("{d}/sessions")).unwrap();
+        let doc = |id: &str, said: &str| {
+            format!(
+                r#"{{"session_id":"{id}","model_config":{{"model":"made-up-model","temperature":0}},
+                "runtime_config":{{"cwd":"{d}/ws","max_turns":12}},"system_prompt_parts":["You are a test."],"user_context":{{}},
+                "system_context":{{}},"messages":[{{"role":"user","content":"{said}"}},{{"role":"assistant","content":"first answer"}}],
+                "turns":1,"tool_calls":0}}"#
+            )
+        };
+        let other = doc("other", "the other session's question");
+        std::fs::write(format!("{d}/sessions/other.json"), &other).unwrap();
+        std::fs::write(format!("{d}/sessions/other.notes.md"), "## Notes\nthe other session's notes\n").unwrap();
+        std::fs::write(format!("{d}/sessions/demo.json"), doc("other", "planted")).unwrap();
+        std::fs::write(format!("{d}/sessions/up.json"), doc("../up", "planted")).unwrap();
+        let (status, body) = post(addr, "POST", "/v1/sessions", format!(r#"{{"cwd":"{d}/ws","tool_allowlist":[]}}"#).as_bytes());
+        assert_eq!(status, 200, "{body}");
+        let id = body.split(r#""session_id":""#).nth(1).and_then(|r| r.split('"').next()).unwrap_or_default().to_owned();
+        let asked_before = own.lock().unwrap().len();
+        for planted in ["demo", "up"] {
+            let (status, body) = post(
+                addr,
+                "POST",
+                &format!("/v1/sessions/{id}/chat"),
+                format!(r#"{{"prompt":"and then?","resume_session_id":"{planted}"}}"#).as_bytes(),
+            );
+            assert_eq!(status, 404, "{planted}: {body}");
+            assert!(body.contains("session to resume not found in this session's directory"), "{body}");
+        }
+        assert_eq!(own.lock().unwrap().len(), asked_before, "the backend was asked for a session that was refused");
+        assert_eq!(std::fs::read_to_string(format!("{d}/sessions/other.json")).unwrap(), other);
+        assert_eq!(std::fs::read_to_string(format!("{d}/sessions/other.notes.md")).unwrap(), "## Notes\nthe other session's notes\n");
+        assert!(std::fs::read_to_string(format!("{d}/sessions/demo.json")).unwrap().contains("planted"));
+        // the session itself is resumed by its own name
+        let (status, body) =
+            post(addr, "POST", &format!("/v1/sessions/{id}/chat"), br#"{"prompt":"and then?","resume_session_id":"other"}"#);
+        assert_eq!(status, 200, "{body}");
+        assert!(body.contains(r#""session_id":"other""#), "{body}");
         let _ = stop.send(());
         let _ = std::fs::remove_dir_all(&d);
     }

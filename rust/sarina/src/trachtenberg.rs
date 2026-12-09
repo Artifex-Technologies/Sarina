@@ -789,8 +789,10 @@ mod tests {
         let top = folder("foreign");
         let dir = format!("{top}/sessions");
         store(&dir, "talk", &["crypto_identify"]);
-        store(&top, "elsewhere", &["trachtenberg"]);
-        std::os::unix::fs::symlink(format!("{top}/elsewhere.json"), format!("{dir}/linked.json")).unwrap();
+        store(&top, "linked", &["trachtenberg"]);
+        std::os::unix::fs::symlink(format!("{top}/linked.json"), format!("{dir}/linked.json")).unwrap();
+        // a name for another session's file (the id inside is not the name) is no session: `resume` refuses it too
+        std::os::unix::fs::symlink(format!("{dir}/talk.json"), format!("{dir}/alias.json")).unwrap();
         let line = |id: &str| -> Vec<String> { ["--session-dir", &dir, id, "and the next one"].map(str::to_owned).to_vec() };
         let read = |id: &str, me: u32| crate::cli::chat::resumed_session_of(&|_: &str| String::new(), "resume", &line(id), me).is_some();
         // SAFETY: geteuid has no preconditions.
@@ -798,6 +800,7 @@ mod tests {
         // this account's file is read, and a link is followed as `resume` follows it
         assert!(read("talk", me));
         assert!(read("linked", me));
+        assert!(!read("alias", me));
         assert_eq!(auto(&[], &["resume", "--session-dir", &dir, "linked", "and the next one"]), MATH_ON);
         // the same files seen from another account are not opened: the owner is that of the file a link points at
         for other in [me.wrapping_add(1), 0, u32::MAX].into_iter().filter(|uid| *uid != me) {

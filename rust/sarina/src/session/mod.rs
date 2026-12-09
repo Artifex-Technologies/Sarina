@@ -178,6 +178,29 @@ impl Session {
         self.messages.len() - 1
     }
 
+    /// Not in Go: the counters of a session read from a file, none below zero. A run's budgets are compared with them,
+    /// so a count below zero would hand out allowance that this run's flags did not give.
+    pub fn floor_counts(&mut self) {
+        let u = &mut self.usage;
+        let b = &mut self.budget_state;
+        for n in [
+            &mut self.turns,
+            &mut self.tool_calls,
+            &mut u.input_tokens,
+            &mut u.output_tokens,
+            &mut u.cache_creation_input_tokens,
+            &mut u.cache_read_input_tokens,
+            &mut u.reasoning_tokens,
+            &mut b.model_calls,
+            &mut b.session_turns,
+            &mut b.tool_calls,
+            &mut b.delegated_tasks,
+            &mut b.escalations,
+        ] {
+            *n = (*n).max(0);
+        }
+    }
+
     /// Go's `Marshal`: the session file. The API key is never written. A float Go cannot write (a cost of NaN read from a
     /// damaged file) is Go's error, and nothing is written.
     pub fn marshal(&self) -> Result<String, gojson::Error> {
@@ -278,6 +301,35 @@ impl PlanState {
 pub fn path(dir: &str, id: &str) -> String {
     gotext::lossy(&crate::gopath::join(&[dir.as_bytes(), format!("{id}.json").as_bytes()]))
 }
+
+/// Go's `idRe` (`^[A-Za-z0-9_-]{1,64}$`, the service's and the console's rule for an id a caller names): the ids
+/// sessions are stored under. Every id Sarina makes is one (32 hexadecimal digits).
+pub fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// Why `id` is not an id a stored session is loaded or continued under, or Ok. Stricter than [`save::check_id`] (Go's
+/// rule for what can name a file at all): no dot, so nothing but `<id>.json` and `<id>.notes.md` is ever named, no
+/// separator of any kind, and a bounded length. For an id from a command line or a request, before any file is
+/// touched, and for the id inside a session file.
+pub fn check_stored_id(id: &str) -> Result<(), String> {
+    save::check_id(id)?;
+    if !valid_id(id) {
+        return Err(format!(
+            "session id {} is not one a session is stored under: an id is 1 to 64 letters, digits, \"_\" or \"-\"",
+            shown_id(id)
+        ));
+    }
+    Ok(())
+}
+
+/// An id for a message, quoted as Go quotes a string and cut: an id inside a file is its writer's text, of any length.
+pub fn shown_id(id: &str) -> String {
+    gotext::quote(&id.chars().take(SHOWN_ID_CHARS).collect::<String>())
+}
+
+/// The most characters of an id a message shows (an id has at most 64).
+const SHOWN_ID_CHARS: usize = 80;
 
 /// Go's `FileMode`: 0600 unless SARINA_SESSION_FILE_MODE says 0640 or 0644.
 pub fn file_mode(getenv: &dyn Fn(&str) -> String) -> u32 {

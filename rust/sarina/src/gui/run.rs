@@ -958,4 +958,82 @@ mod tests {
         assert!(saved.contains(&own_url) && !saved.contains(&file_url), "{saved}");
         assert!(saved.contains("first answer") && saved.contains("and then?") && saved.contains("Done."), "{saved}");
     }
+    /// A session file names only itself: the console does not carry on from a file that holds another session's id,
+    /// and does not list it under that id. The other session, its notes and the model server are left alone.
+    #[test]
+    fn a_session_file_that_holds_another_id_is_not_resumed_or_listed() {
+        let dir = std::env::temp_dir().join(format!("sarina-gui-resume-inner-id-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let d = dir.to_string_lossy().into_owned();
+        let (own_url, own) = stand_in(true);
+        let doc = |id: &str, said: &str| {
+            format!(
+                r#"{{"session_id":"{id}","model_config":{{"model":"test","temperature":0}},"runtime_config":{{"cwd":"{d}","max_turns":12}},
+                "system_prompt_parts":["You are a test."],"user_context":{{}},"system_context":{{}},
+                "messages":[{{"role":"user","content":"{said}"}},{{"role":"assistant","content":"first answer"}}],"turns":1,"tool_calls":0,
+                "file_history":[{{"history_kind":"shell","command":"{said}"}}]}}"#
+            )
+        };
+        let other = doc("other", "the other question");
+        std::fs::write(dir.join("sessions/other.json"), &other).unwrap();
+        std::fs::write(dir.join("sessions/other.notes.md"), "## Notes\nthe other notes\n").unwrap();
+        std::fs::write(dir.join("sessions/demo.json"), doc("other", "planted")).unwrap();
+        let initial = super::super::state::State {
+            model: "test".into(),
+            base_url: own_url,
+            max_turns: 12,
+            cwd: d.clone(),
+            session_dir: format!("{d}/sessions"),
+            ..Default::default()
+        };
+        let server = Arc::new(Server::new(super::super::Config {
+            initial,
+            token: String::new(),
+            home: d.clone(),
+            getenv: Arc::new(|_: &str| String::new()),
+            discover: false,
+            approval_timeout: Duration::ZERO,
+            escalation: None,
+        }));
+        let body = r#"{"prompt":"and then?","resume_session_id":"demo"}"#;
+        let refused = server.start_run(&gostruct::unmarshal(&CHAT, body.as_bytes()).0).err().map(|e| (e.code, e.msg));
+        assert_eq!(refused, Some((404, "session to resume not found".to_owned())));
+        assert_eq!(own.load(std::sync::atomic::Ordering::SeqCst), 0, "the model server was asked");
+        assert_eq!(std::fs::read_to_string(dir.join("sessions/other.json")).unwrap(), other);
+        assert_eq!(std::fs::read_to_string(dir.join("sessions/other.notes.md")).unwrap(), "## Notes\nthe other notes\n");
+        // the lists show the session once, with its own file's content
+        let mut w = crate::gohttpd::Response::new(0);
+        let req = crate::gohttpd::Request {
+            method: "GET".into(),
+            request_uri: b"/api/sessions".to_vec(),
+            proto_major: 1,
+            proto_minor: 1,
+            proto: "HTTP/1.1".into(),
+            url: crate::gourl::Url {
+                scheme: String::new(),
+                opaque: false,
+                user: None,
+                host: Vec::new(),
+                omit_host: false,
+                path: b"/api/sessions".to_vec(),
+                raw_path: Vec::new(),
+                raw_query: Vec::new(),
+            },
+            header: Vec::new(),
+            host: Vec::new(),
+            content_length: 0,
+            close: false,
+            path_id: String::new(),
+        };
+        server.list_sessions(&req, &mut w);
+        let listed = String::from_utf8_lossy(&w.body).into_owned();
+        let mut w = crate::gohttpd::Response::new(0);
+        server.get_session(&mut w, "demo");
+        assert_eq!(w.status, 404, "{}", String::from_utf8_lossy(&w.body));
+        assert_eq!(listed.matches(r#""session_id":"other""#).count(), 1, "{listed}");
+        assert!(listed.contains("the other question") && !listed.contains("planted"), "{listed}");
+        server.procs.stop_all();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

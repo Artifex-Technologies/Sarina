@@ -1156,7 +1156,7 @@ pub(crate) fn resumed_session_of(getenv: &dyn Fn(&str) -> String, command: &str,
     }
     let (o, words) = resume_line(getenv, args)?;
     let id = words.first()?;
-    crate::session::save::check_id(id).ok()?;
+    crate::session::check_stored_id(id).ok()?;
     let dir = resume_folder(&o.fs);
     if owner_other_than(&crate::session::path(&dir, id), me).is_some() {
         return None;
@@ -1179,6 +1179,13 @@ pub fn resume_command(env: &mut Env, args: &[String]) -> i32 {
         c.io.errln("usage: sarina resume [flags] <session_id> [prompt...]");
         return c.finish(env, EXIT_USAGE);
     };
+    // Not in Go: the id is joined into the session folder's path, so it is checked before any file is looked at (`../x`
+    // named a file outside the folder), and the file must hold the same id (`load_by_id`): the id inside names the
+    // scratchpad folder, the notes and the file the session is saved to.
+    if let Err(e) = crate::session::check_stored_id(&id) {
+        c.io.errln(&format!("sarina: cannot resume: {e}"));
+        return c.finish(env, EXIT_FAILURE);
+    }
     let dir = resume_folder(&c.o.fs);
     if let Some(owner) = owned_by_other(&crate::session::path(&dir, &id)) {
         if !c.o.fs.is_true("accept-foreign-session") {
@@ -1187,7 +1194,6 @@ pub fn resume_command(env: &mut Env, args: &[String]) -> i32 {
             ));
             return c.finish(env, EXIT_FAILURE);
         }
-        c.o.foreign_loaded = true;
     }
     let mut stored = match crate::session::readfile::load_by_id(&dir, &id) {
         Ok(s) => s,
@@ -1196,11 +1202,6 @@ pub fn resume_command(env: &mut Env, args: &[String]) -> i32 {
             return c.finish(env, EXIT_FAILURE);
         }
     };
-    // the id inside the file names the scratchpad folder, the notes and the file the session is saved to
-    if let Err(e) = crate::session::save::check_id(&stored.id) {
-        c.io.errln(&format!("sarina: cannot resume session {id}: {e}"));
-        return c.finish(env, EXIT_FAILURE);
-    }
     c.auto_review = !c.o.fs.is_true("no-auto-memory-review");
     let mut a = match c.agent(Some(&stored)) {
         Ok(a) => a,

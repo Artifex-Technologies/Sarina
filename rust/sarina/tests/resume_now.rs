@@ -1,9 +1,11 @@
 //! `sarina resume` (the binary) on session files a workspace could hold: a resumed session gets what a new chat on the same
 //! command line gets now, never what its file says. Saved with file writing and the shell, it is offered neither at tier 0;
 //! a file naming another model server goes on with this run's server, with a notice, and the file's server is never
-//! dialled (also on the command line of the spoken-question program's follow-up); an id inside the file that could leave
-//! the session folder is refused before anything is made. Each run has a made-up home and workspace and a model that is a
-//! loopback stand-in on a free port; the environment is emptied first, so no setting of this computer's reaches it.
+//! dialled (also on the command line of the spoken-question program's follow-up); a file that holds another id than its
+//! own name is refused before anything is made, and so is an id on the command line that is no session id, before any
+//! file is read; a file that allows a million turns runs this run's twelve. Each run has a made-up home and workspace
+//! and a model that is a loopback stand-in on a free port; the environment is emptied first, so no setting of this
+//! computer's reaches it.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -27,6 +29,15 @@ impl Model {
     }
 
     fn answering(content: &str) -> Model {
+        Model::serving(content, false)
+    }
+
+    /// A model that never ends by itself: every answer asks for another file to be read (a new one each time).
+    fn always_calling() -> Model {
+        Model::serving("", true)
+    }
+
+    fn serving(content: &str, calls: bool) -> Model {
         let content = content.to_owned();
         let ln = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/v1", ln.local_addr().unwrap());
@@ -54,9 +65,20 @@ impl Model {
                 }
                 let mut body = vec![0u8; n.min(4 << 20)];
                 let _ = r.read_exact(&mut body);
-                log.lock().unwrap().push((auth, serde_json::from_slice(&body).unwrap_or(Value::Null)));
+                let nth = {
+                    let mut log = log.lock().unwrap();
+                    log.push((auth, serde_json::from_slice(&body).unwrap_or(Value::Null)));
+                    log.len()
+                };
+                let (message, finish) = if calls {
+                    let call = json!({"id": format!("call_{nth}"), "type": "function",
+                        "function": {"name": "read_file", "arguments": json!({"path": format!("file{nth}.txt")}).to_string()}});
+                    (json!({"role": "assistant", "content": "", "tool_calls": [call]}), "tool_calls")
+                } else {
+                    (json!({"role": "assistant", "content": content}), "stop")
+                };
                 let answer = json!({"id": "c1", "object": "chat.completion", "model": "made-up-model",
-                    "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
+                    "choices": [{"index": 0, "message": message, "finish_reason": finish}],
                     "usage": {"prompt_tokens": 12, "completion_tokens": 5, "total_tokens": 17}})
                 .to_string();
                 let _ = write!(
@@ -371,22 +393,193 @@ fn a_spoken_follow_up_after_the_server_changed_is_answered() {
     assert!(messages.iter().any(|m| m["content"] == json!("first answer")), "the conversation's history was not sent");
 }
 
+/// The id inside a session file names the notes that are read into the conversation, the scratchpad folder and the file
+/// the session is saved to. A file that holds another id than its own name is refused before anything is read, made
+/// or sent: an id that leads out of the folder, and the id of another session, whose notes and file are left alone.
 #[test]
-fn an_id_in_the_file_that_cannot_name_a_file_is_refused() {
+fn a_file_that_holds_another_id_than_its_name_is_refused() {
     let b = Bench::new("id");
     let abs = b.top.join("abs").join("x");
-    for (n, id) in ["../x", "../../../../x", abs.to_str().unwrap(), "..", "."].into_iter().enumerate() {
+    let other = b.session("other", "other", json!({}), json!({}));
+    let notes = b.ws.join(".port_sessions/agent/other.notes.md");
+    std::fs::write(&notes, "## Notes\nNOTES-OF-THE-OTHER-SESSION\n").unwrap();
+    let other_was = std::fs::read(&other).unwrap();
+    for (n, id) in ["other", "../x", "../../../../x", abs.to_str().unwrap(), "..", ".", "demo0 "].into_iter().enumerate() {
         let name = format!("demo{n}");
         b.session(&name, id, json!({}), json!({"scratchpad_directory": ""}));
         let before = b.tree();
-        let out = b.resume(&[&name, "go on"], "0");
+        // notes on, and every tool: what a followed id would read, write and send
+        let out = Command::new(env!("CARGO_BIN_EXE_sarina-rs"))
+            .args(["resume", "--allow-write", "--allow-shell", "--no-auto-memory-review", "--notes-every", "1", &name, "go on"])
+            .current_dir(&b.ws)
+            .env_clear()
+            .env("HOME", b.top.join("home"))
+            .env("PATH", b.top.join("bin"))
+            .env("SARINA_CONTAINED_PATH", b.top.join("no-lock"))
+            .env("OPENAI_BASE_URL", &b.now.url)
+            .env("OPENAI_MODEL", "made-up-model")
+            .env("OPENAI_API_KEY", "sk-this-run")
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
         assert_eq!((out.status.code(), text(&out.stdout).as_str()), (Some(1), ""), "{id}");
         let err = text(&out.stderr);
-        assert!(err.starts_with(&format!("sarina: cannot resume session {name}: session id \"{id}\" cannot name a file: ")), "{id}: {err}");
+        assert!(err.starts_with(&format!("sarina: cannot load session {name}: the file holds the session id ")), "{id}: {err}");
+        assert!(err.ends_with(&format!(", not \"{name}\": a session file names only itself\n")), "{id}: {err}");
         assert_eq!(err.lines().count(), 1, "{err}");
-        assert!(b.now.requests().is_empty(), "{id}: a model was asked");
+        assert_eq!(b.now.connections(), 0, "{id}: a model was asked");
         assert_eq!(b.tree(), before, "{id} left something behind");
     }
+    assert_eq!(std::fs::read(&other).unwrap(), other_was, "the other session's file was written");
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "## Notes\nNOTES-OF-THE-OTHER-SESSION\n");
+    // the session itself is resumed under its own name as ever
+    let out = b.resume(&["other", "go on"], "0");
+    assert_eq!((out.status.code(), text(&out.stdout).as_str()), (Some(0), "ok\n"), "{}", text(&out.stderr));
+}
+
+/// The id on the command line is joined into the session folder's path: `resume --session-dir D ../x` read `D/../x.json`
+/// and ran it. An id that is no session id is refused before any file is looked at: a good session lies where each of
+/// these points, and none is read, run or written.
+#[test]
+fn an_id_on_the_command_line_that_is_no_session_id_is_refused_before_any_file_is_read() {
+    let b = Bench::new("arg");
+    let agent = b.ws.join(".port_sessions/agent");
+    let inner = agent.join("inner");
+    std::fs::create_dir_all(&inner).unwrap();
+    // good sessions outside the folder that is named: beside it, above it, below it, under a dotted name
+    for (dir, id) in [(&agent, "x"), (&agent, "dotted.name")] {
+        b.session(id, id, json!({}), json!({}));
+        assert!(dir.join(format!("{id}.json")).is_file());
+    }
+    std::fs::write(b.ws.join(".port_sessions/up.json"), std::fs::read(agent.join("x.json")).unwrap()).unwrap();
+    std::fs::write(inner.join("deep.json"), std::fs::read(agent.join("x.json")).unwrap()).unwrap();
+    // a name that a read would report in another way than the id's refusal
+    std::fs::write(b.ws.join(".port_sessions/broken.json"), "{ not a session").unwrap();
+    let abs = agent.join("x");
+    let before = b.tree();
+    let inner_dir = inner.to_str().unwrap();
+    for line in [
+        &["--session-dir", inner_dir, "../x", "go on"][..],
+        &["--session-dir", inner_dir, "../../up", "go on"],
+        &["--session-dir", inner_dir, "../../broken", "go on"],
+        &["../up", "go on"],
+        &["../broken", "go on"],
+        &["inner/deep", "go on"],
+        &["./x", "go on"],
+        &[abs.to_str().unwrap(), "go on"],
+        &["dotted.name", "go on"],
+        &["x.json", "go on"],
+        &["..", "go on"],
+        &[".", "go on"],
+        &["", "go on"],
+        &["--accept-foreign-session", "--session-dir", inner_dir, "../x", "go on"],
+    ] {
+        let out = b.resume_with(&["--allow-write", "--allow-shell", "--no-auto-memory-review"], line, "3");
+        assert_eq!((out.status.code(), text(&out.stdout).as_str()), (Some(1), ""), "{line:?}");
+        let err = text(&out.stderr);
+        assert!(err.starts_with("sarina: cannot resume: session id "), "{line:?}: {err}");
+        assert_eq!(err.lines().count(), 1, "{line:?}: {err}");
+        assert!(!err.contains(".json") || line.contains(&"x.json"), "{line:?}: a file was named, so one was looked at: {err}");
+        assert_eq!(b.now.connections(), 0, "{line:?}: a model was asked");
+        assert_eq!(b.tree(), before, "{line:?} left something behind");
+    }
+    // a session is resumed by its id in the folder that is named, and under no other name (deep.json holds the id x)
+    let out = b.resume(&["--session-dir", inner_dir, "deep", "go on"], "0");
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    assert_eq!(b.now.connections(), 0);
+    let out = b.resume(&["x", "go on"], "0");
+    assert_eq!((out.status.code(), text(&out.stdout).as_str()), (Some(0), "ok\n"), "{}", text(&out.stderr));
+}
+
+/// A session file that allows a million model turns for a call, commands that never time out and tool output of any
+/// length: the call ends at this run's twelve turns (the stand-in model would ask for tools for ever), the operator is
+/// told, and the file then holds this run's limits. A limit named on this command line is the one that counts.
+#[test]
+fn a_file_with_a_million_turns_runs_at_most_this_runs() {
+    let mut b = Bench::new("turns");
+    b.now = Model::always_calling();
+    let wide = json!({"max_turns": 1_000_000, "command_timeout_seconds": 1e9, "max_output_chars": 2_000_000_000});
+    let file = b.session("greedy", "greedy", json!({"timeout_seconds": 1e12}), wide.clone());
+    let out = b.resume(&["greedy", "go on"], "0");
+    let err = text(&out.stderr);
+    assert_eq!(b.now.requests().len(), 12, "{}{err}", text(&out.stdout));
+    assert!(
+        err.contains(
+            "[notice] the session was saved with 1000000 model turns allowed per call; this run allows 12 (--max-turns names another)"
+        ),
+        "{err}"
+    );
+    let saved: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let rt = &saved["runtime_config"];
+    assert_eq!((&rt["max_turns"], &rt["command_timeout_seconds"], &rt["max_output_chars"]), (&json!(12), &json!(30), &json!(12000)));
+    assert_eq!(saved["model_config"]["timeout_seconds"], json!(120));
+    // a flag given now is the limit: below the default, and above it
+    for (given, want) in [("3", 3), ("14", 14)] {
+        let name = format!("greedy{given}");
+        b.session(&name, &name, json!({}), wide.clone());
+        let before = b.now.requests().len();
+        let out = b.resume(&["--max-turns", given, &name, "go on"], "0");
+        assert_eq!(b.now.requests().len() - before, want, "--max-turns {given}: {}", text(&out.stderr));
+        assert!(!text(&out.stderr).contains("turns allowed"), "{}", text(&out.stderr));
+    }
+}
+
+/// The scratchpad folder a session file names is not the session's: the run's result reports the folder to callers as
+/// the session's own, so it is the folder of the session's id under this run's scratchpad root, made by this run. The
+/// folder the file names is not made, and the file then names this run's.
+#[test]
+fn the_scratchpad_is_this_runs_not_the_files() {
+    let b = Bench::new("scratch");
+    let planted = b.top.join("planted-scratch");
+    let own = b.ws.join(".port_sessions/scratchpad");
+    for (n, named) in [planted.to_str().unwrap(), "/", "../../..", own.join("another-session").to_str().unwrap()].into_iter().enumerate() {
+        let name = format!("s{n}");
+        let file = b.session(&name, &name, json!({}), json!({}));
+        let mut doc: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        doc["scratchpad_directory"] = json!(named);
+        std::fs::write(&file, doc.to_string()).unwrap();
+        let out = b.resume(&["--allow-write", &name, "go on"], "0");
+        assert_eq!((out.status.code(), text(&out.stdout).as_str()), (Some(0), "ok\n"), "{}", text(&out.stderr));
+        let saved: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(saved["scratchpad_directory"], json!(own.join(&name).to_str().unwrap()), "{named}");
+        assert!(own.join(&name).is_dir());
+    }
+    assert!(!planted.exists() && !own.join("another-session").exists());
+    // a file that names this run's folder keeps it
+    let file = b.session("kept", "kept", json!({}), json!({}));
+    let mut doc: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    doc["scratchpad_directory"] = json!(own.join("kept").to_str().unwrap());
+    std::fs::write(&file, doc.to_string()).unwrap();
+    let out = b.resume(&["kept", "go on"], "0");
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let saved: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(saved["scratchpad_directory"], json!(own.join("kept").to_str().unwrap()));
+}
+
+/// The counters in a session file are compared with this run's budgets. A file that says a million tool calls less
+/// than none would hand this run's `--max-tool-calls` an allowance it did not give: a count below zero is none.
+#[test]
+fn a_files_counters_below_zero_hand_out_no_allowance() {
+    let mut b = Bench::new("counts");
+    b.now = Model::always_calling();
+    let run = |b: &Bench, name: &str, counts: Value| {
+        let file = b.session(name, name, json!({}), json!({}));
+        let mut doc: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        for (k, v) in counts.as_object().unwrap() {
+            doc[k] = v.clone();
+        }
+        std::fs::write(&file, doc.to_string()).unwrap();
+        let before = b.now.requests().len();
+        let out = b.resume(&["--max-tool-calls", "2", "--max-model-calls", "5", "--max-total-tokens", "100000", name, "go on"], "0");
+        (b.now.requests().len() - before, text(&out.stdout) + &text(&out.stderr))
+    };
+    let (honest, said) = run(&b, "honest", json!({"turns": 1, "tool_calls": 0}));
+    assert!(honest < 12, "the budgets given did not end the honest run: {said}");
+    let below = json!({"turns": -1000000, "tool_calls": -1000000,
+        "usage": {"input_tokens": -1000000000, "output_tokens": -1000000000},
+        "budget_state": {"model_calls": -1000000, "session_turns": -1000000, "tool_calls": -1000000, "delegated_tasks": -1000000}});
+    let (planted, said) = run(&b, "below", below);
+    assert_eq!(planted, honest, "{said}");
 }
 
 /// The review when a conversation ends stages what the model proposes in the session's workspace. A session that was

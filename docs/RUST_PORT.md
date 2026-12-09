@@ -290,7 +290,7 @@ deleted ("The Go side"). Their check() still runs `tests/sarina_rs.rs`.
 | `agent/limits.rs`, `agent/prompt.rs`, `agent/compact.rs` | `limits.go` (tokens, the window from a model's name, `TakeSnapshot`, `Cost`, `checkBudget`), `prompt.go` and `lessons.go` (the system prompt's parts, the lessons file's rules, the guidance files on a made-up tree, the git snapshot against a stand-in git in bash, the curated-memory block), `clear.go`, `compact.go` (`reduce`: snip, fold, reactive), the pure parts of `notes.go` and `summarize.go` (coverage, `normaliseNotes`, the transcript, `tailWithin`, `cleanSummary`); session files compared by sha256 | `agentpure.json` | 368 |
 | `agent/run.rs` | `agent.go` with the agent's parts of `plan.go`, `notes.go`, `summarize.go`, `window.go`, `tiers.go` and `subagent.go`: the drive loop against a scripted model from a loopback server, the Go agent and the port given the same answers (go/agent/run_parity_test.go): plain answers, tools, writes, the claim check, empty and thinking-only replies, continuations, every nudge kind the corpus reaches, the no-think rule, budgets, the turn limit, duplicate and broken calls, missing usage, streaming with a secret, backend errors, the repeat-limit retry, the reactive retry, plan mode with each decision, resume, notes by cadence and by window, notes the scan blocks, summaries and a failed one, snipping and compaction thresholds, the hard limit, cancellation, schema and reasoning, sub-agents and refused ones | `agentrun.json` | 41 tasks, 794 comparisons (every request body, the events, results, session files, notes, child sessions, the workspace) |
 | `bin/sarina-rs.rs`, `cli/mod.rs` (`ported`), `cli/sessionmigrate.rs`, `cli/limbocmd.rs`, `cli/tiercmd.rs`, `goflag.rs` (repeatable flags, a usage line of the command's own, back-quoted names) | the commands sarina-rs runs itself: the memory commands above, `cli/sessionmigrate.go`, `limbo/integration.go`'s limbo-profiles and limbo-validate, `cli/tiercmd.go`'s tiers status with `runkit.EscalationFlags`; whole binaries side by side ("The CLI differential") | `rust/parity/cli-differential.py` | 195 cases, 975 comparisons (of the 289 the differential now has) |
-| `cli/chatopts.rs`, `goflag.rs` (float flags with Go's `%v` and range rules, the flags given) | `cli/chat.go`'s `newOpts` (every flag, its order and usage) and `opts.build`: a fresh run, a stored session (given flags only; permissions only widen), another account's session (server, permissions, folders, escalation from this run), the access tier, budgets, the context switches, the schema file, the allowlist; `resume` narrows `build`'s answer for a stored session afterwards (`resumed`, not in Go: "Differences") | `chatopts.json` | 37 |
+| `cli/chatopts.rs`, `goflag.rs` (float flags with Go's `%v` and range rules, the flags given) | `cli/chat.go`'s `newOpts` (every flag, its order and usage) and `opts.build`: a fresh run, the access tier, budgets, the context switches, the schema file, the allowlist; for a stored session `build` answers what a new chat gets and takes only preferences from the file (not Go's: "Differences"; the ten stored cases changed by hand) | `chatopts.json` | 37 |
 | `cli/chat.rs` | `cli/chat.go` (`opts.agent`, `conversation`, `report`, the event printing, `runTurn` with Ctrl-C), `slash.go` (/help), `plancmd.go` (/plan, `askPlanDecision`), `skillcmd.go` (skill list, skill run, /skill), `tiercmd.go` (`tierRouter`, `stdinConfirm`, `linesConfirm`, /tier), `memorycmd.go` (memory-review, the review when a conversation ends), `owner_unix.go`; the default tools in the Go build's order (`sarina_doctor` in-process since doctor was ported) | the CLI differential's chat cases (scripted model) | 94 cases |
 | `session/readfile.rs` | `session/readfile.go` (new 2026-11-12): a session file or a session's notes as a bounded regular file; `Load`, `LoadByID` | Go's tests, `tests/session_reads.rs` | 1 each |
 | `runkit.rs` | `runkit`: `Scrubber` (literals, the redactor's shapes, bearer tokens, secret-named JSON keys, key=value), `Entry`, `Transcript`, `Result` as the service and the GUI send them; `Build` from plain settings (allowlists, policy, compute tiers, the claude CLI escalation, sub-agents, prompt options), each built agent run once against the same scripted model as Go's | `runkit.json`, `runkitbuild.json` | 17 + 11 (every request body) |
@@ -345,21 +345,69 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   stored session's runtime and model as the base and only widened the permissions ("one's own file keeps what was
   granted"), so a session saved with the shell kept it after the access tier was lowered or Heimdall's cap set, and a
   file planted in a workspace (a cloned repository, or `write_file` at tier 1) chose the permissions, the workspace, the
-  extra folders and the server this run's API key went to. `build` still answers as Go's (`chatopts.json` proves the
-  port), and `resume` no longer uses that answer as it is: `ChatOpts::resumed` replaces everything that decides access or
-  where the conversation goes (permissions, `cwd`, extra folders, the session and scratchpad folders, escalation, the
-  server and the model) with what `build` answers for a new chat on the same command line, keeps the file's preferences
-  (turns, temperature, timeout, pricing, streaming, compaction, budgets, the context switches, the schema), and says on
-  standard error what was not carried over. The memory review when a conversation ends stages its proposals in this
-  run's workspace as well: Go took the folder from the session, which for a session resumed and left before a turn was
-  the folder its file names. One refusal comes first, one line on standard error with exit status 1
-  and nothing sent or written: a `session_id` inside the file that cannot name a file. Go checked that id only in
-  `Save`, after the scratchpad folder and the notes file had been made from it; `Agent::resume` now checks it first, for
-  the service and the console too, and `check_id` also refuses `.` and `..`. The service and the console take a
-  session's permissions from the request and their own settings, as before. The CLI differential holds the refusal as
-  written answers (`intended`: "resume id in the file ..."); the narrowing itself changes what is sent to a model, and
-  that harness's written answers are for refusals only, so it is proved by `cli::chatopts::resumed_tests`,
-  `agent::run::resume_id_tests` and `tests/resume_now.rs` (the binary against a stand-in model).
+  extra folders and the server this run's API key went to. For a stored session `build` answers what it answers for a
+  new chat on the same command line in everything that decides access or where the conversation goes (permissions,
+  `cwd`, extra folders, the session and scratchpad folders, escalation, the server and the model), keeps the file's
+  preferences (temperature, pricing, streaming, compaction, budgets, the context switches, the schema), and
+  `ChatOpts::resumed` says on standard error what was not carried over. Until 2026-12-09 `build` itself still gave
+  Go's wide answer and `resumed` narrowed it afterwards, so `chatopts.json` pinned the wide answer and any other caller
+  of `build` would have got it; the narrowing is now `build`'s own, another account's file is no special case (Go's
+  `foreign` switch only reset part of what is now never read), and the ten stored cases of `chatopts.json` are changed
+  by hand to the narrow answer ("The recorded referee": the fixtures). The memory review when a conversation ends
+  stages its proposals in this run's workspace as well: Go took the folder from the session, which for a session
+  resumed and left before a turn was the folder its file names (the CLI differential's case "resume review at the end
+  in this run's workspace", recorded from sarina-rs). The service and the console take a session's permissions from
+  the request and their own settings, as before. Proved by `cli::chatopts::resumed_tests`, `tests/parity_chatopts.rs`
+  and `tests/resume_now.rs` (the binary against a stand-in model), and by the recorded cases "resume stored wide at
+  tier 0" (a file with everything granted is offered neither `write_file` nor `bash`) and "... at tier 3".
+
+- **A session file names only itself, its limits only lower, and the model does not write it** (2026-12-09): four
+  things a file placed in a session folder (by a cloned repository, or by Sarina's own file tools) could still decide
+  in Go and in the port.
+  - *Which session it is.* Go's `LoadByID` read `<dir>/<id>.json` for any id and never compared the `session_id`
+    inside with the name, and the id inside then named the notes file read into the conversation, the scratchpad
+    folder and the file the session was saved to: a planted `demo.json` saying it is `other` was continued with
+    `other`'s notes and saved over `other.json`, and `resume --session-dir D ../x` loaded `D/../x.json` and ran it.
+    `session::check_stored_id` is the one rule for an id a session is loaded or continued under (the service's and the
+    console's `idRe`: 1 to 64 letters, digits, `_` or `-`; no dot, so nothing but `<id>.json` and `<id>.notes.md` is
+    ever named); `load_by_id` applies it to the id it is given before the folder is looked at and then refuses a file
+    that holds another id, and `Agent::resume` applies it to the session it is handed. `resume` checks the id on its
+    command line before it looks at who owns the file. So `resume`, `memory-review`, the service's
+    `resume_session_id` and the console (its resume, its session view and its two lists) all load a session only under
+    its own name. `save::check_id` stays Go's but for `.` and `..`, refused since 2026-12-08 (what can name a file at
+    all: `save.json` pins it for ids such as `dots..`), since every id a run saves under was made here or passed
+    `check_stored_id`.
+  - *How long a call may run.* `max_turns`, `command_timeout_seconds`, `max_output_chars` and the model request's
+    `timeout_seconds` came from the file as written. `build` takes each only where it is above nothing and at most what
+    this run has without a flag (12, 30 s, 12,000, 120 s): a file can lower a limit and never raise it, and nothing or
+    less (which some readers of these settings take for "no limit") is never taken. A flag given now is the limit,
+    above or below. A `temperature` outside 0 to 2 and a price below zero are this run's instead (a negative price
+    makes the cost fall as the tokens rise, so `--max-cost-usd` would never end the run), and `Agent::resume` counts a
+    stored counter below zero as none (`Session::floor_counts`: the turns, the tool calls, the usage, the budget
+    state), as the delegation counts already were.
+  - *The scratchpad folder.* `Agent::resume` kept a `scratchpad_directory` the file named. No tool writes there on
+    the file's word (the file tools resolve every path against the workspace, and the folder is only named to the
+    model in the first message of a new session), but the run's result reports it to callers as the session's own
+    folder. It is kept only when it is the folder of the session's id under this run's scratchpad root; otherwise the
+    run makes and reports that one.
+  - *The stored transcripts themselves.* `write_file` and `edit_file` could rewrite `<workspace>/.port_sessions/agent`,
+    and so could a redirection in the shell. `tools::fsutil::session_store` names the folder this run saves its
+    sessions to (as named and with links followed, also before it exists), the two file tools refuse a path in it
+    (`stored_session_guard`), and the bash guard refuses a redirection or `tee` into it
+    (`check_destructive_keeping`; like its other checks, only while destructive commands are not allowed, and only
+    for the writes the command's own text shows). Reading a saved session stays allowed. A session folder that is the
+    workspace itself, or holds it, keeps nothing apart: every file of the workspace would be refused.
+
+  The CLI differential's refusals: "resume pipe-free bad id" (`resume ../escape`) and the three "resume id in the
+  file ..." cases are written answers (`intended`); "resume file holds another session's id", "resume id leads out of
+  the session folder", the two "resume stored wide ..." cases and the review case are new and recorded from sarina-rs.
+  Tests: `tests/session_reads.rs` (the loader: ids, a pipe under a refused name, a file holding another id),
+  `tests/resume_now.rs` (the binary: a planted file with all tools and notes on, an id that leads out of the folder,
+  a million turns against a model that never stops, the scratchpad, counters below zero), `tests/session_store.rs`
+  (the file tools and the bash guard, in both directions), `cli::chatopts::resumed_tests` (the limits),
+  `agent::run::resume_id_tests` (the id of a session handed to the loop),
+  `service::tests::a_session_file_that_holds_another_id_is_not_resumed` and
+  `gui::run::tests::a_session_file_that_holds_another_id_is_not_resumed_or_listed`.
 
 - **A session whose file names another model server goes on with the configured one** (2026-12-09): from 2026-12-08
   `resume` refused such a file unless `--base-url` was given, so that a planted file could not choose where the
@@ -407,9 +455,10 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   set, or the crypto set under a session id that is not hexadecimal). The decision is still made once, in `main`,
   before any thread starts. The session file is found as the command finds it (`cli::chat::resumed_session` reads the
   line with `resume`'s own flags: `--session-dir`, else the default folder of the `--cwd` workspace) and read once by
-  the session loader, so never past its bound of 64 MiB, and only when the question left a set off. An id that cannot
-  name a file (`session::save::check_id`), a file that is missing, too long, not a regular file or not a session, and a
-  file that belongs to another account are all "no history", never an error: `resume` reports its own when it runs.
+  the session loader, so never past its bound of 64 MiB, and only when the question left a set off. An id a session
+  is not stored under (`session::check_stored_id`), a file that holds another id, a file that is missing, too long,
+  not a regular file or not a session, and a file that belongs to another account are all "no history", never an
+  error: `resume` reports its own when it runs.
   The tool names in the file are compared with the sets' own and nothing else is done with them. A call counts as the
   model made it, also one of a tool that was not offered then and was answered "unknown tool": the model reached for
   the set, so the follow-up has it. Which tools exist and what a run may do with them is untouched: `stego_clean` still
