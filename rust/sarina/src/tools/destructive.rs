@@ -42,6 +42,42 @@ pub fn check_privileged(command: &[u8]) -> Verdict {
     verdict(Checker { root: Vec::new(), depth: 0, privileged: true }.script(command))
 }
 
+/// Not in Go: the files a command's own text shows it writing, as the command names them: the targets of its output
+/// redirections and the operands of `tee`, in a subshell or a substitution too. For the answer checks, which must know
+/// that `systemctl list-units > services.txt` made services.txt. It is not a guard and refuses nothing: a target built
+/// at run time and a device are left out, a command the parser cannot read has none, and what a program writes by
+/// itself (`cp`, `sed -i`, a script) is not seen. Where `>` compares instead of redirecting, nothing is named: the
+/// parser reads `[[ a > b ]]` as a command with a redirection and `(( a > b ))` as two subshells around one, so a `[[`
+/// command's redirections are left out and a command line that holds `((` anywhere has no targets at all. Whether the
+/// command that holds a redirection ran (`false && ls > x`, a function never called) the text does not say: the caller
+/// asks for the command's exit status too.
+pub fn write_targets(command: &[u8]) -> Vec<Vec<u8>> {
+    if command.windows(2).any(|w| w == b"((") {
+        return Vec::new();
+    }
+    let Ok(cmds) = shellparse::parse(command) else { return Vec::new() };
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    let mut add = |w: &Word| {
+        if !w.dynamic() && !w.text.is_empty() && !starts(&w.text, "/dev/") && !out.contains(&w.text) {
+            out.push(w.text.clone());
+        }
+    };
+    for cmd in cmds.iter().filter(|c| !c.data) {
+        if cmd.words.first().is_some_and(|w| w.text == b"[[") {
+            continue;
+        }
+        for r in cmd.redirects.iter().filter(|r| r.writes()) {
+            add(&r.target);
+        }
+        if cmd.words.first().is_some_and(|w| base_name(&w.text) == b"tee") {
+            for a in cmd.words[1..].iter().filter(|a| !starts(&a.text, "-")) {
+                add(a);
+            }
+        }
+    }
+    out
+}
+
 struct Checker {
     root: Vec<u8>,
     depth: usize,
@@ -929,7 +965,34 @@ fn git_risk(args: &[Word]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    use super::write_targets;
     use crate::gotext::to_lower;
+
+    /// What a command's text shows it writing: redirections that write and `tee`'s operands, nested commands included;
+    /// never what it reads, a descriptor, a device, a quoted lookalike or a name only known at run time.
+    #[test]
+    fn write_targets_are_the_redirections_and_tee_operands_that_write() {
+        let t = |c: &str| write_targets(c.as_bytes()).iter().map(|b| String::from_utf8_lossy(b).into_owned()).collect::<Vec<_>>();
+        assert_eq!(t("ls > a.txt"), ["a.txt"]);
+        assert_eq!(t("ls >> 'my list.txt' 2>&1"), ["my list.txt"]);
+        assert_eq!(t("make &> build.log; echo x >| out/x; exec 3<> rw.bin"), ["build.log", "out/x", "rw.bin"]);
+        assert_eq!(t("ls | tee -a one.txt two.txt | /usr/bin/tee three.txt > four.txt"), ["one.txt", "two.txt", "four.txt", "three.txt"]);
+        assert_eq!(t("(ls > in-subshell.txt); x=$(date > in-substitution.txt)"), ["in-subshell.txt", "in-substitution.txt"]);
+        assert_eq!(t("ls > a.txt; ls > a.txt"), ["a.txt"]);
+        assert_eq!(t("cat < in.txt; wc -l <<< text; ls 2>&1 >&2; ls > /dev/null; ls >&-"), [] as [&str; 0]);
+        assert_eq!(t("echo 'ls > quoted.txt' \"> also.txt\""), [] as [&str; 0]);
+        assert_eq!(t("ls > \"$out\"; ls > $(mktemp); ls | tee \"$log\""), [] as [&str; 0]);
+        assert_eq!(t("cp a.txt b.txt; sed -i s/a/b/ c.txt; touch d.txt"), [] as [&str; 0], "a program's own writes are not seen");
+        assert_eq!(t("ls > 'unterminated"), [] as [&str; 0]);
+        // a here-document's body and a comment are text, and an escaped `>` is an argument
+        assert_eq!(t("cat <<EOF > real.txt\nls > in-body.txt\nEOF\necho hi # > in-comment.txt"), ["real.txt"]);
+        assert_eq!(t("test 2 \\> one.txt; expr 2 \\> 1"), [] as [&str; 0]);
+        // `>` that compares: no file is made, so none is named
+        assert_eq!(t("[[ \"$a\" > services.txt ]] && echo later"), [] as [&str; 0]);
+        assert_eq!(t("if (( count > limit.txt )); then echo over; fi"), [] as [&str; 0]);
+        assert_eq!(t("echo $((a>services.txt)); ls > real.txt"), [] as [&str; 0], "arithmetic anywhere: the whole line is not read");
+        assert_eq!(write_targets(b"ls > \xff.txt"), [b"\xff.txt".to_vec()]);
+    }
 
     #[test]
     fn to_lower_is_go_s() {

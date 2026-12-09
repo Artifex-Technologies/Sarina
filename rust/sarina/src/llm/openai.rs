@@ -272,7 +272,8 @@ pub fn parse_response(b: &[u8]) -> Result<Turn, BackendError> {
         if name.is_empty() {
             return Err(be("tool call missing function name"));
         }
-        t.tool_calls.push(make_call("call_0", name, fc.get("arguments")));
+        // no id, as the backend sent none: `normalize` names the call and marks the name as its own
+        t.tool_calls.push(make_call("", name, fc.get("arguments")));
     }
     Ok(t)
 }

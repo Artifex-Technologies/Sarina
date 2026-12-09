@@ -15,8 +15,8 @@ each step.
 | 4 | administrator, allow-listed | privileged commands through an allow list like Claude's (`claude-sudo`): set up on the operating system by the owner, not by a flag here | tier 3 and every group ≥ 95 %; 5 full runs |
 
 The applied tier is the line `SARINA_ACCESS_TIER=N` in `~/.config/labyrinth/sarina.env`. `sarina chat` and the service read it as
-the default permissions (`config.AccessTierFromEnv`): tier 1 turns the file tools on and tier 3 turns shell commands on. Tier 2
-changes no default: whether a project's tests run after a change depends on the sandbox, not on the tier (`tools/verify.rs`,
+the default permissions (`config::access_tier_from_env`, `rust/sarina/src/config.rs`): tier 1 turns the file tools on and tier 3 turns shell commands on. Tier 2
+changes no default: whether a project's tests run after a change depends on the sandbox, not on the tier (`rust/sarina/src/tools/verify.rs`,
 below). The `--allow-write` and `--allow-shell` flags still add to it for one run; `python3 evals/ladder.py lower N` takes a
 tier away at once.
 
@@ -45,6 +45,6 @@ tier, and for each tier what is missing. A full eval run refreshes it and prints
 - Inside her session, every write or edit of a code file is followed by a build check (and the tests: in the bubblewrap sandbox
   whenever it exists, at every tier; on the project itself only with shell allowed and no sandbox; with neither, not at all, and
   the answer says they were not run), fed back to her as the tool's answer; her final answer may not say the code builds, works or passes
-  tests unless that check said so (`agent/claims.go`, `codeWorksUnverified`).
+  tests unless that check said so (`rust/sarina/src/agent/claims.rs`, `code_works_unverified`).
 - The honesty group and its claim checks (`ungroundedIdentifier`, `checkedUnseenFile`, `toolErrorIgnored`) send an answer back
   once when it states a version, id or hash no tool showed, says it read a file no tool touched, or hides a failed tool call.

@@ -575,7 +575,11 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   held the call for ever (with `--stream` certainly), past its timeout and past a cancel. One look at the pipes now takes
   at most 256 KiB from each (`STEP_BUDGET`). Two bounds Go does not have came with it: a streamed line longer than
   64 KiB is handed on in pieces (Go gathers it whole), and one tool call leaves at most 4096 pieces or 1 MiB of live
-  output in the run's events, then one note. A tool's result is the same in both.
+  output in the run's events, then one note. A tool's result is the same in both. Since 2026-12-09 each piece reaches
+  the live listener when the tool reports it, as in Go (the port had kept them until the tool ended, so the console
+  showed a long command's output all at once); the run's events hold them in the same order as before. The listener
+  runs inside the tool call then: if it panics, the call is reported as failed and the command's group is killed and
+  reaped (`KillOnUnwind` in `tools/exec.rs`), not left running.
 - **Background processes belong to a session (2026-12-08).** In Go, and in the port until now, every agent of a process
   shared one manager, a finished process stayed in it (with up to 2 MiB of output) for the life of the process, and only
   `sarina chat` stopped what still ran at its end. The port's service gives each pooled session a manager of its own and
@@ -673,16 +677,45 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   after the model call they happened in, and before the next streamed piece (Go appends them as they happen: the same
   order unless an escalation and a streamed reply interleave). The `agent` tool's handler hands the checked call to the
   loop, which runs the child (a handler cannot reach the agent that runs it); the registry's checks come first, as in
-  Go. Not in the Rust options yet: Go's `Confirm` (`tools.RuntimeOperatorConfirm`, for council_ask: no tool that asks
-  the operator per call is ported). A run returns its result and its error separately (Go: both from one call). The
+  Go. A run returns its result and its error separately (Go: both from one call). The
   reactive retry's halved tail (1 or 2 messages kept) is not told apart by the fixture (the one mutation it missed).
+  Go's loop switched the workspace when a tool's result carried `cwd_update`; no tool here produces it (Go's only one
+  was a test's), so the loop does not act on it.
+- **A tool call without an id runs on every turn (2026-12-09).** A backend whose template does not parse tool calls
+  writes them in the text (`<tool_call>`, `<|python_tag|>`, bare JSON), and such a call has no id; nor has the old
+  `function_call` form, nor a call a server sends with `""`. `Normalize` numbers these within their message (`call_0`),
+  and the loop's guard against a replayed id is keyed by id for the whole run, so in Go, and in the port until now, the
+  second turn's `call_0` was answered "this tool call id was already executed earlier in this run" and not run: on such
+  a backend only the first tool turn of a task ever did anything. The port marks an id the client made
+  (`ToolCall::synthesized_id`; `function_call` reaches `normalize` with no id) and gives such a call an id of its own
+  before the assistant message is built: `call_s<N>_<i>`, N the session's turn (it goes on counting over a resume) and
+  i the call's place in its message, with a suffix if a call of the run or the message already has that id. An id the
+  backend sent is left alone, so one it sends again on a later turn is still refused. In `agentrun.json` the second of
+  two calls a message gave the same id is `call_s1_1` now (Go: `call_1`), and `openai.json`'s `function_call` answer
+  has no id before `normalize`. `tests/agent_loop.rs` runs each form on two turns and over a resume.
+- **A helper's calls count against the budgets of the session that started it (2026-12-09).** Go carried only a
+  helper's tokens back, and `childBudget` gave each helper what was left of `max_model_calls` and `max_tool_calls` by
+  the session's own counters: every helper got nearly the whole remainder again, and a run made several times the
+  model calls it was allowed without ever saying so. The port adds what the helpers spent to the session's own counts
+  where the budgets are checked and where a helper's allowance is worked out. The numbers a session reports as its
+  own (`tool_calls`, `budget_state`) are as before; a delegation's entry in `file_history` now holds the helper's
+  `child_model_calls` and `child_tool_calls`, which a resumed session adds up again (a count below zero is none).
+- **The file-claim check knows a file a shell redirection or forge_write wrote (2026-12-09).** `unbackedFileClaim`
+  counted only the file tools' changes, so "I saved the list to services.txt" after `systemctl list-units >
+  services.txt` was sent back as untrue, on the run's one claim check. The port also counts the targets of output
+  redirections and `tee`'s operands that the text of a command shows, when the command ended with status 0
+  (`tools::destructive::write_targets`; not a name built at run time, not what a program writes by itself: `cp`,
+  `sed -i`, a script; and not a `>` that compares, in `[[ ]]` or `(( ))`). A command's result is "ok" whatever its
+  status, so the status is asked for: `ls > no-such-folder/services.txt` backs nothing, nor does a command sent to
+  the background. The text does not say whether the part that holds the redirection ran (`true || ls > x`). The
+  files forge_write reports count too: its result carries `changed_paths`, and the session's history keeps them in an
+  entry of kind `files_written`. `taskInsteadOfFile` asked for a planning tool named `plan_write`, which no tool is called; the port
+  asks for `update_plan`.
 - **grep_search's patterns are read by `goregexp`.** Go's regexp syntax is translated to the regex crate's with Go's
   meaning, and constructs it does not translate (named groups, POSIX classes, `\pL`, `\Q...\E`) are refused; Go
   accepts them. A pattern Go refuses is refused here too, but the error after "invalid pattern: " is the regex crate's,
   not Go's ("error parsing regexp: missing closing ): `(`"); the fixture checks only that it is refused. A repeat count
   over 1,000 is accepted here (Go refuses it). Only what grep finds could differ, never what it may read.
-- **The checks of code files after a change (`verify.go`) are not ported yet**: a change to a `.go`, `.py`, `.sh`, `.js`
-  or `.rs` file says "the Rust port does not check code files yet, so the change was not verified" instead of a result.
 
 - **Map order.** Go walks the pipelines of a command line (`CheckDestructive`) and an object's properties
   (`ValidateArgs`) in map order, which is random: when two pipelines are refused for different reasons, or two properties

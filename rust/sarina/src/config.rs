@@ -1,6 +1,5 @@
 //! Go: `go/config` (config.go, context.go): the model and runtime configuration, the environment that feeds it, and the
-//! tolerant loaders a saved session file is read back with. `AccessTierFromEnv` (Heimdall's grant cap) is not here yet: it
-//! comes with the permission gate.
+//! tolerant loaders a saved session file is read back with.
 
 use crate::goany::Any;
 use crate::gojson::{self, Obj};
@@ -220,7 +219,6 @@ pub const DEFAULT_NOTES_WINDOW_PERCENT: i64 = 50;
 pub const DEFAULT_CLEAR_WINDOW_PERCENT: i64 = 60;
 pub const DEFAULT_CLEAR_KEEP_RECENT: i64 = 4;
 pub const DEFAULT_CLEAR_MIN_TOKENS: i64 = 500;
-pub const DEFAULT_COMPACT_BREAKER_LIMIT: i64 = 3;
 
 fn env_off(getenv: &dyn Fn(&str) -> String, name: &str) -> bool {
     matches!(gotext::to_lower(gotext::trim_space(&getenv(name))).as_str(), "0" | "false" | "off" | "no")

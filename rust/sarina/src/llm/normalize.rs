@@ -1,7 +1,8 @@
 //! Go: `llm/normalize.go`: a model turn cleaned of local servers' quirks, in place: inline `<think>` blocks move from the
 //! content to the reasoning; when the server returned no structured tool calls, calls written as text (`<tool_call>`
 //! blocks, `<|python_tag|>`, bare JSON) for a known tool become real calls; arguments cut off by a length stop are
-//! refused; tool-call ids are made non-empty and unique.
+//! refused; tool-call ids are made non-empty and unique within the message, and an id made here is marked as the client's
+//! own (`synthesized_id`): it says where the call stands in its message and comes back in every later one.
 
 use super::repair::{parse_arguments, repair_json, strip_fences};
 use super::types::{ToolCall, Turn};
@@ -42,6 +43,7 @@ pub fn normalize(t: &mut Turn, tool_names: &[String]) {
     for (i, c) in t.tool_calls.iter_mut().enumerate() {
         let mut id = c.id.clone();
         if id.is_empty() || seen.contains(&id) {
+            c.synthesized_id = true;
             id = format!("call_{i}");
             let mut n = 1;
             while seen.contains(&id) {
@@ -217,4 +219,20 @@ fn call_from_object(m: &BTreeMap<String, Any>, known: &HashSet<&str>) -> Option<
         Some(_) => c.parse_error = "arguments must be a JSON object".into(),
     }
     Some(c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An id made here (the backend sent none, or one an earlier call of the message has) is marked as the client's own;
+    /// an id the backend sent is not.
+    #[test]
+    fn an_id_made_here_is_marked() {
+        let call = |id: &str| ToolCall { id: id.into(), name: "read_file".into(), ..ToolCall::default() };
+        let mut t = Turn { tool_calls: vec![call("c1"), call(""), call("c1"), call("call_1")], ..Turn::default() };
+        normalize(&mut t, &[]);
+        let got: Vec<(&str, bool)> = t.tool_calls.iter().map(|c| (c.id.as_str(), c.synthesized_id)).collect();
+        assert_eq!(got, [("c1", false), ("call_1", true), ("call_2", true), ("call_3", true)]);
+    }
 }

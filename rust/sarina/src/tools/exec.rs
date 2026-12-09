@@ -191,6 +191,24 @@ fn hard_kill(pid: i32) {
     }
 }
 
+/// Not in Go: a foreground command's group is killed, and the shell reaped, when the call that runs it unwinds. The
+/// listener for live output is called from inside that call, between two reads of the command's pipes: if it panics,
+/// the registry reports a failed tool call, and without this the command would go on running with nobody reading it,
+/// waiting for it or able to stop it.
+struct KillOnUnwind(i32);
+
+impl Drop for KillOnUnwind {
+    fn drop(&mut self) {
+        if self.0 > 0 && std::thread::panicking() {
+            hard_kill(self.0);
+            // SAFETY: waitpid(2) on our own child, which has just been killed; a child already waited for gives ECHILD.
+            unsafe {
+                libc::waitpid(self.0, std::ptr::null_mut(), 0);
+            }
+        }
+    }
+}
+
 /// SIGTERM to a process group (Go's softStop).
 fn soft_stop(pid: i32) {
     if pid > 0 {
@@ -345,6 +363,7 @@ pub fn run_foreground(command: &str, tc: &Context, timeout: Duration, emit: Opti
     let timeout = if timeout.is_zero() { DEFAULT_COMMAND_TIMEOUT } else { timeout };
     let mut child = spawn_shell(command, tc, Stdio::piped(), Stdio::piped())?;
     let pid = child.id() as i32;
+    let _unwound = KillOnUnwind(pid);
     let (mut out, mut errb) = (CapBuffer::default(), CapBuffer::default());
     let mut emitters = emit.map(|e| {
         (LineEmitter { stream: "stdout", emit: e, part: Vec::new() }, LineEmitter { stream: "stderr", emit: e, part: Vec::new() })
@@ -1233,6 +1252,25 @@ mod tests {
             let pid: i32 = std::fs::read_to_string(dir.join("pid")).unwrap().trim().parse().unwrap();
             assert!(pid > 1 && group_gone(pid), "streamed {streamed}: the group of {pid} is still there");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The listener for live output runs inside the call. One that panics takes the call down, and the command with it:
+    /// its group is killed and reaped, not left running with nobody to read it or stop it.
+    #[test]
+    fn a_listener_that_panics_leaves_no_command_running() {
+        if look_path("bash").is_none() || look_path("sleep").is_none() {
+            return;
+        }
+        let (dir, tc) = test_ctx("emit-panic");
+        let tc2 = tc.clone();
+        let call = std::thread::spawn(move || {
+            let emit: Emit = Arc::new(|_, _| panic!("the listener failed"));
+            run_foreground("echo $$ > pid; echo line; exec sleep 300", &tc2, Duration::from_secs(60), Some(&emit)).map(|_| ())
+        });
+        assert!(call.join().is_err(), "the listener's panic did not end the call");
+        let pid: i32 = std::fs::read_to_string(dir.join("pid")).unwrap().trim().parse().unwrap();
+        assert!(pid > 1 && group_gone(pid), "the group of {pid} is still there");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
