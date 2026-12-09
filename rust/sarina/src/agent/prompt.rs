@@ -237,12 +237,32 @@ pub fn ancestor_guidance_owner_ok(file_uid: u32, mode: u32, euid: u32) -> bool {
     (file_uid == euid || file_uid == 0) && mode & 0o002 == 0
 }
 
+/// Whether every link on the way from the folder `real_dir` (above the workspace, links resolved) down `rel` to a
+/// guidance file is this user's or root's. A link is its maker's: in a folder others can write (/tmp) another account
+/// can name a file of the operator's that lies in that folder, or one the operator can read, CLAUDE.md with a link of
+/// its own, and the file at its end passes [`ancestor_guidance_owner_ok`].
+pub fn ancestor_links_owner_ok(real_dir: &[u8], rel: &[u8], euid: u32) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let mut at = real_dir.to_vec();
+    for part in rel.split(|&c| c == b'/').filter(|p| !p.is_empty()) {
+        at = gopath::join(&[&at, part]);
+        // a link in the middle of `at` is followed here, and was looked at in its own turn
+        match std::fs::symlink_metadata(gopath::os_path(&at)) {
+            Ok(st) if st.file_type().is_symlink() && st.uid() != euid && st.uid() != 0 => return false,
+            Ok(_) => {}
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
 /// Not Go's (its `readGuidance` followed any link): a guidance file found in the folder `dir` (the workspace, a folder
 /// above it when `ancestor`, or an extra folder), read only when it is that folder's own. With every link followed, the
 /// file must still be inside `dir` and be a regular file, so `CLAUDE.md -> ../outside.txt`, a rules folder that is a
 /// link out, a chain of links that ends outside, and /proc/self/environ are not read; a link that stays inside is.
 /// Where a link was followed, what it leads to must not be a credentials file or in a folder the owner keeps private:
-/// the file tools would refuse it, and guidance goes into the prompt and the session file unasked.
+/// the file tools would refuse it, and guidance goes into the prompt and the session file unasked. Above the workspace
+/// the links themselves must be this user's or root's ([`ancestor_links_owner_ok`]).
 fn guidance_in(path: &str, dir: &str, ancestor: bool) -> Option<String> {
     use crate::tools::{fsutil, private, secret};
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -251,10 +271,17 @@ fn guidance_in(path: &str, dir: &str, ancestor: bool) -> Option<String> {
     if !fsutil::within(&real_dir, &resolved) {
         return None;
     }
-    let lexical = gopath::join(&[&real_dir, &gopath::rel(dir.as_bytes(), path.as_bytes()).ok()?]);
-    if resolved != lexical
-        && (secret::is_secret_path(&resolved) || secret::hard_linked_to_secret(&resolved) || private::is_private(&resolved))
+    let rel = gopath::rel(dir.as_bytes(), path.as_bytes()).ok()?;
+    let lexical = gopath::join(&[&real_dir, &rel]);
+    // a second name of a credentials file beside it is refused with or without a link on the way
+    if secret::hard_linked_to_secret(&resolved)
+        || (resolved != lexical && (secret::is_secret_path(&resolved) || private::is_private(&resolved)))
     {
+        return None;
+    }
+    // SAFETY: geteuid has no arguments and cannot fail.
+    let euid = unsafe { libc::geteuid() };
+    if ancestor && !ancestor_links_owner_ok(&real_dir, &rel, euid) {
         return None;
     }
     // the resolved path itself, and no link in its last place: a link swapped in after the check is not followed
@@ -262,8 +289,7 @@ fn guidance_in(path: &str, dir: &str, ancestor: bool) -> Option<String> {
         std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(gopath::os_path(&resolved)).ok()?;
     if ancestor {
         let st = f.metadata().ok()?;
-        // SAFETY: geteuid has no arguments and cannot fail.
-        if !ancestor_guidance_owner_ok(st.uid(), st.permissions().mode(), unsafe { libc::geteuid() }) {
+        if !ancestor_guidance_owner_ok(st.uid(), st.permissions().mode(), euid) {
             return None;
         }
     }
@@ -314,14 +340,17 @@ pub fn discover_guidance(cwd: &str, extra: &[String], home: &str) -> String {
     let mut blocks = Vec::new();
     for (p, place) in candidates {
         let key = gopath::eval_symlinks(p.as_bytes()).unwrap_or_else(|_| p.as_bytes().to_vec());
-        if !seen.insert(key) {
+        if seen.contains(&key) {
             continue;
         }
         let text = match place {
             None => read_guidance(&p),
             Some((dir, ancestor)) => guidance_in(&p, dir, ancestor),
         };
+        // a file counts as seen once it was read: a name that was refused (a link above the workspace to the
+        // workspace's own CLAUDE.md) does not take the file from the folder it belongs to
         if let Some(text) = text {
+            seen.insert(key);
             blocks.push(format!("## {p}\n{text}"));
         }
     }

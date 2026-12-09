@@ -8,7 +8,7 @@ mod common;
 use std::os::unix::fs::{symlink, PermissionsExt};
 
 use common::Top;
-use sarina::agent::prompt::{ancestor_guidance_owner_ok, discover_guidance};
+use sarina::agent::prompt::{ancestor_guidance_owner_ok, ancestor_links_owner_ok, discover_guidance};
 
 const SECRET: &str = "OUTSIDE-SECRET-TEXT";
 
@@ -167,4 +167,97 @@ fn a_file_above_the_workspace_needs_a_trusted_owner() {
     std::fs::remove_file(&above).unwrap();
     symlink("/proc/self/environ", &above).unwrap();
     assert!(!found(&top).contains('='));
+}
+
+#[test]
+fn a_link_above_the_workspace_needs_a_trusted_owner_too() {
+    // in a folder others can write, another account's link names a file of the operator's CLAUDE.md: the file at its
+    // end is the operator's, the link is not
+    let top = made_up("guidance-above-link");
+    top.write("elsewhere/x.md", "a file of the operator's with someone else's words in it");
+    top.dir(".claude/rules");
+    symlink("elsewhere/x.md", top.0.join("CLAUDE.md")).unwrap();
+    symlink("../../elsewhere/x.md", top.0.join(".claude/rules/r.md")).unwrap();
+    symlink("elsewhere", top.0.join("linked")).unwrap();
+    top.write("plain.md", "no link");
+    // SAFETY: geteuid has no arguments and cannot fail.
+    let me = unsafe { libc::geteuid() };
+    let dir = top.0.to_str().unwrap().as_bytes();
+    for rel in ["CLAUDE.md", ".claude/rules/r.md", "linked/x.md", "plain.md", "elsewhere/x.md"] {
+        assert!(ancestor_links_owner_ok(dir, rel.as_bytes(), me), "{rel}: my own link");
+    }
+    // seen as another account sees them (the links are not that account's, and not root's, unless root runs this)
+    let other = me + 1;
+    for rel in ["CLAUDE.md", ".claude/rules/r.md", "linked/x.md"] {
+        assert_eq!(ancestor_links_owner_ok(dir, rel.as_bytes(), other), me == 0, "{rel}: another account's link");
+    }
+    assert!(
+        ancestor_links_owner_ok(dir, b"plain.md", other) && ancestor_links_owner_ok(dir, b"elsewhere/x.md", other),
+        "no link on the way"
+    );
+    assert!(!ancestor_links_owner_ok(dir, b"gone.md", me));
+    // and on the real tree the operator's own links above the workspace are still read
+    let got = found(&top);
+    assert_eq!(got.matches("someone else's words").count(), 1, "{got}");
+}
+
+#[test]
+fn a_second_name_of_a_credentials_file_is_not_read() {
+    // no link at all: CLAUDE.md is the key itself under another name (a hard link beside it)
+    let top = made_up("guidance-hard-link");
+    top.write("ws/id_ed25519", format!("{SECRET} key"));
+    std::fs::hard_link(top.0.join("ws/id_ed25519"), top.0.join("ws/CLAUDE.md")).unwrap();
+    top.write("ws/CLAUDE.local.md", "the workspace's own");
+    let got = found(&top);
+    assert!(!got.contains(SECRET) && got.contains("the workspace's own"), "{got}");
+}
+
+#[test]
+fn a_pipe_in_place_of_a_guidance_file_does_not_stop_the_prompt() {
+    let top = made_up("guidance-pipe");
+    top.dir("home/.claude");
+    for p in ["ws/CLAUDE.md", "ws/.claude/CLAUDE.md", "ws/.claude/rules/a.md", "home/.claude/CLAUDE.md"] {
+        let c = std::ffi::CString::new(top.s(p)).unwrap();
+        // SAFETY: a valid NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o644) }, 0, "{p}");
+    }
+    top.write("ws/CLAUDE.local.md", "the workspace's own");
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (ws, home) = (top.s("ws"), top.s("home"));
+    std::thread::spawn(move || tx.send(discover_guidance(&ws, &[], &home)));
+    let got = rx.recv_timeout(std::time::Duration::from_secs(20)).expect("the prompt waits on a pipe nobody writes to");
+    assert!(got.contains("the workspace's own") && !got.contains("/ws/CLAUDE.md\n") && !got.contains("rules/a.md"), "{got}");
+}
+
+#[test]
+fn a_workspace_reached_through_a_link_keeps_its_guidance_and_its_bounds() {
+    let top = made_up("guidance-linked-root");
+    top.write("ws/CLAUDE.md", "the workspace's own");
+    top.dir("ws/sub/deep");
+    symlink("ws", top.0.join("by-link")).unwrap();
+    symlink("../outside.txt", top.0.join("ws/CLAUDE.local.md")).unwrap();
+    // through a link to a folder inside, then up and out
+    symlink("sub/deep", top.0.join("ws/d")).unwrap();
+    symlink("../../d/../../../outside.txt", top.0.join("ws/.claude/rules/x.md")).unwrap();
+    for got in [discover_guidance(&top.s("by-link"), &[], ""), discover_guidance(&top.s("nowhere"), &[top.s("by-link")], "")] {
+        assert!(got.contains("the workspace's own") && !got.contains(SECRET), "{got}");
+    }
+}
+
+#[test]
+fn a_refused_name_does_not_take_the_file_from_its_own_folder() {
+    // above the workspace, a link to the workspace's own CLAUDE.md, refused there (everyone can write the file, and
+    // above the workspace that is not the operator's guidance): the workspace still reads its own file
+    let top = made_up("guidance-refused-first");
+    let own = top.write("ws/CLAUDE.md", "the workspace's own");
+    std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o666)).unwrap();
+    symlink("ws/CLAUDE.md", top.0.join("CLAUDE.md")).unwrap();
+    let got = found(&top);
+    assert!(got.contains(&format!("## {}\nthe workspace's own", top.s("ws/CLAUDE.md"))), "{got}");
+    assert!(!got.contains(&format!("## {}\n", top.s("CLAUDE.md"))), "{got}");
+    // and a file that was read is still read once, under the first name it was found by
+    std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let got = found(&top);
+    assert_eq!(got.matches("the workspace's own").count(), 1, "{got}");
+    assert!(got.contains(&format!("## {}\n", top.s("CLAUDE.md"))), "{got}");
 }

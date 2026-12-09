@@ -1008,11 +1008,15 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   that file into the prompt and the session file with no tool call and no question, which `read_file` would have
   refused. Now a file found in a folder (the workspace, a folder above it, an extra folder) is read only when, with
   every link followed, it is still inside that folder and a regular file; where a link was followed, what it leads to
-  must not be a credentials file or in a folder I keep private. A link that stays inside (`CLAUDE.md -> AGENTS.md`,
-  a rules folder linked to another folder of the workspace) is read as before, under the name it was found by, and the
+  must not be a credentials file or in a folder I keep private. A link that stays inside (`CLAUDE.md -> AGENTS.md`, a
+  rules folder linked to another folder of the workspace) is read as before, under the name it was found by, and the
   global `~/.claude/CLAUDE.md` may still be a link anywhere (it is mine; a dotfile manager keeps it so). A file in a
   folder above the workspace is read only when its owner is the user or root and not everyone can write it: `/tmp` and
-  shared mounts are anyone's. The bounds stay (the first MiB, 40,000 characters). `tests/guidance_links.rs`.
+  shared mounts are anyone's. A link on the way to it must be the user's or root's too: a link is its maker's, and in
+  `/tmp` another account could otherwise name a file of mine that lies there `CLAUDE.md`. A file that is a second name
+  of a credentials file beside it (a hard link) is not read, link or no link. A pipe in a guidance file's place is not
+  waited on. A name that was refused does not count as its file read: the folder the file belongs to still reads it.
+  The bounds stay (the first MiB, 40,000 characters). `tests/guidance_links.rs`.
 - **A tool server's input schema is bounded and scanned (2026-12-09).** Go cleaned and scanned a tool's description
   and handed the server's input schema to the model as it came, with every request: an instruction in a property's
   description never met the scan gate, and a schema of megabytes or thousands of tools filled the context so that
