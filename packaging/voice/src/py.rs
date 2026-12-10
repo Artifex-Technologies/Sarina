@@ -425,7 +425,11 @@ pub fn read_text(path: &str) -> Result<String, ReadErr> {
     if path.contains('\0') {
         return Err(ReadErr::Crash(Crash::new("ValueError: embedded null byte")));
     }
-    let b = fs::read(path).map_err(|_| ReadErr::Os)?;
+    decode_text(fs::read(path).map_err(|_| ReadErr::Os)?)
+}
+
+/// What text mode makes of a file's bytes: UTF-8 (anything else is a UnicodeDecodeError), universal newlines.
+pub fn decode_text(b: Vec<u8>) -> Result<String, ReadErr> {
     match String::from_utf8(b) {
         Ok(s) => Ok(universal_newlines(s)),
         Err(e) => Err(ReadErr::Crash(Crash::new(format!("UnicodeDecodeError: {}", e)))),
@@ -469,60 +473,6 @@ pub fn write_text(path: &str, text: &str) -> io::Result<()> {
     use std::io::Write;
     let mut f = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o666).open(path)?;
     f.write_all(text.as_bytes())
-}
-
-/// The one-writer lock of a folder of the vault that several programs rewrite (Daily, Talks): an exclusive flock on the
-/// folder itself, the lock the core takes around its own writes there (rust/sarina/src/dirlock.rs, docs/VAULT.md). Not
-/// in the Python scripts, which took none. Held until the file is dropped. None when the folder cannot be opened or
-/// locked, or is still held by another after LOCK_WAIT (a writer that was stopped while it held it): the write then
-/// goes on as it did before there was a lock, so a spoken answer never hangs on it.
-pub fn lock_dir(dir: &str) -> Option<fs::File> {
-    lock_dir_within(dir, LOCK_WAIT)
-}
-
-/// How long lock_dir waits: the core's own wait (dirlock::WAIT), many times what the slowest holder takes.
-const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
-
-fn lock_dir_within(dir: &str, wait: std::time::Duration) -> Option<fs::File> {
-    use std::os::fd::AsRawFd;
-    let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY).open(dir).ok()?;
-    let start = std::time::Instant::now();
-    let mut pause = std::time::Duration::from_micros(200);
-    loop {
-        // SAFETY: flock on a descriptor this function owns
-        if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-            return Some(f);
-        }
-        match io::Error::last_os_error().kind() {
-            io::ErrorKind::Interrupted => {}
-            io::ErrorKind::WouldBlock if start.elapsed() < wait => {
-                std::thread::sleep(pause);
-                pause = (pause * 2).min(std::time::Duration::from_millis(20));
-            }
-            _ => return None,
-        }
-    }
-}
-
-/// write_text through a new file renamed over the name (`tmp`, in the same folder, made anew), so that a reader that
-/// takes no lock never finds the file empty or half written. The file keeps the mode it had.
-pub fn replace_text(path: &str, tmp: &str, text: &str) -> io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::PermissionsExt;
-    let _ = fs::remove_file(tmp);
-    let done = (|| {
-        let mut f = fs::OpenOptions::new().write(true).create_new(true).mode(0o666).open(tmp)?;
-        f.write_all(text.as_bytes())?;
-        if let Ok(st) = fs::metadata(path) {
-            f.set_permissions(fs::Permissions::from_mode(st.permissions().mode() & 0o7777))?;
-        }
-        drop(f);
-        fs::rename(tmp, path)
-    })();
-    if done.is_err() {
-        let _ = fs::remove_file(tmp);
-    }
-    done
 }
 
 /// os.makedirs(path, mode, exist_ok=True): the mode is only for the last folder (the ones above get 0o777, less the umask).
@@ -917,75 +867,5 @@ pub fn print_flush(s: &str) {
     let mut o = io::stdout().lock();
     if o.write_all(s.as_bytes()).and_then(|_| o.write_all(b"\n")).and_then(|_| o.flush()).is_err() {
         std::process::exit(1);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::os::unix::fs::PermissionsExt;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::Arc;
-
-    fn folder(name: &str) -> String {
-        let d = std::env::temp_dir().join(format!("sarina-voice-py-{}-{}", name, std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d.to_str().unwrap().to_string()
-    }
-
-    #[test]
-    fn the_folder_lock_is_held_by_one_at_a_time() {
-        let d = folder("lock");
-        let held = lock_dir(&d).expect("the first lock");
-        let got = Arc::new(AtomicBool::new(false));
-        let (d2, got2) = (d.clone(), got.clone());
-        let other = std::thread::spawn(move || {
-            let _second = lock_dir(&d2).expect("the second lock");
-            got2.store(true, Ordering::SeqCst);
-        });
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        assert!(!got.load(Ordering::SeqCst), "two writers held the folder's lock at once");
-        drop(held);
-        other.join().unwrap();
-        assert!(got.load(Ordering::SeqCst));
-        assert!(lock_dir(&join(&d, "not-there")).is_none());
-        let _ = fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn a_folder_lock_that_is_never_let_go_is_not_waited_on_for_ever() {
-        let d = folder("lock-held");
-        let held = lock_dir(&d).expect("the first lock");
-        let start = std::time::Instant::now();
-        assert!(lock_dir_within(&d, std::time::Duration::from_millis(150)).is_none(), "two held the folder at once");
-        assert!(start.elapsed() >= std::time::Duration::from_millis(150), "gave up before the wait was over");
-        assert!(start.elapsed() < std::time::Duration::from_secs(20), "waited {:?}", start.elapsed());
-        drop(held);
-        assert!(lock_dir_within(&d, std::time::Duration::ZERO).is_some());
-        let _ = fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn a_text_is_replaced_through_a_new_file_and_never_through_a_link() {
-        let d = folder("replace");
-        let (path, tmp, other) = (join(&d, "note.md"), join(&d, ".daily-1.tmp"), join(&d, "elsewhere"));
-        // a new file; then a file that keeps its mode, with a link planted under the copy's name
-        replace_text(&path, &tmp, "one\n").unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
-        fs::write(&other, "someone else's").unwrap();
-        std::os::unix::fs::symlink(&other, &tmp).unwrap();
-        replace_text(&path, &tmp, "two\n").unwrap();
-        assert_eq!(fs::read_to_string(&path).unwrap(), "two\n");
-        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o640);
-        assert_eq!(fs::read_to_string(&other).unwrap(), "someone else's");
-        assert!(fs::symlink_metadata(&tmp).is_err(), "the copy was left behind");
-        // a note that is a link is replaced by a file of its own, the link's target left as it was
-        fs::remove_file(&path).unwrap();
-        std::os::unix::fs::symlink(&other, &path).unwrap();
-        replace_text(&path, &tmp, "three\n").unwrap();
-        assert!(fs::symlink_metadata(&path).unwrap().file_type().is_file());
-        assert_eq!(fs::read_to_string(&other).unwrap(), "someone else's");
-        let _ = fs::remove_dir_all(&d);
     }
 }

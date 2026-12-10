@@ -17,6 +17,7 @@ pub mod py;
 pub mod rx;
 pub mod sha1;
 pub mod speak_voiced;
+pub mod vaultdir;
 
 /// Which program a name (argv[0]'s file name, or the first argument of `sarina-voice`) means.
 pub fn program(name: &str) -> Option<&'static str> {

@@ -10,6 +10,7 @@
 use crate::json::{self, Value};
 use crate::proc;
 use crate::py::{self, Crash, Env, LocalTime, PyResult};
+use crate::vaultdir;
 use crate::{rx, S};
 use std::collections::HashSet;
 use std::io::Read;
@@ -1081,27 +1082,16 @@ pub fn log_talk(question: &str, answer: &str, env: &Env) -> PyResult<()> {
         return Ok(());
     }
     let now = LocalTime::now();
-    let d = py::join(vault, "Talks");
-    if py::makedirs(&d, 0o777).is_err() {
-        return Ok(());
-    }
-    let path = py::join(&d, &format!("{}.md", now.year_month()));
+    // a Talks that is a link leading out of the vault gets nothing, as the core's own writers do it (vaultdir)
+    let Ok(Some(d)) = vaultdir::open(vault, "Talks") else { return Ok(()) };
     // `sarina vault-tidy` rewrites the log: under the folder's lock it sees this line or writes before it is added
-    let _held = py::lock_dir(&d);
-    let mut text = String::new();
-    if !py::exists(&path) {
-        text.push_str(&format!(
-            "# Talks {}\n\nWhat we talked about when it was not about the computer. Each line: when, what the owner said, what I said.\n\n",
-            now.year_month()
-        ));
-    }
-    text.push_str(&format!(
-        "- {} | they said: {} | I said: {}\n",
-        now.ymd_hm(),
-        plain(&q, 240),
-        plain(&R_TAGS.replace_all(answer, ""), 240)
-    ));
-    let _ = py::append_text(&path, &text);
+    d.lock();
+    let head = format!(
+        "# Talks {}\n\nWhat we talked about when it was not about the computer. Each line: when, what the owner said, what I said.\n\n",
+        now.year_month()
+    );
+    let line = format!("- {} | they said: {} | I said: {}\n", now.ymd_hm(), plain(&q, 240), plain(&R_TAGS.replace_all(answer, ""), 240));
+    let _ = d.append_text(&format!("{}.md", now.year_month()), &line, &head);
     Ok(())
 }
 
