@@ -151,6 +151,12 @@ spoken turns with a stand-in `sarina` written by the test (`tests/turns.rs`) and
 service and player (`tests/speak_stop.rs`). They hold what the port does on purpose where the Python did otherwise,
 which no recording of the Python can hold.
 
+One test runs the program against the real core instead of a stand-in (`tests/real_core.rs`): a spoken conversation of
+two turns through `sarina-rs` (built in `rust/` with `--features testhook` and named by `SARINA_VOICE_TEST_CORE`) and
+two stand-in model servers on free loopback ports, with the server's address in `sarina.env` changed between the
+turns. The follow-up is answered by the server configured now, with the conversation so far, and the first server is
+not dialled again. Without the variable the test does nothing and says so; CI builds the core and names it.
+
 Where the Rust now differs from the originals on purpose, the test's recording was written again from the Rust with the
 reason in it (`--regen TEST --why "..."`; `--list-changed` lists them): 25 tests, all for the two changes below (the
 wording of the spoken-answer rule, and thinking off unless `LABYRINTH_VOICE_THINK` asks for it). With those two changes
@@ -196,17 +202,17 @@ port; the Python originals are history and stay as they were. Each has tests of 
   keeps the block open, so that answer is not spoken at all: silence is the safe side); a close in another casing ends
   its block (`<Think>` ... `</think>`); and an answer that is not streamed (a joke, `LABYRINTH_VOICE_STREAM=0`) is cut at
   a tag that is never closed, as the streamed one always was (the Python spoke the unfinished reasoning there).
+  A draft-withdrawn marker that arrives after a tag that is still open stands in that block: the block goes on to its
+  close, and with no close nothing more is said (the Streamer started anew behind the marker, so the rest of the
+  reasoning was an answer). The core writes the marker between drafts, never inside one, so this costs a corrected
+  draft only when the draft before it left a tag open. The generated replies of `tests/test_text_fuzz.py` are held to
+  the Python's recorded answers up to such a marker (24 of the 300 have one) and to the port's own tests behind it.
   `tests/think.rs` (every way of cutting the reply in two, a byte at a time, nested, unclosed, other casings, an answer
   that quotes its reasoning), `tests/think_fuzz.rs` (thousands of generated replies, each arriving in several ways),
   `tests/turns.rs`.
 
   A block is `<name>` ... `</name>`, the name letters, digits and `_` (so `<thinking>` and `<reasoning>` are blocks
   too); the tags are read as written. A tag with a space, a line break or an attribute in it (`<think >`), one written
-  A draft-withdrawn marker that arrives after a tag that is still open stands in that block: the block goes on to its
-  close, and with no close nothing more is said (the Streamer started anew behind the marker, so the rest of the
-  reasoning was an answer). The core writes the marker between drafts, never inside one, so this costs a corrected
-  draft only when the draft before it left a tag open. The generated replies of `tests/test_text_fuzz.py` are held to
-  the Python's recorded answers up to such a marker (24 of the 300 have one) and to the port's own tests behind it.
   with `&lt;`, and markers of another shape (`<|begin_of_thought|>`, `[THINK]`) are text, as they were in the Python.
 
   One case is left, and only a reply that is not streamed is safe from it: reasoning that arrives without its opening
