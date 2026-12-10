@@ -1,8 +1,9 @@
 {
  "case": "resume context window small",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-132: the system message of a resumed session is this run's: the one a new chat on this command line sends is put first (the file has none), and system_prompt_parts are this run's, not the file's; the token counts that steer the compaction include that message",
  "result": {
-  "stdout": {"@shared": "text:59b24546667fb065"},
+  "stdout": {"@shared": "text:26438ef7f74bca2f"},
   "stderr": "[stopped: prompt_too_long]\n",
   "exit": 1,
   "requests": {
@@ -33,7 +34,7 @@
   "files": {
    "changed": {
     "ws/.port_sessions/agent/big.json": {
-     "@pre": "file 600 84ec8d3863efcede ",
+     "@pre": "file 600 7586fd8fa3873a7c ",
      "@text": {
       "@json": {
        "session_id": "big",
@@ -50,10 +51,11 @@
         }
        },
        "runtime_config": {"@shared": "json:runtime_config@0817c3a3"},
-       "system_prompt_parts": ["You are a test."],
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@b9ddeb9a"},
        "user_context": {},
        "system_context": {},
        "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}, "blocks": [{"text": {"@shared": "text:ca6e6d9e53359ebe"}, "type": "text"}], "message_id": "system_0"},
         {
          "role": "user",
          "content": "<system-reminder>\nEarlier conversation history (21 messages) was compacted to save context; the session continues from this.\nSummary of that history:\nSummary.\nTreat the messages after this note as the working set; rely on them over this summary.\n</system-reminder>",
@@ -69,12 +71,12 @@
           "compacted_message_count": 21,
           "compacted_message_ids": ["", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""],
           "compaction_depth": 1,
-          "estimated_tokens_before": 1874,
+          "estimated_tokens_before": 2469,
           "estimated_tokens_removed": 1572,
           "kind": "compact_boundary",
           "nested_compaction_count": 0,
           "preserved_tail_count": 4,
-          "preserved_tail_ids": ["", "", "", "user_24"],
+          "preserved_tail_ids": ["", "", "", "user_25"],
           "ptl_retries": 0,
           "summary_model_calls": 1,
           "summary_source": "llm",
@@ -85,7 +87,7 @@
         {"role": "assistant", "content": {"@shared": "text:625d4450c7c74300"}, "blocks": [{"text": {"@shared": "text:625d4450c7c74300"}, "type": "text"}]},
         {"role": "user", "content": {"@shared": "text:5af73dbd32a447e6"}, "blocks": [{"text": {"@shared": "text:5af73dbd32a447e6"}, "type": "text"}]},
         {"role": "assistant", "content": {"@shared": "text:91e690754e551fab"}, "blocks": [{"text": {"@shared": "text:91e690754e551fab"}, "type": "text"}]},
-        {"role": "user", "content": "go on", "blocks": [{"text": "go on", "type": "text"}], "message_id": "user_24"}
+        {"role": "user", "content": "go on", "blocks": [{"text": "go on", "type": "text"}], "message_id": "user_25"}
        ],
        "turns": 1,
        "tool_calls": 0,

@@ -18,10 +18,7 @@ use crate::gotext;
 use crate::runkit;
 use crate::session::message::Message;
 
-/// Go's `idRe`: `^[A-Za-z0-9_-]{1,64}$`.
-pub fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-}
+pub use crate::session::valid_id;
 
 fn join(a: &str, b: &str) -> String {
     gotext::lossy(&gopath::join(&[a.as_bytes(), b.as_bytes()]))
@@ -61,7 +58,8 @@ fn user_text(msgs: &[Message]) -> String {
     b
 }
 
-/// The session files of a folder (Go's ReadDir filtered as the handlers do): name and path, in name order.
+/// The session files of a folder (Go's ReadDir filtered as the handlers do): name and path, in name order. Not Go's:
+/// the lists load each by its id (`load_by_id`), so a file that holds another session's id is not listed under it.
 fn session_files(dir: &str) -> Vec<(String, String)> {
     let Ok(entries) = gopath::read_dir(dir.as_bytes()) else { return Vec::new() };
     let mut out = Vec::new();
@@ -176,9 +174,11 @@ impl Server {
         let scrub = self.scrubber();
         let q = gotext::to_lower(gotext::trim_space(&query_get(&req.url.raw_query, "q")));
         let mut rows: Vec<(Any, i128)> = Vec::new();
-        for (_, path) in session_files(&st.session_dir) {
+        for (name, path) in session_files(&st.session_dir) {
             let Ok(info) = std::fs::symlink_metadata(gopath::os_path(path.as_bytes())) else { continue };
-            let Ok(sess) = crate::session::readfile::load(&path) else { continue };
+            let Ok(sess) = crate::session::readfile::load_by_id(&st.session_dir, name.strip_suffix(".json").unwrap_or(&name)) else {
+                continue;
+            };
             if !q.is_empty() && !user_text(&sess.messages).contains(&q) && !gotext::to_lower(&sess.id).contains(&q) {
                 continue;
             }
@@ -255,8 +255,10 @@ impl Server {
         let scrub = self.scrubber();
         let sc = |x: &str| scrub(x);
         let mut all: Vec<BTreeMap<String, Any>> = Vec::new();
-        for (_, path) in session_files(&st.session_dir) {
-            let Ok(sess) = crate::session::readfile::load(&path) else { continue };
+        for (name, _) in session_files(&st.session_dir) {
+            let Ok(sess) = crate::session::readfile::load_by_id(&st.session_dir, name.strip_suffix(".json").unwrap_or(&name)) else {
+                continue;
+            };
             for h in &sess.file_history {
                 if let Ok(mut c) = runkit::scrub_any(&Any::Object(h.clone()), &sc).into_object() {
                     c.insert("session_id".into(), s(&sess.id));

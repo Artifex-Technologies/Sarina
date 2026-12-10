@@ -1,6 +1,10 @@
 //! testdata/parity/chatopts.json: chat's and resume's flags (Go's `newOpts`) and `build` (the model and runtime
 //! configuration, the allowlist) on a fresh run and on stored sessions, one's own and another account's; the usage on -h
 //! and the parse errors. The access tier is the one Go read for the case.
+//!
+//! The ten cases with a stored session hold sarina-rs's answer, changed by hand from the one Go wrote (docs/RUST_PORT.md,
+//! "A resumed session gets what a new chat gets now"): a session file grants nothing, whoever it belongs to, so the
+//! cases' `foreign` input (Go's switch for another account's file) is not read any more.
 
 mod common;
 
@@ -43,7 +47,6 @@ fn chat_options_match_go() {
                 out.insert("positional".into(), if positional.is_empty() { Value::Null } else { json!(positional) });
                 let stored_text = unhide(input["stored"].as_str().unwrap());
                 let stored = if stored_text.is_empty() { None } else { Some(sarina::session::parse(stored_text.as_bytes()).unwrap()) };
-                o.foreign_loaded = input["foreign"].as_bool().unwrap();
                 match o.build(&getenv, stored.as_ref(), input["tier"].as_i64().unwrap()) {
                     Err(e) => {
                         out.insert("error".into(), json!(hide(&e)));
