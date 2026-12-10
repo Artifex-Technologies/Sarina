@@ -1347,7 +1347,14 @@ impl Streamer {
     pub fn feed(&mut self, chunk: &str, fin: bool) -> Vec<String> {
         self.raw.push_str(chunk);
         let marker = format!("{}]", DRAFT_WITHDRAWN);
-        if let Some(i) = self.raw[self.pos..].find(&marker).map(|i| i + self.pos) {
+        let mut from = self.pos;
+        while let Some(i) = self.raw[from..].find(&marker).map(|i| i + from) {
+            // a marker after a tag that is still open stands in the block, whoever wrote it: the block goes on to its
+            // close (the Python, and the port before, started anew there, and the rest of the reasoning was an answer)
+            if rx::open_tag(&rx::strip_tag_blocks_map(&self.raw[self.pos..i]).0).is_some() {
+                from = i + marker.len();
+                continue;
+            }
             let rest = s(py::lstrip_chars(&self.raw[i + marker.len()..], "\n "));
             self.raw = rest;
             self.pos = 0;

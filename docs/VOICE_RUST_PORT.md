@@ -202,6 +202,11 @@ port; the Python originals are history and stay as they were. Each has tests of 
 
   A block is `<name>` ... `</name>`, the name letters, digits and `_` (so `<thinking>` and `<reasoning>` are blocks
   too); the tags are read as written. A tag with a space, a line break or an attribute in it (`<think >`), one written
+  A draft-withdrawn marker that arrives after a tag that is still open stands in that block: the block goes on to its
+  close, and with no close nothing more is said (the Streamer started anew behind the marker, so the rest of the
+  reasoning was an answer). The core writes the marker between drafts, never inside one, so this costs a corrected
+  draft only when the draft before it left a tag open. The generated replies of `tests/test_text_fuzz.py` are held to
+  the Python's recorded answers up to such a marker (24 of the 300 have one) and to the port's own tests behind it.
   with `&lt;`, and markers of another shape (`<|begin_of_thought|>`, `[THINK]`) are text, as they were in the Python.
 
   One case is left, and only a reply that is not streamed is safe from it: reasoning that arrives without its opening

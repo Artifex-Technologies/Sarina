@@ -5,6 +5,7 @@ breaks of every kind, combining-free accents, emoji, digits of other scripts. Fi
 import json
 import os
 import random
+import re
 import unittest
 
 from parity import Hook, original
@@ -19,6 +20,53 @@ TOKENS = ["the", "cat", "CPU", "drive", "proton drive", "Proton Drive", "my driv
           "sudo pacman", "slow", "boot", "sound", "error", "stutters", "what time is it", "tell me a joke", "make me laugh",
           "Would you like more?", "Let me know if you need anything.", "I'm here for you.", "\x1edraft withdrawn\x1e]",
           "(a long aside here)", "It is fine.", "Rebuild it.", "٣.", "Ä", "ı", "K", "drıve", "dİsk", "ſlow", "cpu²", "help‿", "wifi\u0301", "Ⓐ", "game\ufe0f", "\u200cboot", "½"]
+
+
+MARKER = "\x1edraft withdrawn\x1e]"
+TAG = re.compile(r"<(\w+)>")
+
+
+def _same_name(a, b):
+    """Two tag names, equal but for the case of ASCII letters."""
+    return len(a) == len(b) and all(x == y or (x.isascii() and y.isascii() and x.lower() == y.lower()) for x, y in zip(a, b))
+
+
+def _open_tag(text):
+    """Whether a tag is still open at the end of `text`, by the port's reading of blocks (src/rx.rs): a block ends at the
+    close that matches its opening tag, its own tag opened again inside it counted, the close in any ASCII casing."""
+    i = 0
+    while True:
+        m = TAG.search(text, i)
+        if not m:
+            return False
+        name, depth, j = m.group(1), 1, m.end()
+        while depth:
+            at = text.find("<", j)
+            if at < 0:
+                return True
+            again = TAG.match(text, at)
+            if again and _same_name(again.group(1), name):
+                depth, j = depth + 1, again.end()
+            elif text.startswith("</", at) and _same_name(text[at + 2:at + 2 + len(name)], name) and text[at + 2 + len(name):at + 3 + len(name)] == ">":
+                depth, j = depth - 1, at + len(name) + 3
+            else:
+                j = at + 1
+        i = j
+
+
+def marker_in_an_open_block(reply):
+    """Where in `reply` the first draft-withdrawn marker ends that stands behind a tag still open, or None. The Python
+    original started a new draft at such a marker and spoke what followed; the port keeps the block open, so that
+    reasoning with a marker in it stays hidden (docs/VOICE_RUST_PORT.md, "Hidden reasoning is never spoken"). A marker
+    outside every block starts a new draft in both, and the look begins again behind it."""
+    start = 0
+    while True:
+        k = reply.find(MARKER, start)
+        if k < 0:
+            return None
+        if _open_tag(reply[start:k]):
+            return k + len(MARKER)
+        start = k + len(MARKER)
 
 
 def text(rng, n):
@@ -63,6 +111,7 @@ class Fuzz(unittest.TestCase):
     def test_the_streamer(self):
         rng = random.Random(7)
         m, h = self.py, self.hook
+        declared = 0
         for i in range(300):
             said = text(rng, rng.randint(0, 8))
             reply = text(rng, rng.randint(0, 60))
@@ -70,10 +119,20 @@ class Fuzz(unittest.TestCase):
             with self.subTest(i=i, said=said, reply=reply, chat=chat):
                 st = m.Streamer(said, chat)
                 sid = h.call("streamer_new", said, chat)
-                for ch in reply:
-                    self.same("feed", st.feed(ch), h.call("streamer_feed", sid, ch, False))
-                self.same("finish", st.finish(), h.call("streamer_finish", sid))
-                self.same("text", st.text(), h.call("streamer_text", sid))
+                # every answer is asked for before any is compared, so a difference leaves the next reply its own
+                fed = [(st.feed(ch), h.call("streamer_feed", sid, ch, False)) for ch in reply]
+                end = [(st.finish(), h.call("streamer_finish", sid)), (st.text(), h.call("streamer_text", sid))]
+                behind = marker_in_an_open_block(reply)
+                if behind is None:
+                    self.same("feed", [x for x, _ in fed], [x for _, x in fed])
+                    self.same("finish", *end[0])
+                    self.same("text", *end[1])
+                else:
+                    # a difference on purpose from that marker on: the port is held to the original up to it, and to
+                    # its own tests behind it (tests/think.rs, tests/think_fuzz.rs)
+                    declared += 1
+                    self.same("feed up to the marker", [x for x, _ in fed[:behind - 1]], [x for _, x in fed[:behind - 1]])
+        self.assertEqual(declared, 24, "the generated replies with a marker behind an open tag")
 
     def test_json_written_back(self):
         rng = random.Random(3)

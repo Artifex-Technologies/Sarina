@@ -152,6 +152,24 @@ fn a_withdrawn_draft_inside_and_after_a_block() {
 }
 
 #[test]
+fn a_withdrawn_draft_marker_inside_an_open_block_exposes_nothing() {
+    let marker = "\n[\u{1e}draft withdrawn\u{1e}]\n";
+    // the marker stands in the reasoning (a model can write anything there): the block goes on to its close. Before,
+    // the Streamer started anew behind the marker and spoke "Secret two." and "Still secret."
+    let reply = format!("<think>Secret one. {marker}Secret two. Still secret.</think>It is fine. You have used 80 percent.");
+    every_cut(&reply, FINE, &["secret"]);
+    // a block that never closes stays silent, with a marker in it too
+    every_cut(&format!("<think>Secret one. {marker}Secret two. It is"), &[], &["secret"]);
+    every_cut(&format!("It is fine. <think>Secret one. {marker}Secret two. It is"), &["It is fine."], &["secret"]);
+    // two markers in the block, and a block inside the block
+    let reply = format!("<think>Secret one. {marker}Secret two. {marker}<think>Secret three.</think> Four is secret.</think>It is fine.");
+    every_cut(&reply, &["It is fine."], &["secret"]);
+    // a draft withdrawn after the block is still corrected aloud (as the program feeds it: a character at a time)
+    let reply = format!("<think>Secret one. {marker}Secret two.</think>It is broken. {marker}It is fine. ");
+    assert_eq!(spoken(&reply), ["It is broken.", "Sorry, let me correct that.", "It is fine."]);
+}
+
+#[test]
 fn the_reply_cut_at_every_byte() {
     // as the program reads it: bytes from a pipe, cut anywhere (inside a tag, inside a character), decoded as they arrive
     use sarina_voice::ask::StreamDecoder;
