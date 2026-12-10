@@ -1066,8 +1066,13 @@ mod tests {
         assert!(pid_gone(pid), "the foreground command {pid} outlived the service");
         assert!(turn.join().unwrap().unwrap().interrupted);
         assert!(pooled.start("echo $$ > late.pid", &tc).is_err(), "a turn in flight started a process after the end");
-        let (_tx, _, tc) = session(&server, &d);
-        assert!(tc.procs.as_ref().unwrap().start("echo $$ > new.pid", &tc).is_err(), "a session made after the end started a process");
+        // a session made after the end: its manager is closed as it joins and is not kept (the helper would hand back
+        // the old session's manager here, the last one in the list)
+        let (_tx, _, _) = session(&server, &d);
+        let late = Arc::new(ProcManager::default());
+        server.live.add(&late);
+        assert!(late.start("echo $$ > new.pid", &tc).is_err(), "a session made after the end started a process");
+        assert!(!server.live.lock().0.iter().any(|p| Arc::ptr_eq(p, &late)));
         assert!(!dir.join("late.pid").exists() && !dir.join("new.pid").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }

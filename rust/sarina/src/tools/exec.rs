@@ -885,8 +885,9 @@ impl ProcManager {
 
     /// Closes the manager for good: every start from now on is refused, the background processes are stopped as `stop`
     /// does, and the foreground commands are ended by the calls that run them (waited for at most CLOSE_WAIT). When it
-    /// returns nothing this manager started is left, also when called a second time or while another thread stops the
-    /// same processes.
+    /// returns no process group this manager started is left, also when called a second time or while another thread
+    /// stops the same processes; a start or a foreground call that took longer than CLOSE_WAIT is not waited for, and
+    /// a process that left its command's group (setsid, a daemon's double fork) is not reached, as with `stop`.
     pub fn close(&self) {
         self.gate().closed = true;
         self.stop_all();
@@ -1568,6 +1569,36 @@ mod tests {
         assert!(pid_gone(pid), "{pid} outlived close");
         assert_eq!(p.status().0, PROC_KILLED);
         other.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A start that races a close: whichever comes first, nothing runs once both have returned. The start is refused, or
+    /// its process is stopped by the close, also when it did not exist yet as the close listed the running ones.
+    #[test]
+    fn a_start_racing_a_close_leaves_nothing_running() {
+        if look_path("bash").is_none() || look_path("sleep").is_none() {
+            return;
+        }
+        let (dir, tc) = test_ctx("race");
+        for round in 0..24 {
+            let m: Arc<ProcManager> = Arc::default();
+            let both = Arc::new(std::sync::Barrier::new(2));
+            let (m2, tc2, both2) = (m.clone(), tc.clone(), both.clone());
+            let starter = std::thread::spawn(move || {
+                both2.wait();
+                m2.start("exec sleep 300", &tc2)
+            });
+            both.wait();
+            m.close();
+            let started = starter.join().unwrap();
+            let left = started.as_ref().ok().filter(|p| p.status().0 == PROC_RUNNING || !pid_gone(p.pid)).map(|p| p.pid);
+            // nothing is left behind by a failure either
+            m.stop_all();
+            assert_eq!(left, None, "round {round}: a process started during the close outlived it");
+            if let Err(e) = started {
+                assert_eq!(e, CLOSED, "round {round}");
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

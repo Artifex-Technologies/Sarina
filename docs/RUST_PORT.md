@@ -796,6 +796,10 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   ends, the sessions evicted a moment ago included, and waits for all of them, so a process that ignores SIGTERM gets
   its SIGKILL before the service is gone; the console closes its one manager. This comes after the grace the servers
   give the requests in flight (5 s and 3 s), so the end of either can take a few seconds longer than Go's.
+  What is ended is the process group of each command, as with a timeout and TaskStop: a process that left that group
+  (`setsid`, a daemon's double fork) is not reached and goes on, here as in Go. Each wait has a bound (2 s to SIGKILL,
+  3 s for a killed background process to be gone, 5 s for the foreground commands), so the end never hangs on a
+  process.
 - **The check after a change shows a named file's lines only where the file tools would read it (2026-12-08).** Go shows
   the lines "as it is now" of whatever file a failed check's output names: any absolute path, a path through `..`, a
   link out of the workspace, `.env`. The output is written by the project's code and by the file just changed (`bash -n`
