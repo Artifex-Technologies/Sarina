@@ -23,6 +23,10 @@ pub struct Folder {
 /// How long [`Folder::lock`] waits: the core's own wait (dirlock::WAIT), many times what the slowest holder takes.
 const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// The flags a name is opened with before it is known to be a regular file: a link is not followed, a named pipe is
+/// not waited on, and a terminal does not become this program's own.
+const NOT_A_FILE_SAFE: libc::c_int = libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY;
+
 fn name_c(name: &str) -> io::Result<CString> {
     CString::new(name).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))
 }
@@ -127,17 +131,23 @@ impl Folder {
         }
     }
 
-    /// open(name).read() in text mode, of a file in the folder (py::read_text's answers).
+    /// open(name).read() in text mode, of a file in the folder (py::read_text's answers). Only a regular file is read,
+    /// as the core reads the day's note: a link under the name is not followed (what it points at would be copied into
+    /// the vault with the next write) and a named pipe is not waited on; both are "no such file".
     pub fn read_text(&self, name: &str) -> Result<String, ReadErr> {
         let mut b = Vec::new();
-        open_at(&self.dir, name, libc::O_RDONLY, 0).and_then(|mut f| f.read_to_end(&mut b)).map_err(|_| ReadErr::Os)?;
+        let mut f = open_at(&self.dir, name, libc::O_RDONLY | NOT_A_FILE_SAFE, 0).map_err(|_| ReadErr::Os)?;
+        if !f.metadata().map_err(|_| ReadErr::Os)?.is_file() {
+            return Err(ReadErr::Os);
+        }
+        f.read_to_end(&mut b).map_err(|_| ReadErr::Os)?;
         py::decode_text(b)
     }
 
     /// open(name, "a").write(text) on a file in the folder, `head` first when the file is new. Only a regular file is
     /// added to: a link under the name is not followed, and one that leads nowhere is not made.
     pub fn append_text(&self, name: &str, text: &str, head: &str) -> io::Result<()> {
-        let add = libc::O_WRONLY | libc::O_APPEND | libc::O_NOFOLLOW | libc::O_NONBLOCK;
+        let add = libc::O_WRONLY | libc::O_APPEND | NOT_A_FILE_SAFE;
         let (mut f, new) = match open_at(&self.dir, name, add, 0) {
             Ok(f) => (f, false),
             Err(e) if e.kind() == io::ErrorKind::NotFound => match open_at(&self.dir, name, add | libc::O_CREAT | libc::O_EXCL, 0o666) {
@@ -159,7 +169,8 @@ impl Folder {
     }
 
     /// A file in the folder written anew through `tmp` (a name in the same folder, made anew) renamed over it, so that
-    /// a reader that takes no lock never finds the file empty or half written. The file keeps the mode it had.
+    /// a reader that takes no lock never finds the file empty or half written. A regular file keeps the mode it had; a
+    /// link under the name is replaced by a file with a new file's mode, not the mode of what it pointed at.
     pub fn replace_text(&self, name: &str, tmp: &str, text: &str) -> io::Result<()> {
         let (name_c, tmp_c) = (name_c(name)?, name_c(tmp)?);
         let fd = self.dir.as_raw_fd();
@@ -170,7 +181,9 @@ impl Folder {
             let mut f = open_at(&self.dir, tmp, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW, 0o666)?;
             f.write_all(text.as_bytes())?;
             let mut st: libc::stat = unsafe { std::mem::zeroed() };
-            if unsafe { libc::fstatat(fd, name_c.as_ptr(), &mut st, 0) } == 0 {
+            if unsafe { libc::fstatat(fd, name_c.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } == 0
+                && st.st_mode & libc::S_IFMT == libc::S_IFREG
+            {
                 done(unsafe { libc::fchmod(f.as_raw_fd(), st.st_mode & 0o7777) })?;
             }
             drop(f);
@@ -284,6 +297,14 @@ mod tests {
         // SAFETY: a NUL-ended name
         assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
         assert!(d.append_text("pipe.md", "- a line\n", "").is_err());
+        // nor is one that somebody reads written into, or read as the note
+        let mut reader = fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(format!("{v}/Daily/pipe.md")).unwrap();
+        assert!(d.append_text("pipe.md", "- a line\n", "").is_err());
+        let mut got = Vec::new();
+        let _ = reader.read_to_end(&mut got);
+        assert!(got.is_empty(), "written into the pipe: {got:?}");
+        assert!(matches!(d.read_text("pipe.md"), Err(ReadErr::Os)));
+        assert!(matches!(d.read_text("folder.md"), Err(ReadErr::Os)));
         let _ = fs::remove_dir_all(&v);
     }
 }

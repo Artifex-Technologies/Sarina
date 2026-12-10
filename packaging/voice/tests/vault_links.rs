@@ -85,6 +85,7 @@ fn a_talks_link_that_leads_out_of_the_vault_gets_no_talk_line() {
     talk(&top);
     assert!(!top.0.join("not-there").exists(), "the link's target was made");
     assert_eq!(names(&top.0), ["away", "vault"]);
+    assert_eq!(names(&top.0.join("vault")), ["Talks"], "the line went somewhere else in the vault");
 }
 
 #[test]
@@ -190,4 +191,84 @@ fn a_link_put_in_the_folders_place_after_it_was_opened_changes_nothing() {
     assert_eq!(names(&away), Vec::<String>::new());
     // and opened anew, the name is now the link: refused
     assert!(sarina_voice::vaultdir::open(&top.vault(), "Talks").unwrap().is_none());
+}
+
+/// The name of today's note in the vault's Daily folder, the note made by a first check-up line.
+fn todays_note(top: &Top) -> PathBuf {
+    checkup::note(&top.vault(), "all fine").unwrap();
+    let dir = top.0.join("vault/Daily");
+    let name = names(&dir).remove(0);
+    dir.join(name)
+}
+
+#[test]
+fn a_days_note_that_is_a_link_is_not_read_into_the_vault() {
+    // the line is put into a note of the vault's own: what the link points at is neither changed nor copied
+    let top = Top::new("daily-file");
+    let note = todays_note(&top);
+    let elsewhere = top.0.join("elsewhere.md");
+    std::fs::write(&elsewhere, "someone else's\n").unwrap();
+    std::fs::set_permissions(&elsewhere, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    std::fs::remove_file(&note).unwrap();
+    symlink(&elsewhere, &note).unwrap();
+    checkup::note(&top.vault(), "one thing").unwrap();
+    assert_eq!(std::fs::read_to_string(&elsewhere).unwrap(), "someone else's\n");
+    assert!(std::fs::symlink_metadata(&note).unwrap().file_type().is_file());
+    let text = std::fs::read_to_string(&note).unwrap();
+    assert!(text.starts_with("---\ncreated: ") && text.ends_with(" check-up: one thing\n"), "{text}");
+    assert!(!text.contains("someone else's"), "{text}");
+    // nor does the new note take the mode of the file the link named
+    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&note).unwrap().permissions()) & 0o111, 0);
+}
+
+#[test]
+fn a_days_note_that_is_a_named_pipe_is_not_waited_on() {
+    let top = Top::new("daily-pipe");
+    let note = todays_note(&top);
+    std::fs::remove_file(&note).unwrap();
+    let c = std::ffi::CString::new(note.to_str().unwrap()).unwrap();
+    // SAFETY: a NUL-ended name
+    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+    let vault = top.vault();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || tx.send(checkup::note(&vault, "one thing").is_ok()));
+    let done = rx.recv_timeout(std::time::Duration::from_secs(20));
+    if done.is_err() {
+        // let the reader go, so the test ends
+        let _ = std::fs::OpenOptions::new().write(true).open(&note);
+    }
+    assert_eq!(done, Ok(true), "the check-up waited on a pipe nobody writes");
+    assert!(std::fs::symlink_metadata(&note).unwrap().file_type().is_file());
+    let text = std::fs::read_to_string(&note).unwrap();
+    assert!(text.starts_with("---\ncreated: ") && text.ends_with(" check-up: one thing\n"), "{text}");
+}
+
+#[test]
+fn a_folder_swapped_for_a_link_while_lines_are_written_never_leads_out() {
+    // one thread gives the name Talks to the vault's own folder and to a link out of the vault in turn, as fast as it
+    // can, while talk lines are written: whichever the write meets, nothing lands outside the vault
+    let top = Top::new("swap-race");
+    let (vault, away) = (top.0.join("vault"), top.0.join("away"));
+    std::fs::create_dir_all(&away).unwrap();
+    std::fs::create_dir_all(vault.join("Talks-own")).unwrap();
+    symlink("Talks-own", vault.join("own-link")).unwrap();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (stop2, vault2, away2) = (stop.clone(), vault.clone(), away.clone());
+    let swapper = std::thread::spawn(move || {
+        let mut out = false;
+        while !stop2.load(std::sync::atomic::Ordering::SeqCst) {
+            out = !out;
+            let next = vault2.join("next");
+            let _ = std::fs::remove_file(&next);
+            if out { symlink(&away2, &next) } else { symlink("Talks-own", &next) }.unwrap();
+            std::fs::rename(&next, vault2.join("Talks")).unwrap();
+        }
+    });
+    for _ in 0..2000 {
+        talk(&top);
+    }
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    swapper.join().unwrap();
+    assert_eq!(names(&away), Vec::<String>::new(), "a line was written through the link");
+    assert!(only_file(&vault.join("Talks-own")).contains("they said:"), "no line reached the vault's own folder");
 }

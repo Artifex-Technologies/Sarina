@@ -261,7 +261,9 @@ One more came from a later look at how the programs write the vault:
   leads out of the vault, or nowhere, gets no talk line and no check-up line (the check-up says so on its error
   output and goes on), which is the core's rule for the day's note. The files are reached through the open folder, so
   a link put under the folder's name after the check changes nothing; a talk log that is itself a link, or anything
-  but a regular file, is not added to. `src/vaultdir.rs`, `tests/vault_links.rs`.
+  but a regular file, is not added to. The day's note is read the same way before the line is put in: a note that is
+  a link is not read (what it points at would have been copied into the vault) and a named pipe is not waited on;
+  either is replaced by a note of the vault's own. `src/vaultdir.rs`, `tests/vault_links.rs`.
 
 The recorded cases compare the calls to `sarina` in the Python's argument order: `tests/parity.py` (`python_order`,
 `without_declared_difference`) checks on every call of the port that the flags end with "--" before the question and
