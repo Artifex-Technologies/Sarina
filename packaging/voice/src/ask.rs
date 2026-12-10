@@ -1131,14 +1131,10 @@ pub fn note_laugh(prev: Option<(String, String)>, env: &Env) -> PyResult<()> {
             return Ok(());
         }
     }
-    match py::read_text(&path) {
-        Ok(t) => {
-            if t.contains(plain(&ans, 200).as_str()) {
-                return Ok(());
-            }
-        }
-        Err(py::ReadErr::Os) => return Ok(()),
-        Err(py::ReadErr::Crash(c)) => return Err(c),
+    match py::read_text_opt(&path)? {
+        Some(t) if t.contains(plain(&ans, 200).as_str()) => return Ok(()),
+        Some(_) => {}
+        None => return Ok(()),
     }
     let _ = py::append_text(&path, &line);
     Ok(())
