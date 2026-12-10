@@ -302,6 +302,56 @@ fn bytes_that_are_not_utf8_from_a_program_do_not_end_the_turn() {
     assert!(q.contains("they said: the mug \u{fffd} fell"), "{q}");
 }
 
+/// `rel` under the made-up computer, holding these bytes.
+fn write_bytes(w: &World, rel: &str, bytes: &[u8]) {
+    let p = w.root.join(rel);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(p, bytes).unwrap();
+}
+
+#[test]
+fn a_note_that_is_not_utf8_does_not_end_the_turn() {
+    // a note saved in another encoding (Latin-1's e acute is the byte E9): each of these ended the turn before Sarina
+    // was asked (UnicodeDecodeError), and the caller said "Sarina could not answer"
+    let w = World::new("bad-notes");
+    write_bytes(&w, "vault/Persona.md", b"Talk like a caf\xe9 owner.\n");
+    write_bytes(
+        &w,
+        "vault/Entities/About Sam.md",
+        b"# About Sam\n\n## Observations\n\n- Sam has a cat named Pix\xe9l \xe2\x80\x94 seen 3\xc3\x97, last 2026-10-01.\n",
+    );
+    write_bytes(
+        &w,
+        "vault/Entities/Inside jokes.md",
+        b"# Inside jokes\n\n- 2026-10-02: they laughed when I said \"caf\xe9 cat\" (to: hello)\n",
+    );
+    write_bytes(&w, "vault/Jokes/2026-10.md", b"# Jokes\n\n- 2026-10-03 10:00 | they said: a joke | I said: A caf\xe9 walks into a bar.\n");
+    write_bytes(&w, "home/.config/labyrinth/sarina.env", b"# caf\xe9\nSARINA_OWNER_NAME=Sam\n");
+    write_bytes(&w, "run/labyrinth-sarina/conv-t1.session.last", b"hello caf\xe9\nHello to you.");
+    w.sarina(&format!("route) printf 'chat\\n' ;;\n{}", chat_answers("Pixel is fine.")));
+    let env = [("SARINA_VAULT", "<D>/vault"), ("LABYRINTH_TONE", "0")];
+    let (code, out) = w.ask(&["--voice", "--conversation", "t1", "do you remember that joke about my cat"], &env);
+    assert_eq!((code, out.as_str()), (0, "Pixel is fine.\n"));
+    let calls = w.sarina_calls("chat");
+    assert_eq!(calls.len(), 1, "{:?}", w.calls());
+    let all = calls[0].join("\n");
+    assert!(all.contains("Talk like a caf\u{fffd} owner."), "the persona, the byte shown as U+FFFD: {all}");
+    assert!(all.contains("- Sam has a cat named Pix\u{fffd}l"), "what was learned: {all}");
+    assert!(all.contains("caf\u{fffd} cat"), "the inside joke: {all}");
+    // they laughed: the line is looked for in the note with the bad byte, and added to it
+    let (code, _) = w.ask(&["--voice", "--conversation", "t1", "haha that is so funny you know"], &env);
+    assert_eq!(code, 0);
+    let jokes = std::fs::read(w.root.join("vault/Entities/Inside jokes.md")).unwrap();
+    assert!(
+        jokes.starts_with(b"# Inside jokes\n\n- 2026-10-02: they laughed when I said \"caf\xe9 cat\""),
+        "the note's own bytes are kept"
+    );
+    assert!(String::from_utf8_lossy(&jokes).contains("they laughed when I said \"Pixel is fine.\""), "{}", String::from_utf8_lossy(&jokes));
+    // a request for a joke reads the jokes told before
+    let (code, _) = w.ask(&["--voice", "tell me a joke about my cat please"], &env);
+    assert_eq!(code, 0);
+}
+
 #[test]
 fn the_days_note_is_read_from_the_environments_vault() {
     let w = World::new("vault-env");

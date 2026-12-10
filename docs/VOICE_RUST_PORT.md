@@ -151,6 +151,12 @@ spoken turns with a stand-in `sarina` written by the test (`tests/turns.rs`) and
 service and player (`tests/speak_stop.rs`). They hold what the port does on purpose where the Python did otherwise,
 which no recording of the Python can hold.
 
+One test runs the program against the real core instead of a stand-in (`tests/real_core.rs`): a spoken conversation of
+two turns through `sarina-rs` (built in `rust/` with `--features testhook` and named by `SARINA_VOICE_TEST_CORE`) and
+two stand-in model servers on free loopback ports, with the server's address in `sarina.env` changed between the
+turns. The follow-up is answered by the server configured now, with the conversation so far, and the first server is
+not dialled again. Without the variable the test does nothing and says so; CI builds the core and names it.
+
 Where the Rust now differs from the originals on purpose, the test's recording was written again from the Rust with the
 reason in it (`--regen TEST --why "..."`; `--list-changed` lists them): 25 tests, all for the two changes below (the
 wording of the spoken-answer rule, and thinking off unless `LABYRINTH_VOICE_THINK` asks for it). With those two changes
@@ -196,6 +202,14 @@ port; the Python originals are history and stay as they were. Each has tests of 
   keeps the block open, so that answer is not spoken at all: silence is the safe side); a close in another casing ends
   its block (`<Think>` ... `</think>`); and an answer that is not streamed (a joke, `LABYRINTH_VOICE_STREAM=0`) is cut at
   a tag that is never closed, as the streamed one always was (the Python spoke the unfinished reasoning there).
+  A draft-withdrawn marker that arrives after a reasoning tag that is still open (`<think>`, `<thinking>`,
+  `<thought>`, `<reasoning>`, `<reflection>`, in any casing) stands in that block: the block goes on to its close, and
+  with no close nothing more is said (the Streamer started anew behind the marker, so the rest of the reasoning was an
+  answer). The core writes the marker between drafts, never inside one, so this costs a corrected draft only when the
+  draft before it left its reasoning open; after any other open tag (a stray `<b>`) the marker starts the corrected
+  draft as it did in the Python. The generated replies of `tests/test_text_fuzz.py` are held to the Python's recorded
+  answers up to such a marker (12 of the 300 have one), and over the whole reply to the rule itself: each is spoken,
+  feed for feed, as the same reply with other text in the marker's place.
   `tests/think.rs` (every way of cutting the reply in two, a byte at a time, nested, unclosed, other casings, an answer
   that quotes its reasoning), `tests/think_fuzz.rs` (thousands of generated replies, each arriving in several ways),
   `tests/turns.rs`.
@@ -228,7 +242,7 @@ port; the Python originals are history and stay as they were. Each has tests of 
   the program is killed outright the kernel ends the player (the parent-death signal), and `sarina-voiced` removes what
   a caller left behind once it closes the connection, and at its start what an earlier run of the service left.
   `tests/speak_stop.rs`; `packaging/voiced/src/server.rs` (tests).
-- **Bad data is skipped.** Four things ended a turn with exit 1 before Sarina was asked, and the caller then said "Sarina
+- **Bad data is skipped.** Five things ended a turn with exit 1 before Sarina was asked, and the caller then said "Sarina
   could not answer". An observation in `Entities/About <name>.md` whose date is no date ("2026-02-30") now counts as not
   recent: it is used when seen twice, else left out. A program's output with a byte that is not UTF-8 (`sarina-tone`,
   `vault-search`, and in the check-up `df`, which prints a mount point's bytes as they are, and `journalctl -k -o cat`)
@@ -236,8 +250,10 @@ port; the Python originals are history and stay as they were. Each has tests of 
   day. `route-cache.json` or `embed-cache.json` holding JSON that is not an object is a damaged cache and is replaced,
   as one that is not JSON always was, and a cached route that is not a list of names is asked again. An embedding
   server that sends fewer vectors than texts, or vectors that are not numbers, costs the turn the embeddings only: the
-  observations that share a word with what was said stand. `tests/turns.rs`, `tests/test_checkup_bytes.py`,
-  `src/checkup.rs` (test).
+  observations that share a word with what was said stand. A note or settings file with a byte that is not UTF-8
+  (`Persona.md`, the About note, a guide, the jokes and inside jokes, `sarina.env`, the voice rules, a conversation's
+  last turn) is read the same way, U+FFFD in the byte's place, where it ended the turn too; the file itself is left
+  as it is. `tests/turns.rs`, `tests/test_checkup_bytes.py`, `src/checkup.rs` (test).
 - **A question is never a flag.** `sarina chat QUESTION --cwd ...` let the core read a question that starts with "-" as
   a flag: "- Is my disk full?" (whisper writes such a dash) ended with "flag provided but not defined" and nothing was
   said, and a typed `--allow-shell` was a flag. The port writes `sarina chat FLAGS -- QUESTION` and

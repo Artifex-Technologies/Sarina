@@ -152,6 +152,55 @@ fn a_withdrawn_draft_inside_and_after_a_block() {
 }
 
 #[test]
+fn a_withdrawn_draft_marker_inside_an_open_block_exposes_nothing() {
+    let marker = "\n[\u{1e}draft withdrawn\u{1e}]\n";
+    // the marker stands in the reasoning (a model can write anything there): the block goes on to its close. Before,
+    // the Streamer started anew behind the marker and spoke "Secret two." and "Still secret."
+    let reply = format!("<think>Secret one. {marker}Secret two. Still secret.</think>It is fine. You have used 80 percent.");
+    every_cut(&reply, FINE, &["secret"]);
+    // a block that never closes stays silent, with a marker in it too
+    every_cut(&format!("<think>Secret one. {marker}Secret two. It is"), &[], &["secret"]);
+    every_cut(&format!("It is fine. <think>Secret one. {marker}Secret two. It is"), &["It is fine."], &["secret"]);
+    // two markers in the block, and a block inside the block
+    let reply = format!("<think>Secret one. {marker}Secret two. {marker}<think>Secret three.</think> Four is secret.</think>It is fine.");
+    every_cut(&reply, &["It is fine."], &["secret"]);
+    // a draft withdrawn after the block is still corrected aloud (as the program feeds it: a character at a time)
+    let reply = format!("<think>Secret one. {marker}Secret two.</think>It is broken. {marker}It is fine. ");
+    assert_eq!(spoken(&reply), ["It is broken.", "Sorry, let me correct that.", "It is fine."]);
+}
+
+#[test]
+fn a_corrected_draft_is_spoken_after_a_draft_that_left_ordinary_markup_open() {
+    let marker = "\n[\u{1e}draft withdrawn\u{1e}]\n";
+    // a stray tag that is no reasoning tag cuts its own draft short, as it always did, and not the corrected one
+    for stray in ["<b>", "<br>", "<i>", "<x1>", "<thinker>", "<\u{434}\u{443}\u{43c}\u{430}\u{442}\u{44c}>"] {
+        let reply = format!("It is broken. Press {stray}Enter now. {marker}It is fine. ");
+        assert_eq!(spoken(&reply), ["It is broken.", "Sorry, let me correct that.", "It is fine."], "{stray}");
+    }
+    // every reasoning tag holds the marker, in any casing
+    for name in ["think", "THINK", "thinking", "Thought", "reasoning", "reFlection"] {
+        every_cut(&format!("It is fine. <{name}>Secret one. {marker}Secret two. It is"), &["It is fine."], &["secret"]);
+        let closed = format!("<{name}>Secret one. {marker}Secret two.</{name}>It is fine. You have used 80 percent.");
+        every_cut(&closed, FINE, &["secret"]);
+    }
+    // ordinary markup left open before the reasoning tag, or inside it, does not let the marker start a draft there
+    every_cut(&format!("It is fine. <b>bold <think>Secret one. {marker}Secret two.</think> more"), &["It is fine."], &["secret"]);
+    every_cut(&format!("<think>Secret one. <b>bold {marker}Secret two.</think>It is fine."), &["It is fine."], &["secret"]);
+    // a marker held in its block does not keep the next one, outside every block, from starting a draft
+    every_cut(&format!("<think>Secret one. {marker}Secret two.</think>{marker}It is fine."), &["It is fine."], &["secret", "withdrawn"]);
+}
+
+#[test]
+fn many_markers_in_reasoning_that_never_closes_do_not_hold_the_answer_up() {
+    // a model that writes the marker over and over inside its reasoning: each is looked at once, not again with every
+    // piece that arrives (which took a hundred times as long)
+    let reply = format!("It is fine. <think>{}", "Secret. \n[\u{1e}draft withdrawn\u{1e}]\n".repeat(400));
+    let start = std::time::Instant::now();
+    assert_eq!(spoken(&reply), ["It is fine."]);
+    assert!(start.elapsed() < std::time::Duration::from_secs(60), "took {:?}", start.elapsed());
+}
+
+#[test]
 fn the_reply_cut_at_every_byte() {
     // as the program reads it: bytes from a pipe, cut anywhere (inside a tag, inside a character), decoded as they arrive
     use sarina_voice::ask::StreamDecoder;

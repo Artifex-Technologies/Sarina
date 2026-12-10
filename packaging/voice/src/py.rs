@@ -436,13 +436,14 @@ pub fn decode_text(b: Vec<u8>) -> Result<String, ReadErr> {
     }
 }
 
-/// read_text where an OSError is "nothing" (None) and a decode error ends the program.
+/// read_text where an OSError is "nothing" (None). Not the Python's: a byte that is not UTF-8 is read as U+FFFD, as in a
+/// program's output (decode_replace), where the Python ended the program with a UnicodeDecodeError: a note somebody
+/// saved in another encoding costs a turn a character, not the answer.
 pub fn read_text_opt(path: &str) -> PyResult<Option<String>> {
-    match read_text(path) {
-        Ok(s) => Ok(Some(s)),
-        Err(ReadErr::Os) => Ok(None),
-        Err(ReadErr::Crash(c)) => Err(c),
+    if path.contains('\0') {
+        return Err(Crash::new("ValueError: embedded null byte"));
     }
+    Ok(fs::read(path).ok().map(|b| universal_newlines(decode_replace(&b))))
 }
 
 /// The lines of a text file as `for line in f` gives them (each with its "\n", the last maybe without).

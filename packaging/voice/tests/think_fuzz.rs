@@ -2,11 +2,11 @@
 //!
 //! Each reply is built from parts the generator labels: answer text, and blocks (`<name>` ... `</name>`) whose words stand
 //! nowhere else. A block may be nested in itself, closed in another casing, named in another script, and hold quoted
-//! sentences of the answer, other tags (closed, unclosed, stray closes), lone `<` and `>`, and characters of several
-//! bytes. The reply then arrives whole, a character at a time, in random pieces, and as bytes cut anywhere. Whatever the
-//! way: no word of a block is spoken, and what is spoken is exactly what the answer text alone would have been. The
-//! numbers come from a fixed seed, so a failure can be run again. A reply that is not streamed may also begin inside a
-//! think block, with only its close.
+//! sentences of the answer, other tags (closed, unclosed, stray closes), lone `<` and `>`, characters of several bytes,
+//! and, in a block that reasoning is written in, the mark of a withdrawn draft. The reply then arrives whole, a character at a time, in random pieces, and as
+//! bytes cut anywhere. Whatever the way: no word of a block is spoken, and what is spoken is exactly what the answer
+//! text alone would have been. The numbers come from a fixed seed, so a failure can be run again. A reply that is not
+//! streamed may also begin inside a think block, with only its close.
 
 use sarina_voice::ask::{outside_blocks, StreamDecoder, Streamer};
 
@@ -42,7 +42,11 @@ enum Part {
 
 const NAMES: &[&str] =
     &["think", "think", "think", "THINK", "Think", "thinking", "reasoning", "thought", "reflection", "b", "x1", "a_b", "думать", "思考"];
+/// The names among them that reasoning is written in.
+const REASONING: &[&str] = &["think", "thinking", "reasoning", "thought", "reflection"];
 const GAPS: &[&str] = &[" ", " ", "\n", "\n\n", "  "];
+/// The core's mark between a draft it withdrew and the next one; inside a reasoning block it is the block's text.
+const WITHDRAWN: &str = "\n[\u{1e}draft withdrawn\u{1e}]\n";
 
 /// The name in another ASCII casing.
 fn recased(rng: &mut Rng, name: &str) -> String {
@@ -67,7 +71,11 @@ fn inside(rng: &mut Rng, name: &str, answer: &[String], depth: usize) -> String 
                 out.push_str(&format!("<{}>{}</{}>", recased(rng, name), body, recased(rng, name)));
             }
             5 => out.push_str(&format!("<i>{}</i>", hidden_word(rng))),
-            6 => out.push_str(rng.pick(&["<i>", "</i>", "<br>", "</b2>", "<думать2>", "`<code>`"])),
+            6 => {
+                // the mark stands in reasoning blocks only: behind any other open tag it starts a new draft
+                let stray = rng.pick(&["<i>", "</i>", "<br>", "</b2>", "<думать2>", "`<code>`", WITHDRAWN, WITHDRAWN]);
+                out.push_str(if stray == WITHDRAWN && !REASONING.iter().any(|r| r.eq_ignore_ascii_case(name)) { "<br>" } else { stray });
+            }
             7 => out.push_str(rng.pick(&["<", ">", "</", "<>", "a < b", "< think>", "<think", "</think", "<think >", "</ think>"])),
             8 => out.push_str(&format!("</{name}s> <{name}s> </{name}")),
             9 => out.push_str(&format!("é☕ İ {}!", hidden_word(rng))),

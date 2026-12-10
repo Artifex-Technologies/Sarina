@@ -186,6 +186,16 @@ fn strip(text: &str, unopened_close: bool) -> (String, Vec<usize>) {
 /// The tag a model's hidden reasoning stands in.
 const REASONING: &str = "think";
 
+/// The tags reasoning is written in, by the models that write it into the reply's text. A tag of another name left open
+/// (a stray `<b>`) hides the rest of its own draft and nothing else.
+const REASONING_TAGS: &[&str] = &[REASONING, "thinking", "thought", "reasoning", "reflection"];
+
+/// Whether a reasoning tag (in any ASCII casing) is still open in `text`, a reply's text without its closed blocks
+/// ([`strip_tag_blocks_map`]): anywhere in it, behind another open tag too.
+pub fn open_reasoning_tag(text: &str) -> bool {
+    text.match_indices('<').any(|(at, _)| open_name(&text[at..]).is_some_and(|n| REASONING_TAGS.iter().any(|r| r.eq_ignore_ascii_case(n))))
+}
+
 /// Whether `rest` starts with the close of `name` (`</name>`, the name in any ASCII casing).
 fn closes(rest: &str, name: &str) -> bool {
     rest.strip_prefix("</").is_some_and(|r| {

@@ -15,6 +15,8 @@ is not quite 1:1 and how to switch: [docs/VOICE_RUST_PORT.md](../../docs/VOICE_R
 cd packaging/voice
 cargo build --release --locked --offline                       # target/release/sarina-voice
 cargo test --locked --features testhook                        # the Rust against the recorded answers of the Python
+# and with the real core behind the program (tests/real_core.rs): sarina-rs built in rust/ with --features testhook
+SARINA_VOICE_TEST_CORE=$PWD/../../rust/target/debug/sarina-rs cargo test --locked --test real_core
 ```
 
 ## Why Rust: measured

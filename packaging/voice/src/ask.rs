@@ -1121,14 +1121,10 @@ pub fn note_laugh(prev: Option<(String, String)>, env: &Env) -> PyResult<()> {
             return Ok(());
         }
     }
-    match py::read_text(&path) {
-        Ok(t) => {
-            if t.contains(plain(&ans, 200).as_str()) {
-                return Ok(());
-            }
-        }
-        Err(py::ReadErr::Os) => return Ok(()),
-        Err(py::ReadErr::Crash(c)) => return Err(c),
+    match py::read_text_opt(&path)? {
+        Some(t) if t.contains(plain(&ans, 200).as_str()) => return Ok(()),
+        Some(_) => {}
+        None => return Ok(()),
     }
     let _ = py::append_text(&path, &line);
     Ok(())
@@ -1232,6 +1228,8 @@ pub struct Streamer {
     limit: usize,
     raw: String,
     pos: usize,
+    /// behind the last draft-withdrawn marker found inside open reasoning: it is the block's text and not looked at again
+    held: usize,
     pub out: Vec<String>,
     words: usize,
     /// a sentence did not fit the limit: the answer is over, until a withdrawn draft starts it again
@@ -1249,6 +1247,7 @@ impl Streamer {
             limit: SPOKEN_WORDS,
             raw: String::new(),
             pos: 0,
+            held: 0,
             out: Vec::new(),
             words: 0,
             full: false,
@@ -1341,10 +1340,20 @@ impl Streamer {
     pub fn feed(&mut self, chunk: &str, fin: bool) -> Vec<String> {
         self.raw.push_str(chunk);
         let marker = format!("{}]", DRAFT_WITHDRAWN);
-        if let Some(i) = self.raw[self.pos..].find(&marker).map(|i| i + self.pos) {
+        let mut from = self.pos.max(self.held);
+        while let Some(i) = self.raw[from..].find(&marker).map(|i| i + from) {
+            // a marker after a reasoning tag that is still open stands in the block, whoever wrote it: the block goes on
+            // to its close (the Python, and the port before, started anew there, and the rest of the reasoning was an
+            // answer). After any other open tag it starts the corrected draft, as it always did.
+            if rx::open_reasoning_tag(&rx::strip_tag_blocks_map(&self.raw[self.pos..i]).0) {
+                from = i + marker.len();
+                self.held = from;
+                continue;
+            }
             let rest = s(py::lstrip_chars(&self.raw[i + marker.len()..], "\n "));
             self.raw = rest;
             self.pos = 0;
+            self.held = 0;
             self.said_before = self.out.clone();
             self.words = 0;
             self.full = false;

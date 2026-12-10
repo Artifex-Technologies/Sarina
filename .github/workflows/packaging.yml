@@ -46,10 +46,19 @@ jobs:
       # every function-level and program-level case against its recording (tests/run.py, through tests/recorded.rs), in a
       # view of the machine of the run's own (rust/parity/recorded.py): a user, mount, network and process namespace,
       # which Ubuntu's AppArmor keeps from unprivileged users by default. A case that is skipped fails the run.
+      # The spoken turns against the real core run beside them, with two stand-in model servers on loopback.
+      # the core the spoken turns of tests/real_core.rs run against: sarina-rs with its test hooks (a made-up Heimdall
+      # lock), in the core's own target folder
+      - name: "voice: the core for the spoken turns"
+        working-directory: rust
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target
+        run: cargo build --locked -p sarina --features testhook --bin sarina-rs
       - name: "voice: the tests, with the recorded cases"
         working-directory: packaging/voice
         env:
           SARINA_VOICE_NO_SKIPS: "1"
+          SARINA_VOICE_TEST_CORE: ${{ github.workspace }}/rust/target/debug/sarina-rs
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           cargo test --locked --features testhook -- --nocapture
