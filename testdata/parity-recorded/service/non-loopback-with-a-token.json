@@ -1,0 +1,14 @@
+{
+ "case": "non-loopback with a token",
+ "from": "sarina-rs",
+ "changed": "SAR-140: a host beyond loopback is refused at start with a token too (SAR-120; CONTRACTS.md: loopback only). Go listened there with a token and answered only a loopback Host (403 to any other), so no caller from beyond was served",
+ "result": {
+  "responses": ["SERVICE NOT RUNNING"],
+  "stderr": "sarina service: refusing to listen on 0.0.0.0. The service answers only on a loopback address (127.0.0.1, ::1 or localhost).\n",
+  "stdout": "",
+  "exit": 2,
+  "requests": [],
+  "limbo": [],
+  "files": {"changed": {}, "removed": []}
+ }
+}

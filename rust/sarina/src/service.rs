@@ -832,6 +832,48 @@ mod tests {
         assert!(is_loopback_host("[::1]") && is_loopback_host("LOCALHOST") && !is_loopback_host("0.0.0.0"));
     }
 
+    /// Only a loopback address or the name localhost is a loopback host, however another one is spelled: no name is
+    /// looked up, so a name that an outside resolver or a hosts file maps to another address is never listened on.
+    #[test]
+    fn a_host_beyond_loopback_is_none_however_it_is_spelled() {
+        for h in ["127.0.0.1", "127.8.9.10", "::1", "[::1]", "::ffff:127.0.0.1", "localhost", "LocalHost"] {
+            assert!(is_loopback_host(h), "{h}");
+        }
+        let beyond = [
+            "",
+            " ",
+            "0",
+            "0.0.0.0",
+            "::",
+            "[::]",
+            "::ffff:0.0.0.0",
+            "192.0.2.7",
+            "198.51.100.7",
+            "2001:db8::7",
+            "::ffff:192.0.2.7",
+            "example.invalid",
+            "localhost.",
+            "localhost.example.invalid",
+            "127.0.0.1.example.invalid",
+            "localhost:80",
+            " 127.0.0.1",
+            "127.0.0.1 ",
+            "127.0.0.1:80",
+            "127.1",
+            "0x7f.0.0.1",
+            "0177.0.0.1",
+            "2130706433",
+            "127.0.0.1%lo",
+            "::1%lo",
+            "fe80::1%lo",
+            "127.0.0.1,192.0.2.7",
+            "*",
+        ];
+        for h in beyond {
+            assert!(!is_loopback_host(h), "{h:?}");
+        }
+    }
+
     /// A session of the service in a made-up home and workspace (no model is ever called), and a tool context for
     /// starting a process on its manager as its bash tool would.
     fn session(d: &str) -> (Sender<Job>, Arc<ProcManager>, crate::tools::registry::Context) {

@@ -1078,8 +1078,17 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
 - **The service's HTTP server** (`gohttpd.rs`, Go's `net/http` server). The head's 1 MiB + 4 KiB limit counts the head's
   own bytes where Go counts what its 4 KiB reads took from the socket, so the two may differ within 4 KiB of the limit
   (both answer 431 well past it); a trailer after a chunked body must already be buffered with the last chunk (Go waits
-  for it within its buffer, the same in practice); at most 256 connections are served at once (a thread each), a
-  further one is closed at once (Go has no limit). A connection is one descriptor (its reader, the handler's hang-up
+  for it within its buffer, the same in practice); at most 256 connections are served at once (a thread each;
+  Go has no limit). With every place taken, one connection that is in no request is closed for the new one: first one
+  whose answer is written and that only waits Go's half second before it closes, then the one that has waited longest
+  for its next request (an idle keep-alive connection), then the one that has taken longest over a request's head
+  (nothing sent yet, or a head begun and not ended). So a local client cannot shut every other caller out with 256
+  idle connections renewed every 120 s, with 256 silent ones renewed every 15 s, or with requests whose broken body
+  ends in the wait before the close. A connection closed this way serves nothing its thread may have read in that
+  moment, so no request runs without its answer: the client finds the connection closed, as after the idle timeout,
+  and asks again. A connection in a request (its head read, its answer not yet written) is never closed for another;
+  with one in every place the new connection is closed at once, so a request whose body does not come still holds
+  its place for the 30 s the service gives a body. A connection is one descriptor (its reader, the handler's hang-up
   watch and the shutdown's list share it), so 256 connections stay far below the usual limit of 1024 descriptors, where
   Go lifts the process's limit instead (a lifted limit would be inherited by every tool Sarina starts); a failed accept
   is tried again after Go's pause (5 ms doubling to 1 s), and a handler's panic closes its connection and gives its
@@ -1091,6 +1100,11 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   them, 256 stalled bodies would have held the service for as long as a client cared to. The 417 is written, the
   writing side closed and the connection dropped after Go's 500 ms (so a body already sent does not turn the answer
   into a reset): the same bytes on the wire.
+- **What a handler left unread of a body** (`gohttpd.rs`, `Body::close`) is read up to Go's 256 KiB and one byte more
+  (`io.CopyN` of `maxPostHandlerReadBytes + 1`): a chunked body with exactly 256 KiB left ends within that and the
+  connection is kept, one byte more closes it. Before 2026-12-09 the port stopped at 256 KiB without looking for the
+  end and closed the connection Go keeps. A body of a declared length with 256 KiB or more left closes it in both
+  (Go's check before the answer).
 - **An answer must be taken within 30 s** (`gohttpd.rs`, `Settings::write_timeout`). Go's service sets no
   `WriteTimeout`: a client that sends requests one after the other and never reads fills the socket's buffers with
   answers, and the write that waits for room waits for good. That needs no token (`/healthz`, a 401), and here each
@@ -1101,7 +1115,13 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   was set, but its guard (and the port's) answers only a request whose `Host` is a loopback name, so such a listener
   could answer no one; docs/CONTRACTS.md says loopback only. Any other host is refused at start, with a token or
   without one ("refusing to listen on HOST. The service answers only on a loopback address ..."), the flag's help says
-  so, and the banner's warning about a listener beyond loopback is gone with the case.
+  so, and the banner's warning about a listener beyond loopback is gone with the case. No name is looked up (only
+  `localhost` and a loopback address pass, however another host is spelled), and the one function that binds for the
+  service and the console (`cli/servicecmd.rs`, `listen`) refuses an address that is not loopback by itself, whatever
+  its caller checked. The service differential asks
+  both ways ("non-loopback without a token", "non-loopback with a token"): asked with a token, Go listened on every
+  address, answered 403 to a request whose `Host` was the address a caller from beyond would use and 200 to a loopback
+  `Host`; sarina-rs's recording is the refusal, and nothing listens.
 - **The service's own API key stays with the service's own backend** (`service.rs`). Go started a session from the
   operator's `base_url` and `api_key` and replaced each only when the caller sent it, so a caller that named another
   `base_url` and no key had the operator's key sent to the address it chose (in the chat's requests and the
@@ -1485,9 +1505,9 @@ test; the hand edit is reviewed line by line instead.
 
 | | CLI | service | console |
 | --- | --- | --- | --- |
-| recorded from the Go build | 1,754 cases | 35 scenarios | 59 scenarios |
-| sarina-rs with the recordings | 8,770 comparisons, no difference | 283 steps, 245 comparisons, no difference | 531 steps, 413 comparisons, no difference |
-| both builds side by side (`--go`) | 8,770 comparisons, no difference | 283 steps, 245 comparisons, no difference | 531 steps, 413 comparisons, no difference |
+| recorded from the Go build | 1,754 cases | 36 scenarios | 59 scenarios |
+| sarina-rs with the recordings | 8,770 comparisons, no difference | 301 steps, 252 comparisons, no difference | 531 steps, 413 comparisons, no difference |
+| both builds side by side (`--go`) | 8,770 comparisons, no difference | 301 steps, 252 comparisons, no difference | 531 steps, 413 comparisons, no difference |
 | the same on main before, side by side in CI | 1,754 cases, 8,770 comparisons | 35 scenarios, 283 steps, 245 comparisons | 59 scenarios, 531 steps, 413 comparisons |
 
 - Recorded twice into two folders, the two sets are the same byte for byte (`diff -r`), also with the CLI cases run one
@@ -1979,7 +1999,8 @@ pipelining, CR/LF after a POST, bodies past 8 MiB and past the 256 KiB drain); t
 writes and bash refused then allowed, memory_add allowed and denied, limbo_profiles); backend failures (500, hang-ups),
 the turn limit, a tool budget, no tools; the pool's eviction with resume from disk; session folders of their own; a
 session folder that cannot be made (the 500 and its error type); the escalation flags with the grant gate; the command
-line (help with secrets in the environment, bad flags, extra words, non-loopback without a token, ports out of range or
+line (help with secrets in the environment, bad flags, extra words, a host beyond loopback without a token and
+with one, ports out of range or
 in use, localhost and ::1, the banner with every flag, the `sarina-service` name, Heimdall's lock, SIGINT, SIGTERM
 during a turn; the local time zone east and west of UTC). On 2026-11-12: 33 scenarios, 279 steps, no difference (35 and
 283 with the time zones, night); a mutation run of the port (10 changes: the
