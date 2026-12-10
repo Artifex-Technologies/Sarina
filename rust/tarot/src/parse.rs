@@ -9,8 +9,8 @@ use crate::deck::{deck, Card, RANKS, SUITS};
 use crate::words;
 use sarina::gotext;
 
-const REVERSED: &[&str] = &["reversed", "reverse", "upside down", "upsidedown", "inverted", "flipped", "backwards"];
-const UPRIGHT: &[&str] = &["upright", "right way up", "right side up", "straight"];
+pub(crate) const REVERSED: &[&str] = &["reversed", "reverse", "upside down", "upsidedown", "inverted", "flipped", "backwards"];
+pub(crate) const UPRIGHT: &[&str] = &["upright", "right way up", "right side up", "straight"];
 /// Words that say nothing about which card it is ("I just drew the ...").
 const FILLER: &[&str] = &[
     "i", "ive", "just", "drew", "draw", "drawn", "got", "get", "pulled", "pull", "have", "has", "it", "its", "is", "was", "card", "cards",
@@ -52,7 +52,11 @@ const NUMBER_WORDS: &[(&str, i64)] = &[
     ("tenth", 10),
 ];
 
-const SUIT_WORDS: &[(&str, &str)] = &[
+/// A small number as speech recognition may write it, where only a number can stand: before "of" and a suit ("to of
+/// cups" is the Two of Cups, "won of wands" the Ace).
+pub(crate) const SOUND_ALIKES: &[(&str, u8)] = &[("won", 1), ("to", 2), ("too", 2), ("for", 4), ("ate", 8)];
+
+pub(crate) const SUIT_WORDS: &[(&str, &str)] = &[
     ("wands", "wands"),
     ("wand", "wands"),
     ("rods", "wands"),
@@ -80,7 +84,7 @@ const SUIT_WORDS: &[(&str, &str)] = &[
     ("diamonds", "pentacles"),
 ];
 
-const RANK_WORDS: &[(&str, &str)] = &[
+pub(crate) const RANK_WORDS: &[(&str, &str)] = &[
     ("ace", "ace"),
     ("aces", "ace"),
     ("page", "page"),
@@ -94,7 +98,7 @@ const RANK_WORDS: &[(&str, &str)] = &[
 ];
 
 /// Each major's spoken forms, in the deck's order.
-const MAJOR_NAMES: &[(&str, &[&str])] = &[
+pub(crate) const MAJOR_NAMES: &[(&str, &[&str])] = &[
     ("the-fool", &["fool"]),
     ("the-magician", &["magician", "magus", "juggler"]),
     ("the-high-priestess", &["high priestess", "priestess", "papess", "popess"]),
@@ -245,6 +249,8 @@ pub fn parse_card(said: &str) -> Parse {
                 num = n;
             } else if let Some(n) = number_word(w) {
                 num = n;
+            } else if let Some((_, n)) = SOUND_ALIKES.iter().find(|(k, _)| *k == w) {
+                num = i64::from(*n);
             }
             break;
         }
@@ -471,6 +477,29 @@ mod tests {
         ];
         for (said, want) in cases {
             assert_eq!(id(said), want, "{said:?}");
+        }
+    }
+
+    /// Small numbers as speech recognition writes them, directly before "of" and a suit and nowhere else.
+    #[test]
+    fn numbers_as_they_sound_before_of_and_a_suit() {
+        let cases = [
+            ("to of cups", "two-of-cups"),
+            ("too of wands", "two-of-wands"),
+            ("for of swords", "four-of-swords"),
+            ("ate of wands", "eight-of-wands"),
+            ("won of pentacles", "ace-of-pentacles"),
+            ("I drew the for of coins reversed", "four-of-pentacles"),
+            ("next one is to of swords", "two-of-swords"),
+            // a rank that is said wins, and the word before "of" is the card's
+            ("this one is for the queen of cups", "queen-of-cups"),
+            ("I went to the three of wands", "three-of-wands"),
+        ];
+        for (said, want) in cases {
+            assert_eq!(id(said), want, "{said:?} ({})", parse_card(said).problem);
+        }
+        for said in ["to cups", "for cups", "I ate", "won", "a cup for me", "to the cups", "for of", "to of"] {
+            assert_eq!(id(said), "nothing", "{said:?}");
         }
     }
 
