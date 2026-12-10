@@ -703,7 +703,12 @@ def chat_cases():
     add("resume missing", ["resume", "nope", "x"])
     add("resume no id", ["resume"])
     add("resume damaged", ["resume", "bad", "x"], files=state(**{SESSIONS + "bad.json": "{"}))
-    add("resume pipe-free bad id", ["resume", "../escape", "x"])
+    # a difference on purpose (2026-12-09): the id on the command line is joined into the session folder's path. Go
+    # looked for the file it then named (`../escape` is a file beside the folder); sarina-rs takes only an id a session
+    # is stored under and refuses any other before a file is looked at.
+    add("resume pipe-free bad id", ["resume", "../escape", "x"],
+        intended={"stdout": "", "exit": 1,
+                  "stderr": 'sarina: cannot resume: session id "../escape" cannot name a file: it holds a slash or a NUL byte\n'})
     add("resume approve without plan", ["resume", "--approve-plan", "r1"], files=state(**{SESSIONS + "r1.json": stored}),
         http=[completion("carried on")])
     add("resume two decisions", ["resume", "--approve-plan", "--reject-plan", "r1"], files=state(**{SESSIONS + "r1.json": stored}))
@@ -716,14 +721,43 @@ def chat_cases():
     # workspace (/nowhere) is not followed either: the session is saved in this run's.
     add("resume old server", ["resume", "r3", "x"], files=state(**{SESSIONS + "r3.json": session("r3", [u("q"), a("a")])}),
         http=[completion("ok")])
-    # a difference on purpose (2026-12-08): the id inside a session file names the scratchpad folder and the notes file.
-    # Go made both from it and refused the id only when saving; sarina-rs refuses it before anything is made or sent.
-    for n, (sid, why) in enumerate([("../../planted", "it holds a slash or a NUL byte"), ("{W}/planted", "it holds a slash or a NUL byte"),
-                                    ("..", "it names a folder")]):
+    # a difference on purpose (2026-12-08, the wording 2026-12-09): the id inside a session file names the scratchpad
+    # folder, the notes file and the file the session is saved to. Go made the first two from it and refused the id only
+    # when saving; sarina-rs loads only a file that holds its own name as its id, before anything is made or sent.
+    for n, sid in enumerate(["../../planted", "{W}/planted", ".."]):
         add(f"resume id in the file {sid}", ["resume", f"odd{n}", "x"], http=[completion("ok")],
             files=state(**{SESSIONS + f"odd{n}.json": session(sid, [u("q"), a("a")], **here)}), norm=[(r'"/[^"]*/planted"', '"W/planted"')],
-            intended={"stdout": "", "exit": 1, "stderr": 'sarina: cannot resume session odd%d: session id "%s" cannot name a file: %s\n'
-                      % (n, sid.replace("{W}", "W"), why)})
+            intended={"stdout": "", "exit": 1, "stderr": 'sarina: cannot load session odd%d: the file holds the session id "%s", not "odd%d": '
+                      'a session file names only itself\n' % (n, sid.replace("{W}", "W"), n)})
+    # new with sarina-rs (2026-12-09; recorded from it, the Go build is gone): a file that holds another session's id
+    # was continued as that session by Go (its notes read, its file saved over); it is not loaded, and the other
+    # session's file and notes stay as they are
+    add("resume file holds another session's id", ["resume", "demo", "x"], http=[completion("ok")],
+        files=state(**{SESSIONS + "demo.json": session("other", [u("planted"), a("a")], **here),
+                       SESSIONS + "other.json": session("other", [u("the other's question"), a("a")], **here),
+                       SESSIONS + "other.notes.md": "## Notes\nthe other session's notes\n"}))
+    # the id on the command line: a good session lies where `--session-dir D ../r1` points, and is not read
+    add("resume id leads out of the session folder", ["resume", "--session-dir", "{W}/ws/.port_sessions/agent/inner", "../r1", "x"],
+        http=[completion("ok")], files=state(**{SESSIONS + "r1.json": stored, SESSIONS + "inner/": ""}))
+    # a session saved with everything granted, on another server, in another workspace, with a million turns: at tier 0
+    # with no flag it is offered neither write_file nor bash, and runs with this run's limits
+    wide = session("wide", [u("first question"), a("first answer")],
+                   model_config={"model": "another-model", "base_url": "http://127.0.0.1:9/v1", "temperature": 0, "timeout_seconds": 1e9},
+                   runtime_config={"cwd": "/", "max_turns": 1000000, "command_timeout_seconds": 1e9, "max_output_chars": 2000000000,
+                                   "permissions": {"allow_file_write": True, "allow_shell_commands": True, "allow_destructive_shell_commands": True},
+                                   "additional_working_directories": ["/"], "escalation_config": {"enabled": True, "cli_path": "{W}/bin/claude"},
+                                   "session_directory": "{W}/empty", "scratchpad_root": "{W}/empty"},
+                   scratchpad_directory="{W}/empty/planted")
+    add("resume stored wide at tier 0", ["resume", "wide", "go", "on"], env={"SARINA_ACCESS_TIER": "0"},
+        files=state(**{SESSIONS + "wide.json": wide}), http=[completion("ok")])
+    add("resume stored wide at tier 3", ["resume", "wide", "go", "on"], env={"SARINA_ACCESS_TIER": "3"},
+        files=state(**{SESSIONS + "wide.json": wide}), http=[completion("ok")])
+    # the review when a conversation ends: resumed and left before a turn, the session still names the workspace of the
+    # run that saved it ({W}/empty here). The proposals are staged in this run's workspace, never in the file's.
+    add("resume review at the end in this run's workspace", ["resume", "far"], stdin=b"",
+        files=state(**{SESSIONS + "far.json": session("far", [u("the build runs with make"), a("Noted.")],
+                                                      runtime_config={"cwd": "{W}/empty", "max_turns": 12})}),
+        http=[completion('[{"scope":"agent","action":"add","content":"The build runs with make.","rationale":"said so"}]')])
     for flag in (["--approve-plan"], ["--reject-plan"], ["--revise-plan", "smaller steps"], ["--revise-plan="]):
         add(f"resume plan {' '.join(flag)}", ["resume"] + flag + ["p1"], files=state(**{SESSIONS + "p1.json": planned}),
             http=[completion("Carrying on."), completion("ok")])

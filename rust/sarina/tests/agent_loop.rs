@@ -723,8 +723,9 @@ fn forged(rt: &RuntimeConfig, id: &str, set: &dyn Fn(&mut Value)) -> Session {
 
 /// A session file is a file: its counts can be anything. With `turns` at the top of the range (a file can say so
 /// in a string) the next turn's number has nowhere to go: `base + turn` stopped the program in a debug build and
-/// wrapped below zero in a release one, which put the session under every turn budget. The counts stay at the top, the
-/// session resumes, and a call without an id still gets one of its own.
+/// wrapped below zero in a release one, which put the session under every turn budget. A resumed session's counts are
+/// held at `MAX_COUNT`, which leaves room to count on: the session resumes, stays over every budget, and a call
+/// without an id still gets one of its own.
 #[test]
 fn a_session_file_with_counts_at_the_top_of_the_range_resumes() {
     let embedded = |path: &str| say(&format!(r#"<tool_call>{{"name":"read_file","arguments":{{"path":"{path}"}}}}</tool_call>"#));
@@ -744,11 +745,14 @@ fn a_session_file_with_counts_at_the_top_of_the_range_resumes() {
     let got = results(&res.transcript);
     assert!(got[0].content.contains("alpha-content") && got[1].content.contains("beta-content"), "{}", got[1].content);
     let ids = call_ids(&res.transcript);
-    assert!(all_different(&ids) && ids[0] == format!("call_s{}_0", i64::MAX), "{ids:?}");
-    // The file holds the counts as numbers, and the reader takes 9223372036854775807 for past the range, which Go's
-    // conversion makes the smallest integer: the session that reached the top must not come back under every budget.
+    let top_count = sarina::session::MAX_COUNT;
+    assert!(all_different(&ids) && ids[0] == format!("call_s{}_0", top_count + 1), "{ids:?}");
+    // The file holds the counts the run went on from: just past `MAX_COUNT`, never wrapped below zero, so the session
+    // that reached the top does not come back under every budget.
     let kept = b.stored(&rt, &res.session_id);
-    assert_eq!((kept.turns, kept.tool_calls, kept.budget_state.model_calls), (i64::MIN, i64::MIN, i64::MIN));
+    for n in [kept.turns, kept.tool_calls, kept.budget_state.model_calls] {
+        assert!((top_count..top_count + 16).contains(&n), "{n}");
+    }
     for (name, limits) in [
         ("session-turn", BudgetConfig { max_session_turns: Some(50), ..BudgetConfig::default() }),
         ("model-call", budget(Some(50), None)),
@@ -761,7 +765,8 @@ fn a_session_file_with_counts_at_the_top_of_the_range_resumes() {
             let res = res.unwrap_or_else(|| panic!("{err:?}"));
             assert_eq!(res.stop_reason, STOP_BUDGET_EXCEEDED, "{name}");
             assert!(res.final_output.starts_with(&format!("{name} budget ")), "{}", res.final_output);
-            assert!(res.final_output.ends_with(&format!("{} used, limit 50", i64::MAX)), "{}", res.final_output);
+            let used = res.final_output.strip_suffix(" used, limit 50").and_then(|t| t.rsplit(' ').next()?.parse::<i64>().ok());
+            assert!(used.is_some_and(|n| (top_count..top_count + 16).contains(&n)), "{}", res.final_output);
         }
     }
     assert_eq!(b.requests(), 4, "refused before any request");

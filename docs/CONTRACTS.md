@@ -34,17 +34,47 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   do. The server and the model are this run's too (`OPENAI_BASE_URL` or `--base-url`, `OPENAI_MODEL` or `--model`): since
   2026-12-09 a file that names another model server is not refused, the conversation continues on this run's server,
   the file's is never dialled, and one `[notice]` line on standard error says so (standard output is the answer alone,
-  as ever), so a caller needs no `--base-url` after the address in `sarina.env` changes. `resume` answers with exit
-  status 1 and one line on standard error, before anything is sent or written, when the file's `session_id` cannot name
-  a file (a slash, a NUL byte, `.`, `..`).
+  as ever), so a caller needs no `--base-url` after the address in `sarina.env` changes.
+- **The rules are this run's (since 2026-12-09):** `system_prompt_parts`, `system_context` and the first message (the
+  system message) record what the run that wrote the file was told. A resumed run sends the system message a new
+  `sarina chat` on the same command line sends (so a caller passes `--system-prompt`, `--append-system-prompt` and
+  `--tools` on every turn, as the spoken-question programs do) and saves it in place of the file's; a stored message
+  in any role but `user`, `assistant` and `tool` is not sent and not saved again. The service's and the console's
+  answers to a resumed chat begin their `transcript` with that message, as a new session's do. `runtime_config`'s
+  `disable_claude_md_discovery` is not read back either (`--disable-claude-md` on the turn's command line).
+- **Limits only ever lower (since 2026-12-09):** `runtime_config`'s `max_turns`, `command_timeout_seconds` and
+  `max_output_chars` and `model_config`'s `timeout_seconds` are read back only where they are above nothing and at most
+  what this run has without a flag (12 turns, 30 s, 12,000 characters, 120 s); any other value is this run's. A caller
+  that wants more turns than 12 passes `--max-turns` on every turn, as it does the permissions (`--timeout-seconds`
+  likewise); one `[notice]` line says when a file's turns were not carried over. A `temperature` outside 0 to 2 and a
+  price below zero are not read back either, and a counter (`turns`, `tool_calls`, `usage`, `budget_state`) below zero
+  counts as none, one above 2^53 as 2^53. `scratchpad_directory` is written, and read back only when it is the folder of the session's id under
+  this run's scratchpad root; otherwise the run makes and reports that folder.
+- **A file names only itself (since 2026-12-09):** a session is stored under an id of 1 to 64 letters, digits, `_` or
+  `-` (every id Sarina makes is 32 hexadecimal digits), in `<session folder>/<id>.json`, and the `session_id` inside is
+  that same id. `sarina resume`, `sarina memory-review`, the service's `resume_session_id` and the console take no other
+  id and load no file that holds another: `resume` answers with exit status 1 and one line on standard error, before
+  any file is looked at for an id that is refused (`sarina: cannot resume: session id "../x" cannot name a file: ...`)
+  and before anything is sent or written for a file that holds another id (`sarina: cannot load session demo: the file
+  holds the session id "other", not "demo": a session file names only itself`); the service and the console answer 404
+  as for a session that is not there. A reader that copies or renames session files keeps the name and the id the same.
+- **Not the model's to write (since 2026-12-09):** `write_file` and `edit_file` refuse a path in the run's session
+  folder (by its path, under another name of the folder, and a hard link elsewhere to a file in it), `stego_clean`
+  writes no cleaned copy there, and the bash tool refuses a redirection or `tee` into it (unless `--unsafe` allows
+  destructive commands, as for its other checks); reading a saved session stays allowed. Where the session folder is
+  the workspace itself or a folder above it, the folder stays open and the file tools keep only the session files in
+  it: `<id>.json` and `<id>.notes.md` of an id Sarina makes (32 hexadecimal digits) or of a session saved there.
+  Heimdall's reading of the file-writing calls' arguments is unchanged.
 - **`file_history`:** one entry for each tool call whose result names a path, a command or a helper, told apart by
   `history_kind`: `file_change` (a file tool; `path`, `changed_paths`), `shell` (`command`), `delegation` (a helper;
   since 2026-12-09 with `child_model_calls` and `child_tool_calls`, what the helper spent, which a resumed session
   counts against its budgets) and, since 2026-12-09, `files_written` (a tool that wrote several files and names them
   in `changed_paths`: forge_write, whose result's metadata carries the same list). A reader must accept a kind or a
   key it does not know.
-- **Where:** `rust/sarina/src/session/`, `rust/sarina/src/cli/chatopts.rs` (`resumed`),
-  `rust/sarina/src/agent/run.rs` (`record_history`). ECOSYSTEM.md section 4a.
+- **Where:** `rust/sarina/src/session/` (`check_stored_id`, `readfile::load_by_id`), `rust/sarina/src/cli/chatopts.rs`
+  (`build`), `rust/sarina/src/tools/fsutil.rs` (`session_store`, `stored_session_guard`), `rust/sarina/src/agent/run.rs` (`own_system_message`,
+  `record_history`).
+  ECOSYSTEM.md section 4a.
 
 ## The integration service (port 8899)
 

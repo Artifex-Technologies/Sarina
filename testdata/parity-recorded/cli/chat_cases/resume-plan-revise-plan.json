@@ -1,6 +1,7 @@
 {
  "case": "resume plan --revise-plan=",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-132: the system message of a resumed session is this run's: the one a new chat on this command line sends is put first (the file has none), and system_prompt_parts are this run's, not the file's",
  "result": {
   "stdout": "Carrying on.\n",
   "stderr": "[plan decision: revise]\n",
@@ -65,6 +66,7 @@
       "@json": {
        "model": "made-up-model",
        "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
         {"role": "user", "content": "plan it"},
         {"role": "assistant", "content": "Here is the plan."},
         {
@@ -86,7 +88,7 @@
   "files": {
    "changed": {
     "ws/.port_sessions/agent/p1.json": {
-     "@pre": "file 600 910fa875c4a11b90 ",
+     "@pre": "file 600 316781f119dfb7a3 ",
      "@text": {
       "@json": {
        "session_id": "p1",
@@ -103,10 +105,11 @@
         }
        },
        "runtime_config": {"@shared": "json:runtime_config@0817c3a3"},
-       "system_prompt_parts": ["You are a test."],
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@b9ddeb9a"},
        "user_context": {},
        "system_context": {},
        "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}, "blocks": [{"text": {"@shared": "text:ca6e6d9e53359ebe"}, "type": "text"}], "message_id": "system_0"},
         {"role": "user", "content": "plan it", "blocks": [{"text": "plan it", "type": "text"}]},
         {"role": "assistant", "content": "Here is the plan.", "blocks": [{"text": "Here is the plan.", "type": "text"}]},
         {
@@ -125,13 +128,13 @@
          "role": "user",
          "content": "Carry on, following the operator's plan decision above.",
          "blocks": [{"text": "Carry on, following the operator's plan decision above.", "type": "text"}],
-         "message_id": "user_3"
+         "message_id": "user_4"
         },
         {
          "role": "assistant",
          "content": "Carrying on.",
          "blocks": [{"text": "Carrying on.", "type": "text"}],
-         "message_id": "assistant_4",
+         "message_id": "assistant_5",
          "stop_reason": "stop",
          "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
         }

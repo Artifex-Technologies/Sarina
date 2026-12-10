@@ -1,6 +1,7 @@
 {
  "case": "chat checks",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-132: the system message of a resumed session is this run's: the one a new session of this console sends is put first (the file has none), so the request, the transcript in the answer and the saved file begin with it, and system_prompt_parts are this run's",
  "result": {
   "responses": [
    [
@@ -530,24 +531,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 467\r",
+       "Transfer-Encoding: chunked\r",
        "\r",
        ""
       ]
      },
-     "@text": {
-      "@json": {
-       "final_output": "backend returned HTTP 599: no answer scripted",
-       "session_id": "s1",
-       "stop_reason": "backend_error",
-       "tool_calls": 0,
-       "total_cost_usd": 0,
-       "transcript": [{"content": "where is the blue widget?", "role": "user"}, {"content": "In the box.", "role": "assistant"}, {"content": "hi", "message_id": "user_2", "role": "user"}],
-       "turns": 0,
-       "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0}
-      },
-      "@style": "go+newline"
-     }
+     "@text": {"@shared": "text:a71fccd161ef083d"}
     }
    ],
    [
@@ -785,13 +774,18 @@
     "body": {
      "@json": {
       "model": "made-up-model",
-      "messages": [{"role": "user", "content": "where is the blue widget?"}, {"role": "assistant", "content": "In the box."}, {"role": "user", "content": "hi"}],
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+       {"role": "user", "content": "where is the blue widget?"},
+       {"role": "assistant", "content": "In the box."},
+       {"role": "user", "content": "hi"}
+      ],
       "temperature": 0,
       "stream": false,
       "tools": {"@shared": "tools:a8a081c9"},
       "tool_choice": "auto"
      },
-     "@style": "go+newline"
+     "@style": "go-plain+newline"
     },
     "content-type": "application/json",
     "host": "127.0.0.1:39001",
@@ -804,13 +798,18 @@
     "body": {
      "@json": {
       "model": "made-up-model",
-      "messages": [{"role": "user", "content": "where is the blue widget?"}, {"role": "assistant", "content": "In the box."}, {"role": "user", "content": "hi"}],
+      "messages": [
+       {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
+       {"role": "user", "content": "where is the blue widget?"},
+       {"role": "assistant", "content": "In the box."},
+       {"role": "user", "content": "hi"}
+      ],
       "temperature": 0,
       "stream": false,
       "tools": {"@shared": "tools:a8a081c9"},
       "tool_choice": "auto"
      },
-     "@style": "go+newline"
+     "@style": "go-plain+newline"
     },
     "content-type": "application/json",
     "host": "127.0.0.1:39001",
@@ -953,7 +952,7 @@
      }
     },
     "ws/.port_sessions/agent/s1.json": {
-     "@pre": "file 600 3050 ",
+     "@pre": "file 600 10467 ",
      "@text": {
       "@json": {
        "session_id": "s1",
@@ -970,13 +969,14 @@
         }
        },
        "runtime_config": {"@shared": "json:runtime_config@0817c3a3"},
-       "system_prompt_parts": ["You are a test."],
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@b9ddeb9a"},
        "user_context": {},
        "system_context": {},
        "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}, "blocks": [{"text": {"@shared": "text:ca6e6d9e53359ebe"}, "type": "text"}], "message_id": "system_0"},
         {"role": "user", "content": "where is the blue widget?", "blocks": [{"text": "where is the blue widget?", "type": "text"}]},
         {"role": "assistant", "content": "In the box.", "blocks": [{"text": "In the box.", "type": "text"}]},
-        {"role": "user", "content": "hi", "blocks": [{"text": "hi", "type": "text"}], "message_id": "user_2"}
+        {"role": "user", "content": "hi", "blocks": [{"text": "hi", "type": "text"}], "message_id": "user_3"}
        ],
        "turns": 1,
        "tool_calls": 0,
@@ -987,7 +987,7 @@
        "plugin_state": {},
        "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/s1"
       },
-      "@style": "go-indent"
+      "@style": "go-indent-plain"
      }
     },
     "ws/.port_sessions/scratchpad": "dir 755",

@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use crate::goany::Any;
 use crate::gotext::{to_valid_utf8, trim_space};
-use crate::tools::destructive::{check_destructive, check_privileged};
+use crate::tools::destructive::{check_destructive_keeping, check_privileged};
 use crate::tools::exfil::exfil_risk;
 use crate::tools::files::{arg_bool, arg_int, arg_str, exfil_refusal, fail};
 use crate::tools::fsutil::{preview, truncate_output};
@@ -1001,7 +1001,8 @@ pub fn bash(args: &BTreeMap<String, Any>, tc: &Context, emit: Option<&Emit>) -> 
         }
     }
     if !tc.permissions.allow_destructive_shell_commands {
-        let v = check_destructive(command.as_bytes(), tc.root.as_bytes());
+        let kept = crate::tools::fsutil::session_store(&tc.root, &tc.session_directory);
+        let v = check_destructive_keeping(command.as_bytes(), tc.root.as_bytes(), &kept);
         if v.blocked {
             return denied(format!(
                 "refused: {}. Destructive commands are blocked unless the operator re-runs with --unsafe (allow destructive shell commands). \

@@ -1,6 +1,11 @@
 //! Go: `session/readfile.go`: a session file (or a session's notes) read as a regular file of bounded size. It is opened
 //! without blocking, so a named pipe or a device planted under the name is refused at once instead of waiting forever
 //! for a writer; a link is followed.
+//!
+//! Not in Go: `load_by_id` takes only an id a session is stored under ([`super::check_stored_id`]), checked before any
+//! file is touched, and only a file that holds that same id. The id inside a file names the notes that are read into the
+//! conversation, the scratchpad folder and the file the session is saved to, so a file `demo.json` that says it is
+//! `other` would read `other`'s notes and be saved over `other.json`.
 
 use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
@@ -40,7 +45,17 @@ pub fn load(path: &str) -> Result<super::Session, String> {
     super::parse(&read_file(path.as_bytes())?)
 }
 
-/// Go's `LoadByID`.
+/// Go's `LoadByID`, for an id a session is stored under and a file that holds that id (see the module comment). An
+/// id that is refused is refused before the folder is looked at.
 pub fn load_by_id(dir: &str, id: &str) -> Result<super::Session, String> {
-    load(&super::path(dir, id))
+    super::check_stored_id(id)?;
+    let s = load(&super::path(dir, id))?;
+    if s.id != id {
+        return Err(format!(
+            "the file holds the session id {}, not {}: a session file names only itself",
+            super::shown_id(&s.id),
+            crate::gotext::quote(id)
+        ));
+    }
+    Ok(s)
 }

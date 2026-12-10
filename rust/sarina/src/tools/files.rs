@@ -14,7 +14,7 @@ use regex::Regex;
 use crate::goany::Any;
 use crate::gotext::{self, to_valid_utf8, trim_space, trim_space_bytes};
 use crate::tools::exfil::exfil_risk;
-use crate::tools::fsutil::{preview, real_root, rel_path, resolve_for_write, resolve_in_root, truncate_output};
+use crate::tools::fsutil::{preview, real_root, rel_path, resolve_for_write, resolve_in_root, stored_session_guard, truncate_output};
 use crate::tools::private::{is_private, private_guard};
 use crate::tools::registry::{Context, Output, ToolError};
 use crate::tools::secret::secret_guard;
@@ -606,7 +606,10 @@ pub fn write_file(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
         Ok(p) => p,
         Err(e) => return fail(e),
     };
-    if let Err(e) = secret_guard(&given, &path, "write").and_then(|_| private_guard(&given, &path, "write")) {
+    if let Err(e) = secret_guard(&given, &path, "write")
+        .and_then(|_| private_guard(&given, &path, "write"))
+        .and_then(|_| stored_session_guard(&given, &path, "write", &tc.root, &tc.session_directory))
+    {
         return fail(e);
     }
     let st = &tc.state;
@@ -752,7 +755,10 @@ pub fn edit_file(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
         Ok(p) => p,
         Err(e) => return fail(e),
     };
-    if let Err(e) = secret_guard(&given, &path, "edit").and_then(|_| private_guard(&given, &path, "edit")) {
+    if let Err(e) = secret_guard(&given, &path, "edit")
+        .and_then(|_| private_guard(&given, &path, "edit"))
+        .and_then(|_| stored_session_guard(&given, &path, "edit", &tc.root, &tc.session_directory))
+    {
         return fail(e);
     }
     let st = &tc.state;
