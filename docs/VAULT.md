@@ -30,8 +30,11 @@ working session with the vault tools, which the owner has not had many of yet.
 
 One writer at a time: whoever rewrites a file in `Daily/` or `Talks/` (`sarina daily-report`, the check-up's line, a
 vault write, `sarina vault-tidy`, the talk line `labyrinth-ask-sarina` adds) holds an exclusive `flock` on that folder
-from reading the file to putting the new one in place (`rust/sarina/src/dirlock.rs`, `py::lock_dir` in
+from reading the file to putting the new one in place (`rust/sarina/src/dirlock.rs`, `vaultdir` in
 `packaging/voice`). A file edited by hand needs no lock: vault-tidy leaves a file alone that changed while it asked.
+
+A `Talks` or `Daily` that is a link is written to only when it stays inside the vault: one that leads out of the
+vault, or nowhere, gets no talk line, no check-up line and no day's note.
 
 What the owner never sees unless they look: `Daily/`, `Security/` (a notification names the note), `Talks/`, `Jokes/`. The
 README in the vault says so.

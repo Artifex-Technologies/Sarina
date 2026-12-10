@@ -253,6 +253,18 @@ port; the Python originals are history and stay as they were. Each has tests of 
   `sarina.env` names even when the environment named another, while every other lookup of the turn used the
   environment's. It uses the environment's first now, like the rest. `tests/turns.rs`.
 
+One more came from a later look at how the programs write the vault:
+
+- **The talk log and the check-up's line stay in the vault.** `Talks` and `Daily` were made and written wherever a link
+  under that name led, so a link in the vault chose where what was said went. The folder is now opened once, below the
+  vault, and held: a folder of the vault's own or a link that stays inside the vault is written to, and a link that
+  leads out of the vault, or nowhere, gets no talk line and no check-up line (the check-up says so on its error
+  output and goes on), which is the core's rule for the day's note. The files are reached through the open folder, so
+  a link put under the folder's name after the check changes nothing; a talk log that is itself a link, or anything
+  but a regular file, is not added to. The day's note is read the same way before the line is put in: a note that is
+  a link is not read (what it points at would have been copied into the vault) and a named pipe is not waited on;
+  either is replaced by a note of the vault's own. `src/vaultdir.rs`, `tests/vault_links.rs`.
+
 The recorded cases compare the calls to `sarina` in the Python's argument order: `tests/parity.py` (`python_order`,
 `without_declared_difference`) checks on every call of the port that the flags end with "--" before the question and
 then writes the call the Python's way, so everything else in it is still compared byte for byte. Four recordings were
