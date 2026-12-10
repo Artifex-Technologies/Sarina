@@ -72,8 +72,9 @@ pub struct Inner {
 pub struct Server {
     pub cfg: Config,
     pub token: String,
-    /// the background processes the console's runs start (every run gets a new agent, so they live here): stopped
-    /// when the conversation is cleared, when another one is taken up and when the console ends
+    /// the processes the console's runs start (every run gets a new agent, so they live here): the background ones
+    /// are stopped when the conversation is cleared and when another one is taken up; the manager is closed when the
+    /// console ends
     pub(crate) procs: Arc<crate::tools::exec::ProcManager>,
     inner: Mutex<Inner>,
     /// woken on every event (Go's `notify` channel, closed and remade)
@@ -813,7 +814,9 @@ pub fn serve(server: Arc<Server>, listener: std::net::TcpListener, stop: std::sy
         wait = (wait * 2).min(Duration::from_millis(500));
     }
     drop(accept);
-    server.procs.stop_all();
+    // nothing a run started outlives the console: the background processes are stopped, the foreground command of a
+    // run in flight is ended, and that run starts nothing more
+    server.procs.close();
 }
 
 #[cfg(test)]
@@ -858,6 +861,77 @@ mod tests {
         stop.send(()).unwrap();
         serving.join().unwrap();
         assert_eq!(p.snapshot().0, "killed");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The console ends while a run has a command in the foreground and the conversation it left a moment ago had a
+    /// background process that ignores SIGTERM: by pid neither is left when `serve` returns, and the run still in
+    /// flight starts nothing more.
+    #[test]
+    fn nothing_a_run_started_outlives_the_console() {
+        let dir = std::env::temp_dir().join(format!("sarina-gui-end-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = dir.to_string_lossy().into_owned();
+        let server = Arc::new(Server::new(Config {
+            initial: Default::default(),
+            token: String::new(),
+            home: d.clone(),
+            getenv: Arc::new(|_: &str| String::new()),
+            discover: false,
+            approval_timeout: Duration::ZERO,
+            escalation: None,
+        }));
+        let path = format!("PATH={}", std::env::var("PATH").unwrap_or_default()).into_bytes();
+        let tc = crate::tools::registry::Context {
+            root: d,
+            environ: Some(Arc::new(move || vec![path.clone()])),
+            procs: Some(server.procs.clone()),
+            ..Default::default()
+        };
+        // the pid a stand-in wrote once it was set up
+        let written = |name: &str| -> i32 {
+            let until = Instant::now() + Duration::from_secs(20);
+            loop {
+                let text = std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+                if let Some(pid) = text.strip_suffix('\n').and_then(|p| p.parse().ok()) {
+                    return pid;
+                }
+                assert!(Instant::now() < until, "the stand-in never wrote {name}");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        // read from /proc (nothing is signalled): no entry, or one only waiting to be reaped
+        let gone = |pid: i32| match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+            Ok(stat) => stat.rsplit_once(") ").is_some_and(|(_, rest)| rest.starts_with('Z')),
+            Err(_) => true,
+        };
+        let p = server.procs.start("trap '' TERM; echo $$ > background.pid; exec sleep 300", &tc).unwrap();
+        let background = written("background.pid");
+        assert_eq!(background, p.pid);
+        let tc2 = tc.clone();
+        let run = std::thread::spawn(move || {
+            let command = "trap 'exit 0' TERM; sleep 300 & echo $! > job.pid; echo $$ > foreground.pid; wait";
+            crate::tools::exec::run_foreground(command, &tc2, Duration::from_secs(60), None)
+        });
+        let (foreground, job) = (written("foreground.pid"), written("job.pid"));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let (stop, stopped) = std::sync::mpsc::channel();
+        let srv = server.clone();
+        let serving = std::thread::spawn(move || serve(srv, listener, stopped));
+        server.leave_conversation();
+        assert!(!gone(foreground) && !gone(job));
+        stop.send(()).unwrap();
+        serving.join().unwrap();
+        assert!(gone(background), "the background process {background} outlived the console");
+        assert!(gone(foreground), "the foreground command {foreground} outlived the console");
+        let until = Instant::now() + Duration::from_secs(2);
+        while !gone(job) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(gone(job), "the foreground command's job {job} outlived the console");
+        assert!(run.join().unwrap().unwrap().interrupted);
+        assert!(server.procs.start("echo $$ > late.pid", &tc).is_err(), "a run in flight started a process after the end");
+        assert!(!dir.join("late.pid").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
