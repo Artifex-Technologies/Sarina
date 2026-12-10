@@ -4,8 +4,8 @@
 //! another model server goes on with the configured one"; the core's own side is rust/sarina/tests/resume_now.rs).
 //!
 //! The core is `sarina-rs` built with its `testhook` feature (so Heimdall's lock is a made-up path), named by
-//! SARINA_VOICE_TEST_CORE; without the variable the test says so and does nothing, and with SARINA_VOICE_NO_SKIPS=1
-//! (CI) that is a failure. The two model servers are loopback stand-ins on free ports; home, run folder, session folder
+//! SARINA_VOICE_TEST_CORE; without the variable the test does nothing and says so on the error output (also when the
+//! harness shows no output of a passing test), and with SARINA_VOICE_NO_SKIPS=1 (CI) that is a failure. The two model servers are loopback stand-ins on free ports; home, run folder, session folder
 //! and PATH are the made-up computer's (tests/support), so no setting, model, vault or service of this computer is used.
 
 mod support;
@@ -99,7 +99,8 @@ fn core() -> Option<std::path::PathBuf> {
     let Some(path) = std::env::var_os("SARINA_VOICE_TEST_CORE").filter(|p| !p.is_empty()) else {
         let why = "SARINA_VOICE_TEST_CORE names no sarina-rs (built in rust/ with `--features testhook`): the spoken turns against the real core did not run";
         assert!(std::env::var_os("SARINA_VOICE_NO_SKIPS").is_none_or(|v| v != "1"), "{why}");
-        eprintln!("skipped: {why}");
+        // written past the test harness, which keeps a passing test's output to itself: a run that did nothing says so
+        let _ = writeln!(std::io::stderr(), "skipped: {why}");
         return None;
     };
     let path = std::fs::canonicalize(&path).unwrap_or_else(|e| panic!("SARINA_VOICE_TEST_CORE={path:?}: {e}"));
