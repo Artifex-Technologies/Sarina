@@ -202,11 +202,14 @@ port; the Python originals are history and stay as they were. Each has tests of 
   keeps the block open, so that answer is not spoken at all: silence is the safe side); a close in another casing ends
   its block (`<Think>` ... `</think>`); and an answer that is not streamed (a joke, `LABYRINTH_VOICE_STREAM=0`) is cut at
   a tag that is never closed, as the streamed one always was (the Python spoke the unfinished reasoning there).
-  A draft-withdrawn marker that arrives after a tag that is still open stands in that block: the block goes on to its
-  close, and with no close nothing more is said (the Streamer started anew behind the marker, so the rest of the
-  reasoning was an answer). The core writes the marker between drafts, never inside one, so this costs a corrected
-  draft only when the draft before it left a tag open. The generated replies of `tests/test_text_fuzz.py` are held to
-  the Python's recorded answers up to such a marker (24 of the 300 have one) and to the port's own tests behind it.
+  A draft-withdrawn marker that arrives after a reasoning tag that is still open (`<think>`, `<thinking>`,
+  `<thought>`, `<reasoning>`, `<reflection>`, in any casing) stands in that block: the block goes on to its close, and
+  with no close nothing more is said (the Streamer started anew behind the marker, so the rest of the reasoning was an
+  answer). The core writes the marker between drafts, never inside one, so this costs a corrected draft only when the
+  draft before it left its reasoning open; after any other open tag (a stray `<b>`) the marker starts the corrected
+  draft as it did in the Python. The generated replies of `tests/test_text_fuzz.py` are held to the Python's recorded
+  answers up to such a marker (12 of the 300 have one), and over the whole reply to the rule itself: each is spoken,
+  feed for feed, as the same reply with other text in the marker's place.
   `tests/think.rs` (every way of cutting the reply in two, a byte at a time, nested, unclosed, other casings, an answer
   that quotes its reasoning), `tests/think_fuzz.rs` (thousands of generated replies, each arriving in several ways),
   `tests/turns.rs`.
