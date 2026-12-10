@@ -33,6 +33,12 @@ const SECRET_ENV_MARKERS: &[&str] = &["SECRET", "TOKEN", "PASSWORD", "PRIVATE_KE
 pub const DEFAULT_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 const BUFFER_CAP: usize = 2 << 20;
 const WAIT_DELAY: Duration = Duration::from_secs(2);
+/// How long a process group has after SIGTERM before SIGKILL.
+const STOP_GRACE: Duration = Duration::from_secs(2);
+/// How long a manager being closed waits for the commands in the foreground to be ended by the calls that run them.
+const CLOSE_WAIT: Duration = Duration::from_secs(5);
+/// Why nothing is started on a closed manager.
+const CLOSED: &str = "the session is ending: nothing more is started";
 const MAX_BACKGROUND_PROCS: usize = 16;
 /// How many finished background processes a manager remembers (each holds up to 2 MiB of output).
 const MAX_FINISHED_PROCS: usize = 16;
@@ -219,6 +225,36 @@ fn soft_stop(pid: i32) {
     }
 }
 
+/// Whether the process group still has a member (signal 0 asks and sends nothing).
+fn group_alive(pid: i32) -> bool {
+    // SAFETY: as hard_kill; signal 0 only checks.
+    pid > 0 && (unsafe { libc::kill(-pid, 0) } == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
+}
+
+/// Not in Go: a foreground command ended because its manager was closed. SIGTERM to the group, its output still read,
+/// SIGKILL once STOP_GRACE has passed (or at once when the whole group has gone); the shell's status.
+fn end_group(child: &mut Child, pid: i32, pump: &mut Pump) -> Option<std::process::ExitStatus> {
+    soft_stop(pid);
+    let until = Instant::now() + STOP_GRACE;
+    let mut status = None;
+    loop {
+        if status.is_none() {
+            status = child.try_wait().ok().flatten();
+            if status.is_some() {
+                // its pidfd stays readable from here on and would wake every step at once
+                pump.pidfd = None;
+            }
+        }
+        let now = Instant::now();
+        if now >= until || (status.is_some() && !group_alive(pid)) {
+            break;
+        }
+        pump.step((until - now).min(Duration::from_millis(50)));
+    }
+    hard_kill(pid);
+    status.or_else(|| child.wait().ok())
+}
+
 /// Go's `newShellCmd` and `Start`: bash -c command in the workspace, the child environment, stdin from the null device,
 /// its own process group.
 fn spawn_shell(command: &str, tc: &Context, out: Stdio, err: Stdio) -> Result<Child, String> {
@@ -358,9 +394,12 @@ fn exit_code(st: std::process::ExitStatus) -> i64 {
 }
 
 /// Go's `runForeground`: the command to its end, the whole group killed on the timeout or a cancel; emit, when given,
-/// gets the output line by line as it comes.
+/// gets the output line by line as it comes. Not in Go: the session's manager counts the command while it runs, refuses
+/// it once closed, and a manager closed meanwhile ends it (SIGTERM, then SIGKILL), reported as interrupted.
 pub fn run_foreground(command: &str, tc: &Context, timeout: Duration, emit: Option<&Emit>) -> Result<ShellResult, String> {
     let timeout = if timeout.is_zero() { DEFAULT_COMMAND_TIMEOUT } else { timeout };
+    let procs = proc_manager(tc);
+    let Some(_busy) = procs.enter() else { return Err(CLOSED.into()) };
     let mut child = spawn_shell(command, tc, Stdio::piped(), Stdio::piped())?;
     let pid = child.id() as i32;
     let _unwound = KillOnUnwind(pid);
@@ -408,6 +447,11 @@ pub fn run_foreground(command: &str, tc: &Context, timeout: Duration, emit: Opti
                 res.interrupted = true;
                 hard_kill(pid);
                 status = child.wait().ok();
+                break;
+            }
+            if procs.closed() {
+                res.interrupted = true;
+                status = end_group(&mut child, pid, &mut pump);
                 break;
             }
             pump.step((deadline - now).min(Duration::from_millis(50)));
@@ -759,10 +803,33 @@ impl BackgroundProc {
 
 /// The background processes of one session (Go's ProcManager): `sarina chat` uses the process-wide one, the integration
 /// service makes one for each of its sessions and the console one for itself, and each stops them when it ends. Running
-/// processes are never forgotten; of the finished ones the newest MAX_FINISHED_PROCS are remembered.
+/// processes are never forgotten; of the finished ones the newest MAX_FINISHED_PROCS are remembered. Not in Go: the
+/// manager also counts the session's foreground commands, and it can be closed (the service and the console do that
+/// when they end): everything it knows is ended and nothing more starts.
 #[derive(Debug, Default)]
 pub struct ProcManager {
     procs: Mutex<HashMap<String, Arc<BackgroundProc>>>,
+    gate: Mutex<Gate>,
+    /// woken when a command leaves the gate
+    idle: Condvar,
+}
+
+#[derive(Debug, Default)]
+struct Gate {
+    closed: bool,
+    /// the commands being started in the background or running in the foreground
+    busy: usize,
+}
+
+/// One command inside the gate, from before it is started; a background one until it is in the manager's list, a
+/// foreground one until it has ended.
+struct Busy<'a>(&'a ProcManager);
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.gate().busy -= 1;
+        self.0.idle.notify_all();
+    }
 }
 
 static DEFAULT_PROCS: LazyLock<Arc<ProcManager>> = LazyLock::new(|| Arc::new(ProcManager::default()));
@@ -797,9 +864,50 @@ impl ProcManager {
         self.procs.lock().unwrap_or_else(|p| p.into_inner())
     }
 
+    fn gate(&self) -> std::sync::MutexGuard<'_, Gate> {
+        self.gate.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// A command about to start: counted, or None when the manager is closed. Taken before the process exists, so
+    /// `close` never misses one that is just being started.
+    fn enter(&self) -> Option<Busy<'_>> {
+        let mut g = self.gate();
+        if g.closed {
+            return None;
+        }
+        g.busy += 1;
+        Some(Busy(self))
+    }
+
+    fn closed(&self) -> bool {
+        self.gate().closed
+    }
+
+    /// Closes the manager for good: every start from now on is refused, the background processes are stopped as `stop`
+    /// does, and the foreground commands are ended by the calls that run them (waited for at most CLOSE_WAIT). When it
+    /// returns nothing this manager started is left, also when called a second time or while another thread stops the
+    /// same processes.
+    pub fn close(&self) {
+        self.gate().closed = true;
+        self.stop_all();
+        let until = Instant::now() + CLOSE_WAIT;
+        let mut g = self.gate();
+        while g.busy > 0 {
+            let now = Instant::now();
+            if now >= until {
+                break;
+            }
+            g = self.idle.wait_timeout(g, until - now).unwrap_or_else(|p| p.into_inner()).0;
+        }
+        drop(g);
+        // a start that was inside the gate when the first pass listed the processes
+        self.stop_all();
+    }
+
     /// Go's `Start`: the command detached, in its own group, its stdout and stderr in one pipe (in the order written), with
-    /// the same environment as a foreground command; it outlives the call.
+    /// the same environment as a foreground command; it outlives the call. A closed manager starts nothing.
     pub fn start(&self, command: &str, tc: &Context) -> Result<Arc<BackgroundProc>, String> {
+        let Some(_busy) = self.enter() else { return Err(CLOSED.into()) };
         self.forget_finished();
         let running = self.lock().values().filter(|p| p.lock().status == PROC_RUNNING).count();
         if running >= MAX_BACKGROUND_PROCS {
@@ -868,7 +976,7 @@ impl ProcManager {
         }
         p.lock().stopped = true;
         soft_stop(p.pid);
-        if !p.wait_done(Duration::from_secs(2), None) {
+        if !p.wait_done(STOP_GRACE, None) {
             hard_kill(p.pid);
             if !p.wait_done(Duration::from_secs(3), None) {
                 return Err((Some(p), format!("background process {id} did not exit after being killed")));
@@ -1354,6 +1462,112 @@ mod tests {
         m.stop_all();
         assert_eq!(running.snapshot().0, PROC_KILLED);
         assert!(group_gone(running.pid));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Whether the process is gone, read from /proc (nothing is signalled): no entry, or one only waiting to be reaped.
+    fn pid_gone(pid: i32) -> bool {
+        match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+            Ok(stat) => stat.rsplit_once(") ").is_some_and(|(_, rest)| rest.starts_with('Z')),
+            Err(_) => true,
+        }
+    }
+
+    /// The pid a stand-in wrote to `name` in the workspace, waited for (it writes it once it is set up).
+    fn written_pid(dir: &std::path::Path, name: &str) -> i32 {
+        let until = Instant::now() + Duration::from_secs(20);
+        loop {
+            let text = std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+            if let Some(pid) = text.strip_suffix('\n').and_then(|p| p.parse().ok()) {
+                return pid;
+            }
+            assert!(Instant::now() < until, "the stand-in never wrote {name}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn gone_within(pid: i32, d: Duration) -> bool {
+        let until = Instant::now() + d;
+        while !pid_gone(pid) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        pid_gone(pid)
+    }
+
+    /// A closed manager starts nothing, in the background or the foreground, and closing it again is harmless.
+    #[test]
+    fn a_closed_manager_starts_nothing() {
+        if look_path("bash").is_none() {
+            return;
+        }
+        let (dir, tc) = test_ctx("closed");
+        let tc = Context { procs: Some(Arc::default()), ..tc };
+        let m = proc_manager(&tc);
+        m.close();
+        m.close();
+        assert_eq!(m.start("echo $$ > bg", &tc).err().as_deref(), Some(CLOSED));
+        assert_eq!(run_foreground("echo $$ > fg", &tc, Duration::from_secs(5), None).err().as_deref(), Some(CLOSED));
+        let args = BTreeMap::from([("command".to_owned(), s("echo $$ > tool"))]);
+        assert_eq!(bash(&args, &tc, None).error, Some(ToolError::Failed(CLOSED.into())));
+        for name in ["bg", "fg", "tool"] {
+            assert!(!dir.join(name).exists(), "{name} ran on a closed manager");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Closing a manager ends the foreground command in flight: one that handles SIGTERM gets to do so and ends well
+    /// before the bound; one that ignores it is killed after the bound with the job it started; the call reports an
+    /// interrupted command, and nothing is left by pid when `close` returns.
+    #[test]
+    fn closing_a_manager_ends_its_foreground_command() {
+        if look_path("bash").is_none() || look_path("sleep").is_none() {
+            return;
+        }
+        let polite = "trap 'echo asked > asked; exit 0' TERM; sleep 300 & echo $! > job; echo $$ > pid; wait";
+        let stubborn = "trap '' TERM; sleep 300 & echo $! > job; echo $$ > pid; wait";
+        for (name, command, ignores) in [("fg-polite", polite, false), ("fg-stubborn", stubborn, true)] {
+            let (dir, tc) = test_ctx(name);
+            let tc = Context { procs: Some(Arc::default()), ..tc };
+            let tc2 = tc.clone();
+            let call = std::thread::spawn(move || run_foreground(command, &tc2, Duration::from_secs(60), None));
+            let (pid, job) = (written_pid(&dir, "pid"), written_pid(&dir, "job"));
+            assert!(!pid_gone(pid) && !pid_gone(job));
+            let start = Instant::now();
+            proc_manager(&tc).close();
+            let took = start.elapsed();
+            assert!(pid_gone(pid), "{name}: the shell {pid} outlived close");
+            assert!(gone_within(job, Duration::from_secs(2)), "{name}: its job {job} outlived close");
+            let r = call.join().unwrap().unwrap();
+            assert!(r.interrupted && !r.timed_out, "{name}: {r:?}");
+            if ignores {
+                assert!(took >= STOP_GRACE && took < STOP_GRACE + CLOSE_WAIT, "{name}: {took:?}");
+            } else {
+                assert!(dir.join("asked").exists(), "{name}: killed without being asked first");
+                assert!(took < STOP_GRACE, "{name}: {took:?}");
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// Closing a manager kills a background process that ignores SIGTERM, also while another thread is already
+    /// stopping it and has not reached its SIGKILL yet.
+    #[test]
+    fn closing_a_manager_kills_a_stubborn_background_process() {
+        if look_path("bash").is_none() || look_path("sleep").is_none() {
+            return;
+        }
+        let (dir, tc) = test_ctx("bg-stubborn");
+        let m: Arc<ProcManager> = Arc::default();
+        let p = m.start("trap '' TERM; echo $$ > pid; exec sleep 300", &tc).unwrap();
+        let pid = written_pid(&dir, "pid");
+        assert_eq!(pid, p.pid);
+        let m2 = m.clone();
+        let other = std::thread::spawn(move || m2.stop_all());
+        std::thread::sleep(Duration::from_millis(100));
+        m.close();
+        assert!(pid_gone(pid), "{pid} outlived close");
+        assert_eq!(p.status().0, PROC_KILLED);
+        other.join().unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 

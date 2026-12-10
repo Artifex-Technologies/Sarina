@@ -72,15 +72,66 @@ struct Job {
 struct Entry {
     tx: Sender<Job>,
     used: u64,
-    /// the session's background processes: its thread stops them when the session leaves the pool, `stop_background`
-    /// when the service ends
+}
+
+/// The process managers of the sessions whose threads still run, in the pool or evicted from it (a turn in flight, or
+/// the stopping of what the session started), and whether the service has ended. Not in Go.
+#[derive(Default)]
+struct Live(Mutex<(Vec<Arc<ProcManager>>, bool)>);
+
+impl Live {
+    fn lock(&self) -> std::sync::MutexGuard<'_, (Vec<Arc<ProcManager>>, bool)> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// A new session's manager; closed at once when the service has already ended.
+    fn add(&self, procs: &Arc<ProcManager>) {
+        let mut g = self.lock();
+        if g.1 {
+            procs.close();
+        } else {
+            g.0.push(procs.clone());
+        }
+    }
+
+    fn remove(&self, procs: &Arc<ProcManager>) {
+        self.lock().0.retain(|p| !Arc::ptr_eq(p, procs));
+    }
+
+    /// The service has ended: every manager closed, all of them waited for.
+    fn close_all(&self) {
+        let all = {
+            let mut g = self.lock();
+            g.1 = true;
+            g.0.clone()
+        };
+        std::thread::scope(|sc| {
+            for p in &all {
+                sc.spawn(|| p.close());
+            }
+        });
+    }
+}
+
+/// A session's thread owns this: when the thread ends, however it does, the session's manager is closed and only then
+/// leaves the list of live ones.
+struct Ending {
+    live: Arc<Live>,
     procs: Arc<ProcManager>,
+}
+
+impl Drop for Ending {
+    fn drop(&mut self) {
+        self.procs.close();
+        self.live.remove(&self.procs);
+    }
 }
 
 /// Go's `Server`: the session pool.
 pub struct Server {
     cfg: Config,
     pool: Mutex<(BTreeMap<String, Entry>, u64)>,
+    live: Arc<Live>,
 }
 
 impl Server {
@@ -89,7 +140,7 @@ impl Server {
         if cfg.max_sessions <= 0 {
             cfg.max_sessions = 20;
         }
-        Server { cfg, pool: Mutex::new((BTreeMap::new(), 0)) }
+        Server { cfg, pool: Mutex::new((BTreeMap::new(), 0)), live: Arc::default() }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, (BTreeMap<String, Entry>, u64)> {
@@ -101,19 +152,15 @@ impl Server {
         self.lock().0.len()
     }
 
-    /// Stops the background processes of every session still in the pool (the service is ending: nothing a session
-    /// started outlives it).
-    pub fn stop_background(&self) {
-        let all: Vec<Arc<ProcManager>> = self.lock().0.values().map(|e| e.procs.clone()).collect();
-        std::thread::scope(|sc| {
-            for p in &all {
-                sc.spawn(|| p.stop_all());
-            }
-        });
+    /// The service is ending and nothing a session started outlives it: the process manager of every session whose
+    /// thread still runs is closed (its background processes stopped, the foreground command of a turn in flight
+    /// ended, every later start refused) and waited for, the sessions evicted a moment ago included.
+    pub fn close_background(&self) {
+        self.live.close_all();
     }
 
     /// Go's `add`: the least recently used entries evicted while the pool is full.
-    fn add(&self, id: String, tx: Sender<Job>, procs: Arc<ProcManager>) {
+    fn add(&self, id: String, tx: Sender<Job>) {
         let mut g = self.lock();
         while g.0.len() as i64 >= self.cfg.max_sessions {
             let Some(oldest) = g.0.iter().min_by_key(|(_, e)| e.used).map(|(k, _)| k.clone()) else { break };
@@ -121,7 +168,7 @@ impl Server {
         }
         g.1 += 1;
         let used = g.1;
-        g.0.insert(id, Entry { tx, used, procs });
+        g.0.insert(id, Entry { tx, used });
     }
 
     /// Go's `get`: the entry's channel, marked used.
@@ -307,15 +354,16 @@ impl Server {
             discover: self.cfg.discover,
             escalation: self.cfg.escalation.clone(),
             session_dir,
+            live: self.live.clone(),
             build_scrub: runkit::scrubber(&[&api_key, &self.cfg.token]),
             scrub: runkit::scrubber(&[&api_key, &self.cfg.api_key, &self.cfg.token]),
         };
-        let (tools, tx, procs) = match start_worker(spec) {
+        let (tools, tx) = match start_worker(spec) {
             Ok(x) => x,
             Err(e) => return detail(400, &e),
         };
         let id = crate::agent::run::new_session_id();
-        self.add(id.clone(), tx, procs);
+        self.add(id.clone(), tx);
         json(200, &obj(vec![("session_id", s(&id)), ("tools", n(tools as f64))]))
     }
 
@@ -387,19 +435,22 @@ struct WorkerSpec {
     discover: bool,
     escalation: Option<EscalationOptions>,
     session_dir: String,
+    live: Arc<Live>,
     build_scrub: runkit::Scrub,
     scrub: runkit::Scrub,
 }
 
 /// Builds the session's agent on a thread of its own, which then runs the session's turns one at a time and, when the
-/// channel for turns is closed (the session left the pool), stops the background processes the session started; the tool
-/// count, that channel and the session's process manager, or the build's error (scrubbed).
-fn start_worker(spec: WorkerSpec) -> Result<(usize, Sender<Job>, Arc<ProcManager>), String> {
+/// channel for turns is closed (the session left the pool), closes the session's process manager, which stays in the
+/// list of live ones until that is done; the tool count and that channel, or the build's error (scrubbed).
+fn start_worker(spec: WorkerSpec) -> Result<(usize, Sender<Job>), String> {
     let (ready_tx, ready_rx) = channel::<Result<usize, String>>();
     let (tx, rx) = channel::<Job>();
     let procs = Arc::new(ProcManager::default());
-    let session_procs = procs.clone();
+    spec.live.add(&procs);
+    let ending = Ending { live: spec.live, procs: procs.clone() };
     let spawned = std::thread::Builder::new().name("session".into()).stack_size(8 << 20).spawn(move || {
+        let _ending = ending;
         let built = runkit::build(runkit::Spec {
             model: spec.model,
             runtime: spec.runtime,
@@ -415,7 +466,7 @@ fn start_worker(spec: WorkerSpec) -> Result<(usize, Sender<Job>, Arc<ProcManager
             subagents: false,
             builtins: None,
             trust: None,
-            procs: Some(session_procs.clone()),
+            procs: Some(procs),
         });
         let mut agent = match built {
             Ok(b) => b.agent,
@@ -427,13 +478,12 @@ fn start_worker(spec: WorkerSpec) -> Result<(usize, Sender<Job>, Arc<ProcManager
         let _ = ready_tx.send(Ok(agent.tool_count()));
         let mut last = String::new();
         turns(&mut agent, rx, &spec.session_dir, &spec.scrub, &mut last);
-        session_procs.stop_all();
     });
     if let Err(e) = spawned {
         return Err(format!("cannot start the session: {e}"));
     }
     match ready_rx.recv() {
-        Ok(Ok(n)) => Ok((n, tx, procs)),
+        Ok(Ok(n)) => Ok((n, tx)),
         Ok(Err(e)) => Err(e),
         Err(_) => Err("cannot start the session".into()),
     }
@@ -799,7 +849,7 @@ pub fn serve(server: Arc<Server>, listener: std::net::TcpListener, stop: Receive
         wait = (wait * 2).min(Duration::from_millis(500));
     }
     drop(accept);
-    server.stop_background();
+    server.close_background();
 }
 
 #[cfg(test)]
@@ -870,9 +920,30 @@ mod tests {
         }
     }
 
-    /// A session of the service in a made-up home and workspace (no model is ever called), and a tool context for
-    /// starting a process on its manager as its bash tool would.
-    fn session(d: &str) -> (Sender<Job>, Arc<ProcManager>, crate::tools::registry::Context) {
+    /// A service with a pool of one session in a made-up home (no model is ever called).
+    fn pool_of_one(d: &str) -> Server {
+        Server::new(Config {
+            token: String::new(),
+            model: "test".into(),
+            base_url: "http://127.0.0.1:1/v1".into(),
+            api_key: String::new(),
+            session_dir: format!("{d}/sessions"),
+            scratchpad_root: String::new(),
+            max_sessions: 1,
+            permit_shell: false,
+            permit_write: false,
+            permit_backend_override: false,
+            cwd_roots: Vec::new(),
+            home: d.to_owned(),
+            getenv: Arc::new(|_: &str| String::new()),
+            discover: false,
+            escalation: None,
+        })
+    }
+
+    /// A session of that service in the made-up home and workspace, and a tool context for starting a process on its
+    /// manager as its bash tool would.
+    fn session(server: &Server, d: &str) -> (Sender<Job>, Arc<ProcManager>, crate::tools::registry::Context) {
         let spec = WorkerSpec {
             model: ModelConfig { model: "test".into(), base_url: "http://127.0.0.1:1/v1".into(), ..ModelConfig::default() },
             runtime: default_runtime(d),
@@ -882,14 +953,17 @@ mod tests {
             discover: false,
             escalation: None,
             session_dir: format!("{d}/sessions"),
+            live: server.live.clone(),
             build_scrub: runkit::scrubber(&[]),
             scrub: runkit::scrubber(&[]),
         };
-        let (_, tx, procs) = start_worker(spec).unwrap();
+        let (_, tx) = start_worker(spec).unwrap();
+        let procs = server.live.lock().0.last().cloned().expect("the new session's manager is live");
         let path = format!("PATH={}", std::env::var("PATH").unwrap_or_default()).into_bytes();
         let tc = crate::tools::registry::Context {
             root: d.to_owned(),
             environ: Some(Arc::new(move || vec![path.clone()])),
+            procs: Some(procs.clone()),
             ..Default::default()
         };
         (tx, procs, tc)
@@ -910,34 +984,91 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sarina-service-procs-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let d = dir.to_string_lossy().into_owned();
-        let server = Server::new(Config {
-            token: String::new(),
-            model: "test".into(),
-            base_url: "http://127.0.0.1:1/v1".into(),
-            api_key: String::new(),
-            session_dir: format!("{d}/sessions"),
-            scratchpad_root: String::new(),
-            max_sessions: 1,
-            permit_shell: false,
-            permit_write: false,
-            permit_backend_override: false,
-            cwd_roots: Vec::new(),
-            home: d.clone(),
-            getenv: Arc::new(|_: &str| String::new()),
-            discover: false,
-            escalation: None,
-        });
-        let (tx, procs, tc) = session(&d);
+        let server = pool_of_one(&d);
+        let (tx, procs, tc) = session(&server, &d);
         let evicted = procs.start("exec sleep 300", &tc).unwrap();
-        server.add("first".into(), tx, procs);
-        let (tx, procs, tc) = session(&d);
+        server.add("first".into(), tx);
+        let (tx, procs, tc) = session(&server, &d);
         let pooled = procs.start("exec sleep 300", &tc).unwrap();
         // the pool holds one session: adding the second evicts the first, whose thread then stops what it started
-        server.add("second".into(), tx, procs);
+        server.add("second".into(), tx);
         assert!(status_becomes(&evicted, "killed"), "an evicted session's process is {}", evicted.snapshot().0);
         assert_eq!(pooled.snapshot().0, "running");
-        server.stop_background();
+        server.close_background();
         assert_eq!(pooled.snapshot().0, "killed");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Whether the process is gone, read from /proc (nothing is signalled): no entry, or one only waiting to be reaped.
+    fn pid_gone(pid: i32) -> bool {
+        match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+            Ok(stat) => stat.rsplit_once(") ").is_some_and(|(_, rest)| rest.starts_with('Z')),
+            Err(_) => true,
+        }
+    }
+
+    /// The pid a stand-in wrote to `file`, waited for (it writes it once it is set up).
+    fn written_pid(file: &std::path::Path) -> i32 {
+        let until = Instant::now() + Duration::from_secs(20);
+        loop {
+            let text = std::fs::read_to_string(file).unwrap_or_default();
+            if let Some(pid) = text.strip_suffix('\n').and_then(|p| p.parse().ok()) {
+                return pid;
+            }
+            assert!(Instant::now() < until, "the stand-in never wrote {file:?}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// The service ends while an evicted session's thread is still stopping a process that ignores SIGTERM (it has sent
+    /// SIGTERM and would send SIGKILL two seconds later): the end waits for that session's manager too, and by pid the
+    /// process is not left when it returns.
+    #[test]
+    fn the_end_of_the_service_waits_for_an_evicted_session() {
+        let dir = std::env::temp_dir().join(format!("sarina-service-evicted-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = dir.to_string_lossy().into_owned();
+        let server = pool_of_one(&d);
+        let (tx, procs, tc) = session(&server, &d);
+        let stubborn = procs.start("trap '' TERM; echo $$ > evicted.pid; exec sleep 300", &tc).unwrap();
+        let pid = written_pid(&dir.join("evicted.pid"));
+        assert_eq!(pid, stubborn.pid);
+        server.add("first".into(), tx);
+        let (tx, _, _) = session(&server, &d);
+        server.add("second".into(), tx);
+        // long enough for the first session's thread to have begun stopping, far short of its SIGKILL
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!pid_gone(pid));
+        server.close_background();
+        assert!(pid_gone(pid), "the evicted session's process {pid} outlived the service");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The service ends while a session runs a command in the foreground that ignores SIGTERM: by pid it is not left
+    /// when the end returns, and the turn sees an interrupted command. After it no session starts anything, an old one
+    /// or a new one.
+    #[test]
+    fn nothing_a_session_started_outlives_the_service() {
+        let dir = std::env::temp_dir().join(format!("sarina-service-end-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = dir.to_string_lossy().into_owned();
+        let server = pool_of_one(&d);
+        let (tx, pooled, tc) = session(&server, &d);
+        server.add("first".into(), tx);
+        let tc2 = tc.clone();
+        let turn = std::thread::spawn(move || {
+            let command = "trap '' TERM; echo $$ > foreground.pid; exec sleep 300";
+            crate::tools::exec::run_foreground(command, &tc2, Duration::from_secs(60), None)
+        });
+        let pid = written_pid(&dir.join("foreground.pid"));
+        assert!(!pid_gone(pid));
+        server.close_background();
+        assert!(pid_gone(pid), "the foreground command {pid} outlived the service");
+        assert!(turn.join().unwrap().unwrap().interrupted);
+        assert!(pooled.start("echo $$ > late.pid", &tc).is_err(), "a turn in flight started a process after the end");
+        let (_tx, _, tc) = session(&server, &d);
+        assert!(tc.procs.as_ref().unwrap().start("echo $$ > new.pid", &tc).is_err(), "a session made after the end started a process");
+        assert!(!dir.join("late.pid").exists() && !dir.join("new.pid").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
