@@ -25,7 +25,10 @@ session file: the permissions are the applied tier (under Heimdall's cap, below)
 exactly what a new `sarina chat` with the same flags gets. A session saved at tier 3, or with `--allow-shell --unsafe`, and
 resumed at tier 0 is offered neither the file tools nor the shell, and Sarina says on standard error what was not carried
 over. I decided this on 2026-12-08: a session file lies in the workspace, where a cloned repository can ship one and the file
-tools can write one, so it is a transcript and never a grant (`rust/sarina/src/cli/chatopts.rs`, `resumed`).
+tools could write one, so it is a transcript and never a grant (`rust/sarina/src/cli/chatopts.rs`, `build`). Since
+2026-12-09 the file tools and the shell's redirections refuse to write into the session folder at all, a session file is
+loaded only under its own name, and a limit in it (the turns of a call, a command's time, the length of a tool's output)
+counts only where it is lower than the run's own.
 
 **Heimdall's grant gate.** `sarina.env` sits in a folder Sarina's own account can write, so with a shell she could raise her
 own tier. When the owner switches Heimdall's gate on (`sudo heimdalld grant tier N`, Heimdall's `docs/GRANTS.md`), the tier

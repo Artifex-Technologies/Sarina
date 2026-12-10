@@ -1,6 +1,7 @@
 {
  "case": "resume snip",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-132: the system message of a resumed session is this run's: the one a new chat on this command line sends is put first (the file has none), and system_prompt_parts are this run's, not the file's; the token counts that steer the compaction include that message",
  "result": {
   "stdout": "Going on.\n",
   "stderr": "",
@@ -65,6 +66,7 @@
       "@json": {
        "model": "made-up-model",
        "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
         {"role": "user", "content": {"@shared": "text:b18ebdae187b8812"}},
         {"role": "assistant", "content": {"@shared": "text:54030856b06af0c5"}},
         {"role": "user", "content": {"@shared": "text:3961d8bcfc3b3033"}},
@@ -96,7 +98,7 @@
        "tools": {"@shared": "tools:a8a081c9"},
        "tool_choice": "auto"
       },
-      "@style": "go+newline"
+      "@style": "go-plain+newline"
      }
     }
    ]
@@ -104,7 +106,7 @@
   "files": {
    "changed": {
     "ws/.port_sessions/agent/big.json": {
-     "@pre": "file 600 b45265344ed0a6b6 ",
+     "@pre": "file 600 1179842c4b59e60c ",
      "@text": {
       "@json": {
        "session_id": "big",
@@ -121,10 +123,11 @@
         }
        },
        "runtime_config": {"@shared": "json:runtime_config@8ae0baba"},
-       "system_prompt_parts": ["You are a test."],
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@b9ddeb9a"},
        "user_context": {},
        "system_context": {},
        "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}, "blocks": [{"text": {"@shared": "text:ca6e6d9e53359ebe"}, "type": "text"}], "message_id": "system_0"},
         {"role": "user", "content": {"@shared": "text:b18ebdae187b8812"}, "blocks": [{"text": {"@shared": "text:b18ebdae187b8812"}, "type": "text"}]},
         {"role": "assistant", "content": {"@shared": "text:54030856b06af0c5"}, "blocks": [{"text": {"@shared": "text:54030856b06af0c5"}, "type": "text"}]},
         {"role": "user", "content": {"@shared": "text:3961d8bcfc3b3033"}, "blocks": [{"text": {"@shared": "text:3961d8bcfc3b3033"}, "type": "text"}]},
@@ -149,12 +152,12 @@
         {"role": "assistant", "content": {"@shared": "text:625d4450c7c74300"}, "blocks": [{"text": {"@shared": "text:625d4450c7c74300"}, "type": "text"}]},
         {"role": "user", "content": {"@shared": "text:5af73dbd32a447e6"}, "blocks": [{"text": {"@shared": "text:5af73dbd32a447e6"}, "type": "text"}]},
         {"role": "assistant", "content": {"@shared": "text:91e690754e551fab"}, "blocks": [{"text": {"@shared": "text:91e690754e551fab"}, "type": "text"}]},
-        {"role": "user", "content": "go on", "blocks": [{"text": "go on", "type": "text"}], "message_id": "user_24"},
+        {"role": "user", "content": "go on", "blocks": [{"text": "go on", "type": "text"}], "message_id": "user_25"},
         {
          "role": "assistant",
          "content": "Going on.",
          "blocks": [{"text": "Going on.", "type": "text"}],
-         "message_id": "assistant_25",
+         "message_id": "assistant_26",
          "stop_reason": "stop",
          "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
         }
@@ -168,7 +171,7 @@
        "plugin_state": {},
        "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/big"
       },
-      "@style": "go-indent"
+      "@style": "go-indent-plain"
      }
     },
     "ws/.port_sessions/scratchpad": "dir 755",

@@ -1,7 +1,7 @@
 {
  "case": "resume old server",
  "from": "sarina-rs",
- "changed": "SAR-133: a session whose file names another model server is no longer refused: it continues on this run's server, the file's is never dialled, and a notice on standard error says so",
+ "changed": "SAR-133: a session whose file names another model server is no longer refused: it continues on this run's server, the file's is never dialled, and a notice on standard error says so | SAR-132: the system message of a resumed session is this run's: the one a new chat on this command line sends is put first (the file has none), and system_prompt_parts are this run's, not the file's",
  "result": {
   "stdout": "ok\n",
   "stderr": {"@shared": "text:982db885443ce022"},
@@ -65,13 +65,13 @@
      "body": {
       "@json": {
        "model": "made-up-model",
-       "messages": [{"role": "user", "content": "q"}, {"role": "assistant", "content": "a"}, {"role": "user", "content": "x"}],
+       "messages": [{"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}}, {"role": "user", "content": "q"}, {"role": "assistant", "content": "a"}, {"role": "user", "content": "x"}],
        "temperature": 0,
        "stream": false,
        "tools": {"@shared": "tools:a8a081c9"},
        "tool_choice": "auto"
       },
-      "@style": "go+newline"
+      "@style": "go-plain+newline"
      }
     }
    ]
@@ -79,7 +79,7 @@
   "files": {
    "changed": {
     "ws/.port_sessions/agent/r3.json": {
-     "@pre": "file 600 3bf70d14b144ce44 ",
+     "@pre": "file 600 e33ed6a8ff8e0f51 ",
      "@text": {
       "@json": {
        "session_id": "r3",
@@ -96,18 +96,19 @@
         }
        },
        "runtime_config": {"@shared": "json:runtime_config@0817c3a3"},
-       "system_prompt_parts": ["You are a test."],
+       "system_prompt_parts": {"@shared": "json:system_prompt_parts@b9ddeb9a"},
        "user_context": {},
        "system_context": {},
        "messages": [
+        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}, "blocks": [{"text": {"@shared": "text:ca6e6d9e53359ebe"}, "type": "text"}], "message_id": "system_0"},
         {"role": "user", "content": "q", "blocks": [{"text": "q", "type": "text"}]},
         {"role": "assistant", "content": "a", "blocks": [{"text": "a", "type": "text"}]},
-        {"role": "user", "content": "x", "blocks": [{"text": "x", "type": "text"}], "message_id": "user_2"},
+        {"role": "user", "content": "x", "blocks": [{"text": "x", "type": "text"}], "message_id": "user_3"},
         {
          "role": "assistant",
          "content": "ok",
          "blocks": [{"text": "ok", "type": "text"}],
-         "message_id": "assistant_3",
+         "message_id": "assistant_4",
          "stop_reason": "stop",
          "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
         }
@@ -121,7 +122,7 @@
        "plugin_state": {},
        "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/r3"
       },
-      "@style": "go-indent"
+      "@style": "go-indent-plain"
      }
     },
     "ws/.port_sessions/scratchpad": "dir 755",

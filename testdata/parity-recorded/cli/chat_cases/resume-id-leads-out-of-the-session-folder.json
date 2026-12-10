@@ -1,0 +1,12 @@
+{
+ "case": "resume id leads out of the session folder",
+ "from": "sarina-rs",
+ "changed": "SAR-132: new case, recorded from sarina-rs: an id on the command line that is no session id is refused before any file is read (Go loaded the file that --session-dir D ../r1 points at)",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: cannot resume: session id \"../r1\" cannot name a file: it holds a slash or a NUL byte\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
+}

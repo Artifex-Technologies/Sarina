@@ -583,6 +583,11 @@ fn clean_tool(a: &BTreeMap<String, Any>, tc: &Context) -> Output {
     };
     // Go resolves against the context's root as it is (its error ignored: the read above resolved it)
     let resolved = resolve_in_root(&tc.root, &path).unwrap_or_default();
+    // not in Go: the cleaned copy is written beside the file, and nothing is added to the folder of the saved sessions
+    if let Err(e) = crate::tools::fsutil::stored_session_guard(&path, &resolved, "write a cleaned copy of", &tc.root, &tc.session_directory)
+    {
+        return fail(e);
+    }
     match clean(&b, &lossy(&resolved)) {
         Err(e) => fail(e),
         Ok((out, report)) if out.is_empty() => {
@@ -648,4 +653,32 @@ pub fn prefetch(task: &str) -> Vec<u8> {
         b"Already looked at the file for you (stego_inspect, read-only; call it with action lsb, text or diff for more):\n\n".to_vec();
     out.extend(parts.join(&b"\n\n"[..]));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// stego_clean writes its cleaned copy beside the file, and nothing is added to the folder of the saved sessions:
+    /// a session cleaned there is refused, and the same text elsewhere in the workspace is cleaned as before.
+    #[test]
+    fn no_cleaned_copy_is_written_into_the_folder_of_the_saved_sessions() {
+        let top = std::env::temp_dir().join(format!("sarina-stego-store-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        let ws = top.join("ws");
+        std::fs::create_dir_all(ws.join(".port_sessions/agent")).unwrap();
+        let ws = ws.canonicalize().unwrap();
+        // trailing whitespace: something to clean
+        let text = "{\"session_id\":\"s1\",\"messages\":[]}   \n";
+        std::fs::write(ws.join(".port_sessions/agent/s1.json"), text).unwrap();
+        std::fs::write(ws.join("data.json"), text).unwrap();
+        let tc = Context { root: ws.to_str().unwrap().to_owned(), ..Context::default() };
+        let call = |path: &str| clean_tool(&BTreeMap::from([("path".to_owned(), Any::String(path.to_owned()))]), &tc);
+        let out = call(".port_sessions/agent/s1.json");
+        assert!(format!("{:?}", out.error).contains("it is in the folder of the saved sessions"), "{out:?}");
+        assert_eq!(std::fs::read_dir(ws.join(".port_sessions/agent")).unwrap().count(), 1);
+        let out = call("data.json");
+        assert!(out.error.is_none() && ws.join("data.clean.json").exists(), "{out:?}");
+        let _ = std::fs::remove_dir_all(&top);
+    }
 }

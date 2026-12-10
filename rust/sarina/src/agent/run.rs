@@ -649,26 +649,76 @@ impl Agent {
         }
     }
 
-    /// Go's `Resume`. Not in Go: the stored session's id is checked first, as `save` checks it. It comes from the file's
-    /// content, not from the file's name, and names the scratchpad folder and the notes file, so an id such as `../x` would
-    /// lead both out of the session's folders long before `save` refused it.
+    /// Go's `Resume`. Not in Go: the stored session's id is checked first, as an id a session is stored under
+    /// (`session::check_stored_id`). It comes from the file's content and names the scratchpad folder and the notes
+    /// file, so an id such as `../x` would lead both out of the session's folders long before `save` refused it. The
+    /// system message is this run's (`own_system_message`). And the scratchpad folder is this run's: the one the file
+    /// names is kept only when it is the folder of that id under this run's scratchpad root, since the result reports
+    /// it to callers as the session's own folder.
     pub fn resume(&mut self, ctx: &Ctx, prompt: &str, mut stored: Session) -> (Option<RunResult>, Option<String>) {
-        if let Err(e) = crate::session::save::check_id(&stored.id) {
+        if let Err(e) = crate::session::check_stored_id(&stored.id) {
             self.end_run();
             return (None, Some(format!("cannot resume: {e}")));
         }
+        stored.floor_counts();
         stored.migrate_retired_tools();
+        self.own_system_message(&mut stored);
         stored.messages = crate::session::message::repair_pairing(&stored.messages);
         self.set_plan(stored.plan(), None);
         self.append_replays(&mut stored);
         let rt = &self.opts.runtime;
-        if state_dir(&rt.cwd, &rt.scratchpad_root).is_ok() && stored.scratchpad_directory.is_empty() {
-            let dir = join(&rt.scratchpad_root, &stored.id);
-            if crate::goos::mkdir_all(dir.as_bytes()).is_ok() {
-                stored.scratchpad_directory = dir;
+        let own = join(&rt.scratchpad_root, &stored.id);
+        if stored.scratchpad_directory != own {
+            stored.scratchpad_directory.clear();
+            if state_dir(&rt.cwd, &rt.scratchpad_root).is_ok() && crate::goos::mkdir_all(own.as_bytes()).is_ok() {
+                stored.scratchpad_directory = own;
             }
         }
         self.drive(ctx, stored, prompt, true)
+    }
+
+    /// The system prompt's parts for a session of this run: the prompt options, the workspace, the model, the tools
+    /// and the permissions this run has.
+    fn system_parts(&self) -> Vec<String> {
+        let rt = &self.opts.runtime;
+        let env = EnvInfo {
+            cwd: rt.cwd.clone(),
+            is_git: is_git_repo(&rt.cwd),
+            extra_dirs: rt.additional_working_directories.clone(),
+            model: self.opts.model.model.clone(),
+        };
+        build_system_prompt_parts(&self.opts.prompt, &env, &self.base_tool_names(), &rt.permissions)
+    }
+
+    /// Not in Go: the system message of a resumed session is this run's, written as a new session's is, and it is the
+    /// only one. Go sent the one in the file, so a file that was planted or changed chose the rules the model works
+    /// under (the security rules, the tool rules, who it is). The file's system message is replaced where it stands
+    /// (the first message), and one is put first where the file has none. Sarina writes four roles (one system message
+    /// at the start, then user, assistant and tool), so a message in any other role, or a later one in the system's, is
+    /// not hers and is left out: a backend may read it as rules (`developer`). The other messages stay what they are,
+    /// the conversation so far.
+    fn own_system_message(&self, s: &mut Session) {
+        s.system_prompt_parts = self.system_parts();
+        s.system_context = OrderedMap::default();
+        let sys = render_system_message(&s.system_prompt_parts, &s.system_context);
+        let first_is_system = s.messages.first().is_some_and(|m| m.role == "system");
+        let mut at = 0;
+        s.messages.retain(|m| {
+            at += 1;
+            matches!(m.role.as_str(), "user" | "assistant" | "tool") || (at == 1 && first_is_system)
+        });
+        if first_is_system {
+            s.messages[0].content = sys;
+        } else {
+            let first = Message {
+                role: "system".into(),
+                content: sys,
+                message_id: "system_0".into(),
+                state: STATE_FINAL.into(),
+                ..Message::default()
+            };
+            s.messages.insert(0, first);
+        }
     }
 
     fn new_session_for(&mut self, prompt: &str) -> Result<Session, String> {
@@ -699,13 +749,7 @@ impl Agent {
             "scratchpad",
             &format!("Scratch space for temporary working files you create yourself (use it instead of /tmp): {scratch}. Files the user asks for belong in the workspace, not here."),
         );
-        let env = EnvInfo {
-            cwd: rt.cwd.clone(),
-            is_git: is_git_repo(&rt.cwd),
-            extra_dirs: rt.additional_working_directories.clone(),
-            model: self.opts.model.model.clone(),
-        };
-        s.system_prompt_parts = build_system_prompt_parts(&self.opts.prompt, &env, &self.base_tool_names(), &rt.permissions);
+        s.system_prompt_parts = self.system_parts();
         s.user_context = user_ctx.clone();
         s.system_context = sys_ctx.clone();
         s.set_plan(&self.plan);
@@ -2759,7 +2803,8 @@ mod resume_id_tests {
         let abs = top.join("abs").to_string_lossy().into_owned();
         let mut a = Agent::new(super::confirm_tests::options(&d)).unwrap();
         let before = tree(&top);
-        for id in ["../x", "../../../x", abs.as_str(), "a/b", "x\0y", "..", ".", ""] {
+        let long = "x".repeat(65);
+        for id in ["../x", "../../../x", abs.as_str(), "a/b", "x\0y", "..", ".", "", "a.b", "x.notes", "x y", long.as_str()] {
             a.narrow_tools(Some(vec!["read_file".into()]));
             let stored = Session { id: id.to_owned(), ..Session::default() };
             let (res, err) = a.resume(&Ctx::background(), "go on", stored);
