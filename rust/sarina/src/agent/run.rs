@@ -4,7 +4,7 @@
 //! out where it leaves), keeps the transcript inside the window (clearing, snipping, notes, a summary) and
 //! saves the session file after every prompt, and runs read-only sub-agents for the `agent` tool (`subagent.go`).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -223,7 +223,15 @@ struct Run {
     child_tool_calls: i64,
     base_turn: i64,
     turns_run: i64,
-    done: HashSet<String>,
+    /// The id of every call the run has answered, with what the call was (`same_call`).
+    done: HashMap<String, u64>,
+    /// Not in Go: the ids of the calls the session held when the run began (a resumed session's earlier prompts).
+    earlier: HashSet<String>,
+    /// Not in Go: the backend gave one id to two different calls, so its ids do not tell a call sent again from a new
+    /// one (`name_own_ids`).
+    ids_reused: bool,
+    /// Not in Go: when the run began by the computer's clock, for the file-claim check (`changed_since`).
+    started: std::time::SystemTime,
     segments: Vec<String>,
     last_text: String,
     no_think: bool,
@@ -834,11 +842,23 @@ impl Agent {
     fn budget_text(&self, r: &mut Run) -> String {
         r.counts.usage = r.usage;
         r.counts.cost = r.cost;
-        r.counts.session_turns = r.base_turn + r.turns_run;
+        r.counts.session_turns = r.base_turn.saturating_add(r.turns_run);
         let mut c = r.counts.clone();
         c.model_calls = c.model_calls.saturating_add(r.child_model_calls);
         c.tool_calls = c.tool_calls.saturating_add(r.child_tool_calls);
         check_budget(&self.opts.runtime.budget_config, &c)
+    }
+
+    /// Not in Go: why no further request may go to the model, or "". `max_model_calls` is how many requests the session
+    /// and its helpers may make, so it is asked before each one (a turn of the loop, a notes update, a summary): Go
+    /// counted after the answer and stopped only once the count was past the limit, so a session made one call more
+    /// than allowed and a helper given what was left, even nothing, made one more again.
+    fn model_call_refused(&self, r: &Run) -> String {
+        let used = r.counts.model_calls.saturating_add(r.child_model_calls);
+        match self.opts.runtime.budget_config.max_model_calls {
+            Some(l) if used >= l => format!("model-call budget reached: {used} used, limit {l}"),
+            _ => String::new(),
+        }
     }
 
     fn drive(&mut self, ctx: &Ctx, mut sess: Session, prompt: &str, resumed: bool) -> (Option<RunResult>, Option<String>) {
@@ -855,7 +875,10 @@ impl Agent {
             child_tool_calls: 0,
             base_turn: 0,
             turns_run: 0,
-            done: HashSet::new(),
+            done: HashMap::new(),
+            earlier: HashSet::new(),
+            ids_reused: false,
+            started: std::time::SystemTime::now(),
             segments: Vec::new(),
             last_text: String::new(),
             no_think: trim_space(prompt).ends_with("/no_think"),
@@ -879,13 +902,13 @@ impl Agent {
         }
         self.refresh_registry();
         if resumed {
+            r.earlier = r.sess.messages.iter().flat_map(|m| m.tool_calls.iter().map(|c| c.id.clone())).collect();
             r.usage = r.sess.usage;
-            r.counts.tool_calls = r.sess.tool_calls;
-            r.counts.model_calls = r.sess.budget_state.model_calls;
-            r.base_turn = r.sess.turns;
+            r.counts.tool_calls = file_count(r.sess.tool_calls);
+            r.counts.model_calls = file_count(r.sess.budget_state.model_calls);
+            r.base_turn = file_count(r.sess.turns);
             let delegations = || r.sess.file_history.iter().filter(|e| e.get("history_kind") == Some(&s_any("delegation")));
-            // a count the file gives below zero would hand allowance out, so it counts as none
-            let spent = |k: &str| delegations().fold(0i64, |n, e| n.saturating_add(as_int(e.get(k)).unwrap_or(0).max(0)));
+            let spent = |k: &str| delegations().fold(0i64, |n, e| n.saturating_add(as_int(e.get(k)).map_or(0, file_count)));
             r.counts.delegated = delegations().count() as i64;
             (r.child_model_calls, r.child_tool_calls) = (spent("child_model_calls"), spent("child_tool_calls"));
         }
@@ -919,6 +942,10 @@ impl Agent {
             if ctx.err().is_some() {
                 finish!(STOP_INTERRUPTED, "Interrupted before the model was called.", turn - 1);
             }
+            let why = self.model_call_refused(&r);
+            if !why.is_empty() {
+                finish!(STOP_BUDGET_EXCEEDED, &why, turn - 1);
+            }
             let preserve = rt.compact_preserve_messages.max(0);
             let spec_tokens = tool_spec_tokens(&self.registry.specs());
             if let Some(e) = clear_tool_outputs(&mut r.sess, self.window(), spec_tokens, &self.ctx_settings, turn) {
@@ -940,6 +967,11 @@ impl Agent {
             }
             if let Some(text) = self.preflight(ctx, &mut r, turn, preserve) {
                 finish!(STOP_PROMPT_TOO_LONG, &text, turn - 1);
+            }
+            // a summary the pre-flight had the model write may have been the last call the budget allows
+            let why = self.model_call_refused(&r);
+            if !why.is_empty() {
+                finish!(STOP_BUDGET_EXCEEDED, &why, turn - 1);
             }
             self.emit(&mut r, ev(vec![("type", s("turn_start")), ("turn_index", i(turn))]));
             let t = match self.call_model(ctx, &mut r, turn, preserve) {
@@ -975,7 +1007,7 @@ impl Agent {
                     ("tool_calls", i(t.tool_calls.len() as i64)),
                 ]),
             );
-            r.counts.model_calls += 1;
+            r.counts.model_calls = r.counts.model_calls.saturating_add(1);
             r.turns_run += 1;
             r.usage = r.usage.add(&t.usage);
             r.cost = cost(&self.opts.model.pricing, &r.usage);
@@ -987,10 +1019,13 @@ impl Agent {
                 finish!(STOP_BUDGET_EXCEEDED, &why, turn);
             }
 
+            // whether the model may be asked once more in this run: a send-back or a nudge needs it, and where there is
+            // none the answer in hand leaves as the last turn's does
+            let more = turn < max_turns && self.model_call_refused(&r).is_empty();
             if t.tool_calls.is_empty() {
                 let msgs_from = msg_start.min(r.sess.messages.len());
                 if trim_space(&t.content).is_empty() && is_finish_cut(&t.finish_reason) {
-                    if cut_empty < 2 && turn < max_turns {
+                    if cut_empty < 2 && more {
                         cut_empty += 1;
                         r.sess.append(Message {
                             role: "user".into(),
@@ -1011,7 +1046,7 @@ impl Agent {
                     let stop = t.finish_reason.clone();
                     finish!(&stop, &out, turn);
                 }
-                if trim_space(&t.content).is_empty() && r.segments.is_empty() && empty_retries < 2 && turn < max_turns {
+                if trim_space(&t.content).is_empty() && r.segments.is_empty() && empty_retries < 2 && more {
                     empty_retries += 1;
                     let names = self.offered_tools().join(", ");
                     let mut text = format!("Your last reply had no text and no tool call. If you planned a call to one of your tools ({names}), make it now; a tool that is not in that list does not exist here. Otherwise answer.");
@@ -1070,12 +1105,12 @@ impl Agent {
                     a.emit(r, ev(vec![("type", s("continue_nudge")), ("turn_index", i(turn))]));
                     r.segments.clear();
                 };
-                if nudges < 2 && turn < max_turns && claims_no_tools(&answer, &msgs, &offered) {
+                if nudges < 2 && more && claims_no_tools(&answer, &msgs, &offered) {
                     nudge(self, &mut r, claims_no_tools_text(&offered), &mut nudges);
                     turn += 1;
                     continue;
                 }
-                if nudges < 2 && turn < max_turns {
+                if nudges < 2 && more {
                     let name = tool_named_not_called(&answer, &msgs, &offered);
                     if !name.is_empty() && !sent_nudges.contains(&format!("named:{name}")) {
                         sent_nudges.insert(format!("named:{name}"));
@@ -1120,7 +1155,7 @@ impl Agent {
                         continue;
                     }
                 }
-                if nudges < 2 && turn < max_turns && announced_not_done(&answer) {
+                if nudges < 2 && more && announced_not_done(&answer) {
                     nudge(self, &mut r, ANNOUNCED_TEXT.into(), &mut nudges);
                     turn += 1;
                     continue;
@@ -1129,11 +1164,11 @@ impl Agent {
                 // spend it and they are made again on the answer another check had rewritten; what a send-back does
                 // not mend, `deliver` does
                 let mut text = String::new();
-                if !security_checked && turn < max_turns {
+                if !security_checked && more {
                     text = security_check(&answer);
                     security_checked = !text.is_empty();
                 }
-                if text.is_empty() && !claim_checked && turn < max_turns {
+                if text.is_empty() && !claim_checked && more {
                     text = self.claim_check(&r, &answer, prompt, msg_start, hist_start);
                     claim_checked = !text.is_empty();
                 }
@@ -1243,11 +1278,12 @@ impl Agent {
         if fix_described_not_made(prompt, answer, can_write, hist) && !write_refused(msgs) {
             return FIX_DESCRIBED_TEXT.into();
         }
-        let f = task_instead_of_file(prompt, &rt.cwd, msgs, hist);
+        let changed = |p: &str| changed_since(&rt.cwd, &self.opts.home, p, r.started);
+        let f = task_instead_of_file(prompt, &rt.cwd, msgs, hist, &changed);
         if !f.is_empty() {
             return task_instead_of_file_text(&f);
         }
-        let f = unbacked_file_claim(answer, hist);
+        let f = unbacked_file_claim(answer, hist, &changed);
         if !f.is_empty() {
             return claim_check_text(&f);
         }
@@ -1325,7 +1361,7 @@ impl Agent {
         }
         r.sess.set_plan(&self.plan);
         let s = &mut r.sess;
-        s.turns = r.base_turn + turns;
+        s.turns = r.base_turn.saturating_add(turns);
         s.tool_calls = r.counts.tool_calls;
         s.usage = r.usage;
         s.total_cost_usd = r.cost;
@@ -1606,7 +1642,7 @@ impl Agent {
                 answer_pending(r, &calls[ci..], "not run: the session was interrupted");
                 return (STOP_INTERRUPTED.into(), "Interrupted during tool execution.".into());
             }
-            if r.done.contains(&call.id) {
+            if r.done.contains_key(&call.id) {
                 let id = r.sess.next_message_id("tool");
                 let mut meta = BTreeMap::new();
                 meta.insert("error_kind".to_owned(), s_any("duplicate_call"));
@@ -1633,9 +1669,9 @@ impl Agent {
                 });
                 continue;
             }
-            r.counts.tool_calls += 1;
+            r.counts.tool_calls = r.counts.tool_calls.saturating_add(1);
             if call.name == TOOL_AGENT && self.registry.get(TOOL_AGENT).is_some() {
-                r.counts.delegated += 1;
+                r.counts.delegated = r.counts.delegated.saturating_add(1);
             }
             let why = self.budget_text(r);
             if !why.is_empty() {
@@ -1776,7 +1812,7 @@ impl Agent {
                 m.metadata.insert("tool_call_id".into(), s_any(&call.id));
                 m.metadata.insert("phase".into(), s_any("completed"));
             }
-            r.done.insert(call.id.clone());
+            r.done.insert(call.id.clone(), same_call(call));
             self.emit(
                 r,
                 ev(vec![
@@ -1888,7 +1924,7 @@ impl Agent {
         }
         r.usage = r.usage.add(&u);
         r.cost = cost(&self.opts.model.pricing, &r.usage);
-        r.counts.model_calls += 1;
+        r.counts.model_calls = r.counts.model_calls.saturating_add(1);
         u
     }
 
@@ -1916,7 +1952,8 @@ impl Agent {
         }
         r.tool_turns_since += 1;
         let Some(why) = self.notes_due(r) else { return };
-        if ctx.err().is_some() {
+        // no notes for a request the budget does not allow
+        if ctx.err().is_some() || !self.model_call_refused(r).is_empty() {
             return;
         }
         r.tool_turns_since = 0;
@@ -2108,6 +2145,10 @@ impl Agent {
                 stream: false,
                 no_think: false,
             };
+            let why = self.model_call_refused(r);
+            if !why.is_empty() {
+                return fail(self, r, &why);
+            }
             let mut too_long = false;
             let got = self.opts.client.complete(ctx, &req, None);
             self.take_tier_events(r);
@@ -2408,18 +2449,37 @@ fn replay_count_matches(msgs: &[Message], n: i64) -> bool {
 /// only number such calls within their message (`call_0`), so the same id came back with every turn, and the guard
 /// against a replayed id (`Run::done`, kept for the whole run) answered every such call after the first turn's as a
 /// duplicate, without running it. The id holds the session's turn, which goes on counting over a resume, and the call's
-/// place in its message. An id the backend sent is left as it is: a replayed one is still refused.
-fn name_own_ids(r: &Run, calls: &mut [ToolCall], turn: i64) {
+/// place in its message.
+///
+/// An id the backend sent is its word that the call is that call, and the guard is for the server that sends a call
+/// it sent before once more: the same id with the same tool and arguments, which is left as it is and refused. A
+/// backend that numbers its calls within each answer sends the same id (`call_0`) for another call on every turn: an
+/// id the run has answered that now comes with another tool or other arguments is no call sent again, and it is named
+/// as a call without an id is. So is an id a call of an earlier prompt of the session had (`Run::earlier`): no server
+/// sends a call of an answer that is long finished again. From then on that backend's ids say nothing
+/// (`Run::ids_reused`), so a call that only looks like an earlier one (the same file read again after a change) is run
+/// too.
+fn name_own_ids(r: &mut Run, calls: &mut [ToolCall], turn: i64) {
+    for c in calls.iter_mut().filter(|c| !c.synthesized_id && !c.id.is_empty()) {
+        let reused = match r.done.get(&c.id) {
+            Some(was) => r.ids_reused || *was != same_call(c),
+            None => r.earlier.contains(&c.id),
+        };
+        if reused {
+            r.ids_reused = true;
+            c.synthesized_id = true;
+        }
+    }
     let own = |c: &ToolCall| c.synthesized_id || c.id.is_empty();
     let mut taken: HashSet<String> = calls.iter().filter(|c| !own(c)).map(|c| c.id.clone()).collect();
     for (i, c) in calls.iter_mut().enumerate() {
         if !own(c) {
             continue;
         }
-        let base = format!("call_s{}_{i}", r.base_turn + turn);
+        let base = format!("call_s{}_{i}", r.base_turn.saturating_add(turn));
         let mut id = base.clone();
         let mut n = 1;
-        while r.done.contains(&id) || taken.contains(&id) {
+        while r.done.contains_key(&id) || r.earlier.contains(&id) || taken.contains(&id) {
             id = format!("{base}_{n}");
             n += 1;
         }
@@ -2429,15 +2489,40 @@ fn name_own_ids(r: &Run, calls: &mut [ToolCall], turn: i64) {
     }
 }
 
+/// What tells a call sent again from another call under the same id: the tool and the arguments, as they were read (the
+/// text itself where it could not be read). A number that stands for them, so the run keeps no second copy of a file's
+/// content; two calls a backend builds to share it would only have the second refused, as the guard does.
+fn same_call(c: &ToolCall) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (c.name.as_str(), c.arguments.is_some(), c.arguments_json().as_str()).hash(&mut h);
+    if c.arguments.is_none() || !c.parse_error.is_empty() {
+        c.raw_arguments.hash(&mut h);
+    }
+    h.finish()
+}
+
+/// Not in Go: a count as a session file gives it, for the budgets. One below zero would hand allowance out, so it is
+/// none. The smallest integer is what the file's reader makes of a number past the range (Go's conversion,
+/// `config::go_int`), and a count at the top of the range is such a number once it is written back: it is the top, so
+/// a count that got there stays there (the run adds to its counts without wrapping).
+fn file_count(n: i64) -> i64 {
+    if n == i64::MIN {
+        i64::MAX
+    } else {
+        n.max(0)
+    }
+}
+
 /// Go's `answerPending`: every call not yet answered gets a result saying it was not run.
 fn answer_pending(r: &mut Run, calls: &[ToolCall], reason: &str) {
     for c in calls {
-        if r.done.contains(&c.id) {
+        if r.done.contains_key(&c.id) {
             continue;
         }
         let id = r.sess.next_message_id("tool");
         r.sess.append(not_run_message(&c.id, &c.name, reason, &id));
-        r.done.insert(c.id.clone());
+        r.done.insert(c.id.clone(), same_call(c));
     }
 }
 

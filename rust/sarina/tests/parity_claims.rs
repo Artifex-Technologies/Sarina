@@ -173,7 +173,7 @@ fn check_in_task(name: &str, a: &str, sc: &Scen, ws: &str) -> String {
     let with_rem = format!("{}\n{}", sc.prompt, reminders(&sc.msgs));
     let pair = |x: String, y: String| if x.is_empty() && y.is_empty() { String::new() } else { format!("{x}\0{y}") };
     match name {
-        "unbackedFileClaim" => unbacked_file_claim(a, &sc.hist),
+        "unbackedFileClaim" => unbacked_file_claim(a, &sc.hist, &|_| false),
         "unreportedChange" => unreported_change(a, &sc.hist),
         "ungroundedQuote" => ungrounded_quote(a, &sc.prompt, msgs),
         "claimsToolWork" => b(claims_tool_work(a, &sc.prompt, msgs)),
@@ -245,7 +245,7 @@ fn task(sc: &Scen, ws: &str) -> Value {
         }
     }
     json!({
-        "taskInsteadOfFile": task_instead_of_file(&sc.prompt, ws, msgs, &sc.hist),
+        "taskInsteadOfFile": task_instead_of_file(&sc.prompt, ws, msgs, &sc.hist, &|_| false),
         "writeRefused": write_refused(msgs),
         "editLoopStopped": edit_loop_stopped(msgs),
         "reminders": reminders(&sc.msgs),

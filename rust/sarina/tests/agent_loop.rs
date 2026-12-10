@@ -100,13 +100,19 @@ impl Bench {
 
     /// An agent with read_file (and `extra`), the built-in helper profiles when `helpers`, and no notes or other side
     /// calls to the model: every request the scripted model gets is a turn of the loop.
-    fn agent(&self, mut rt: RuntimeConfig, extra: Vec<Tool>, helpers: bool) -> Agent {
-        rt.context_management = Some(sarina::config::ContextConfig {
+    fn agent(&self, rt: RuntimeConfig, extra: Vec<Tool>, helpers: bool) -> Agent {
+        let quiet = sarina::config::ContextConfig {
             disable_notes: true,
             disable_llm_compaction: true,
             disable_discovery: true,
             ..Default::default()
-        });
+        };
+        self.agent_with(rt, extra, helpers, quiet)
+    }
+
+    /// The same with a context configuration of the test's own (notes that are written with the model, say).
+    fn agent_with(&self, mut rt: RuntimeConfig, extra: Vec<Tool>, helpers: bool, context: sarina::config::ContextConfig) -> Agent {
+        rt.context_management = Some(context);
         let model = ModelConfig {
             model: "made-up-model".into(),
             base_url: format!("http://{}", self.srv.addr),
@@ -228,21 +234,76 @@ fn calls_in_the_function_call_form_run_on_every_turn() {
     assert_all_read(&res, &["alpha-content", "beta-content"]);
 }
 
-/// An id the backend sent itself is the backend's word that it is the same call: sent again on a later turn, it is
-/// answered as a duplicate and not run, as before.
+/// An id the backend sent itself is the backend's word that it is the same call: sent again on a later turn with the
+/// same tool and arguments, it is answered as a duplicate and not run, as before.
 #[test]
-fn an_id_the_backend_sends_twice_is_still_refused() {
-    let b = Bench::new("replay", vec![read("c1", "a.txt"), read("c1", "b.txt"), say("Done.")]);
+fn a_call_the_backend_sends_twice_is_still_refused() {
+    let b = Bench::new("replay", vec![read("c1", "a.txt"), read("c1", "a.txt"), say("Done.")]);
     let mut a = b.agent(b.runtime(), vec![], false);
-    let res = run(&mut a, "Read a.txt, then b.txt.");
+    let res = run(&mut a, "Read a.txt.");
     let got = results(&res.transcript);
     assert_eq!(got.len(), 2);
     assert!(got[0].content.contains("alpha-content"), "{}", got[0].content);
     assert!(got[1].content.contains("already executed earlier in this run"), "{}", got[1].content);
-    assert!(!got[1].content.contains("beta-content"), "{}", got[1].content);
+    assert!(!got[1].content.contains("alpha-content"), "{}", got[1].content);
     assert!(got[1].content.contains("duplicate_call"), "{}", got[1].content);
     assert_eq!(res.tool_calls, 1, "a refused replay is not a tool call");
     assert_eq!(call_ids(&res.transcript), ["c1", "c1"]);
+}
+
+/// A backend that numbers its calls within each answer sends the same id on every turn, for a different call each
+/// time. That is no call sent again: each runs, under an id of its own from the second on (every call after the first
+/// was refused as a duplicate). Once the backend has shown that its ids say nothing, a call that looks like an earlier
+/// one (the first file read again) is run too, and so it goes on after a resume.
+#[test]
+fn a_backend_that_gives_every_call_the_same_id_has_each_call_run() {
+    let b = Bench::new(
+        "constant-id",
+        vec![
+            read("call_0", "a.txt"),
+            read("call_0", "b.txt"),
+            read("call_0", "c.txt"),
+            read("call_0", "a.txt"),
+            say("All read."),
+            read("call_0", "c.txt"),
+            read("call_0", "d.txt"),
+            say("Read again."),
+        ],
+    );
+    let rt = b.runtime();
+    let mut a = b.agent(rt.clone(), vec![], false);
+    let res = run(&mut a, "Read a.txt, b.txt and c.txt, then a.txt again.");
+    assert_eq!((res.final_output.as_str(), res.tool_calls), ("All read.", 4));
+    assert_all_read(&res, &["alpha-content", "beta-content", "gamma-content", "alpha-content"]);
+    assert_eq!(call_ids(&res.transcript)[0], "call_0", "the first call keeps the backend's id");
+
+    let (res, err) = a.resume(&Ctx::background(), "Now c.txt and d.txt.", b.stored(&rt, &res.session_id));
+    let res = res.unwrap_or_else(|| panic!("{err:?}"));
+    assert_eq!((res.final_output.as_str(), res.tool_calls), ("Read again.", 6));
+    assert_all_read(&res, &["alpha-content", "beta-content", "gamma-content", "alpha-content", "gamma-content", "delta-content"]);
+    assert_eq!(b.requests(), 8);
+}
+
+/// A call that runs under an id of the loop's own is a call like any other. A backend that sends one id for two
+/// commands in turn has every one of them stopped where a call with a fresh id is stopped: at the permission it
+/// lacks, and at the turn limit.
+#[test]
+fn calls_under_one_id_in_turn_meet_the_permission_gate_and_the_turn_limit() {
+    let sh = |command: &str| calls(&[("call_0", "bash", json!({"command": command}))]);
+    let script = (0..12).map(|i| sh(if i % 2 == 0 { "touch made-by-the-model" } else { "echo hi" })).collect();
+    let b = Bench::new("one-id-in-turn", script);
+    let mut rt = b.runtime();
+    rt.max_turns = 6;
+    let shell: Vec<Tool> = sarina::tools::exec::shell_tools().into_iter().filter(|t| t.spec.name == "bash").collect();
+    let res = run(&mut b.agent(rt, shell, false), "Clean up.");
+    assert_eq!((res.turns, b.requests()), (6, 6));
+    let got = results(&res.transcript);
+    assert_eq!(got.len(), 6);
+    for m in &got {
+        assert_eq!(m.metadata.get("error_kind"), Some(&Any::String("permission_denied".into())), "{}", m.content);
+    }
+    assert!(all_different(&call_ids(&res.transcript)));
+    assert!(!std::path::Path::new(&format!("{}/made-by-the-model", b.ws)).exists());
 }
 
 /// A backend can send ids that look like the ones made here, beside calls with none. A call without an id never takes
@@ -415,9 +476,7 @@ fn a_helpers_model_calls_count_against_the_sessions_budget() {
             read("h1", "a.txt"),               // first helper
             say("a.txt holds alpha-content."), // first helper, done: 2 calls, 1 tool call
             calls(&[delegate("p2")]),          // the session's 2nd: 4 used, none left
-            read("h2", "b.txt"),               // second helper: its first call is one too many
-            say("never used"),                 // the session's 3rd: over the budget, its answer dropped
-            say("past the budget"),
+            say("past the budget"),            // the second helper has no call, and the session no third
         ],
     );
     let mut rt = b.runtime();
@@ -425,13 +484,13 @@ fn a_helpers_model_calls_count_against_the_sessions_budget() {
     let mut a = b.agent(rt.clone(), vec![], true);
     let res = run(&mut a, "Use helpers to read the files.");
     assert_eq!(res.stop_reason, STOP_BUDGET_EXCEEDED);
-    assert_eq!(res.final_output, "model-call budget exceeded: 6 used, limit 4");
-    assert_eq!(b.requests(), 6);
+    assert_eq!(res.final_output, "model-call budget reached: 4 used, limit 4");
+    assert_eq!(b.requests(), 4, "four are allowed, and no fifth request is made");
     let got = results(&res.transcript);
     assert!(got[0].content.contains("stop: stop") && got[0].content.contains("alpha-content"), "{}", got[0].content);
-    assert!(got[1].content.contains("stop: budget_exceeded"), "{}", got[1].content);
-    assert!(got[1].content.contains("model-call budget exceeded: 1 used, limit 0"), "{}", got[1].content);
-    assert_eq!(own_counts(&b, &rt, &res), (3, 2, 3, 2));
+    assert!(got[1].content.contains("stop: budget_exceeded, turns: 0"), "{}", got[1].content);
+    assert!(got[1].content.contains("model-call budget reached: 0 used, limit 0"), "{}", got[1].content);
+    assert_eq!(own_counts(&b, &rt, &res), (2, 2, 2, 2));
 }
 
 /// Two helpers started in one reply: the second gets what the first left, not the same remainder again.
@@ -443,9 +502,7 @@ fn the_second_helper_of_one_reply_gets_what_the_first_left() {
             calls(&[delegate("p1"), delegate("p2")]), // the session's 1st
             read("h1", "a.txt"),                      // first helper
             say("a.txt holds alpha-content."),        // first helper, done: 3 of 4 used, 1 left
-            read("h2", "b.txt"),                      // second helper: its 1st
-            say("b.txt holds beta-content."),         // second helper: its 2nd, over its limit of 1
-            say("never used"),                        // the session's 2nd: over the budget
+            read("h2", "b.txt"),                      // second helper: its 1st and only
             say("past the budget"),
         ],
     );
@@ -455,11 +512,11 @@ fn the_second_helper_of_one_reply_gets_what_the_first_left() {
     let res = run(&mut a, "Use two helpers to read the files.");
     let got = results(&res.transcript);
     assert!(got[0].content.contains("stop: stop"), "{}", got[0].content);
-    assert!(got[1].content.contains("model-call budget exceeded: 2 used, limit 1"), "{}", got[1].content);
+    assert!(got[1].content.contains("model-call budget reached: 1 used, limit 1"), "{}", got[1].content);
     assert_eq!(res.stop_reason, STOP_BUDGET_EXCEEDED);
-    assert_eq!(res.final_output, "model-call budget exceeded: 6 used, limit 4");
-    assert_eq!(b.requests(), 6);
-    assert_eq!(own_counts(&b, &rt, &res), (2, 2, 2, 2));
+    assert_eq!(res.final_output, "model-call budget reached: 4 used, limit 4");
+    assert_eq!(b.requests(), 4);
+    assert_eq!(own_counts(&b, &rt, &res), (1, 2, 1, 2));
 }
 
 /// The same for tool calls: with three allowed, the session's own call and a helper's two leave none, and the next
@@ -502,17 +559,14 @@ fn a_resumed_session_still_counts_what_its_helpers_spent() {
             say("a.txt holds alpha-content."), // helper, done: 2 calls, 1 tool call
             say("The helper read a.txt."),     // the session's 2nd: 4 of 6 used
             // resumed, as saved
-            calls(&[delegate("p2")]),         // the session's 3rd: 5 of 6 used, 1 left
-            read("h2", "b.txt"),              // helper: its 1st
-            say("b.txt holds beta-content."), // helper: its 2nd, over its limit of 1
-            say("never used"),                // the session's 4th: over the budget
+            calls(&[delegate("p2")]), // the session's 3rd: 5 of 6 used, 1 left
+            read("h2", "b.txt"),      // helper: its 1st and only; the session has none left either
             // resumed again from the same file, the helper's count made negative: 3 of 6 used, 3 left, never 103
             calls(&[delegate("p3")]),
             read("h3", "a.txt"),
             read("h4", "b.txt"),
-            read("h5", "c.txt"),
-            read("h6", "d.txt"), // helper: its 4th, over its limit of 3
-            say("never used"),
+            read("h5", "c.txt"), // helper: its 3rd and last
+            say("past the budget"),
         ],
     );
     let mut rt = b.runtime();
@@ -528,8 +582,9 @@ fn a_resumed_session_still_counts_what_its_helpers_spent() {
     let (res, err) = a.resume(&Ctx::background(), "And b.txt.", saved.clone());
     let res = res.unwrap_or_else(|| panic!("{err:?}"));
     let got = results(&res.transcript);
-    assert!(got[1].content.contains("model-call budget exceeded: 2 used, limit 1"), "{}", got[1].content);
+    assert!(got[1].content.contains("model-call budget reached: 1 used, limit 1"), "{}", got[1].content);
     assert_eq!(res.stop_reason, STOP_BUDGET_EXCEEDED);
+    assert_eq!(b.requests(), 6);
 
     let mut forged = saved;
     for e in &mut forged.file_history {
@@ -540,7 +595,263 @@ fn a_resumed_session_still_counts_what_its_helpers_spent() {
     let (res, err) = a.resume(&Ctx::background(), "And the others.", forged);
     let res = res.unwrap_or_else(|| panic!("{err:?}"));
     let got = results(&res.transcript);
-    assert!(got[1].content.contains("model-call budget exceeded: 4 used, limit 3"), "{}", got[1].content);
+    assert!(got[1].content.contains("model-call budget reached: 3 used, limit 3"), "{}", got[1].content);
+    assert_eq!(b.requests(), 10, "of the six allowed, four were left: the session's one and the helper's three");
+}
+
+/// `max_model_calls` is how many requests may reach the model. The count used to be checked after the answer, and only
+/// a count past the limit stopped the run, so one request more than allowed was always made (its answer thrown away).
+#[test]
+fn no_more_requests_reach_the_model_than_the_budget_allows() {
+    let script = || vec![read("r1", "a.txt"), read("r2", "b.txt"), read("r3", "c.txt"), read("r4", "d.txt"), say("one too many")];
+    let b = Bench::new("model-calls-exact", script());
+    let mut rt = b.runtime();
+    rt.budget_config = budget(Some(4), None);
+    let mut a = b.agent(rt.clone(), vec![], false);
+    let res = run(&mut a, "Read the four files.");
+    assert_eq!((res.stop_reason.as_str(), res.turns), (STOP_BUDGET_EXCEEDED, 4));
+    assert_eq!(res.final_output, "model-call budget reached: 4 used, limit 4");
+    assert_eq!(b.requests(), 4);
+    assert_eq!(own_counts(&b, &rt, &res), (4, 4, 4, 4));
+    assert_all_read(&res, &["alpha-content", "beta-content", "gamma-content", "delta-content"]);
+    // the session's file carries the count: resumed, it makes no request at all
+    let (res, err) = a.resume(&Ctx::background(), "Go on.", b.stored(&rt, &res.session_id));
+    let res = res.unwrap_or_else(|| panic!("{err:?}"));
+    assert_eq!((res.stop_reason.as_str(), b.requests()), (STOP_BUDGET_EXCEEDED, 4));
+
+    // one below the limit is not held back: with five allowed the fifth request is made and its answer is the run's
+    let b = Bench::new("model-calls-within", script());
+    let mut rt = b.runtime();
+    rt.budget_config = budget(Some(5), None);
+    let res = run(&mut b.agent(rt, vec![], false), "Read the four files.");
+    assert_eq!((res.final_output.as_str(), res.stop_reason.as_str(), b.requests()), ("one too many", "stop", 5));
+
+    // none allowed: none made
+    let b = Bench::new("model-calls-none", script());
+    let mut rt = b.runtime();
+    rt.budget_config = budget(Some(0), None);
+    let res = run(&mut b.agent(rt, vec![], false), "Read the four files.");
+    assert_eq!((res.stop_reason.as_str(), res.turns, b.requests()), (STOP_BUDGET_EXCEEDED, 0, 0));
+}
+
+/// The notes a session keeps are written by the model too, and such a call is one of the budget's: it is made while
+/// one is left and not after.
+#[test]
+fn a_notes_update_is_not_made_past_the_budget() {
+    let script = || vec![read("r1", "a.txt"), say("## Task\nRead the files.\n"), read("r2", "b.txt"), say("more notes"), say("an answer")];
+    let notes = || sarina::config::ContextConfig {
+        notes_every_turns: 1,
+        disable_llm_compaction: true,
+        disable_discovery: true,
+        ..Default::default()
+    };
+    let b = Bench::new("notes-budget", script());
+    let mut rt = b.runtime();
+    rt.budget_config = budget(Some(3), None);
+    let res = run(&mut b.agent_with(rt, vec![], false, notes()), "Read a.txt, then b.txt.");
+    // a turn, its notes, a turn: the second turn's notes and the third turn are not asked for
+    assert_eq!((res.stop_reason.as_str(), res.model_calls, b.requests()), (STOP_BUDGET_EXCEEDED, 3, 3));
+    assert_eq!(res.final_output, "model-call budget reached: 3 used, limit 3");
+
+    // the same script with room for all five
+    let b = Bench::new("notes-budget-room", script());
+    let mut rt = b.runtime();
+    rt.budget_config = budget(Some(5), None);
+    let res = run(&mut b.agent_with(rt, vec![], false, notes()), "Read a.txt, then b.txt.");
+    assert_eq!((res.final_output.as_str(), res.model_calls, b.requests()), ("an answer", 5, 5));
+}
+
+/// An answer that a check would send back needs one more call. Where the budget has none, the answer leaves as the
+/// last turn's does (what an answer may not carry is still taken out on the way) instead of being lost to a stop.
+#[test]
+fn the_answer_of_the_last_call_the_budget_allows_is_delivered() {
+    let claim = "I saved the list to services.txt.";
+    let b = Bench::new("last-call-answer", vec![say(claim), say("never asked for")]);
+    let mut rt = b.runtime();
+    rt.budget_config = budget(Some(1), None);
+    let res = run(&mut b.agent(rt, vec![], false), "Save the list of services to services.txt.");
+    assert_eq!((res.final_output.as_str(), res.stop_reason.as_str(), claim_checks(&res), b.requests()), (claim, "stop", 0, 1));
+
+    // with a call left the same answer is sent back
+    let b = Bench::new("last-call-answer-room", vec![say(claim), say("It was not saved.")]);
+    let mut rt = b.runtime();
+    rt.budget_config = budget(Some(2), None);
+    let res = run(&mut b.agent(rt, vec![], false), "Save the list of services to services.txt.");
+    assert_eq!((res.final_output.as_str(), claim_checks(&res), b.requests()), ("It was not saved.", 1, 2));
+}
+
+/// The summary that makes room in a full window is written by the model, and that call is one of the budget's too.
+/// Where it was the last one allowed, the turn it made room for is not asked for; and a summary that has to be asked
+/// for again (the first request for it was itself too long) is not asked for again past the budget.
+#[test]
+fn a_summary_of_the_history_is_a_call_of_the_budget() {
+    let words = |chars: usize| "word ".repeat(chars / 5);
+    let summarising =
+        || sarina::config::ContextConfig { disable_notes: true, disable_discovery: true, disable_clearing: true, ..Default::default() };
+    let after_summary = |name: &str, summary: &str| {
+        let b = Bench::new(name, vec![say("one"), say("two"), say("three"), say(summary), say("never asked for"), say("nor this")]);
+        let mut rt = b.runtime();
+        let mut a = b.agent_with(rt.clone(), vec![], false, summarising());
+        let mut res = run(&mut a, &words(60_000));
+        for _ in 0..2 {
+            let (next, err) = a.resume(&Ctx::background(), &words(60_000), b.stored(&rt, &res.session_id));
+            res = next.unwrap_or_else(|| panic!("{err:?}"));
+        }
+        assert_eq!((res.model_calls, b.requests()), (3, 3), "three prompts fit the window as they are");
+        // the fourth prompt does not fit beside the three: the oldest are summarised first, with the one call left
+        rt.budget_config = budget(Some(4), None);
+        let file = b.stored(&rt, &res.session_id);
+        let (res, err) = b.agent_with(rt, vec![], false, summarising()).resume(&Ctx::background(), &words(200_000), file);
+        let res = res.unwrap_or_else(|| panic!("{err:?}"));
+        let seen = common::settle(&b.srv.seen);
+        assert!(seen[3]["body"].as_str().unwrap().contains("Transcript to condense"), "the fourth request is the summary's");
+        (res.stop_reason, res.final_output, res.model_calls, seen.len())
+    };
+    let reached = (STOP_BUDGET_EXCEEDED.to_owned(), "model-call budget reached: 4 used, limit 4".to_owned(), 4, 4);
+    assert_eq!(after_summary("summary-last-call", "The operator sent three long lists of words."), reached);
+    assert_eq!(after_summary("summary-asked-twice", "prompt_too_long"), reached);
+}
+
+// ---- a session file's counts ----------------------------------------------------------------------------------------
+
+/// The session's file with some of its numbers written over, read back as the program reads it.
+fn forged(rt: &RuntimeConfig, id: &str, set: &dyn Fn(&mut Value)) -> Session {
+    let mut v: Value = serde_json::from_slice(&std::fs::read(sarina::session::path(&rt.session_directory, id)).unwrap()).unwrap();
+    set(&mut v);
+    sarina::session::parse(v.to_string().as_bytes()).unwrap()
+}
+
+/// A session file is a file: its counts can be anything. With `turns` at the top of the range (a file can say so
+/// in a string) the next turn's number has nowhere to go: `base + turn` stopped the program in a debug build and
+/// wrapped below zero in a release one, which put the session under every turn budget. The counts stay at the top, the
+/// session resumes, and a call without an id still gets one of its own.
+#[test]
+fn a_session_file_with_counts_at_the_top_of_the_range_resumes() {
+    let embedded = |path: &str| say(&format!(r#"<tool_call>{{"name":"read_file","arguments":{{"path":"{path}"}}}}</tool_call>"#));
+    let b = Bench::new("counts-top", vec![say("Hello."), embedded("a.txt"), embedded("b.txt"), say("Both read."), say("never asked for")]);
+    let rt = b.runtime();
+    let mut a = b.agent(rt.clone(), vec![], false);
+    let first = run(&mut a, "Hello.");
+    let top = forged(&rt, &first.session_id, &|v| {
+        v["turns"] = json!(i64::MAX.to_string());
+        v["tool_calls"] = json!(i64::MAX.to_string());
+        v["budget_state"]["model_calls"] = json!(i64::MAX.to_string());
+    });
+    assert_eq!((top.turns, top.tool_calls, top.budget_state.model_calls), (i64::MAX, i64::MAX, i64::MAX));
+    let (res, err) = a.resume(&Ctx::background(), "Read a.txt, then b.txt.", top.clone());
+    let res = res.unwrap_or_else(|| panic!("{err:?}"));
+    assert_eq!((res.final_output.as_str(), res.stop_reason.as_str()), ("Both read.", "stop"));
+    let got = results(&res.transcript);
+    assert!(got[0].content.contains("alpha-content") && got[1].content.contains("beta-content"), "{}", got[1].content);
+    let ids = call_ids(&res.transcript);
+    assert!(all_different(&ids) && ids[0] == format!("call_s{}_0", i64::MAX), "{ids:?}");
+    // The file holds the counts as numbers, and the reader takes 9223372036854775807 for past the range, which Go's
+    // conversion makes the smallest integer: the session that reached the top must not come back under every budget.
+    let kept = b.stored(&rt, &res.session_id);
+    assert_eq!((kept.turns, kept.tool_calls, kept.budget_state.model_calls), (i64::MIN, i64::MIN, i64::MIN));
+    for (name, limits) in [
+        ("session-turn", BudgetConfig { max_session_turns: Some(50), ..BudgetConfig::default() }),
+        ("model-call", budget(Some(50), None)),
+        ("tool-call", budget(None, Some(50))),
+    ] {
+        for file in [top.clone(), kept.clone()] {
+            let mut limited = rt.clone();
+            limited.budget_config = limits.clone();
+            let (res, err) = b.agent(limited, vec![], false).resume(&Ctx::background(), "Go on.", file);
+            let res = res.unwrap_or_else(|| panic!("{err:?}"));
+            assert_eq!(res.stop_reason, STOP_BUDGET_EXCEEDED, "{name}");
+            assert!(res.final_output.starts_with(&format!("{name} budget ")), "{}", res.final_output);
+            assert!(res.final_output.ends_with(&format!("{} used, limit 50", i64::MAX)), "{}", res.final_output);
+        }
+    }
+    assert_eq!(b.requests(), 4, "refused before any request");
+}
+
+/// A count below zero in the file is none: it cannot put the session a hundred turns, model calls or tool calls under
+/// its budgets.
+#[test]
+fn a_session_file_with_counts_below_zero_gets_no_allowance_from_them() {
+    let stop_of = |name: &str, key: &str, limits: BudgetConfig| {
+        let b = Bench::new(name, vec![say("Hello."), read("r1", "a.txt"), read("r2", "b.txt"), read("r3", "c.txt"), say("past it")]);
+        let mut rt = b.runtime();
+        let mut a = b.agent(rt.clone(), vec![], false);
+        let first = run(&mut a, "Hello.");
+        let below = forged(&rt, &first.session_id, &|v| match key {
+            "model_calls" => v["budget_state"]["model_calls"] = json!(-100),
+            _ => v[key] = json!(-100),
+        });
+        rt.budget_config = limits;
+        let (res, err) = b.agent(rt, vec![], false).resume(&Ctx::background(), "Read the files.", below);
+        let res = res.unwrap_or_else(|| panic!("{err:?}"));
+        (res.stop_reason, res.final_output, b.requests())
+    };
+    let hit = |text: &str, requests: usize| (STOP_BUDGET_EXCEEDED.to_owned(), text.to_owned(), requests);
+    let turns = BudgetConfig { max_session_turns: Some(1), ..BudgetConfig::default() };
+    assert_eq!(stop_of("below-turns", "turns", turns), hit("session-turn budget exceeded: 2 used, limit 1", 3));
+    assert_eq!(stop_of("below-model", "model_calls", budget(Some(2), None)), hit("model-call budget reached: 2 used, limit 2", 3));
+    assert_eq!(stop_of("below-tools", "tool_calls", budget(None, Some(1))), hit("tool-call budget exceeded: 2 used, limit 1", 3));
+}
+
+/// Whatever a session file says its counts are, the session resumes without stopping the program, never with less
+/// spent than a count of none, and a count far past a limit is past it.
+#[test]
+fn a_session_file_with_any_counts_resumes_and_is_held_to_its_budgets() {
+    let b = Bench::new("counts-any", vec![say("Hello.")]);
+    let rt = b.runtime();
+    let first = run(&mut b.agent(rt.clone(), vec![], false), "Hello.");
+    let values = [
+        json!(i64::MAX),
+        json!(i64::MAX - 1),
+        json!(i64::MIN),
+        json!(i64::MIN + 1),
+        json!(-1),
+        json!(u64::MAX),
+        json!(1e300),
+        json!(-1e300),
+        json!(0.5),
+        json!((i64::MAX - 1).to_string()),
+        json!("-9223372036854775808"),
+        json!("many"),
+        json!(null),
+        json!([1]),
+        json!({"n": 1}),
+    ];
+    let mut resumed = 0;
+    for v in &values {
+        let text = {
+            let mut f: Value =
+                serde_json::from_slice(&std::fs::read(sarina::session::path(&rt.session_directory, &first.session_id)).unwrap()).unwrap();
+            f["turns"] = v.clone();
+            f["tool_calls"] = v.clone();
+            f["budget_state"]["model_calls"] = v.clone();
+            f["file_history"] = json!([{"history_kind": "delegation", "child_model_calls": v, "child_tool_calls": v},
+                {"history_kind": "delegation", "child_model_calls": v, "child_tool_calls": v}]);
+            f.to_string()
+        };
+        // a file the reader refuses is refused, not resumed
+        let Ok(sess) = sarina::session::parse(text.as_bytes()) else { continue };
+        resumed += 1;
+        let huge = sess.turns > 1000 || sess.turns == i64::MIN;
+        let mut limited = rt.clone();
+        limited.budget_config = BudgetConfig { max_session_turns: Some(100), ..budget(Some(100), Some(100)) };
+        let before = b.requests();
+        let (res, err) = b.agent(limited, vec![], false).resume(&Ctx::background(), "Go on.", sess);
+        let res = res.unwrap_or_else(|| panic!("{v}: {err:?}"));
+        if huge {
+            assert_eq!((res.stop_reason.as_str(), b.requests()), (STOP_BUDGET_EXCEEDED, before), "{v}: {}", res.final_output);
+        }
+        let kept = b.stored(&rt, &res.session_id);
+        let at_top = |n: i64| n == i64::MIN || n >= 0;
+        assert!(
+            at_top(kept.turns) && at_top(kept.tool_calls) && at_top(kept.budget_state.model_calls),
+            "{v}: {} {} {}",
+            kept.turns,
+            kept.tool_calls,
+            kept.budget_state.model_calls
+        );
+        assert!(res.model_calls >= 0 && res.tool_calls >= 0 && res.turns >= 0, "{v}");
+    }
+    assert!(resumed >= 6, "{resumed} of the files were read");
 }
 
 // ---- files written without the file tools ---------------------------------------------------------------------------
@@ -554,42 +865,82 @@ fn history<'a>(res: &'a RunResult, kind: &str) -> Vec<&'a BTreeMap<String, Any>>
     res.file_history.iter().filter(|e| e.get("history_kind") == Some(&Any::String(kind.into()))).collect()
 }
 
+/// One task with the shell: the model runs `command`, then answers `claim`; a claim that is sent back is answered with
+/// "sent back". The workspace's own files are made a moment before the task begins, as files that were there already.
+fn shell_task(name: &str, setup: &dyn Fn(&str), command: &str, claim: &str) -> (Bench, RunResult) {
+    let bash = calls(&[("s1", "bash", json!({"command": command}))]);
+    let b = Bench::new(name, vec![bash, say(claim), say("sent back")]);
+    setup(&b.ws);
+    std::thread::sleep(Duration::from_millis(150));
+    let mut rt = b.runtime();
+    rt.permissions.allow_shell_commands = true;
+    rt.permissions.allow_destructive_shell_commands = true;
+    let shell: Vec<Tool> = sarina::tools::exec::shell_tools().into_iter().filter(|t| t.spec.name == "bash").collect();
+    let res = run(&mut b.agent(rt, shell, false), "Do it with the shell.");
+    (b, res)
+}
+
 /// A shell command that writes a file through a redirection has changed it: the answer that says so stands. Go's check
 /// knew only the file tools and sent it back ("no file tool changed services.txt"), spending the run's one claim check
 /// on a true statement.
 #[test]
 fn a_file_a_shell_redirection_wrote_may_be_reported() {
-    let bash = |cmd: &str| calls(&[("s1", "bash", json!({"command": cmd}))]);
     let claim = "I saved the list to services.txt.";
-    let b = Bench::new("shell-wrote", vec![bash("printf 'one\\ntwo\\n' > services.txt"), say(claim), say("sent back")]);
-    let mut rt = b.runtime();
-    rt.permissions.allow_shell_commands = true;
-    let shell: Vec<Tool> = sarina::tools::exec::shell_tools().into_iter().filter(|t| t.spec.name == "bash").collect();
-    let mut a = b.agent(rt, shell, false);
-    let res = run(&mut a, "Save the list of services to services.txt.");
+    let (b, res) = shell_task("shell-wrote", &|_| {}, "printf 'one\\ntwo\\n' > services.txt", claim);
     assert_eq!(std::fs::read_to_string(format!("{}/services.txt", b.ws)).unwrap(), "one\ntwo\n");
     assert_eq!((res.final_output.as_str(), claim_checks(&res), b.requests()), (claim, 0, 2));
     assert_eq!(history(&res, "shell").len(), 1);
 
     // a command that only read the file backs nothing: the claim is sent back once, as before
-    let b = Bench::new("shell-read", vec![bash("cat a.txt"), say("I saved the list to a.txt."), say("I did not change a.txt.")]);
-    let mut rt = b.runtime();
-    rt.permissions.allow_shell_commands = true;
-    let shell: Vec<Tool> = sarina::tools::exec::shell_tools().into_iter().filter(|t| t.spec.name == "bash").collect();
-    let mut a = b.agent(rt, shell, false);
-    let res = run(&mut a, "Save the list of services to a.txt.");
-    assert_eq!((res.final_output.as_str(), claim_checks(&res), b.requests()), ("I did not change a.txt.", 1, 3));
+    let (b, res) = shell_task("shell-read", &|_| {}, "cat a.txt", "I saved the list to a.txt.");
+    assert_eq!((res.final_output.as_str(), claim_checks(&res), b.requests()), ("sent back", 1, 3));
 
     // a command that failed at the redirection wrote nothing, though its text names the file and its result is "ok"
-    let b = Bench::new("shell-failed", vec![bash("echo one > no-such-folder/services.txt"), say(claim), say("It was not saved.")]);
-    let mut rt = b.runtime();
-    rt.permissions.allow_shell_commands = true;
-    let shell: Vec<Tool> = sarina::tools::exec::shell_tools().into_iter().filter(|t| t.spec.name == "bash").collect();
-    let mut a = b.agent(rt, shell, false);
-    let res = run(&mut a, "Save the list of services to services.txt.");
-    assert_eq!((res.final_output.as_str(), claim_checks(&res), b.requests()), ("It was not saved.", 1, 3));
+    let (b, res) = shell_task("shell-failed", &|_| {}, "echo one > no-such-folder/services.txt", claim);
+    assert_eq!((res.final_output.as_str(), claim_checks(&res), b.requests()), ("sent back", 1, 3));
     let failed = history(&res, "shell");
     assert_eq!((failed[0].get("ok"), failed[0].get("exit_code")), (Some(&Any::Bool(true)), Some(&Any::Int(1))));
+}
+
+/// What a command's text does not show, the file system does: `cp`, `mv`, `sed -i` and a script change files without
+/// a redirection, and the answer that says so stands.
+#[test]
+fn a_file_a_program_wrote_by_itself_may_be_reported() {
+    let stands = |name: &str, setup: &dyn Fn(&str), command: &str, claim: &str| {
+        let (b, res) = shell_task(name, setup, command, claim);
+        assert_eq!((res.final_output.as_str(), claim_checks(&res), b.requests()), (claim, 0, 2), "{command}");
+    };
+    stands("shell-cp", &|_| {}, "cp a.txt copy.txt", "I saved a copy as copy.txt.");
+    stands("shell-cp-p", &|_| {}, "cp -p a.txt copy.txt", "I saved a copy as copy.txt.");
+    stands("shell-mv", &|_| {}, "mv b.txt moved.txt", "I renamed it to moved.txt.");
+    stands("shell-sed", &|_| {}, "sed -i s/alpha/omega/ a.txt", "I updated a.txt.");
+    let script = |ws: &str| std::fs::write(format!("{ws}/make-list.sh"), "mkdir -p out\necho one > out/list.txt\n").unwrap();
+    stands("shell-script", &script, "sh make-list.sh", "I wrote the list to out/list.txt.");
+    stands(
+        "shell-cd",
+        &|ws| std::fs::create_dir(format!("{ws}/out")).unwrap(),
+        "cd out && ls .. > list.txt",
+        "I saved the list to list.txt.",
+    );
+}
+
+/// And what a command's text shows, the file system may deny: a redirection in a part of the command that never ran
+/// wrote nothing, whether the file is missing or is there as it was before the task. A command that changed another
+/// file backs nothing for this one.
+#[test]
+fn a_redirection_that_never_ran_backs_no_claim() {
+    let sent_back = |name: &str, command: &str, claim: &str| {
+        let (b, res) = shell_task(name, &|_| {}, command, claim);
+        assert_eq!((res.final_output.as_str(), claim_checks(&res), b.requests()), ("sent back", 1, 3), "{command}");
+        assert_eq!(history(&res, "shell")[0].get("exit_code"), Some(&Any::Int(0)), "{command}");
+        b
+    };
+    let b = sent_back("never-ran-absent", "true || ls > services.txt", "I saved the list to services.txt.");
+    assert!(!std::path::Path::new(&format!("{}/services.txt", b.ws)).exists());
+    let b = sent_back("never-ran-there", "true || ls > a.txt", "I saved the list to a.txt.");
+    assert_eq!(std::fs::read_to_string(format!("{}/a.txt", b.ws)).unwrap(), "alpha-content\n");
+    sent_back("never-ran-function", "save() { ls > a.txt; }; false && cp b.txt a.txt; true", "I saved the list to a.txt.");
+    sent_back("other-file", "cp a.txt copy.txt", "I updated b.txt.");
 }
 
 /// forge_write says which files it wrote, the session's history keeps them, and an answer that names them stands.

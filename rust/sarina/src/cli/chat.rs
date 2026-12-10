@@ -201,6 +201,10 @@ fn stdin_confirm(io: &Io) -> Arc<dyn Fn(&str) -> bool + Send + Sync> {
 /// confirmations read.
 struct Lines {
     rx: Mutex<Receiver<Input>>,
+    /// The input has ended. The reading thread says so once and is gone, and the channel stays open after it (Ctrl-C
+    /// writes to it too), so whoever asks again is told from here: the plan question that met the end of input left
+    /// the prompt after it waiting for ever.
+    ended: AtomicBool,
 }
 
 impl Lines {
@@ -226,11 +230,18 @@ impl Lines {
                 }
             }
         });
-        Arc::new(Lines { rx: Mutex::new(rx) })
+        Arc::new(Lines { rx: Mutex::new(rx), ended: AtomicBool::new(false) })
     }
 
     fn next(&self) -> Input {
-        self.rx.lock().unwrap_or_else(|p| p.into_inner()).recv().unwrap_or(Input::Eof)
+        if self.ended.load(Ordering::SeqCst) {
+            return Input::Eof;
+        }
+        let got = self.rx.lock().unwrap_or_else(|p| p.into_inner()).recv().unwrap_or(Input::Eof);
+        if matches!(got, Input::Eof) {
+            self.ended.store(true, Ordering::SeqCst);
+        }
+        got
     }
 }
 
@@ -1399,5 +1410,29 @@ pub fn memory_review_command(env: &mut Env, args: &[String]) -> i32 {
             env.eprintln(&format!("sarina: memory review failed: {e}"));
             EXIT_FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The end of the input is told to everyone who asks, not only to the first: the channel has a second writer
+    /// (Ctrl-C), so it does not close when the reading thread ends, and the second question waited for ever.
+    #[test]
+    fn the_end_of_the_input_is_told_every_time() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let lines = Arc::new(Lines { rx: Mutex::new(rx), ended: AtomicBool::new(false) });
+        tx.send(Input::Line("plan it".into())).unwrap();
+        tx.send(Input::Eof).unwrap();
+        let (done_tx, done) = std::sync::mpsc::channel();
+        let l = lines.clone();
+        std::thread::spawn(move || {
+            let got = [l.next(), l.next(), l.next(), l.next()];
+            let _ = done_tx.send(got.map(|i| matches!(i, Input::Eof)));
+        });
+        let got = done.recv_timeout(std::time::Duration::from_secs(10)).expect("a question after the end of the input still waits");
+        assert_eq!(got, [false, true, true, true]);
+        drop(tx);
     }
 }

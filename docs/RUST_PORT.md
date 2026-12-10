@@ -923,10 +923,35 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   a backend only the first tool turn of a task ever did anything. The port marks an id the client made
   (`ToolCall::synthesized_id`; `function_call` reaches `normalize` with no id) and gives such a call an id of its own
   before the assistant message is built: `call_s<N>_<i>`, N the session's turn (it goes on counting over a resume) and
-  i the call's place in its message, with a suffix if a call of the run or the message already has that id. An id the
-  backend sent is left alone, so one it sends again on a later turn is still refused. In `agentrun.json` the second of
-  two calls a message gave the same id is `call_s1_1` now (Go: `call_1`), and `openai.json`'s `function_call` answer
-  has no id before `normalize`. `tests/agent_loop.rs` runs each form on two turns and over a resume.
+  i the call's place in its message, with a suffix if a call of the run or the message already has that id. In
+  `agentrun.json` the second of two calls a message gave the same id is `call_s1_1` now (Go: `call_1`), and
+  `openai.json`'s `function_call` answer has no id before `normalize`. `tests/agent_loop.rs` runs each form on two
+  turns and over a resume.
+- **An id the backend sends for another call is no call sent again (2026-12-09).** The guard is for a server that
+  sends a call it sent before once more, and Go took any id the run had answered for that. A backend that numbers its
+  calls within each answer (`call_0` on every turn) had every call after the first refused, as the calls without an id
+  had. An id the run has answered is refused now only when it comes with the same tool and the same arguments; with
+  another tool or other arguments it is a new call, named as a call without an id is, and so is an id a call of an
+  earlier prompt of the session had. Once a backend has shown this, its ids say nothing for the rest of the run, and a
+  call that looks like an earlier one (the same file read again after a change) runs too. What stays: on such a
+  backend the first call that repeats an earlier one exactly, before any id was seen with another call, is refused
+  once as a call sent again; the two cannot be told apart.
+- **`max_model_calls` is how many requests are made (2026-12-09).** Go counted a model call after its answer and
+  stopped once the count was past the limit: with 4 allowed, a fifth request was made and its answer thrown away
+  ("5 used, limit 4"), and a helper given what was left, even nothing, made one more again. The port asks before
+  every request (a turn of the loop, a notes update, a summary) and makes none once the session and its helpers have
+  used the limit: the run ends with `model-call budget reached: 4 used, limit 4` (Go's text said "exceeded" for a
+  count past the limit, which no longer happens), a notes update is left out, a summary falls back to the one made
+  without the model. An answer that a check would send back when no call is left for the second try leaves as the
+  last turn's does, with what an answer may not carry taken out on the way. A request that fails is not a model call,
+  as in Go: the client's one retry and the one retry after a prompt that was too long are requests the count does not
+  hold. The other budgets are checked as before; `max_session_turns` still stops after the turn that passed it.
+- **A session file's counts cannot wrap (2026-12-09).** `turns`, `tool_calls` and `budget_state.model_calls` come
+  from a file. At the top of the range the next turn's number (`base + turn`) stopped a debug build and wrapped below
+  zero in a release one, which put the session under every budget; and a count at the top, written back as the number
+  it is, is past the range to the file's reader, for which Go's conversion gives the smallest integer. The loop adds
+  to these counts without wrapping, takes the smallest integer for the top and any other count below zero for none,
+  as it does for a helper's. The reader itself is as Go's (`session.json` holds its answers for such numbers).
 - **A helper's calls count against the budgets of the session that started it (2026-12-09).** Go carried only a
   helper's tokens back, and `childBudget` gave each helper what was left of `max_model_calls` and `max_tool_calls` by
   the session's own counters: every helper got nearly the whole remainder again, and a run made several times the
@@ -934,17 +959,23 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   where the budgets are checked and where a helper's allowance is worked out. The numbers a session reports as its
   own (`tool_calls`, `budget_state`) are as before; a delegation's entry in `file_history` now holds the helper's
   `child_model_calls` and `child_tool_calls`, which a resumed session adds up again (a count below zero is none).
-- **The file-claim check knows a file a shell redirection or forge_write wrote (2026-12-09).** `unbackedFileClaim`
+- **The file-claim check knows a file a shell command or forge_write wrote (2026-12-09).** `unbackedFileClaim`
   counted only the file tools' changes, so "I saved the list to services.txt" after `systemctl list-units >
-  services.txt` was sent back as untrue, on the run's one claim check. The port also counts the targets of output
-  redirections and `tee`'s operands that the text of a command shows, when the command ended with status 0
-  (`tools::destructive::write_targets`; not a name built at run time, not what a program writes by itself: `cp`,
-  `sed -i`, a script; and not a `>` that compares, in `[[ ]]` or `(( ))`). A command's result is "ok" whatever its
-  status, so the status is asked for: `ls > no-such-folder/services.txt` backs nothing, nor does a command sent to
-  the background. The text does not say whether the part that holds the redirection ran (`true || ls > x`). The
-  files forge_write reports count too: its result carries `changed_paths`, and the session's history keeps them in an
-  entry of kind `files_written`. `taskInsteadOfFile` asked for a planning tool named `plan_write`, which no tool is called; the port
-  asks for `update_plan`.
+  services.txt` was sent back as untrue, on the run's one claim check. For the shell the port asks the file system,
+  not the command: a claim stands when a shell command of the task ended with status 0 and the file named is a
+  regular file that changed since the task began (`agent::claims::changed_since`: the inode's change time, which no
+  program can set and which `cp -p` and `mv` move too; counted from 50 ms before the task began for the kernel's
+  clock, by the whole second on a file system that keeps no finer time). So a file `cp`, `mv`, `sed -i` or a script
+  wrote backs a claim, and a redirection in a part of the command that never ran (`true || ls > x`) backs none,
+  whether `x` is missing or is there as it was. The command's text only says where to look: the file is asked for as
+  the answer wrote it (with its folders, `~/` too) and, by its name alone, at the redirection targets and `tee`
+  operands the commands show (`tools::destructive::write_targets`) and in the folders they went to with `cd` or
+  `pushd`; at most 64 paths a check. A command's result is "ok" whatever its status, so the status is asked for: a
+  command that failed backs nothing, nor does one sent to the background. What the check cannot see: a file named
+  without its folder that a script wrote somewhere below the workspace, and a file another program changed while the
+  task ran (it counts as the command's). The files forge_write reports count too: its result carries
+  `changed_paths`, and the session's history keeps them in an entry of kind `files_written`. `taskInsteadOfFile`
+  asked for a planning tool named `plan_write`, which no tool is called; the port asks for `update_plan`.
 - **grep_search's patterns are read by `goregexp`** (the whole of Go's syntax since 2026-12-09). Go's regexp syntax is
   translated to the regex crate's with Go's meaning (matching stays linear in the text; no other engine and no new
   crate, only the regex crate's script tables turned on). Until 2026-12-09 `goregexp` translated what the Go code's own

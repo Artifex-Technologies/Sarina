@@ -1,10 +1,11 @@
 {
  "case": "chat plan mode",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-139: the stand-in model gives every call the id call_0; the second call is another tool, so it is a new call and runs (Go refused it as a call sent again)",
  "result": {
-  "stdout": "Waiting.\n",
-  "stderr": "[tool] enter_plan_mode\n",
-  "exit": 0,
+  "stdout": "1. read\n2. write\n",
+  "stderr": {"@lines": ["[tool] enter_plan_mode", "[tool] exit_plan_mode", "[plan pending approval] decide with: sarina resume --approve-plan|--reject-plan|--revise-plan \"feedback\" SESSIONID", ""]},
+  "exit": 3,
   "requests": {
    "limbo": [],
    "http": [
@@ -104,52 +105,13 @@
       },
       "@style": "go-plain+newline"
      }
-    },
-    {
-     "method": "POST",
-     "target": "/v1/chat/completions",
-     "version": "HTTP/1.1",
-     "host": "127.0.0.1:39001",
-     "content-type": "application/json",
-     "authorization": "Bearer local-token",
-     "x-api-key": null,
-     "other headers": [],
-     "body": {
-      "@json": {
-       "model": "made-up-model",
-       "messages": [
-        {"role": "system", "content": {"@shared": "text:ca6e6d9e53359ebe"}},
-        {"role": "user", "content": {"@shared": "text:55d8e3e997f37b62"}},
-        {"role": "user", "content": "plan it"},
-        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "enter_plan_mode", "arguments": "{}"}}]},
-        {
-         "role": "tool",
-         "content": "{\n  \"tool\": \"enter_plan_mode\",\n  \"ok\": true,\n  \"content\": \"Plan mode is on. Only read-only tools are available. Investigate, then call exit_plan_mode with your plan; the operator decides whether to approve it.\",\n  \"metadata\": {\n    \"plan_action\": \"enter\"\n  }\n}",
-         "name": "enter_plan_mode",
-         "tool_call_id": "call_0"
-        },
-        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1. read\\n2. write\"}"}}]},
-        {
-         "role": "tool",
-         "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
-         "name": "exit_plan_mode",
-         "tool_call_id": "call_0"
-        }
-       ],
-       "temperature": 0,
-       "stream": false,
-       "tools": {"@shared": "tools:8acc5efb"},
-       "tool_choice": "auto"
-      },
-      "@style": "go-plain+newline"
-     }
     }
    ]
   },
   "files": {
    "changed": {
     "ws/.port_sessions/agent/SESSIONID.json": {
-     "@pre": "file 600 62e9920078c2f36c ",
+     "@pre": "file 600 4511c07f73318dbd ",
      "@text": {
       "@json": {
        "session_id": "SESSIONID",
@@ -202,45 +164,37 @@
         {
          "role": "assistant",
          "content": "",
-         "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1. read\\n2. write\"}"}}],
-         "blocks": [{"arguments": "{\"plan\":\"1. read\\n2. write\"}", "id": "call_0", "name": "exit_plan_mode", "type": "tool_call"}],
+         "tool_calls": [{"id": "call_s2_0", "type": "function", "function": {"name": "exit_plan_mode", "arguments": "{\"plan\":\"1. read\\n2. write\"}"}}],
+         "blocks": [{"arguments": "{\"plan\":\"1. read\\n2. write\"}", "id": "call_s2_0", "name": "exit_plan_mode", "type": "tool_call"}],
          "message_id": "assistant_5",
          "stop_reason": "tool_calls",
          "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
         },
         {
          "role": "tool",
-         "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
+         "content": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": true,\n  \"content\": \"Plan submitted. It is waiting for the operator's decision; plan mode stays on until then.\",\n  \"metadata\": {\n    \"plan_action\": \"exit\",\n    \"plan_chars\": 16\n  }\n}",
          "name": "exit_plan_mode",
-         "tool_call_id": "call_0",
+         "tool_call_id": "call_s2_0",
          "blocks": [
           {
            "name": "exit_plan_mode",
-           "text": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": false,\n  \"content\": \"this tool call id was already executed earlier in this run; it was not run again\",\n  \"metadata\": {\n    \"error_kind\": \"duplicate_call\"\n  }\n}",
-           "tool_call_id": "call_0",
+           "text": "{\n  \"tool\": \"exit_plan_mode\",\n  \"ok\": true,\n  \"content\": \"Plan submitted. It is waiting for the operator's decision; plan mode stays on until then.\",\n  \"metadata\": {\n    \"plan_action\": \"exit\",\n    \"plan_chars\": 16\n  }\n}",
+           "tool_call_id": "call_s2_0",
            "type": "tool_result"
           }
          ],
          "message_id": "tool_6",
-         "stop_reason": "tool_duplicate",
-         "metadata": {"phase": "completed", "tool_call_id": "call_0", "tool_name": "exit_plan_mode"}
-        },
-        {
-         "role": "assistant",
-         "content": "Waiting.",
-         "blocks": [{"text": "Waiting.", "type": "text"}],
-         "message_id": "assistant_7",
-         "stop_reason": "stop",
-         "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
+         "stop_reason": "tool_completed",
+         "metadata": {"phase": "completed", "plan_action": "exit", "plan_chars": 16, "tool_call_id": "call_s2_0", "tool_name": "exit_plan_mode"}
         }
        ],
-       "turns": 3,
-       "tool_calls": 1,
-       "usage": {"input_tokens": 36, "output_tokens": 15, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 51},
+       "turns": 2,
+       "tool_calls": 2,
+       "usage": {"input_tokens": 24, "output_tokens": 10, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 34},
        "total_cost_usd": 0,
        "file_history": [],
-       "budget_state": {"model_calls": 3, "session_turns": 3, "tool_calls": 1, "delegated_tasks": 0, "escalations": 0},
-       "plugin_state": {"plan_mode": {"mode": "plan"}},
+       "budget_state": {"model_calls": 2, "session_turns": 2, "tool_calls": 2, "delegated_tasks": 0, "escalations": 0},
+       "plugin_state": {"plan_mode": {"mode": "plan", "pending": "1. read\n2. write"}},
        "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/SESSIONID"
       },
       "@style": "go-indent-plain"

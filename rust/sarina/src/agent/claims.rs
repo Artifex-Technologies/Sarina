@@ -117,13 +117,107 @@ fn is_regular(p: &str) -> bool {
     std::fs::metadata(p).is_ok_and(|m| m.file_type().is_file())
 }
 
-/// Go's `unbackedFileClaim`: the first file the answer says it changed that no file-writing tool changed successfully in
-/// this task, or "". Not in Go: a file a shell command wrote through a redirection or `tee` that its text shows
-/// ([`write_targets`]), when the command ended with status 0, and the files `forge_write` reports count as changed too;
-/// Go knew neither, so a true "I saved the list to services.txt" after `systemctl list-units > services.txt` was sent
-/// back as false.
-pub fn unbacked_file_claim(answer: &str, history: &[Hist]) -> String {
+/// What the file-claim check asks the file system: whether this path, as an answer or a command wrote it, is a regular
+/// file that changed since the task began ([`changed_since`]).
+pub type Changed<'a> = &'a dyn Fn(&str) -> bool;
+
+/// How many paths one file-claim check asks the file system about, whatever the answer and the commands name.
+const MAX_ASKED: usize = 64;
+/// How many folders of `cd` commands it looks in.
+const MAX_FOLDERS: usize = 16;
+
+/// Whether `path` is a regular file whose content, name or mode changed at or after `since`: the file system's own
+/// record (the inode's change time, which no program can set, and which a copy that keeps the old modification time
+/// and a rename move too). A relative path is from `root`, `~/` is `home`. The kernel stamps a change with a clock up
+/// to a tick behind, so a change counts from 50 ms before `since`; a file system that keeps whole seconds is compared
+/// by the second.
+pub fn changed_since(root: &str, home: &str, path: &str, since: std::time::SystemTime) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    use std::time::{Duration, UNIX_EPOCH};
+    let p = match path.strip_prefix("~/") {
+        Some(rest) if !home.is_empty() => join(home, rest),
+        _ if is_abs(path) => path.to_owned(),
+        _ => join(root, path),
+    };
+    let Ok(m) = std::fs::metadata(&p) else { return false };
+    let (Ok(sec), Ok(nsec)) = (u64::try_from(m.ctime()), u32::try_from(m.ctime_nsec())) else { return false };
+    let Ok(since) = since.duration_since(UNIX_EPOCH) else { return false };
+    let from = if nsec == 0 { Duration::from_secs(since.as_secs()) } else { since.saturating_sub(Duration::from_millis(50)) };
+    m.file_type().is_file() && Duration::new(sec, nsec) >= from
+}
+
+/// The folders a command's text shows it going to (`cd`, `pushd`), as it names them.
+fn folders_entered(command: &[u8]) -> Vec<String> {
+    let Ok(cmds) = crate::shellparse::parse(command) else { return Vec::new() };
+    let mut out = Vec::new();
+    for c in cmds.iter().filter(|c| !c.data && c.words.first().is_some_and(|w| w.text == b"cd" || w.text == b"pushd")) {
+        if let Some(d) = c.words[1..].iter().find(|w| !w.text.starts_with(b"-")) {
+            if !d.dynamic() && !d.text.is_empty() {
+                out.push(String::from_utf8_lossy(&d.text).into_owned());
+            }
+        }
+    }
+    out
+}
+
+/// The file name the claim check found, with the folders the answer wrote before it (`out/list.txt` for `list.txt`).
+fn as_written(sentence: &str, start: usize, end: usize) -> &str {
+    let b = sentence.as_bytes();
+    let mut i = start;
+    while i > 0 && (b[i - 1].is_ascii_alphanumeric() || b"_./~-".contains(&b[i - 1])) {
+        i -= 1;
+    }
+    &sentence[i..end]
+}
+
+/// What the shell commands of a task that ended with status 0 show of the files they may have written.
+#[derive(Default)]
+struct ShellWork {
+    /// one ran
+    ran: bool,
+    /// the redirection targets and `tee` operands in their text
+    shown: Vec<String>,
+    /// the folders they went to
+    folders: Vec<String>,
+}
+
+impl ShellWork {
+    /// Whether the file system says the file a claim names was changed in this task. The places asked: the path as the
+    /// answer wrote it and the targets of that name the commands show, each from the workspace and, when relative, from
+    /// the folders the commands went to.
+    fn changed(&self, written_as: &str, name: &str, changed: Changed, asked: &mut usize) -> bool {
+        if !self.ran {
+            return false;
+        }
+        let shown = self.shown.iter().filter(|t| to_lower(&base(t)) == name).map(String::as_str);
+        for c in std::iter::once(written_as).chain(shown) {
+            let relative = !is_abs(c) && !c.starts_with("~/");
+            let folders = self.folders.iter().filter(|_| relative).map(|d| join(d, c));
+            for p in std::iter::once(c.to_owned()).chain(folders) {
+                if *asked >= MAX_ASKED {
+                    return false;
+                }
+                *asked += 1;
+                if changed(&p) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}
+
+/// Go's `unbackedFileClaim`: the first file the answer says it changed that nothing changed in this task, or "". Go
+/// knew only the file tools, so a true "I saved the list to services.txt" after `systemctl list-units > services.txt`
+/// was sent back as false. Not in Go: the files `forge_write` reports count, and so does a file a shell command
+/// changed. For that the file system is asked (`changed`), not the command's text: the text does not show what `cp`,
+/// `mv`, `sed -i` or a script writes, nor whether the part that holds a redirection ran (`true || ls > x`). A claim
+/// stands when a shell command of the task ended with status 0 and the file named is there, changed since the task
+/// began; the text only helps to find it ([`write_targets`], `cd`). A command that ended with another status backs
+/// nothing, nor does one sent to the background, which has no status yet.
+pub fn unbacked_file_claim(answer: &str, history: &[Hist], changed: Changed) -> String {
     let mut written: HashSet<String> = HashSet::new();
+    let mut shell = ShellWork::default();
     for e in history {
         let name = hstr(e, "tool_name");
         let ok = hbool(e, "ok");
@@ -133,14 +227,15 @@ pub fn unbacked_file_claim(answer: &str, history: &[Hist]) -> String {
             continue;
         }
         if name == "bash" {
-            // a command that ended with another status than 0 may have failed at the redirection itself (`ls >
-            // no-such-folder/services.txt`), and one sent to the background has no status yet: neither backs a claim
+            // a shell command's result is "ok" whatever its status
             if !ok || as_int(e.get("exit_code")) != Some(0) {
                 continue;
             }
-            for t in write_targets(hstr(e, "command").as_bytes()) {
-                written.insert(to_lower(&base(&String::from_utf8_lossy(&t))));
-            }
+            shell.ran = true;
+            let command = hstr(e, "command").as_bytes();
+            shell.shown.extend(write_targets(command).iter().map(|t| String::from_utf8_lossy(t).into_owned()));
+            let room = MAX_FOLDERS.saturating_sub(shell.folders.len());
+            shell.folders.extend(folders_entered(command).into_iter().take(room));
             continue;
         }
         if !(is_file_write_tool(name) || name == "forge_write") || !ok {
@@ -160,6 +255,7 @@ pub fn unbacked_file_claim(answer: &str, history: &[Hist]) -> String {
             }
         }
     }
+    let mut asked = 0;
     for s in sentences(answer) {
         if !CLAIM_VERB_RE.is_match(s) || NEGATION_RE.is_match(s) {
             continue;
@@ -172,7 +268,10 @@ pub fn unbacked_file_claim(answer: &str, history: &[Hist]) -> String {
             }
             let name = g.as_str();
             let f = to_lower(&base(name));
-            if !written.contains(&f) && !written.iter().any(|w| w.ends_with(&format!(" {f}"))) {
+            if written.contains(&f) || written.iter().any(|w| w.ends_with(&format!(" {f}"))) {
+                continue;
+            }
+            if !shell.changed(as_written(s, g.start(), g.end()), &f, changed, &mut asked) {
                 return name.to_owned();
             }
         }
@@ -382,7 +481,7 @@ fn is_planning_tool(name: &str) -> bool {
 
 /// Go's `taskInsteadOfFile`: a file the prompt names (and that exists in the workspace) when a planning tool was used and no
 /// file tool changed that file.
-pub fn task_instead_of_file(prompt: &str, cwd: &str, msgs: &[Message], history: &[Hist]) -> String {
+pub fn task_instead_of_file(prompt: &str, cwd: &str, msgs: &[Message], history: &[Hist], changed: Changed) -> String {
     if !msgs.iter().any(|m| m.tool_calls.iter().any(|c| is_planning_tool(&c.function.name))) {
         return String::new();
     }
@@ -392,7 +491,7 @@ pub fn task_instead_of_file(prompt: &str, cwd: &str, msgs: &[Message], history: 
         if !is_regular(&p) {
             continue;
         }
-        if unbacked_file_claim(&format!("I changed {name}."), history) == name {
+        if unbacked_file_claim(&format!("I changed {name}."), history, changed) == name {
             return name.to_owned();
         }
     }
@@ -1661,50 +1760,144 @@ mod tests {
         ])
     }
 
+    /// The file system of a test: the paths that count as changed in the task, and every path that was asked about.
+    struct Disk {
+        changed: Vec<&'static str>,
+        asked: std::cell::RefCell<Vec<String>>,
+    }
+
+    impl Disk {
+        fn with(changed: &[&'static str]) -> Disk {
+            Disk { changed: changed.to_vec(), asked: Default::default() }
+        }
+
+        fn claim(&self, answer: &str, history: &[Hist]) -> String {
+            unbacked_file_claim(answer, history, &|p| {
+                self.asked.borrow_mut().push(p.to_owned());
+                self.changed.contains(&p)
+            })
+        }
+    }
+
     /// A shell command's result is "ok" whatever its exit status (only a refusal, a timeout or a cancel is not), so the
     /// status decides: a command that failed, perhaps at the redirection itself, and one sent to the background, which
-    /// has no status yet, back nothing. A status read back from a session file (a number, not an integer) counts.
+    /// has no status yet, back nothing, even for a file that did change. A status read back from a session file (a
+    /// number, not an integer) counts.
     #[test]
     fn a_failed_or_unfinished_shell_command_backs_no_claim() {
         let claim = "I saved the list to services.txt.";
+        let disk = Disk::with(&["services.txt"]);
         let with = |status: Option<Any>| {
-            let mut e = shell("systemctl list-units > no-such-folder/services.txt", true);
+            let mut e = shell("systemctl list-units > services.txt", true);
             e.remove("exit_code");
             if let Some(v) = status {
                 e.insert("exit_code".into(), v);
             }
-            unbacked_file_claim(claim, &[e])
+            disk.claim(claim, &[e])
         };
         assert_eq!(with(Some(Any::Int(1))), "services.txt");
         assert_eq!(with(Some(Any::Int(-1))), "services.txt");
         assert_eq!(with(None), "services.txt", "a background command has no status");
         assert_eq!(with(Some(Any::String("done".into()))), "services.txt");
+        assert_eq!(disk.asked.borrow().len(), 0, "without a command that ended well the file system is not asked");
         assert_eq!(with(Some(Any::Int(0))), "");
         assert_eq!(with(Some(Any::Number(0.0))), "");
-        // `>` that compares writes nothing
-        assert_eq!(unbacked_file_claim(claim, &[shell("[[ \"$a\" > services.txt ]] && echo later", true)]), "services.txt");
+        // a command that was refused or killed
+        assert_eq!(disk.claim(claim, &[shell("systemctl list-units > services.txt", false)]), "services.txt");
     }
 
-    /// A file a shell command wrote through a redirection or `tee` its text shows is a file that was changed: saying so
-    /// is not sent back. A command that was refused or killed, one that only reads the file, and a redirection whose
-    /// target is built at run time back nothing.
+    /// What a shell command did to a file is asked of the file system, not read from the command: `cp`, `mv`, `sed -i`
+    /// and a script write without a word of it in their text, and a redirection the text shows may never have run. So
+    /// a claim stands exactly when a command ended with status 0 and the file is there, changed in the task.
     #[test]
-    fn a_file_a_shell_redirection_wrote_backs_the_claim() {
+    fn a_file_a_shell_command_changed_backs_the_claim_and_its_text_alone_does_not() {
         let claim = "I saved the list to services.txt.";
-        let wrote = |cmd: &str| unbacked_file_claim(claim, &[shell(cmd, true)]);
-        assert_eq!(wrote("systemctl list-units > services.txt"), "");
-        assert_eq!(wrote("systemctl list-units >> out/Services.txt 2>&1"), "");
-        assert_eq!(wrote("systemctl list-units | tee -a services.txt | wc -l"), "");
-        assert_eq!(wrote("(cd /tmp && ls) > 'services.txt'; echo done"), "");
-        assert_eq!(unbacked_file_claim(claim, &[shell("systemctl list-units > services.txt", false)]), "services.txt");
-        assert_eq!(wrote("cat services.txt"), "services.txt");
-        assert_eq!(wrote("wc -l < services.txt"), "services.txt");
-        assert_eq!(wrote("echo 'x > services.txt'"), "services.txt");
-        assert_eq!(wrote("f=services.txt; ls > \"$f\""), "services.txt");
-        assert_eq!(wrote("ls > other.txt"), "services.txt");
-        assert_eq!(wrote("ls > 'unterminated"), "services.txt");
+        let there = Disk::with(&["services.txt"]);
+        for cmd in ["systemctl list-units > services.txt", "cp list.txt services.txt", "mv list.txt services.txt", "sh make-list.sh"] {
+            assert_eq!(there.claim(claim, &[shell(cmd, true)]), "", "{cmd}");
+        }
+        // the same commands, and the file is not there or is as it was before the task
+        let absent = Disk::with(&[]);
+        for cmd in [
+            "true || systemctl list-units > services.txt",
+            "false && cp list.txt services.txt",
+            "if false; then ls > services.txt; fi",
+            "f() { ls > services.txt; }",
+            "cat services.txt",
+            "wc -l < services.txt",
+            "echo 'x > services.txt'",
+            "[[ \"$a\" > services.txt ]] && echo later",
+            "ls > 'unterminated",
+        ] {
+            assert_eq!(absent.claim(claim, &[shell(cmd, true)]), "services.txt", "{cmd}");
+        }
+        // a file that changed backs nothing without a shell command that could have changed it
+        assert_eq!(there.claim(claim, &[]), "services.txt");
+        assert_eq!(there.claim("I saved the list to other.txt.", &[shell("ls > services.txt", true)]), "other.txt");
         // the shell entry does not make the file one the file tools changed: nothing asks the answer to report it
         assert_eq!(unreported_change("Done.", &[shell("ls > services.txt", true)]), "");
+    }
+
+    /// Where the file is looked for: as the answer wrote it, with its folders, and under the name alone where a command
+    /// shows it or went to (`cd`); from the workspace, the folders the commands went to and the home (`~/`).
+    #[test]
+    fn the_file_a_claim_names_is_looked_for_where_the_answer_and_the_commands_put_it() {
+        let found = |answer: &str, cmd: &str, at: &'static str| {
+            let d = Disk::with(&[at]);
+            let left = d.claim(answer, &[shell(cmd, true)]);
+            assert_eq!(left, "", "{answer} / {cmd}: asked {:?}", d.asked.borrow());
+        };
+        found("I saved the list to out/services.txt.", "sh make-list.sh", "out/services.txt");
+        found("I saved the list to `/tmp/made-up/services.txt`.", "sh make-list.sh", "/tmp/made-up/services.txt");
+        found("I saved the list to ~/services.txt.", "sh make-list.sh", "~/services.txt");
+        found("I saved the list to services.txt.", "ls >> out/Services.txt 2>&1", "out/Services.txt");
+        found("I saved the list to services.txt.", "ls | tee -a out/services.txt | wc -l", "out/services.txt");
+        found("I saved the list to services.txt.", "cd out && ls > services.txt", "out/services.txt");
+        found("I saved the list to services.txt.", "cd -- /srv/made-up; sh make-list.sh", "/srv/made-up/services.txt");
+        found("I saved the list to services.txt.", "pushd out; cp ../list.txt services.txt", "out/services.txt");
+        // a folder built at run time is not one to look in, and an absolute path is not looked for under a folder
+        let d = Disk::with(&[]);
+        assert_eq!(d.claim("I saved it to /tmp/made-up/services.txt.", &[shell("cd \"$dir\" && cd out && ls > x", true)]), "services.txt");
+        assert_eq!(*d.asked.borrow(), ["/tmp/made-up/services.txt"]);
+    }
+
+    /// An answer and a command can name any number of files and folders; the file system is asked a bounded number of
+    /// times, and what was not asked about is not backed.
+    #[test]
+    fn the_file_claim_check_asks_the_file_system_a_bounded_number_of_times() {
+        let cds: String = (0..200).map(|i| format!("cd d{i}; ls > d{i}/services.txt; ")).collect();
+        let answer: String = (0..200).map(|i| format!("I saved f{i}.txt. ")).collect();
+        let d = Disk::with(&[]);
+        assert_eq!(d.claim(&format!("I saved the list to services.txt. {answer}"), &[shell(&cds, true)]), "services.txt");
+        assert_eq!(d.asked.borrow().len(), MAX_ASKED);
+    }
+
+    /// `changed_since` on real files in a folder of the test's own: a file made after the moment asked about has
+    /// changed, the same file asked about from a later moment has not, and neither has a folder or a name that is not
+    /// there. A rename counts though it leaves the modification time alone.
+    #[test]
+    fn changed_since_is_the_file_systems_own_record() {
+        use std::time::{Duration, SystemTime};
+        let dir = std::env::temp_dir().join(format!("sarina-claims-changed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = dir.to_string_lossy().into_owned();
+        let before = SystemTime::now();
+        std::fs::write(format!("{root}/old.txt"), "x").unwrap();
+        std::fs::create_dir(format!("{root}/sub.txt")).unwrap();
+        std::thread::sleep(Duration::from_millis(120));
+        let later = SystemTime::now();
+        assert!(changed_since(&root, "", "old.txt", before));
+        assert!(changed_since("/nonexistent", "", &format!("{root}/old.txt"), before), "an absolute path is not under the workspace");
+        assert!(changed_since("/nonexistent", &root, "~/old.txt", before));
+        assert!(!changed_since(&root, "", "~/old.txt", before), "no home, no ~");
+        assert!(!changed_since(&root, "", "old.txt", later), "made before the task began");
+        assert!(!changed_since(&root, "", "sub.txt", before), "a folder");
+        assert!(!changed_since(&root, "", "absent.txt", before));
+        std::fs::rename(format!("{root}/old.txt"), format!("{root}/new.txt")).unwrap();
+        assert!(changed_since(&root, "", "new.txt", later), "a rename changes the file's record");
+        assert!(!changed_since(&root, "", "new.txt", later + Duration::from_secs(3600)));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The files forge_write reports are files that were written; a refused write and a list that is not one of names
@@ -1722,11 +1915,11 @@ mod tests {
         };
         let claim = "I created main.py and lib/util.py.";
         let both = Any::Array(vec![s("lib/util.py"), s("main.py")]);
-        assert_eq!(unbacked_file_claim(claim, &[entry(true, both.clone())]), "");
-        assert_eq!(unbacked_file_claim(claim, &[entry(false, both)]), "main.py");
-        assert_eq!(unbacked_file_claim(claim, &[entry(true, Any::Array(vec![s("main.py")]))]), "util.py");
-        assert_eq!(unbacked_file_claim(claim, &[entry(true, Any::Array(vec![s("main.py"), Any::Int(1)]))]), "main.py");
-        assert_eq!(unbacked_file_claim(claim, &[entry(true, s("main.py lib/util.py"))]), "main.py");
+        assert_eq!(unbacked_file_claim(claim, &[entry(true, both.clone())], &|_| false), "");
+        assert_eq!(unbacked_file_claim(claim, &[entry(false, both)], &|_| true), "main.py");
+        assert_eq!(unbacked_file_claim(claim, &[entry(true, Any::Array(vec![s("main.py")]))], &|_| true), "util.py");
+        assert_eq!(unbacked_file_claim(claim, &[entry(true, Any::Array(vec![s("main.py"), Any::Int(1)]))], &|_| true), "main.py");
+        assert_eq!(unbacked_file_claim(claim, &[entry(true, s("main.py lib/util.py"))], &|_| true), "main.py");
     }
 
     /// The plan tool is a planning tool: using it alone on a task about a file that exists is answered as the to-do
@@ -1747,11 +1940,11 @@ mod tests {
             ..Message::default()
         };
         let prompt = "Add a line about the release to todo.md";
-        assert_eq!(task_instead_of_file(prompt, &cwd, &[call("update_plan")], &[]), "todo.md");
-        assert_eq!(task_instead_of_file(prompt, &cwd, &[call("plan_write")], &[]), "", "no tool has that name");
-        assert_eq!(task_instead_of_file(prompt, &cwd, &[call("plan_get")], &[]), "", "reading the plan is not planning");
+        assert_eq!(task_instead_of_file(prompt, &cwd, &[call("update_plan")], &[], &|_| false), "todo.md");
+        assert_eq!(task_instead_of_file(prompt, &cwd, &[call("plan_write")], &[], &|_| false), "", "no tool has that name");
+        assert_eq!(task_instead_of_file(prompt, &cwd, &[call("plan_get")], &[], &|_| false), "", "reading the plan is not planning");
         let edited = changed(&format!("{cwd}/todo.md"), "", false);
-        assert_eq!(task_instead_of_file(prompt, &cwd, &[call("update_plan")], &[edited]), "");
+        assert_eq!(task_instead_of_file(prompt, &cwd, &[call("update_plan")], &[edited], &|_| false), "");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
