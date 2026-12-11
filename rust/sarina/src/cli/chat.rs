@@ -585,6 +585,14 @@ impl Chat {
         let auto = crate::tools::sets::mode(&*g)? == crate::tools::sets::Mode::Auto;
         // the add-ons (`SARINA_ADDONS_DIR`): a refused file is left out here and named by `sarina doctor`
         let addons = crate::addons::for_run(&*g, &self.home_dir(), &rt.cwd, &trust);
+        // a spoken message (what was said, from the voice program): the add-ons' voice tools join the tool list
+        // (`spoken::Spoken::widen`), so a chosen add-on's server can start and its tools be offered
+        let said = g(crate::spoken::SAID);
+        let spoken = crate::spoken::Spoken::new(&said, &addons.addons, auto, crate::gotime::Time::now_local().unix());
+        let allow = match &spoken {
+            Some(sp) => sp.widen(allow),
+            None => allow,
+        };
         let mut builder = Builder {
             allowlist: allow.clone(),
             builtins: builtins_enabling(&addons.enables()),
@@ -635,7 +643,6 @@ impl Chat {
             self.io.errln(&format!("[agents] {p}"));
         }
         let g3 = g.clone();
-        let said = g("SARINA_SAID");
         let mut a = Agent::new(AgentOptions {
             model: m,
             runtime: rt,
@@ -663,6 +670,8 @@ impl Chat {
         })?;
         // what was said, when the voice program names it, is what the first message's tool-set rules judge
         a.set_said(Some(said));
+        // and what a chosen add-on brings to it: its rule, its prefetch
+        a.set_spoken(spoken);
         Ok(a)
     }
 }

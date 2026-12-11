@@ -59,6 +59,7 @@ pub mod session;
 pub mod sessionsearch;
 pub mod shellparse;
 pub mod skills;
+pub mod spoken;
 pub mod stego;
 pub mod sysinfo;
 pub mod testguard;

@@ -1545,7 +1545,9 @@ pub fn owner_filled(ctx: &Ctx, rules: &str) -> PyResult<String> {
     Ok(rules.replace("{owner}", &name).replace("{owner_note}", &if note.is_empty() { String::new() } else { format!(" {}", note) }))
 }
 
-/// The command line a question is handed to `sarina` with: `sarina chat|resume FLAGS -- [SESSION] QUESTION`.
+/// The command line a question is handed to `sarina` with: `sarina chat|resume FLAGS -- [SESSION] QUESTION`. A spoken
+/// question's `--tools` is `VOICE_TOOLS` and the owner's LABYRINTH_VOICE_EXTRA_TOOLS; the core adds an add-on's
+/// `voice.tools` itself (docs/CONTRACTS.md "Add-on files").
 #[allow(clippy::too_many_arguments)]
 pub fn command(
     ctx: &Ctx,
@@ -1593,8 +1595,9 @@ pub fn command(
 /// The variable that tells `sarina chat` and `sarina resume` what was said, without the notes put before it.
 pub const SAID: &str = "SARINA_SAID";
 
-/// LABYRINTH_VOICE_PREFETCH: an owner's add-on commands (';'-separated, absolute programs), each run with what was said as the
-/// last argument; what they print replaces the usual notes.
+/// LABYRINTH_VOICE_PREFETCH: the owner's own commands (';'-separated, absolute programs), each run with what was said as the
+/// last argument; what they print replaces the usual notes. An add-on file's `voice.prefetch` is not one of them: the core
+/// runs that one (docs/CONTRACTS.md "Add-on files"), and this program runs no add-on's program.
 pub fn addon_prefetch(ctx: &Ctx, said: &str, env: &Env) -> PyResult<String> {
     let spec = match ctx.environ.truthy("LABYRINTH_VOICE_PREFETCH") {
         Some(v) => s(v),

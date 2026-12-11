@@ -141,6 +141,11 @@ pub fn builtin_set(tool: &str) -> Option<&'static str> {
     BUILTIN.iter().find(|(_, tools)| tools.contains(&tool)).map(|(set, _)| *set)
 }
 
+/// A compiled-in set's tools (none for a name that is no set: `argus` is commands, not tools).
+pub fn builtin_tools(set: &str) -> &'static [&'static str] {
+    BUILTIN.iter().find(|(s, _)| *s == set).map_or(&[], |(_, tools)| tools)
+}
+
 /// A compiled-in set's line in `load_tools`.
 pub fn builtin_line(set: &str) -> Option<&'static str> {
     LINES.iter().find(|(s, _)| *s == set).map(|(_, l)| *l)
@@ -224,6 +229,9 @@ struct State {
     started: Vec<Tool>,
     started_sets: BTreeSet<String>,
     failed: BTreeSet<String>,
+    /// the add-ons chosen for this message (their words, their live marker, Norn's yes to their question), by id: a
+    /// spoken turn's voice tools, prefetch and rule are theirs only ([`crate::spoken`])
+    chosen: BTreeSet<String>,
     /// a set was loaded since the registry was last built
     changed: bool,
 }
@@ -325,6 +333,7 @@ impl Choice {
         st.loaded.clear();
         st.used.clear();
         st.counts.clear();
+        st.chosen.clear();
         st.at = now;
         let silent = kept.at.is_some_and(|t| now.saturating_sub(t) >= DROP_AFTER_SILENCE);
         if !silent {
@@ -343,6 +352,7 @@ impl Choice {
         }
         // an add-on's rules: one of its words in what was said, or its live marker
         for a in self.addons.iter().filter(|a| a.words_match(said) || a.marker_live(now)) {
+            st.chosen.insert(a.id.clone());
             for set in a.sets().into_iter().filter(|s| exist.contains(s)) {
                 st.loaded.insert(set.clone());
                 st.used.insert(set);
@@ -424,6 +434,20 @@ impl Choice {
     pub fn addon_sets(&self, question: &str) -> Vec<String> {
         let Some(id) = question.strip_prefix(crate::addons::QUESTION_PREFIX) else { return Vec::new() };
         self.addons.iter().find(|a| a.id == id).map(|a| a.sets()).unwrap_or_default()
+    }
+
+    /// Norn said yes to an add-on's question ([`Choice::addon_questions`]): the add-on is chosen for this message.
+    pub fn choose(&self, question: &str) {
+        if let Some(id) = question.strip_prefix(crate::addons::QUESTION_PREFIX) {
+            if self.addons.iter().any(|a| a.id == id) {
+                self.lock().chosen.insert(id.to_owned());
+            }
+        }
+    }
+
+    /// The add-ons chosen for this message, by id.
+    pub fn chosen(&self) -> BTreeSet<String> {
+        self.lock().chosen.clone()
     }
 
     /// A tool of `set` ran.

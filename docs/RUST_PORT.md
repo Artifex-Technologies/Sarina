@@ -1589,6 +1589,15 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   differentials run with `/usr/share/sarina` empty, and no case changed or was recorded again. Tests: `addons::tests`
   (every field and file check, the marker with the clock given), `tests/addons.rs` (the binary as root of a user
   namespace of its own, so the made-up files are root's there).
+- **An add-on's spoken part, and `SARINA_SAID` taken out of the environment** (2026-12-11; docs/CONTRACTS.md "Add-on
+  files", "The spoken part"): the core reads `voice` (its tools, prefetch and rule), and on a spoken turn that an
+  add-on is chosen for it adds the rule, runs the prefetch once (bounded, its own process group, the filtered tool
+  environment) and puts its checked answer before the message in a fixed frame. `sarina-rs` removes `SARINA_SAID` from
+  its environment when it starts and keeps the value for itself, so no program it starts gets it. Without `SARINA_SAID`,
+  or with no add-on that has `voice.tools`, nothing changes: no recorded case and no differential case changed or was
+  recorded again. Tests: `addons::tests` (every `voice` field), `spoken::tests` (the choice, the prefetch's run and
+  answer, the frame), `tests/spoken.rs` (the binary as root of a user namespace), and in `packaging/voice`
+  `tests/addon_turn.rs` (the voice program with the real core).
 - **Paths**: `realRoot` follows links with a port of Go's `EvalSymlinks` (not `std::fs::canonicalize`, which differs for
   relative paths and missing parts).
 

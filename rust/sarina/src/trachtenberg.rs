@@ -520,7 +520,7 @@ pub fn sets_of<'a>(tools: impl IntoIterator<Item = &'a str>) -> Vec<&'static str
 
 /// The text `auto` is judged on (see [`auto_decisions`]).
 fn question(getenv: &dyn Fn(&str) -> String, args: &[String]) -> String {
-    let said = getenv("SARINA_SAID");
+    let said = getenv(crate::spoken::SAID);
     if !said.is_empty() {
         return said;
     }
