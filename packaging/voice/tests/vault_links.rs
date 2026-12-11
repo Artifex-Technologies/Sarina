@@ -510,16 +510,22 @@ fn a_check_up_with_a_days_note_that_is_not_utf8_finishes_and_keeps_its_state() {
 /// are stand-ins in the test's `bin`, the whole PATH, so the real ones are never started. Its answer ("ok" or "crash").
 #[cfg(feature = "testhook")]
 fn security_review(top: &Top, vault: &str) -> sarina_voice::json::Value {
+    security_review_at(&top.0, vault)
+}
+
+/// [`security_review`] with the test's folder named, for a call made in another thread.
+#[cfg(feature = "testhook")]
+fn security_review_at(root: &Path, vault: &str) -> sarina_voice::json::Value {
     use sarina_voice::json::{self, Value};
     use std::io::Write;
-    let bin = top.0.join("bin");
+    let bin = root.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    std::fs::create_dir_all(top.0.join("home")).unwrap();
+    std::fs::create_dir_all(root.join("home")).unwrap();
     for (name, body) in [("sarina", "echo 'Summary: nothing urgent.'; echo 'Do now: 1. fix kvm'"), ("notify-send", ":")] {
         std::fs::write(bin.join(name), format!("#!/bin/sh\n{body}\n")).unwrap();
         std::fs::set_permissions(bin.join(name), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     }
-    let at = |rel: &str| json::s(top.0.join(rel).to_str().unwrap());
+    let at = |rel: &str| json::s(root.join(rel).to_str().unwrap());
     let environ = json::obj(vec![("PATH", at("bin")), ("HOME", at("home")), ("XDG_DATA_HOME", at("data"))]);
     let req = json::obj(vec![
         ("fn", json::s("security_review")),
@@ -587,26 +593,30 @@ fn a_security_review_goes_into_a_security_folder_of_the_vaults_own_and_never_thr
     assert_eq!(only_file(&kept).matches("# Security review ").count(), 2);
 }
 
-/// The check-up run whole with a stand-in for Heimdall's API that reports one finding (tests/heimdall_ns.py, in a
-/// network namespace of the test's own, so the real Heimdall is never asked), today's Security note a link out of the
-/// vault, a link that leads nowhere, then a folder: the name is left alone, the review is kept where it goes without a
-/// vault, one line on the error output says so, and the check-up finishes and keeps its state.
-#[test]
-fn a_link_or_a_folder_under_todays_security_note_is_left_alone_and_the_check_up_finishes() {
-    let skip = |why: &str| {
-        assert!(std::env::var_os("SARINA_VOICE_NO_SKIPS").is_none_or(|v| v != "1"), "{why}");
-        eprintln!("skipped: {why}");
-    };
-    let Some(unshare) = ["/usr/bin/unshare", "/bin/unshare"].into_iter().find(|p| Path::new(p).exists()) else {
-        return skip("needs unshare: the whole check-up did not run");
-    };
+/// What the whole check-up with a stand-in Heimdall needs, or why it cannot run here (skipped, a failure under
+/// SARINA_VOICE_NO_SKIPS=1): `unshare` and python3.
+fn checkup_tools() -> Result<(&'static str, &'static str), String> {
+    let unshare = ["/usr/bin/unshare", "/bin/unshare"].into_iter().find(|p| Path::new(p).exists());
+    let Some(unshare) = unshare else { return Err("needs unshare: the whole check-up did not run".into()) };
     let Some(python) = ["/usr/bin/python3", "/bin/python3"].into_iter().find(|p| Path::new(p).exists()) else {
-        return skip("needs python3 for the stand-in Heimdall: the whole check-up did not run");
+        return Err("needs python3 for the stand-in Heimdall: the whole check-up did not run".into());
     };
     if !std::process::Command::new(unshare).args(["-rn", "true"]).status().is_ok_and(|s| s.success()) {
-        return skip("needs unshare -rn (a network namespace of the test's own): the whole check-up did not run");
+        return Err("needs unshare -rn (a network namespace of the test's own): the whole check-up did not run".into());
     }
-    let top = Top::new("security-checkup");
+    Ok((unshare, python))
+}
+
+fn skip(why: &str) {
+    assert!(std::env::var_os("SARINA_VOICE_NO_SKIPS").is_none_or(|v| v != "1"), "{why}");
+    eprintln!("skipped: {why}");
+}
+
+/// The check-up run whole with a stand-in for Heimdall's API that reports one finding (tests/heimdall_ns.py, in a
+/// network namespace of the test's own, so the real Heimdall is never asked), `sarina` and `notify-send` stand-ins on
+/// its PATH, and no state file, so the finding is new each time. `wrap` goes before the check-up's own command line.
+/// Its exit status, output and error output.
+fn checkup_with_a_finding(top: &Top, (unshare, python): (&str, &str), wrap: &[&str]) -> (Option<i32>, String, String) {
     let bin = top.0.join("bin");
     for d in ["bin", "home", "state"] {
         std::fs::create_dir_all(top.0.join(d)).unwrap();
@@ -618,6 +628,37 @@ fn a_link_or_a_folder_under_todays_security_note_is_left_alone_and_the_check_up_
     let audit = r#"{"hardening": [{"id": "kvm-world-writable", "now": "/dev/kvm is 0666 (every account)"}]}"#;
     std::fs::write(top.0.join("audit.json"), audit).unwrap();
     let at = |rel: &str| top.0.join(rel).to_str().unwrap().to_string();
+    let _ = std::fs::remove_file(top.0.join("state/sarina/checkup.json"));
+    let out = std::process::Command::new(unshare)
+        .args(["-rn", python, "-I", concat!(env!("CARGO_MANIFEST_DIR"), "/tests/heimdall_ns.py")])
+        .args([at("audit.json"), at("quarantine.json"), at("heimdall.log"), "--".into()])
+        .args(wrap)
+        .args([env!("CARGO_BIN_EXE_sarina-voice"), "checkup"])
+        .env_clear()
+        .envs([
+            ("PATH", at("bin")),
+            ("HOME", at("home")),
+            ("XDG_STATE_HOME", at("state")),
+            ("XDG_DATA_HOME", at("data")),
+            ("SARINA_VAULT", top.vault()),
+        ])
+        .envs(std::env::var_os("TZ").map(|tz| ("TZ".to_string(), tz.to_string_lossy().into_owned())))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
+/// The whole check-up with today's Security note a link out of the vault, a link that leads nowhere, then a folder:
+/// the name is left alone, the review is kept where it goes without a vault, one line on the error output says so,
+/// and the check-up finishes and keeps its state.
+#[test]
+fn a_link_or_a_folder_under_todays_security_note_is_left_alone_and_the_check_up_finishes() {
+    let tools = match checkup_tools() {
+        Ok(t) => t,
+        Err(why) => return skip(&why),
+    };
+    let top = Top::new("security-checkup");
     let today = format!("{}.md", sarina_voice::py::LocalTime::now().date_iso());
     let (security, kept) = (top.0.join("vault/Security"), top.0.join("data/sarina/security-reviews"));
     std::fs::create_dir_all(&security).unwrap();
@@ -632,26 +673,8 @@ fn a_link_or_a_folder_under_todays_security_note_is_left_alone_and_the_check_up_
             1 => symlink(top.0.join("not-there.md"), &note).unwrap(),
             _ => std::fs::create_dir(&note).unwrap(),
         }
-        // no state file, so the finding is new each time
-        let _ = std::fs::remove_file(top.0.join("state/sarina/checkup.json"));
-        let out = std::process::Command::new(unshare)
-            .args(["-rn", python, "-I", concat!(env!("CARGO_MANIFEST_DIR"), "/tests/heimdall_ns.py")])
-            .args([at("audit.json"), at("quarantine.json"), at("heimdall.log"), "--".into(), env!("CARGO_BIN_EXE_sarina-voice").into()])
-            .arg("checkup")
-            .env_clear()
-            .envs([
-                ("PATH", at("bin")),
-                ("HOME", at("home")),
-                ("XDG_STATE_HOME", at("state")),
-                ("XDG_DATA_HOME", at("data")),
-                ("SARINA_VAULT", top.vault()),
-            ])
-            .envs(std::env::var_os("TZ").map(|tz| ("TZ".to_string(), tz.to_string_lossy().into_owned())))
-            .stdin(std::process::Stdio::null())
-            .output()
-            .unwrap();
-        let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-        assert_eq!(out.status.code(), Some(0), "{what}: {stdout}{stderr}");
+        let (code, stdout, stderr) = checkup_with_a_finding(&top, tools, &[]);
+        assert_eq!(code, Some(0), "{what}: {stdout}{stderr}");
         assert_eq!(stdout, "all fine\n", "{what}");
         let state = std::fs::read_to_string(top.0.join("state/sarina/checkup.json")).expect("the state file was written");
         assert!(state.contains("hard|kvm-world-writable|"), "{what}: {state}");
@@ -670,6 +693,86 @@ fn a_link_or_a_folder_under_todays_security_note_is_left_alone_and_the_check_up_
         let day = std::fs::read_to_string(top.0.join("vault/Daily").join(&today)).unwrap();
         assert!(day.contains(&format!("saved in {}", kept.join(&today).display())), "{what}: {day}");
     }
+}
+
+/// The whole check-up with `Security` itself a plain file, then a folder this account may not enter (mode 000): the
+/// name is left as it is, the review is kept where it goes without a vault, one line on the error output says why,
+/// and the check-up finishes and keeps its state, so the next day's run is not stopped by it either.
+#[test]
+fn a_security_that_is_a_file_or_a_folder_that_cannot_be_opened_does_not_stop_the_check_up() {
+    let tools = match checkup_tools() {
+        Ok(t) => t,
+        Err(why) => return skip(&why),
+    };
+    // root enters a folder of mode 000 all the same: that case would prove nothing
+    // SAFETY: geteuid has no preconditions
+    let root = unsafe { libc::geteuid() } == 0;
+    // inside `unshare -r` the check-up is that namespace's root, which enters a folder of mode 000 too: it runs with no
+    // capabilities at all
+    let setpriv = ["/usr/bin/setpriv", "/bin/setpriv"].into_iter().find(|p| Path::new(p).exists());
+    let top = Top::new("security-unopenable");
+    let today = format!("{}.md", sarina_voice::py::LocalTime::now().date_iso());
+    let (security, kept) = (top.0.join("vault/Security"), top.0.join("data/sarina/security-reviews"));
+    let mut runs = 0;
+    for what in ["a plain file", "a folder of mode 000"] {
+        let wrap: Vec<&str> = if what == "a plain file" {
+            std::fs::write(&security, "someone's file\n").unwrap();
+            vec![]
+        } else {
+            if root {
+                skip("runs as root, which enters a folder of mode 000: that case did not run");
+                continue;
+            }
+            let Some(setpriv) = setpriv else {
+                skip("needs setpriv (the check-up without the namespace root's capabilities): that case did not run");
+                continue;
+            };
+            std::fs::remove_file(&security).unwrap();
+            std::fs::create_dir(&security).unwrap();
+            std::fs::set_permissions(&security, std::os::unix::fs::PermissionsExt::from_mode(0o000)).unwrap();
+            vec![setpriv, "--bounding-set=-all", "--"]
+        };
+        runs += 1;
+        let (code, stdout, stderr) = checkup_with_a_finding(&top, tools, &wrap);
+        if security.is_dir() {
+            std::fs::set_permissions(&security, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        }
+        assert_eq!(code, Some(0), "{what}: {stdout}{stderr}");
+        assert_eq!(stdout, "all fine\n", "{what}");
+        let state = std::fs::read_to_string(top.0.join("state/sarina/checkup.json")).expect("the state file was written");
+        assert!(state.contains("hard|kvm-world-writable|"), "{what}: {state}");
+        assert_eq!(stderr.lines().count(), 1, "{what}: {stderr}");
+        assert!(stderr.starts_with("Security cannot be opened (") && stderr.contains("kept outside the vault"), "{what}: {stderr}");
+        // the name is left as it was
+        if what == "a plain file" {
+            assert_eq!(std::fs::read_to_string(&security).unwrap(), "someone's file\n", "{what}");
+        } else {
+            assert_eq!(names(&security), Vec::<String>::new(), "{what}: written into the folder");
+        }
+        let review = std::fs::read_to_string(kept.join(&today)).expect("the review kept outside the vault");
+        assert_eq!(review.matches("Do now: 1. fix kvm").count(), runs, "{what}: {review}");
+        let day = std::fs::read_to_string(top.0.join("vault/Daily").join(&today)).unwrap();
+        assert!(day.contains(&format!("saved in {}", kept.join(&today).display())), "{what}: {day}");
+    }
+}
+
+/// The review waits for the folder's lock while a vault write holds it (a_held_lock_makes_it_wait): the vault write's
+/// rewrite of today's note and the review both end up in it.
+#[cfg(feature = "testhook")]
+#[test]
+fn a_security_review_waits_for_the_folders_lock_and_no_line_is_lost() {
+    let top = Top::new("security-lock");
+    assert!(security_review(&top, &top.vault()).get("ok").is_some());
+    let dir = top.0.join("vault/Security");
+    let note = names(&dir).remove(0);
+    let (root, vault) = (top.0.clone(), top.vault());
+    let text = a_held_lock_makes_it_wait(&dir, &note, move || {
+        let got = security_review_at(&root, &vault);
+        assert!(got.get("ok").and_then(|v| v.as_str()).is_some_and(|s| s.contains("vault/Security/")), "{got:?}");
+    });
+    assert_eq!(text.matches("# Security review ").count(), 2, "{text}");
+    assert_eq!(text.matches("tags: [security]").count(), 1, "{text}");
+    assert!(text.ends_with("Do now: 1. fix kvm\n"), "{text}");
 }
 
 #[test]

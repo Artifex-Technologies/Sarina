@@ -348,13 +348,21 @@ pub fn security_review(c: &Checkup, env: &Env, vault: &str, new: &[String]) -> P
     };
     let oserror = |e: std::io::Error| Crash::new(format!("OSError: {}", e));
     // a Security that is a link leading out of the vault (or nowhere) gets nothing, as the core's own writers do it: the
-    // review is then kept where it goes without a vault
+    // review is then kept where it goes without a vault. So is one that cannot be opened (a file in its place, a folder
+    // this account may not enter): an error here would end the check-up before it keeps its state, every day until
+    // the name was cleared
     let folder = if !vault.is_empty() && py::isdir(vault) {
-        let d = vaultdir::open(vault, "Security").map_err(oserror)?;
-        if d.is_none() {
-            eprintln!("Security is a link that leads out of the vault: the review is kept outside the vault");
+        match vaultdir::open(vault, "Security") {
+            Ok(Some(d)) => Some(d),
+            Ok(None) => {
+                eprintln!("Security is a link that leads out of the vault: the review is kept outside the vault");
+                None
+            }
+            Err(e) => {
+                eprintln!("Security cannot be opened ({}): the review is kept outside the vault", e);
+                None
+            }
         }
-        d
     } else {
         None
     };
@@ -363,6 +371,9 @@ pub fn security_review(c: &Checkup, env: &Env, vault: &str, new: &[String]) -> P
     // of that day would end the same way
     let in_vault = folder.and_then(|d| {
         let front = format!("---\ncreated: {}\nsource: labyrinth-sarina-checkup (security-advisor)\ntags: [security]\n---\n\n", today);
+        // a vault write rewrites today's note through a new copy: under the folder's lock (the core's, held until the
+        // folder is let go at the end of this closure) it sees the review or writes before the review is added
+        d.lock();
         match d.append_sized(&name, review(front)) {
             Ok(()) => Some(py::join_all(&[vault, "Security", &name])),
             Err(e) => {
