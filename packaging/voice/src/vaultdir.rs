@@ -1,5 +1,6 @@
-//! A folder of the vault that these programs write into (Talks, Daily), opened once and held: every file in it is then
-//! reached through the open folder, never through its name again, so what was checked is what is written to.
+//! A folder of the vault that these programs write into (Talks, Daily, Jokes, Entities, Security), opened once and held:
+//! every file in it is then reached through the open folder, never through its name again, so what was checked is what
+//! is written to.
 //!
 //! The rule is the core's (rust/sarina/src/daily `folder`, vault `note_dir`): a folder of the vault's own is used, and so
 //! is a link that stays inside the vault; a link that leads out of the vault, or nowhere, is refused, and nothing is made
@@ -8,7 +9,7 @@
 //! Nothing here follows a link under the name of a file it writes: a line is added to a regular file only, and a note is
 //! replaced through a new file renamed over its name.
 
-use crate::py::{self, ReadErr};
+use crate::py;
 use std::ffi::CString;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -131,24 +132,45 @@ impl Folder {
         }
     }
 
-    /// open(name).read() in text mode, of a file in the folder (py::read_text's answers). Only a regular file is read,
-    /// as the core reads the day's note: a link under the name is not followed (what it points at would be copied into
-    /// the vault with the next write) and a named pipe is not waited on; both are "no such file".
-    pub fn read_text(&self, name: &str) -> Result<String, ReadErr> {
+    /// The text of a file in the folder, as the core reads the day's note: a regular file only, and a byte that is not
+    /// UTF-8 read as U+FFFD (universal newlines, as text mode reads it). Not the Python's, which ended the program on
+    /// such a byte: a note somebody saved in another encoding costs a character, not the check-up. A link under the
+    /// name is not followed (what it points at would be copied into the vault with the next write) and a named pipe is
+    /// not waited on: an error, as a missing file is (NotFound).
+    pub fn read_text(&self, name: &str) -> io::Result<String> {
         let mut b = Vec::new();
-        let mut f = open_at(&self.dir, name, libc::O_RDONLY | NOT_A_FILE_SAFE, 0).map_err(|_| ReadErr::Os)?;
-        if !f.metadata().map_err(|_| ReadErr::Os)?.is_file() {
-            return Err(ReadErr::Os);
+        let mut f = open_at(&self.dir, name, libc::O_RDONLY | NOT_A_FILE_SAFE, 0)?;
+        if !f.metadata()?.is_file() {
+            return Err(io::Error::from(io::ErrorKind::InvalidInput));
         }
-        f.read_to_end(&mut b).map_err(|_| ReadErr::Os)?;
-        py::decode_text(b)
+        f.read_to_end(&mut b)?;
+        Ok(py::universal_newlines(py::decode_replace(&b)))
     }
 
     /// open(name, "a").write(text) on a file in the folder, `head` first when the file is new. Only a regular file is
     /// added to: a link under the name is not followed, and one that leads nowhere is not made.
     pub fn append_text(&self, name: &str, text: &str, head: &str) -> io::Result<()> {
+        let (mut f, new) = self.open_append(name)?;
+        if new {
+            f.write_all(format!("{head}{text}").as_bytes())
+        } else {
+            f.write_all(text.as_bytes())
+        }
+    }
+
+    /// open(name, "a"), then what `text` makes of the file's size then (0 for a new one) written to it: the same rule
+    /// for what is added to as [`Folder::append_text`].
+    pub fn append_sized(&self, name: &str, text: impl FnOnce(u64) -> String) -> io::Result<()> {
+        let (mut f, _) = self.open_append(name)?;
+        let size = f.metadata()?.len();
+        f.write_all(text(size).as_bytes())
+    }
+
+    /// A regular file of the folder opened to add to, made when missing (as open(name, "a") makes it), and whether it
+    /// was made by this call.
+    fn open_append(&self, name: &str) -> io::Result<(fs::File, bool)> {
         let add = libc::O_WRONLY | libc::O_APPEND | NOT_A_FILE_SAFE;
-        let (mut f, new) = match open_at(&self.dir, name, add, 0) {
+        let (f, new) = match open_at(&self.dir, name, add, 0) {
             Ok(f) => (f, false),
             Err(e) if e.kind() == io::ErrorKind::NotFound => match open_at(&self.dir, name, add | libc::O_CREAT | libc::O_EXCL, 0o666) {
                 Ok(f) => (f, true),
@@ -161,11 +183,7 @@ impl Folder {
         if !f.metadata()?.is_file() {
             return Err(io::Error::from(io::ErrorKind::InvalidInput));
         }
-        if new {
-            f.write_all(format!("{head}{text}").as_bytes())
-        } else {
-            f.write_all(text.as_bytes())
-        }
+        Ok((f, new))
     }
 
     /// A file in the folder written anew through `tmp` (a name in the same folder, made anew) renamed over it, so that
@@ -303,8 +321,9 @@ mod tests {
         let mut got = Vec::new();
         let _ = reader.read_to_end(&mut got);
         assert!(got.is_empty(), "written into the pipe: {got:?}");
-        assert!(matches!(d.read_text("pipe.md"), Err(ReadErr::Os)));
-        assert!(matches!(d.read_text("folder.md"), Err(ReadErr::Os)));
+        assert!(d.read_text("pipe.md").is_err());
+        assert!(d.read_text("folder.md").is_err());
+        assert_eq!(d.read_text("not-there.md").map_err(|e| e.kind()).unwrap_err(), io::ErrorKind::NotFound);
         let _ = fs::remove_dir_all(&v);
     }
 }

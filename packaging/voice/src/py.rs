@@ -462,11 +462,27 @@ pub fn lines_keepends(text: &str) -> Vec<&str> {
     out
 }
 
-/// open(path, "a").write(text)
+/// open(path, "a").write(text). Not the Python's: only a regular file is added to; a link under the name is not
+/// followed (one that leads nowhere is not made), and a named pipe is not waited on (vaultdir has the same rule).
 pub fn append_text(path: &str, text: &str) -> io::Result<()> {
+    append_sized(path, |_| text.to_string())
+}
+
+/// open(path, "a"), then what `text` makes of the file's size then (0 for a new one) written to it: the same rule for
+/// what is added to as [`append_text`].
+pub fn append_sized(path: &str, text: impl FnOnce(u64) -> String) -> io::Result<()> {
     use std::io::Write;
-    let mut f = fs::OpenOptions::new().append(true).create(true).mode(0o666).open(path)?;
-    f.write_all(text.as_bytes())
+    let mut f = fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .mode(0o666)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(path)?;
+    let m = f.metadata()?;
+    if !m.is_file() {
+        return Err(io::Error::from(io::ErrorKind::InvalidInput));
+    }
+    f.write_all(text(m.len()).as_bytes())
 }
 
 /// open(path, "w").write(text)

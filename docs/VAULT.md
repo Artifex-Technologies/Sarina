@@ -33,8 +33,10 @@ vault write, `sarina vault-tidy`, the talk line `labyrinth-ask-sarina` adds) hol
 from reading the file to putting the new one in place (`rust/sarina/src/dirlock.rs`, `vaultdir` in
 `packaging/voice`). A file edited by hand needs no lock: vault-tidy leaves a file alone that changed while it asked.
 
-A `Talks` or `Daily` that is a link is written to only when it stays inside the vault: one that leads out of the
-vault, or nowhere, gets no talk line, no check-up line and no day's note.
+A `Talks`, `Daily`, `Jokes`, `Entities` or `Security` that is a link is written to only when it stays inside the vault:
+one that leads out of the vault, or nowhere, gets no talk line, no check-up line, no day's note, no joke line and no laugh
+line, and the security review is then kept outside the vault (`$XDG_DATA_HOME/sarina/security-reviews`). A note in one
+of them that is itself a link is not added to.
 
 What the owner never sees unless they look: `Daily/`, `Security/` (a notification names the note), `Talks/`, `Jokes/`. The
 README in the vault says so.

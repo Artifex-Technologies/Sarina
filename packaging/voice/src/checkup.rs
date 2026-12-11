@@ -332,36 +332,50 @@ pub fn security_review(c: &Checkup, env: &Env, vault: &str, new: &[String]) -> P
         return Ok(format!("Heimdall found {} new thing(s) ({}); Sarina could not review them", new.len(), joined));
     }
     let today = LocalTime::now().date_iso();
-    let (path, front) = if !vault.is_empty() && py::isdir(vault) {
-        let d = py::join(vault, "Security");
-        py::makedirs(&d, 0o777).map_err(|e| Crash::new(format!("OSError: {}", e)))?;
-        (
-            py::join(&d, &format!("{}.md", today)),
-            format!("---\ncreated: {}\nsource: labyrinth-sarina-checkup (security-advisor)\ntags: [security]\n---\n\n", today),
-        )
+    let name = format!("{}.md", today);
+    // the review, after the front matter when the note is empty (open(path, "a") makes it first, then its size is asked)
+    let (joined, answer) = (&joined, &answer);
+    let review = |front: String| {
+        move |size: u64| {
+            format!(
+                "{}# Security review {}\n\nHeimdall's new findings: {}\n\n{}\n",
+                if size == 0 { front } else { "\n\n".to_string() },
+                LocalTime::now().ymd_hm(),
+                joined,
+                answer
+            )
+        }
+    };
+    let oserror = |e: std::io::Error| Crash::new(format!("OSError: {}", e));
+    // a Security that is a link leading out of the vault (or nowhere) gets nothing, as the core's own writers do it: the
+    // review is then kept where it goes without a vault
+    let folder = if !vault.is_empty() && py::isdir(vault) {
+        let d = vaultdir::open(vault, "Security").map_err(oserror)?;
+        if d.is_none() {
+            eprintln!("Security is a link that leads out of the vault: the review is kept outside the vault");
+        }
+        d
     } else {
-        let base = match c.environ.truthy("XDG_DATA_HOME") {
-            Some(d) => d.to_string(),
-            None => py::expanduser("~/.local/share", &c.environ),
-        };
-        let d = py::join_all(&[&base, "sarina", "security-reviews"]);
-        py::makedirs(&d, 0o777).map_err(|e| Crash::new(format!("OSError: {}", e)))?;
-        (py::join(&d, &format!("{}.md", today)), String::new())
+        None
     };
-    let size = {
-        // open(path, "a") creates it first, then its size is asked
-        use std::os::unix::fs::OpenOptionsExt;
-        std::fs::OpenOptions::new().append(true).create(true).mode(0o666).open(&path).map_err(|e| Crash::new(format!("OSError: {}", e)))?;
-        std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0)
+    let path = match folder {
+        Some(d) => {
+            let front = format!("---\ncreated: {}\nsource: labyrinth-sarina-checkup (security-advisor)\ntags: [security]\n---\n\n", today);
+            d.append_sized(&name, review(front)).map_err(oserror)?;
+            py::join_all(&[vault, "Security", &name])
+        }
+        None => {
+            let base = match c.environ.truthy("XDG_DATA_HOME") {
+                Some(d) => d.to_string(),
+                None => py::expanduser("~/.local/share", &c.environ),
+            };
+            let d = py::join_all(&[&base, "sarina", "security-reviews"]);
+            py::makedirs(&d, 0o777).map_err(oserror)?;
+            let path = py::join(&d, &name);
+            py::append_sized(&path, review(String::new())).map_err(oserror)?;
+            path
+        }
     };
-    let text = format!(
-        "{}# Security review {}\n\nHeimdall's new findings: {}\n\n{}\n",
-        if size == 0 { front } else { "\n\n".to_string() },
-        LocalTime::now().ymd_hm(),
-        joined,
-        answer
-    );
-    py::append_text(&path, &text).map_err(|e| Crash::new(format!("OSError: {}", e)))?;
     let first = answer.split('\n').next().unwrap_or("");
     let summary = py::strip(first.strip_prefix("Summary:").unwrap_or(first)).to_string();
     let msg = format!("{}\n\nHer proposal: {}", summary, path);
@@ -386,10 +400,10 @@ pub fn note(vault: &str, text: &str) -> PyResult<()> {
     let line = format!("- {} check-up: {}\n", now.hm(), text);
     // `sarina daily-report` rewrites the same note: one of us at a time, from reading it to putting the new one in place
     d.lock();
+    // a byte that is not UTF-8 is read as U+FFFD, as the core reads the note, so such a note does not end the check-up
     let old = match d.read_text(&name) {
         Ok(t) => t,
-        Err(py::ReadErr::Os) => format!("---\ncreated: {}\nsource: labyrinth-sarina-checkup\ntags: [daily]\n---\n\n# {}\n\n", today, today),
-        Err(py::ReadErr::Crash(c)) => return Err(c),
+        Err(_) => format!("---\ncreated: {}\nsource: labyrinth-sarina-checkup\ntags: [daily]\n---\n\n# {}\n\n", today, today),
     };
     let mut cut = old.len();
     for marker in ["\n## Status (", "\n## Numbers"] {
