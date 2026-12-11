@@ -21,7 +21,8 @@
 //! - **What it is about.** With [`SAID`] the voice program also sets [`ROUTE`] to `chat` or `computer`, its own decision
 //!   whether what was said is about the computer. [`take_said`] takes it out of the environment as it takes [`SAID`];
 //!   [`route_of`] reads it only while [`SAID`] is set and not blank, and any other value is none. It orders the system
-//!   prompt's parts (`crate::agent::prompt::SpokenRoute`) and decides nothing else: no tool, set, permission or approval.
+//!   prompt's parts (`crate::agent::prompt::SpokenRoute`), cuts a new talk session's context message to the date and
+//!   the remembered facts (the memory block), and decides nothing else: no tool, set, permission or approval.
 //!
 //! - **A note written for a spoken message.** When the model of a spoken message (the same gate as the route: [`ROUTE`]
 //!   read while [`SAID`] is set) saves a note ([`NOTE_TOOL`]) and its answer does not say what it saved, the answer gets

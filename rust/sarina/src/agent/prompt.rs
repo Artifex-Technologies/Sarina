@@ -25,7 +25,8 @@ pub struct PromptOptions {
 }
 
 /// Not in Go: a spoken message's kind, as the voice program decided it (`SARINA_SPOKEN_ROUTE`). It chooses the system
-/// prompt's parts and their order, never a tool, a set, a permission or an approval.
+/// prompt's parts and their order and, for talk, leaves a new session's context message the date and the remembered
+/// facts (the memory block); never a tool, a set, a permission or an approval.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpokenRoute {
     /// talk that is not about the computer: the appended part (the persona and the spoken rules) first, then the

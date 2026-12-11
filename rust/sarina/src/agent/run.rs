@@ -865,8 +865,11 @@ impl Agent {
         let mut user_ctx = OrderedMap::default();
         let sys_ctx = OrderedMap::default();
         user_ctx.set("currentDate", &format!("Today's date is {}.", date(&(self.opts.now)())));
+        // not in Go: a spoken message that is talk (`SpokenRoute::Chat`) gets the date and the memory block alone; the
+        // guidance files, the git snapshot and the scratch folder are for work on the computer (the folder is still made)
+        let talk = self.opts.prompt.spoken == Some(SpokenRoute::Chat);
         if !rt.disable_claude_md_discovery {
-            let g = discover_guidance(&rt.cwd, &rt.additional_working_directories, &self.opts.home);
+            let g = if talk { String::new() } else { discover_guidance(&rt.cwd, &rt.additional_working_directories, &self.opts.home) };
             if !g.is_empty() {
                 user_ctx.set("claudeMd", &g);
             }
@@ -875,14 +878,16 @@ impl Agent {
                 user_ctx.set("curatedMemory", &block);
             }
         }
-        let gs = git_snapshot(&rt.cwd);
+        let gs = if talk { String::new() } else { git_snapshot(&rt.cwd) };
         if !gs.is_empty() {
             user_ctx.set("gitStatus", &gs);
         }
-        user_ctx.set(
-            "scratchpad",
-            &format!("Scratch space for temporary working files you create yourself (use it instead of /tmp): {scratch}. Files the user asks for belong in the workspace, not here."),
-        );
+        if !talk {
+            user_ctx.set(
+                "scratchpad",
+                &format!("Scratch space for temporary working files you create yourself (use it instead of /tmp): {scratch}. Files the user asks for belong in the workspace, not here."),
+            );
+        }
         s.system_prompt_parts = self.system_parts();
         s.user_context = user_ctx.clone();
         s.system_context = sys_ctx.clone();

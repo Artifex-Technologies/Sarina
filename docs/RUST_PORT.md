@@ -1630,6 +1630,16 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   as more sentences. A typed message is answered as before, byte for byte: no differential case changed. Tests:
   `spoken::tests`, `tests/spoken_note.rs` (the binary, streamed and whole: failed, saved, already said, typed), and in
   `packaging/voice` `tests/spoken_note.rs` (the voice program with the real core).
+- **Talk gets the date and the remembered facts alone in its context message** (2026-12-11): a new session's first
+  user message carries the date, the guidance files, the memory block, the git snapshot and the scratch folder, and a
+  spoken question that is talk got all of it (in a git workspace about 500 characters of git status and scratch path
+  alone). With the route's gate (`SARINA_SAID` set and not blank, `SARINA_SPOKEN_ROUTE` exactly `chat`) that message is
+  the date and the remembered facts (the memory block, when there is one and guidance discovery is on, as on every
+  turn); the guidance files and the git snapshot are not read, and the scratch folder is still made. A spoken question
+  about the computer and every typed message get today's message byte for byte: no differential case changed. A
+  resumed session keeps the message it started with. Tests: `tests/spoken_context.rs` (the binary in a made-up git
+  workspace with a guidance file and a memory entry: talk with discovery on and off, the computer, typed with no
+  `SARINA_SAID`, a blank one, the route alone or another route value).
 - **Paths**: `realRoot` follows links with a port of Go's `EvalSymlinks` (not `std::fs::canonicalize`, which differs for
   relative paths and missing parts).
 
