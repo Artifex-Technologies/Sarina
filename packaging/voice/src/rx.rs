@@ -186,16 +186,6 @@ fn strip(text: &str, unopened_close: bool) -> (String, Vec<usize>) {
 /// The tag a model's hidden reasoning stands in.
 const REASONING: &str = "think";
 
-/// The tags reasoning is written in, by the models that write it into the reply's text. A tag of another name left open
-/// (a stray `<b>`) hides the rest of its own draft and nothing else.
-const REASONING_TAGS: &[&str] = &[REASONING, "thinking", "thought", "reasoning", "reflection"];
-
-/// Whether a reasoning tag (in any ASCII casing) is still open in `text`, a reply's text without its closed blocks
-/// ([`strip_tag_blocks_map`]): anywhere in it, behind another open tag too.
-pub fn open_reasoning_tag(text: &str) -> bool {
-    text.match_indices('<').any(|(at, _)| open_name(&text[at..]).is_some_and(|n| REASONING_TAGS.iter().any(|r| r.eq_ignore_ascii_case(n))))
-}
-
 /// Whether `rest` starts with the close of `name` (`</name>`, the name in any ASCII casing).
 fn closes(rest: &str, name: &str) -> bool {
     rest.strip_prefix("</").is_some_and(|r| {
@@ -216,10 +206,18 @@ fn open_name(rest: &str) -> Option<&str> {
 /// Where the block that opens at `i` ends (just after its close), or None: no tag opens there, or it is not closed (yet).
 fn tag_block_at(text: &str, i: usize) -> Option<usize> {
     let name = open_name(&text[i..])?;
-    let mut depth = 1usize;
-    let mut j = i + name.len() + 2;
+    scan_block(text, name, 1, i + name.len() + 2, false).ok()
+}
+
+/// The block of `name` read on from `j` with `depth` of its tags open: Ok(just after the close that ends it), or
+/// Err((depth, where to read on)) when the text ends first. `partial`: the text is still arriving, so a `<` too near
+/// its end to tell what it is (a close or the tag opened again, cut short) is left for the next look, which starts there.
+fn scan_block(text: &str, name: &str, mut depth: usize, mut j: usize, partial: bool) -> Result<usize, (usize, usize)> {
     while let Some(f) = text[j..].find('<') {
         let at = j + f;
+        if partial && at + name.len() + 3 > text.len() {
+            return Err((depth, at));
+        }
         let rest = &text[at..];
         if open_name(rest).is_some_and(|n| n.eq_ignore_ascii_case(name)) {
             depth += 1;
@@ -230,13 +228,44 @@ fn tag_block_at(text: &str, i: usize) -> Option<usize> {
             depth -= 1;
             j = at + name.len() + 3;
             if depth == 0 {
-                return Some(j);
+                return Ok(j);
             }
             continue;
         }
         j = at + 1;
     }
-    None
+    Err((depth, text.len()))
+}
+
+/// A block that is open in a reply still arriving, read as far as the reply goes, so that each new piece is read once: by
+/// [`OpenBlock::closed`], which tells what [`strip_tag_blocks_map`] would of the whole reply so far.
+pub struct OpenBlock {
+    name: String,
+    depth: usize,
+    next: usize,
+}
+
+impl OpenBlock {
+    /// The block whose tag opens at `i` of `text`, when it is not closed in `text`; None when no tag opens there, or it is
+    /// closed.
+    pub fn at(text: &str, i: usize) -> Option<OpenBlock> {
+        let name = open_name(&text[i..])?;
+        match scan_block(text, name, 1, i + name.len() + 2, true) {
+            Ok(_) => None,
+            Err((depth, next)) => Some(OpenBlock { name: name.to_string(), depth, next }),
+        }
+    }
+
+    /// Whether the block is closed in `text`: the text it was found in, with more appended since.
+    pub fn closed(&mut self, text: &str) -> bool {
+        match scan_block(text, &self.name, self.depth, self.next, true) {
+            Ok(_) => true,
+            Err((depth, next)) => {
+                (self.depth, self.next) = (depth, next);
+                false
+            }
+        }
+    }
 }
 
 /// re.search(r"<(\w+)>", text).start()
