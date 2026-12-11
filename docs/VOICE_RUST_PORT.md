@@ -281,6 +281,23 @@ One more came from a later look at how the programs write the vault:
   a link is not read (what it points at would have been copied into the vault) and a named pipe is not waited on;
   either is replaced by a note of the vault's own. `src/vaultdir.rs`, `tests/vault_links.rs`.
 
+### Differences on purpose, 2026-12-10
+
+- **The conversation marker is there from the first question.** Heimdall holds its advisories while a marker
+  `conv-ID.session` is fresh (docs/CONTRACTS.md, "The spoken-question programs"). The Python wrote a conversation's
+  marker only after the first answer, so the first question was not covered, and a question without a conversation
+  (typed, or spoken by the crash watch or the evals) left none. A conversation's marker is now made, empty, before the
+  first question is passed on and names the session once a turn has made one (empty is "no session yet", as before);
+  its time is made now (through the open file, never by name) before every later turn is passed on, so a follow-up
+  after more than 10 minutes counts again; a question without a conversation gets `conv-once-PID-N.session` for as
+  long as the program runs. A marker or last turn of more than 64 KiB is not used. A marker removed
+  while the answer was written (the conversation ended) is not made again. Nothing under a marker's name, or under
+  `conv-ID.session.last`, is followed when it is a link, waited on when it is a named pipe, or read or written when it
+  is not this account's own regular file; a question whose marker is such a thing is asked as one without a
+  conversation. `src/convmark.rs`,
+  `tests/conv_marker.rs`. One recording was written again from the port: `test_option_spellings_that_work` (its
+  `--conversation=abc` run makes no session, so the empty marker stays).
+
 The recorded cases compare the calls to `sarina` in the Python's argument order: `tests/parity.py` (`python_order`,
 `without_declared_difference`) checks on every call of the port that the flags end with "--" before the question and
 then writes the call the Python's way, so everything else in it is still compared byte for byte. Four recordings were

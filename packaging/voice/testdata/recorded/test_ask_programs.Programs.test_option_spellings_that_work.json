@@ -1,6 +1,7 @@
 {
  "case": "test_ask_programs.Programs.test_option_spellings_that_work",
- "from": "python",
+ "from": "sarina-voice",
+ "changed": "SAR-98: the conversation marker Heimdall waits on is made (empty) before the first question; a first turn that made no session leaves it empty",
  "exchanges": [
   {
    "from": "python",
@@ -58,7 +59,7 @@
    ]
   },
   {
-   "from": "python",
+   "from": "sarina-voice",
    "result": [
     0,
     "ok\n",
@@ -106,6 +107,11 @@
        "bin/calls.log.sarina_chat.n",
        "0o644",
        "1"
+      ],
+      [
+       "run/labyrinth-sarina/conv-abc.session",
+       "0o644",
+       ""
       ]
      ],
      "removed": []

@@ -10,6 +10,7 @@
 pub mod argparse;
 pub mod ask;
 pub mod checkup;
+pub mod convmark;
 pub mod http;
 pub mod json;
 pub mod proc;
