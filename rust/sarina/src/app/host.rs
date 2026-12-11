@@ -133,6 +133,8 @@ pub(crate) struct Inner {
     /// when the host last became idle (no client, no run)
     pub idle_since: Instant,
     pub stopping: bool,
+    /// the current conversation was deleted: a `start` that names none begins a new one, not the newest saved one
+    begin_new: bool,
 }
 
 /// The app host's core.
@@ -321,6 +323,7 @@ impl Host {
                 next_client: 0,
                 idle_since: Instant::now(),
                 stopping: false,
+                begin_new: false,
             }),
             wake: Condvar::new(),
             scrub,
@@ -675,7 +678,10 @@ impl Host {
             }
             Err(e)
         };
-        let current = self.lock().current.clone();
+        let (current, begin_new) = {
+            let g = self.lock();
+            (g.current.clone(), g.begin_new)
+        };
         // which conversation: named, new, or the current one
         let target: Option<String> = if req.new {
             None
@@ -683,6 +689,8 @@ impl Host {
             Some(id.clone())
         } else if !current.is_empty() {
             Some(current.clone())
+        } else if begin_new {
+            None
         } else {
             readers::newest(&st.session_dir, NEWEST_LOOK)
         };
@@ -703,7 +711,9 @@ impl Host {
             if !current.is_empty() && current != sid {
                 self.leave_conversation();
             }
-            self.lock().current = sid.clone();
+            let mut g = self.lock();
+            g.current = sid.clone();
+            g.begin_new = false;
         }
         if let Some(text) = local {
             self.finish_local(&r, &prompt, &text, &sid);
@@ -1000,6 +1010,104 @@ impl Host {
         let mut m = readers::session_view(&sess, &*self.scrub);
         m.insert("origin", json_str(origin(&sess)));
         Ok(raw_obj(&m))
+    }
+
+    /// A saved conversation deleted (SAR-169): `<id>.json` in the session folder and its notes `<id>.notes.md`, as the
+    /// console deleted them. The id is checked as one a session is resumed under, before any file is looked at. Refused
+    /// while a run is in progress whose conversation is that one or not known yet (a new conversation gets its id only
+    /// when it is saved, and a starting run has not chosen yet), and while a card of that conversation waits. Decided and
+    /// done under the host's lock, so no `start` takes the conversation up in between. Deleting the current conversation
+    /// leaves it: what it left running in the background is stopped, and the next `start` that names no conversation
+    /// begins a new one.
+    pub fn session_delete(&self, id: &str) -> Result<Any, ReqErr> {
+        if crate::session::check_stored_id(id).is_err() {
+            return Err(req_err("not_found", "session not found"));
+        }
+        let mut g = self.lock();
+        let in_use = |r: &Arc<Run>| {
+            let sid = r.session();
+            r.running() && (sid.is_empty() || sid == id)
+        };
+        if g.run.as_ref().is_some_and(in_use) {
+            return Err(req_err("busy", "a run is using that conversation (or has not named its own yet); stop it first"));
+        }
+        if g.approvals.values().any(|a| a.session_id == id) {
+            return Err(req_err("busy", "a card of that conversation is waiting"));
+        }
+        let notes = Host::remove_session_files(&self.st.session_dir, id)?;
+        let was_current = g.current == id;
+        if was_current {
+            g.current.clear();
+            g.begin_new = true;
+        }
+        drop(g);
+        if was_current {
+            self.leave_conversation();
+        }
+        Ok(obj(vec![("deleted", s(id)), ("notes_deleted", Any::Bool(notes)), ("was_current", Any::Bool(was_current))]))
+    }
+
+    /// `<id>.json` and `<id>.notes.md` removed from the session folder `dir` (a folder of this account), through its
+    /// descriptor: each name must be this account's own regular file, or missing for the notes; a link (never followed),
+    /// a folder or another account's file under either name refuses the whole deletion before anything is removed.
+    /// Whether there were notes.
+    fn remove_session_files(dir: &str, id: &str) -> Result<bool, ReqErr> {
+        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+        let gone = || req_err("not_found", "session not found");
+        let dir = crate::testguard::checked_dir("the session folder", dir);
+        let Ok(c) = std::ffi::CString::new(dir) else { return Err(gone()) };
+        // SAFETY: a NUL-terminated path; the descriptor is owned by the OwnedFd below.
+        let fd = unsafe { libc::open(c.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC) };
+        if fd < 0 {
+            return Err(gone());
+        }
+        // SAFETY: fd was just opened and is owned here.
+        let folder = unsafe { OwnedFd::from_raw_fd(fd) };
+        // SAFETY: geteuid has no preconditions.
+        let me = unsafe { libc::geteuid() };
+        // SAFETY: a zeroed stat is a valid value for fstat to fill in; the descriptor is open.
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstat(folder.as_raw_fd(), &mut st) } != 0 || st.st_uid != me {
+            return Err(req_err("conflict", "the session folder is not this account's; nothing was deleted"));
+        }
+        // what is under `name`: None missing, Some(true) this account's own regular file, Some(false) anything else
+        let what = |name: &std::ffi::CStr| -> Option<bool> {
+            // SAFETY: a zeroed stat is a valid value for fstatat to fill in; an open folder's descriptor and a
+            // NUL-terminated name; AT_SYMLINK_NOFOLLOW describes a link itself.
+            let mut st: libc::stat = unsafe { std::mem::zeroed() };
+            if unsafe { libc::fstatat(folder.as_raw_fd(), name.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
+                return (std::io::Error::last_os_error().raw_os_error() != Some(libc::ENOENT)).then_some(false);
+            }
+            Some(st.st_mode & libc::S_IFMT == libc::S_IFREG && st.st_uid == me)
+        };
+        let (Ok(file), Ok(notes)) = (std::ffi::CString::new(format!("{id}.json")), std::ffi::CString::new(format!("{id}.notes.md"))) else {
+            return Err(gone());
+        };
+        let refused = |what: &str| {
+            req_err("conflict", format!("{what} is not a file of this account's own (a link is never followed); nothing was deleted"))
+        };
+        match what(&file) {
+            None => return Err(gone()),
+            Some(false) => return Err(refused("the conversation's file")),
+            Some(true) => {}
+        }
+        let has_notes = match what(&notes) {
+            None => false,
+            Some(true) => true,
+            Some(false) => return Err(refused("the conversation's notes file")),
+        };
+        // the notes first: a conversation left without its notes is whole (a run writes them again), notes left without
+        // their conversation are not. unlinkat removes the name itself, never what a link there would point to.
+        for (name, wanted) in [(&notes, has_notes), (&file, true)] {
+            // SAFETY: an open folder's descriptor and a NUL-terminated name.
+            if wanted && unsafe { libc::unlinkat(folder.as_raw_fd(), name.as_ptr(), 0) } != 0 {
+                let e = std::io::Error::last_os_error();
+                if e.raw_os_error() != Some(libc::ENOENT) {
+                    return Err(req_err("failed", format!("cannot delete the conversation: {e}")));
+                }
+            }
+        }
+        Ok(has_notes)
     }
 
     pub fn memory(&self) -> Any {
