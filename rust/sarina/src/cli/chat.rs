@@ -652,6 +652,8 @@ impl Chat {
                 system: self.o.fs.str("system-prompt"),
                 append: self.o.fs.str("append-system-prompt"),
                 override_: self.o.fs.str("override-system-prompt"),
+                // what the voice program decided a spoken message is about: the order of the system prompt's parts alone
+                spoken: crate::spoken::route_of(&said, &g(crate::spoken::ROUTE)),
             },
             context_window: self.o.fs.num("context-window"),
             now: Arc::new(crate::gotime::Time::now_local),

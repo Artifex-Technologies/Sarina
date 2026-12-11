@@ -192,8 +192,14 @@ side-by-side tests pass again, except the one that checks the old wording):
   too (docs/CONTRACTS.md, "The spoken-question programs"). No Python original is changed for this one: the side-by-side
   tests check the variable on every spoken run (set for chat and resume and for nothing else, equal to what `sarina route`
   was asked) and then take it out of the comparison (`tests/parity.py`, `without_declared_difference`); with that check
-  switched off, 21 of the 26 whole runs of ask-sarina differ. `tests/test_ask_said.py` (5 tests) checks it on the port
+  switched off, 21 of the 26 whole runs of ask-sarina differ. `tests/test_ask_said.py` checks it on the port
   alone, with no Python original needed.
+- **What it is about, for the core** (2026-12-11). With `SARINA_SAID` the port also sets `SARINA_SPOKEN_ROUTE` to `chat`
+  or `computer`, the decision it already makes (`chat = !about_the_computer(...)`); the Python never set it. The core
+  orders its system prompt by it, the persona first (docs/CONTRACTS.md, "The spoken-question programs"). The
+  side-by-side tests check it beside `SARINA_SAID` (set on exactly the same calls, one of the two values) and take it out
+  of the comparison (`tests/parity.py`, `without_declared_difference`); no recording changed. `tests/test_ask_said.py`
+  (7 tests now) checks its values on the port alone.
 
 ### Differences on purpose, 2026-12-09
 

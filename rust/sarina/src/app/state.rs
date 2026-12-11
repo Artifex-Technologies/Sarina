@@ -199,6 +199,7 @@ impl State {
             system: self.system_prompt.clone(),
             append: self.append_system_prompt.clone(),
             override_: self.override_system_prompt.clone(),
+            spoken: None,
         }
     }
 

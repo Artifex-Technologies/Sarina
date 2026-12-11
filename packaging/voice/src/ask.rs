@@ -1594,6 +1594,8 @@ pub fn command(
 
 /// The variable that tells `sarina chat` and `sarina resume` what was said, without the notes put before it.
 pub const SAID: &str = "SARINA_SAID";
+/// The variable that tells them whether it is about the computer (`computer`) or talk (`chat`), as decided here.
+pub const ROUTE: &str = "SARINA_SPOKEN_ROUTE";
 
 /// LABYRINTH_VOICE_PREFETCH: the owner's own commands (';'-separated, absolute programs), each run with what was said as the
 /// last argument; what they print replaces the usual notes. An add-on file's `voice.prefetch` is not one of them: the core
@@ -1761,6 +1763,9 @@ fn run(ctx: &Ctx, prog: &str, args: &[String], timing: &mut Timing) -> PyResult<
         // SARINA_MATH=auto on this text alone. Always set for a spoken turn, so one inherited from outside never stands.
         let mut env = env.clone();
         env.set(SAID, &said_q);
+        // not the Python's: and what it is about, this program's own decision above; the core orders its system prompt
+        // by it (the persona first), and decides nothing else by it
+        env.set(ROUTE, if chat { "chat" } else { "computer" });
         let joke = chat && hit(&R_JOKE_ASK, &said_q);
         if !joke && env.get_or("LABYRINTH_VOICE_STREAM", "1") != "0" {
             let mut streamer = Streamer::new(&said_q, chat);

@@ -770,5 +770,28 @@ mod tests {
         assert!(bytes(&core) <= 3_600, "the core's definitions: {} bytes (3,151 when the cap was set)", bytes(&core));
         assert!(listing <= 1_600, "load_tools listing every compiled-in set: {listing} bytes (1,306 when the cap was set)");
         assert!(spoken <= 2_800, "the spoken system prompt's own part: {spoken} bytes (2,425 when the cap was set)");
+        // the same turn spoken as talk (SARINA_SPOKEN_ROUTE=chat): the spoken brief first, then the safety parts; the
+        // owner's lessons (none here) after them
+        let brief = parts[parts.len() - 2].clone();
+        let o = crate::agent::prompt::PromptOptions {
+            append: brief.clone(),
+            spoken: Some(crate::agent::prompt::SpokenRoute::Chat),
+            ..Default::default()
+        };
+        let env = crate::agent::prompt::EnvInfo { cwd: "/home/user".into(), model: "made-up-model".into(), ..Default::default() };
+        let talk = crate::agent::prompt::build_parts_with(&o, &env, &voice, &perms, "");
+        let talk = crate::agent::prompt::render_system_message(&talk, &Default::default());
+        assert!(talk.starts_with(&brief), "{talk}");
+        for safety in [crate::agent::prompt::OPERATE, crate::agent::prompt::CARE, "This session is restricted."] {
+            assert!(talk.contains(safety), "{safety}: {talk}");
+        }
+        for gone in ["coding assistant", "path:line", "Lessons from", "# Environment"] {
+            assert!(!talk.contains(gone), "{gone}: {talk}");
+        }
+        assert!(
+            talk.len() <= 1_400,
+            "the spoken talk prompt's own part: {} bytes (1,256 when the cap was set; {spoken} for the same turn without the route)",
+            talk.len()
+        );
     }
 }

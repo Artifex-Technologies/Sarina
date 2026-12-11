@@ -167,7 +167,7 @@ fn agent_pure_helpers_match_go() {
         PromptOptions { system: "Custom body.".into(), ..Default::default() },
         PromptOptions { append: "Appended.".into(), ..Default::default() },
         PromptOptions { override_: "Only this.".into(), ..Default::default() },
-        PromptOptions { override_: "  ".into(), system: " ".into(), append: " ".into() },
+        PromptOptions { override_: "  ".into(), system: " ".into(), append: " ".into(), ..Default::default() },
     ];
     let tool_sets: [Vec<String>; 3] = [vec![], vec!["bash".into()], vec!["read_file".into(), "bash".into()]];
     let perm_sets = [

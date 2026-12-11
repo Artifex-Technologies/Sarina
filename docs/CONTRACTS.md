@@ -309,7 +309,15 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   up, the same text it gives `sarina route`. No other program it starts gets the variable, and a typed question sets
   none. The core reads it to decide `SARINA_CRYPTO=auto` and `SARINA_MATH=auto` (the settings file, below) and the
   spoken part of an add-on ("Add-on files"); since 2026-12-11 the core takes it out of its own environment first thing,
-  so no program the core starts (MCP servers, `bash`, an add-on's prefetch, helpers) gets it. The voice program runs no
+  so no program the core starts (MCP servers, `bash`, an add-on's prefetch, helpers) gets it. Since 2026-12-11 it also
+  sets `SARINA_SPOKEN_ROUTE` beside it, on the same calls: `chat` when it decided what was said is talk, `computer` when
+  it is about the computer (its own decision: `sarina route`'s topics, its keyword rules, the action words). The core
+  takes it out of its environment with `SARINA_SAID` and reads it only while `SARINA_SAID` is set and not blank; it
+  orders the system prompt and nothing else (no tool, set, permission or approval). `chat`: what the voice program
+  appends first (the persona, the spoken rules, a chosen add-on's rule), then "How you operate", the care with actions,
+  the restriction (and the no-tools line) word for word, then the owner's lessons; `computer`: the appended part first,
+  then every other part but the identity line, in the usual order. Unset, any other value, or no `SARINA_SAID`: the
+  prompt is the one before, byte for byte. The voice program runs no
   add-on's program and names no add-on tool in its `--tools`: an add-on's spoken part is the core's.
   Stopping speech (since 2026-12-09): `labyrinth-sarina-speak-voiced` is stopped with SIGTERM (SIGINT and SIGHUP do the
   same). It ends the player, which runs in a process group of its own (what has not ended after two seconds is
@@ -326,10 +334,11 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   marker that is a link, or not this account's own regular file, is neither followed nor written. Heimdall reads the
   markers' names and times to hold its advisories while someone is talking to Sarina.
 - **Who uses it:** Labyrinth_OS's image (its `/usr/local/bin` names link to `/usr/bin/sarina-voice`), Yggdrasil's talk key
-  (through the panel and `labyrinth-sarina-ask`); the core (`SARINA_SAID`); the conversation marker: Yggdrasil's panel
+  (through the panel and `labyrinth-sarina-ask`); the core (`SARINA_SAID`, `SARINA_SPOKEN_ROUTE`); the conversation marker: Yggdrasil's panel
   (removes it) and Heimdall (reads it).
-- **Where:** `packaging/voice/src/` (`ask.rs`: `SAID`; `convmark.rs`: the marker); `rust/sarina/src/trachtenberg.rs`
-  (`auto_decisions`); `docs/VOICE_RUST_PORT.md`.
+- **Where:** `packaging/voice/src/` (`ask.rs`: `SAID`, `ROUTE`; `convmark.rs`: the marker); `rust/sarina/src/trachtenberg.rs`
+  (`auto_decisions`), `rust/sarina/src/spoken.rs` (`take_said`, `route_of`), `rust/sarina/src/agent/prompt.rs`
+  (`SpokenRoute`); `docs/VOICE_RUST_PORT.md`.
 
 ## The settings file (`~/.config/labyrinth/sarina.env`)
 

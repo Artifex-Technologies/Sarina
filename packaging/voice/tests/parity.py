@@ -717,6 +717,7 @@ class ParityCase(unittest.TestCase):
 # ---- the differences on purpose in how `sarina` is started
 
 SAID = "SARINA_SAID"
+ROUTE = "SARINA_SPOKEN_ROUTE"
 
 
 def python_order(args):
@@ -748,7 +749,12 @@ def without_declared_difference(files, impl):
       else: not for a typed question, and not for route, vault-search, an add-on or any other program;
     - its value is the question the run asked `sarina route` just before (the same text), when the route was asked.
 
-    Only that variable leaves the log, and only on those calls: the rest of each line is written back as the fake wrote it."""
+    Since 2026-12-11 the port also tells them what it decided that was about, in SARINA_SPOKEN_ROUTE (`chat` or
+    `computer`; the core orders its system prompt by it). It is checked the same way: never set by the Python, set by the
+    port on exactly the calls that get SARINA_SAID, and one of the two values.
+
+    Only those variables leave the log, and only on those calls: the rest of each line is written back as the fake wrote
+    it."""
     out = []
     for f in files:
         if not f[0].endswith("calls.log") or f[1] in ("link", "special"):
@@ -774,9 +780,14 @@ def without_declared_difference(files, impl):
                 said = c["env"].pop(SAID)
                 if routed is not None and said != routed:
                     raise AssertionError("%s is %r, but sarina route was asked %r" % (SAID, said, routed))
+                kind = c["env"].pop(ROUTE, None)
+                if kind not in ("chat", "computer"):
+                    raise AssertionError("the port set %s to %r for a spoken turn: %r" % (ROUTE, kind, c["args"][:2]))
                 line = json.dumps(c)
             elif SAID in c["env"]:
                 raise AssertionError("%s set by the %s program for %s %r" % (SAID, impl, c["prog"], c["args"][:1]))
+            elif ROUTE in c["env"]:
+                raise AssertionError("%s set by the %s program for %s %r" % (ROUTE, impl, c["prog"], c["args"][:1]))
             lines.append(line + "\n")
         out.append([f[0], f[1], "".join(lines)])
     return out
