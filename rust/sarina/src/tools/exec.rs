@@ -255,8 +255,32 @@ fn end_group(child: &mut Child, pid: i32, pump: &mut Pump) -> Option<std::proces
     status.or_else(|| child.wait().ok())
 }
 
+/// The child starts with no signal blocked, as Go's os/exec starts every child. `sarina service`, `sarina gui`,
+/// `sarina app-host`, `sarina chat` and the council block their stop signals in every thread so one thread can take them,
+/// and a child inherits the mask (std's spawn keeps it): without this a command started there ignored SIGTERM, so
+/// TaskStop and the end of a session waited the whole grace and ended in SIGKILL, and a `kill PID` did nothing. Every
+/// program Sarina starts goes through it.
+pub(crate) fn unblock_signals(cmd: &mut Command) {
+    // the empty set is made here, in the parent: only pthread_sigmask runs in the child
+    // SAFETY: sigemptyset fills a zeroed sigset_t of the right type.
+    let empty = unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut set);
+        set
+    };
+    // SAFETY: the closure runs in the child between fork and exec, where only async-signal-safe calls are allowed; it
+    // calls pthread_sigmask alone (async-signal-safe, signal-safety(7)) on a set copied into it, allocates nothing and
+    // takes no lock (an error from a raw OS code does not allocate).
+    unsafe {
+        cmd.pre_exec(move || match libc::pthread_sigmask(libc::SIG_SETMASK, &empty, std::ptr::null_mut()) {
+            0 => Ok(()),
+            r => Err(std::io::Error::from_raw_os_error(r)),
+        });
+    }
+}
+
 /// Go's `newShellCmd` and `Start`: bash -c command in the workspace, the child environment, stdin from the null device,
-/// its own process group.
+/// its own process group, no signal blocked.
 fn spawn_shell(command: &str, tc: &Context, out: Stdio, err: Stdio) -> Result<Child, String> {
     use std::os::unix::ffi::OsStrExt;
     let shell = shell_path()?;
@@ -265,6 +289,7 @@ fn spawn_shell(command: &str, tc: &Context, out: Stdio, err: Stdio) -> Result<Ch
     }
     let mut cmd = Command::new(&shell);
     cmd.arg("-c").arg(command).current_dir(&tc.root).env_clear().stdin(Stdio::null()).stdout(out).stderr(err).process_group(0);
+    unblock_signals(&mut cmd);
     for kv in child_env(tc) {
         if let Some(i) = kv.iter().skip(1).position(|&c| c == b'=').map(|i| i + 1) {
             cmd.env(std::ffi::OsStr::from_bytes(&kv[..i]), std::ffi::OsStr::from_bytes(&kv[i + 1..]));
@@ -579,6 +604,7 @@ pub(crate) fn run_program(
         let writer = writer;
         let mut cmd = Command::new(p.path);
         cmd.args(p.args).env_clear().stdin(Stdio::null());
+        unblock_signals(&mut cmd);
         if let Some(dir) = p.cwd {
             cmd.current_dir(dir);
         }
@@ -659,6 +685,7 @@ pub(crate) fn run_group(
     let mut cmd = Command::new(&path);
     let mut combined = None;
     cmd.args(args).env_clear().stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    unblock_signals(&mut cmd);
     match kill {
         GroupKill::Group | GroupKill::Process => {
             cmd.process_group(0);

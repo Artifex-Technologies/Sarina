@@ -8,9 +8,11 @@ use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
+
+mod standin;
+use standin::{json, results, stand_in, Say};
 
 fn top(name: &str) -> PathBuf {
     let t = std::env::temp_dir().join(format!("sarina-app-host-{name}-{}", std::process::id()));
@@ -216,106 +218,6 @@ fn a_socket_handed_over_is_used_and_left_to_the_unit() {
     assert!(!t.join("run/labyrinth-sarina").exists(), "a socket of its own was bound");
     drop(l);
     let _ = std::fs::remove_dir_all(&t);
-}
-
-/// What the stand-in model answers: a text, or one call of a tool with its JSON arguments.
-enum Say {
-    Text(&'static str),
-    Call(&'static str, String),
-}
-
-/// A stand-in model on a free loopback port that answers each chat request by `script` (given the request's body),
-/// streamed when the request asks for it; the count of the chat requests it got.
-fn stand_in(script: impl Fn(&str) -> Say + Send + Sync + 'static) -> (String, Arc<AtomicUsize>) {
-    use std::io::Read;
-    let ln = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/v1", ln.local_addr().unwrap());
-    let script = Arc::new(script);
-    let asked = Arc::new(AtomicUsize::new(0));
-    let counted = asked.clone();
-    std::thread::spawn(move || {
-        for mut c in ln.incoming().flatten() {
-            let (script, counted) = (script.clone(), counted.clone());
-            std::thread::spawn(move || {
-                let _ = c.set_read_timeout(Some(Duration::from_secs(10)));
-                let mut r = BufReader::new(c.try_clone().unwrap());
-                let (mut head, mut len) = (String::new(), 0usize);
-                let _ = r.read_line(&mut head);
-                loop {
-                    let mut h = String::new();
-                    if r.read_line(&mut h).unwrap_or(0) == 0 || h == "\r\n" {
-                        break;
-                    }
-                    if let Some((k, v)) = h.split_once(':') {
-                        if k.eq_ignore_ascii_case("content-length") {
-                            len = v.trim().parse().unwrap_or(0);
-                        }
-                    }
-                }
-                let mut body = vec![0u8; len.min(8 << 20)];
-                let _ = r.read_exact(&mut body);
-                let body = String::from_utf8_lossy(&body);
-                if !head.contains("/chat/completions") {
-                    let _ = c.write_all(b"HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
-                    return;
-                }
-                counted.fetch_add(1, Ordering::SeqCst);
-                let usage = r#""usage":{"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}"#;
-                let (message, finish) = match script(&body) {
-                    Say::Text(t) => (format!(r#"{{"role":"assistant","content":{}}}"#, json(t)), "stop"),
-                    Say::Call(name, args) => (
-                        format!(
-                            r#"{{"role":"assistant","content":"","tool_calls":[{{"index":0,"id":"call_{name}","type":"function","function":{{"name":"{name}","arguments":{}}}}}]}}"#,
-                            json(&args)
-                        ),
-                        "tool_calls",
-                    ),
-                };
-                let (kind, b) = if body.contains(r#""stream":true"#) {
-                    let chunk = |delta: &str, finish: &str| {
-                        format!(
-                            "data: {{\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"choices\":[{{\"index\":0,\"delta\":{delta},\"finish_reason\":{finish}}}]}}\n\n"
-                        )
-                    };
-                    let b = chunk(&message, "null")
-                        + &chunk("{}", &json(finish))
-                        + &format!(
-                            "data: {{\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"choices\":[],{usage}}}\n\ndata: [DONE]\n\n"
-                        );
-                    ("text/event-stream", b)
-                } else {
-                    let b = format!(
-                        r#"{{"id":"c","object":"chat.completion","choices":[{{"index":0,"message":{message},"finish_reason":"{finish}"}}],{usage}}}"#
-                    );
-                    ("application/json", b)
-                };
-                let reply =
-                    format!("HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{b}", b.len());
-                let _ = c.write_all(reply.as_bytes());
-            });
-        }
-    });
-    (url, asked)
-}
-
-/// The tool results in a request's body.
-fn results(body: &str) -> usize {
-    body.matches(r#""role":"tool""#).count()
-}
-
-/// A JSON string.
-fn json(s: &str) -> String {
-    let mut o = String::from("\"");
-    for ch in s.chars() {
-        match ch {
-            '"' => o.push_str("\\\""),
-            '\\' => o.push_str("\\\\"),
-            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
-            c => o.push(c),
-        }
-    }
-    o.push('"');
-    o
 }
 
 /// A connection after the hello, and the lines it reads.
@@ -746,5 +648,120 @@ fn sigterm_leaves_a_handed_over_socket_to_the_unit() {
     assert!(path.exists(), "the unit's socket was removed");
     assert!(!t.join("run/labyrinth-sarina").exists(), "a socket of its own was bound");
     drop(l);
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+/// Lines read until the run's `done` event (returned), each approval card on the way allowed once.
+fn allow_until_done(c: &mut Conn) -> String {
+    let mut n = 100;
+    loop {
+        let mut l = String::new();
+        match c.r.read_line(&mut l) {
+            Ok(k) if k > 0 => {}
+            other => panic!("waiting for the run's end: {other:?}"),
+        }
+        if l.contains(r#""event":"done""#) {
+            return l;
+        }
+        if l.contains(r#""event":"approval_request""#) {
+            n += 1;
+            c.send(&format!(r#"{{"id":{n},"op":"approve","approval_id":"{}","decision":"allow_once"}}"#, approval_id(&l)));
+        }
+    }
+}
+
+/// A file a command writes, once it ends with a line break (empty after 20 s).
+fn written(p: &Path) -> String {
+    let until = Instant::now() + Duration::from_secs(20);
+    loop {
+        let got = std::fs::read_to_string(p).unwrap_or_default();
+        if got.ends_with('\n') || Instant::now() > until {
+            return got;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// A command a run starts has no signal blocked: the host blocks SIGINT, SIGTERM and SIGHUP in every thread to take
+/// them in one, and a child would keep that mask.
+#[test]
+fn a_command_the_host_starts_has_no_signal_blocked() {
+    if Path::new("/etc/heimdall/grants.json").exists() {
+        eprintln!("skipped: Heimdall's grant gate is on here, and this test needs the shell (tier 3) in a made-up home");
+        return;
+    }
+    let t = top("sigblk");
+    let out = t.join("ws/sigblk.txt");
+    let command = format!("grep -E '^Sig(Blk|Ign):' /proc/self/status > {}", out.display());
+    let (url, _) = stand_in(move |body| match results(body) {
+        0 => Say::Call("bash", format!(r#"{{"command":{}}}"#, json(&command))),
+        _ => Say::Text("Done."),
+    });
+    let mut host = Ends(host_with_model(&t, &url, "3"));
+    let s = sock(&t);
+    wait_for_socket(&mut host.0, &s);
+    let mut c = Conn::open(&s);
+    c.send(r#"{"id":1,"op":"events"}"#);
+    c.until(r#""id":1"#);
+    c.send(r#"{"id":2,"op":"start","prompt":"run it"}"#);
+    let done = allow_until_done(&mut c);
+    let got = written(&out);
+    assert!(got.contains("SigBlk:\t0000000000000000\n"), "{got:?} ({done})");
+    drop(c);
+    drop(host);
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+/// When the stand-in model asked for TaskStop and when it got its result; the background process's pid.
+#[derive(Clone, Copy, Default)]
+struct Stop {
+    asked: Option<Instant>,
+    answered: Option<Instant>,
+    pid: i32,
+}
+
+/// TaskStop on a background command that does not ignore SIGTERM (`sleep 300`) ends it at the SIGTERM, well inside the
+/// two seconds a command has before SIGKILL, and the process is gone.
+#[test]
+fn a_stopped_command_ends_at_its_sigterm() {
+    if Path::new("/etc/heimdall/grants.json").exists() {
+        eprintln!("skipped: Heimdall's grant gate is on here, and this test needs the shell (tier 3) in a made-up home");
+        return;
+    }
+    let t = top("sigstop");
+    let times: std::sync::Arc<std::sync::Mutex<Stop>> = Default::default();
+    let seen = times.clone();
+    let (url, _) = stand_in(move |body| match results(body) {
+        0 => Say::Call("bash", r#"{"command":"sleep 300","run_in_background":true}"#.into()),
+        1 => {
+            let after = |key: &str| body.split(key).nth(1).unwrap_or_default().to_owned();
+            let id: String = after("background process ").chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+            let pid: String = after("(pid ").chars().take_while(char::is_ascii_digit).collect();
+            let mut g = seen.lock().unwrap();
+            g.pid = pid.parse().unwrap_or(0);
+            g.asked = Some(Instant::now());
+            Say::Call("TaskStop", format!(r#"{{"task_id":{}}}"#, json(&id)))
+        }
+        _ => {
+            seen.lock().unwrap().answered.get_or_insert_with(Instant::now);
+            Say::Text("Done.")
+        }
+    });
+    let mut host = Ends(host_with_model(&t, &url, "3"));
+    let s = sock(&t);
+    wait_for_socket(&mut host.0, &s);
+    let mut c = Conn::open(&s);
+    c.send(r#"{"id":1,"op":"events"}"#);
+    c.until(r#""id":1"#);
+    c.send(r#"{"id":2,"op":"start","prompt":"start it, then stop it"}"#);
+    let done = allow_until_done(&mut c);
+    let Stop { asked, answered, pid } = *times.lock().unwrap();
+    assert!(pid > 0, "no background process was started ({done})");
+    let took = answered.expect("TaskStop never answered") - asked.expect("TaskStop was never called");
+    eprintln!("TaskStop took {} ms", took.as_millis());
+    assert!(took < Duration::from_secs(1), "TaskStop took {took:?}: the command did not end at its SIGTERM ({done})");
+    assert!(!still_alive(pid), "the stopped command ({pid}) is still running");
+    drop(c);
+    drop(host);
     let _ = std::fs::remove_dir_all(&t);
 }
