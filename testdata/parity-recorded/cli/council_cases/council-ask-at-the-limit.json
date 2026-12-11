@@ -1,6 +1,7 @@
 {
  "case": "council_ask at the limit",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-159: council_ask's requests to its members and for the comparison are now model calls of the session, so the session file's budget_state.model_calls counts them",
  "result": {
   "stdout": "Asked.\n",
   "stderr": "[tool] council_ask\n",
@@ -175,7 +176,7 @@
    ]
   },
   "files": {
-   "changed": {"ws/.port_sessions/agent/SESSIONID.json": "file 600 ebac77689cc3524b", "ws/.port_sessions/scratchpad": "dir 755", "ws/.port_sessions/scratchpad/SESSIONID": "dir 755"},
+   "changed": {"ws/.port_sessions/agent/SESSIONID.json": "file 600 1cc716b0fae45585", "ws/.port_sessions/scratchpad": "dir 755", "ws/.port_sessions/scratchpad/SESSIONID": "dir 755"},
    "removed": []
   }
  }

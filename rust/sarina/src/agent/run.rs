@@ -32,7 +32,7 @@ use crate::session::message::{
 use crate::session::redact::redact;
 use crate::session::{Message, OrderedMap, PlanState, Session, PLAN_ACTIVE, PLAN_NORMAL};
 use crate::tools::fsutil::state_dir;
-use crate::tools::registry::{Approver, Builder, Class, Confirm, Context, Output, Permission, Registry, Tool, ToolResult};
+use crate::tools::registry::{Approver, Builder, Class, Confirm, Context, ModelCalls, Output, Permission, Registry, Tool, ToolResult};
 
 /// Go's `maxNotesBytes`: a session's notes are read back up to 1 MiB.
 const MAX_NOTES_BYTES: u64 = 1 << 20;
@@ -129,8 +129,8 @@ pub struct RunResult {
     pub final_output: String,
     pub turns: i64,
     pub tool_calls: i64,
-    /// Not in Go: the model calls the session has made (as `tool_calls`, its own only), so that whoever started a helper
-    /// can count the helper's against its own budget.
+    /// Not in Go: the model calls the session has made (as `tool_calls`, its own only, with the requests its tools made to
+    /// other models: council_ask's), so that whoever started a helper can count the helper's against its own budget.
     pub model_calls: i64,
     pub transcript: Vec<Message>,
     pub events: Vec<Event>,
@@ -893,10 +893,19 @@ impl Agent {
         check_budget(&self.opts.runtime.budget_config, &c)
     }
 
+    /// How many more requests the session and its helpers may make (None: no limit): a helper's allowance, and what a
+    /// tool call may ask other models (council_ask).
+    fn model_calls_left(&self, r: &Run) -> Option<i64> {
+        let used = r.counts.model_calls.saturating_add(r.child_model_calls);
+        self.opts.runtime.budget_config.max_model_calls.map(|l| l.saturating_sub(used).max(0))
+    }
+
     /// Not in Go: why no further request may go to the model, or "". `max_model_calls` is how many requests the session
     /// and its helpers may make, so it is asked before each one (a turn of the loop, a notes update, a summary): Go
     /// counted after the answer and stopped only once the count was past the limit, so a session made one call more
-    /// than allowed and a helper given what was left, even nothing, made one more again.
+    /// than allowed and a helper given what was left, even nothing, made one more again. A tool's requests to other
+    /// models (council_ask) are the session's own and counted with them; the memory review when a conversation ends is
+    /// not part of the run and not counted.
     fn model_call_refused(&self, r: &Run) -> String {
         let used = r.counts.model_calls.saturating_add(r.child_model_calls);
         match self.opts.runtime.budget_config.max_model_calls {
@@ -1763,6 +1772,9 @@ impl Agent {
                 ]),
             );
             let stream = self.opts.runtime.stream_model_responses;
+            // the requests to models the call may make for the session (council_ask's) are taken off what is left
+            let calls_left = self.model_calls_left(r);
+            self.tool_ctx.model_calls = Some(Arc::new(ModelCalls::new(calls_left)));
             let mut res = if !call.parse_error.is_empty() {
                 let mut meta = BTreeMap::new();
                 meta.insert("error_kind".to_owned(), s_any("invalid_arguments"));
@@ -1791,6 +1803,9 @@ impl Agent {
             } else {
                 self.registry.execute(&call.name, call.arguments.clone(), &self.tool_ctx)
             };
+            if let Some(m) = self.tool_ctx.model_calls.take() {
+                r.counts.model_calls = r.counts.model_calls.saturating_add(m.made());
+            }
             let helpers_before = (r.child_model_calls, r.child_tool_calls);
             if res.metadata.get(SUBAGENT_MARKER) == Some(&Any::Bool(true)) {
                 let args = self.subagent_call.lock().unwrap_or_else(|p| p.into_inner()).take().unwrap_or_default();
@@ -2337,7 +2352,7 @@ impl Agent {
             max_output_tokens: b.max_output_tokens,
             max_total_tokens: left(b.max_total_tokens, r.usage.total()),
             max_reasoning_tokens: left(b.max_reasoning_tokens, r.usage.reasoning_tokens),
-            max_model_calls: left(b.max_model_calls, r.counts.model_calls.saturating_add(r.child_model_calls)),
+            max_model_calls: self.model_calls_left(r),
             max_total_cost_usd: b.max_total_cost_usd.map(|l| (l - cost(&self.opts.model.pricing, &r.usage)).max(0.0)),
             max_tool_calls: Some(tc),
             max_session_turns: Some(turns),

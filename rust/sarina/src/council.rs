@@ -6,6 +6,9 @@
 //! Byte for byte Go's (rust/parity/cli-differential.py's council cases): the config's checks and messages (Go 1.27's
 //! Unmarshal into its structs), who is asked and why not, the members asked at once (local ones `local_concurrency` at a
 //! time), the answers' cleaning, the comparison, the report and its JSON, the probe.
+//!
+//! Not in Go: asked by a session (council_ask), each request to a member and the comparison's is one of the session's
+//! `max_model_calls`, and one that no request is left for is not made.
 
 use crate::config::ModelConfig;
 use crate::goany::Any;
@@ -16,7 +19,7 @@ use crate::llm::openai::Request;
 use crate::llm::types::Message;
 use crate::llm::types::Usage;
 use crate::tiers::config::AllowData;
-use crate::tools::registry::{Context, Output, Tool};
+use crate::tools::registry::{Context, ModelCalls, Output, Tool};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -364,6 +367,8 @@ pub struct Options {
     pub only: Vec<String>,
     pub local_only: bool,
     pub no_synthesis: bool,
+    /// Not in Go: the session's allowance of model requests when a session asks (council_ask); None: not counted
+    pub calls: Option<Arc<ModelCalls>>,
 }
 
 impl Options {
@@ -373,7 +378,22 @@ impl Options {
             _ => String::new(),
         }
     }
+
+    /// Whether one more request may be made: always, unless a session's allowance is used up.
+    fn take_call(&self) -> bool {
+        self.calls.as_ref().is_none_or(|c| c.take())
+    }
+
+    /// A request that failed is not one of the session's model calls.
+    fn give_back_call(&self) {
+        if let Some(c) = &self.calls {
+            c.give_back();
+        }
+    }
 }
+
+/// Why a member or the comparison was not asked when a session's `max_model_calls` has no request left.
+const NO_CALLS_LEFT: &str = "the session's model-call budget is used up";
 
 fn contains(list: &[String], s: &str) -> bool {
     list.iter().any(|x| gotext::equal_fold(gotext::trim_space(x), s))
@@ -507,6 +527,10 @@ pub fn ask(ctx: &Ctx, opt: &Options, question: &str) -> CouncilResult {
         match crate::tiers::guard::sanitize(&req, &m.allow_data, &known) {
             Err(e) => answers[i].skipped = format!("refused: {e}"),
             Ok((safe, n)) => {
+                if !opt.take_call() {
+                    answers[i].skipped = NO_CALLS_LEFT.into();
+                    continue;
+                }
                 answers[i].redactions = n as i64;
                 send[i] = Some(safe);
             }
@@ -550,7 +574,10 @@ pub fn ask(ctx: &Ctx, opt: &Options, question: &str) -> CouncilResult {
             };
             answers[i].elapsed = elapsed;
             match out {
-                Err(e) => answers[i].err = e,
+                Err(e) => {
+                    opt.give_back_call();
+                    answers[i].err = e;
+                }
                 Ok(turn) => {
                     answers[i].usage = turn.usage;
                     answers[i].text = clean(&turn.content);
@@ -592,9 +619,16 @@ fn synthesize(ctx: &Ctx, opt: &Options, res: &mut CouncilResult) {
         res.synth_skip = "fewer than two answers to compare".into();
         return;
     }
+    if !opt.take_call() {
+        res.synth_skip = NO_CALLS_LEFT.into();
+        return;
+    }
     let req = system_user(SYNTH_SYSTEM, &format!("Question:\n{}\n\nAnswers:\n{b}", res.question), opt.config.max_tokens);
     match complete(ctx, opt, synth, &req) {
-        Err(e) => res.synth_skip = format!("the comparison failed: {e}"),
+        Err(e) => {
+            opt.give_back_call();
+            res.synth_skip = format!("the comparison failed: {e}");
+        }
         Ok(turn) => {
             res.usage = res.usage.add(&turn.usage);
             res.synthesis = clean(&turn.content);
@@ -798,7 +832,13 @@ pub fn ask_tool(args: &BTreeMap<String, Any>, tc: &Context, g: Getenv) -> Output
         Ok(c) => c,
         Err(e) => return crate::tools::files::fail(format!("council config: {e}")),
     };
-    let mut opt = Options { config: cfg.clone(), getenv: Some(g), confirm: Some(Arc::new(|_: &str| true)), ..Options::default() };
+    let mut opt = Options {
+        config: cfg.clone(),
+        getenv: Some(g),
+        confirm: Some(Arc::new(|_: &str| true)),
+        calls: tc.model_calls.clone(),
+        ..Options::default()
+    };
     let mut note = "";
     let remote = remote_lines(&cfg);
     if !remote.is_empty() {
@@ -919,6 +959,8 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         only,
         local_only: fs.is_true("local-only"),
         no_synthesis: fs.is_true("no-synthesis"),
+        // the command is not a session: it has no budget of model calls
+        calls: None,
     };
     let res = ask(&ctx, &opt, &question);
     if fs.is_true("json") {
