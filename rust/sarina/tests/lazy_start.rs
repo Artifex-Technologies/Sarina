@@ -969,3 +969,82 @@ fn toolsets_auto_starts_an_mcp_server_only_when_its_set_is_loaded() {
     assert_eq!(last_result(&w.model.asked()[1])["ok"], false);
     assert_eq!(started(&w), [false, false]);
 }
+
+/// A stand-in Norn at `<world>/run/norn/norn.sock` (the made-up runtime folder; never the real one): each connection on
+/// its own thread; `mode` says what it answers: "yes" (P(yes) 1 for every set asked), "memory" (1 for memory, 0 for the
+/// rest), "slow" (yes after 3 seconds), "garbage" (a line that is not JSON) or "close" (no answer). It counts the
+/// connections.
+fn norn(w: &World, mode: Arc<Mutex<&'static str>>) -> Arc<std::sync::atomic::AtomicUsize> {
+    let dir = w.top.join("run/norn");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let ln = std::os::unix::net::UnixListener::bind(dir.join("norn.sock")).unwrap();
+    let conns = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = conns.clone();
+    std::thread::spawn(move || {
+        for c in ln.incoming() {
+            let Ok(mut c) = c else { return };
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let mode = *mode.lock().unwrap();
+            std::thread::spawn(move || {
+                c.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+                let mut line = String::new();
+                let _ = BufReader::new(c.try_clone().unwrap()).read_line(&mut line);
+                let req: Value = serde_json::from_str(line.trim_end()).unwrap_or(Value::Null);
+                let sets: Vec<String> = req["questions"].as_object().map(|q| q.keys().cloned().collect()).unwrap_or_default();
+                let answer = |yes: &dyn Fn(&str) -> f64| {
+                    let a: serde_json::Map<String, Value> =
+                        sets.iter().map(|s| (s.clone(), json!({"type": "noul", "noul": yes(s)}))).collect();
+                    format!("{}\n", json!({"answers": a}))
+                };
+                let text = match mode {
+                    "yes" => answer(&|_| 1.0),
+                    "memory" => answer(&|s| if s == "memory" { 1.0 } else { 0.0 }),
+                    "slow" => {
+                        std::thread::sleep(std::time::Duration::from_secs(3));
+                        answer(&|_| 1.0)
+                    }
+                    "garbage" => "yes, all of them\n".to_owned(),
+                    _ => String::new(),
+                };
+                let _ = c.write_all(text.as_bytes());
+            });
+        }
+    });
+    conns
+}
+
+#[test]
+fn toolsets_auto_asks_norn_quietly_and_all_never_does() {
+    let w = World::new("toolsets-norn");
+    let mode = Arc::new(Mutex::new("yes"));
+    let conns = norn(&w, mode.clone());
+    let n = || conns.load(std::sync::atomic::Ordering::SeqCst);
+    // unset and `all`: no connection, whatever Norn would say
+    for more in [&[][..], &[("SARINA_TOOLSETS", "all")]] {
+        w.model.script(vec![says("ok")]);
+        let out = w.chat(&["--allow-write"], more);
+        assert!(out.stderr.is_empty(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(!w.model.offered().contains(&"load_tools".to_owned()));
+    }
+    assert_eq!(n(), 0);
+    // `auto`: Norn's yes loads the set, and nothing is written on standard error
+    *mode.lock().unwrap() = "memory";
+    w.model.script(vec![says("ok")]);
+    let out = w.chat(&["--allow-write"], &[("SARINA_TOOLSETS", "auto")]);
+    assert!(out.stderr.is_empty(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(w.model.offered().contains(&"memory_add".to_owned()), "{:?}", w.model.offered());
+    assert_eq!(n(), 1);
+    // no answer in time, an answer that is not one, a closed connection: the core, exit 0, nothing on standard error
+    for bad in ["slow", "garbage", "close"] {
+        *mode.lock().unwrap() = bad;
+        w.model.script(vec![says("ok")]);
+        let start = std::time::Instant::now();
+        let out = w.chat(&["--allow-write"], &[("SARINA_TOOLSETS", "auto")]);
+        assert!(start.elapsed() < std::time::Duration::from_millis(2500), "{bad}: {:?}", start.elapsed());
+        assert!(out.stderr.is_empty(), "{bad}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(!w.model.offered().contains(&"memory_add".to_owned()), "{bad}: {:?}", w.model.offered());
+        assert!(w.model.offered().contains(&"load_tools".to_owned()), "{bad}");
+    }
+    assert_eq!(n(), 4);
+}

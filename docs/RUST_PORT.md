@@ -1575,7 +1575,11 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   (`tools::sets::tests::the_sizes_stay_under_their_caps`) caps the core, the `load_tools` listing and the spoken system
   prompt's own part. Tests: `tools::sets::tests`, `session::usedsets::tests`, `runkit::tests`, `tests/toolsets.rs` (the
   loop, with its clock set by the test), `tests/lazy_start.rs` (the binary: the usage error, `all` against no setting,
-  the voice program's tool list, MCP).
+  the voice program's tool list, MCP). Since 2026-12-11 `auto` also asks Norn, once per message, about the sets that
+  are not loaded (`tools::norn`; docs/CONTRACTS.md "Tool sets"), within 300 ms and silently without an answer; `all`
+  never asks, so the differentials are unchanged. Tests: `tools::norn::tests` and the Norn tests in
+  `tests/toolsets.rs` and `tests/lazy_start.rs`, all against a stand-in Norn on a socket in the test's own runtime
+  folder.
 - **Paths**: `realRoot` follows links with a port of Go's `EvalSymlinks` (not `std::fs::canonicalize`, which differs for
   relative paths and missing parts).
 

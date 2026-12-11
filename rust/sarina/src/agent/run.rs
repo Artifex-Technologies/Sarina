@@ -392,9 +392,10 @@ impl Agent {
 
     /// Not in Go: the tool sets of the message that begins (`SARINA_TOOLSETS=auto`, [`crate::tools::sets`]): what the
     /// session's record keeps (a resumed session's own; never what its file shows, and nothing for a file of another
-    /// account), the rules on what was said, then the registry built again.
-    fn begin_sets(&mut self, id: &str, prompt: &str, resumed: bool) {
-        let Some(c) = self.opts.tools.sets.clone() else { return };
+    /// account), the rules on what was said, Norn's yes or no on the sets still not loaded ([`crate::tools::norn`]),
+    /// then the registry built again. The event of Norn's answer, when one came.
+    fn begin_sets(&mut self, id: &str, prompt: &str, resumed: bool) -> Option<Event> {
+        let c = self.opts.tools.sets.clone()?;
         let said = self.said.take().filter(|s| !s.is_empty()).unwrap_or_else(|| prompt.to_owned());
         let exist = c.existing(&self.registry);
         let dir = self.opts.runtime.session_directory.clone();
@@ -410,8 +411,22 @@ impl Agent {
             crate::session::usedsets::Kept::default()
         };
         c.begin(&said, &kept, (self.opts.now)().unix(), &exist);
+        let loaded = c.loaded();
+        let ask: std::collections::BTreeSet<String> =
+            exist.iter().filter(|s| crate::tools::sets::listed(s) && !loaded.contains(*s)).cloned().collect();
+        let norn = crate::tools::norn::decide(&*self.opts.getenv, &said, &ask);
+        if let Some(d) = &norn {
+            c.load_sets(&d.load, &exist);
+        }
         c.take_changed();
         self.refresh_registry();
+        norn.map(|d| {
+            ev(vec![
+                ("type", s("toolset_norn")),
+                ("probabilities", Any::Object(d.probabilities.into_iter().map(|(k, p)| (k, Any::Number(p))).collect())),
+                ("loaded", Any::Array(d.load.iter().map(|k| s(k)).collect())),
+            ])
+        })
     }
 
     pub fn tool_count(&self) -> usize {
@@ -1043,7 +1058,9 @@ impl Agent {
         }
         r.cost = cost(&self.opts.model.pricing, &r.usage);
         let id = r.sess.id.clone();
-        self.begin_sets(&id, prompt, resumed);
+        if let Some(e) = self.begin_sets(&id, prompt, resumed) {
+            self.emit(&mut r, e);
+        }
         let (n, src) = self.resolve_window();
         if src.starts_with("backend:") {
             self.emit(&mut r, ev(vec![("type", s("context_window")), ("tokens", i(n)), ("source", s(&src))]));
