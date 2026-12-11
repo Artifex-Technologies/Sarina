@@ -987,6 +987,11 @@ impl ProcManager {
         Ok(p)
     }
 
+    /// How many background processes are running (the app host does not end for being idle while one is).
+    pub fn running(&self) -> usize {
+        self.lock().values().filter(|p| p.lock().status == PROC_RUNNING).count()
+    }
+
     /// Stops every running process (when the session ends).
     pub fn stop_all(&self) {
         let ids: Vec<String> = self.lock().values().filter(|p| p.lock().status == PROC_RUNNING).map(|p| p.id.clone()).collect();

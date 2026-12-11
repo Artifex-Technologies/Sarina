@@ -9,7 +9,8 @@
 pub mod api;
 pub mod files;
 pub mod run;
-pub mod state;
+/// the settings moved to `crate::app::state` (the app host runs on them too); the console's paths stay
+pub use crate::app::state;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};

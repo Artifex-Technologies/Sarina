@@ -9,11 +9,10 @@ use std::sync::mpsc::{sync_channel, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-use regex::Regex;
-
 use super::state::{bad, ApiErr, APPROVAL_ASK};
 use super::{detail, fail, json_any, json_str, obj, read_json, s, write_json, write_raw, Server};
 use crate::agent::run::{PlanDecision, RunResult, PLAN_APPROVE, PLAN_REJECT, PLAN_REVISE};
+use crate::app::cards::{expand_pastes, risk_for, summarize, takes_up_another};
 use crate::goany::Any;
 use crate::goctx::Ctx;
 use crate::gohttpd::{Exchange, Response};
@@ -109,61 +108,6 @@ pub struct Approval {
     decide: SyncSender<(String, String)>,
 }
 
-/// Go's `clip`: at most `n` characters, "..." after a cut.
-pub(super) fn clip(s: &str, n: usize) -> String {
-    if s.chars().count() <= n {
-        return s.to_owned();
-    }
-    let mut out: String = s.chars().take(n).collect();
-    out.push_str("...");
-    out
-}
-
-/// Go's `summarize`.
-fn summarize(tool: &str, args: &BTreeMap<String, Any>) -> String {
-    if let (Some(Any::String(c)), "bash") = (args.get("command"), tool) {
-        return format!("run: {}", clip(c, 300));
-    }
-    if let Some(Any::String(p)) = args.get("path") {
-        return format!("{tool} on {p}");
-    }
-    let parts: Vec<String> = args.iter().map(|(k, v)| format!("{k}={}", clip(&crate::session::sprint(v), 60))).collect();
-    clip(&format!("{tool}({})", parts.join(", ")), 300)
-}
-
-/// Go's `riskFor`.
-fn risk_for(req: &ApprovalRequest, root: &str) -> String {
-    match req.needs {
-        Permission::Shell => {
-            if let Some(Any::String(c)) = req.arguments.get("command") {
-                let v = crate::tools::destructive::check_destructive(c.as_bytes(), root.as_bytes());
-                if v.blocked {
-                    return format!("high: this command looks destructive ({})", gotext::lossy(&v.reason));
-                }
-            }
-            "high: runs a command on this machine".into()
-        }
-        Permission::Write => "medium: changes files or saved state".into(),
-        _ => "medium: this tool changes state".into(),
-    }
-}
-
-static PASTE_RE: std::sync::LazyLock<Regex> =
-    std::sync::LazyLock::new(|| Regex::new(r"\[Pasted text #([0-9]+)[^\]]*\]").expect("paste pattern"));
-
-/// Go's `expandPastes`.
-fn expand_pastes(prompt: &str, contents: &BTreeMap<String, String>) -> String {
-    if contents.is_empty() {
-        return prompt.to_owned();
-    }
-    PASTE_RE
-        .replace_all(prompt, |c: &regex::Captures| match contents.get(&c[1]) {
-            Some(t) if !t.is_empty() => t.clone(),
-            _ => c[0].to_owned(),
-        })
-        .into_owned()
-}
-
 static STR: Ty = Ty::Ptr(&Ty::Str);
 static PASTED: Ty = Ty::Struct("gui.pasted", "pasted", &[Field("type", &Ty::Str), Field("content", &Ty::Str)]);
 static PASTED_MAP: Ty = Ty::Map(&PASTED);
@@ -187,11 +131,6 @@ fn opt_str(v: Option<&Val>) -> Option<String> {
         },
         _ => None,
     }
-}
-
-/// Whether a run that carries on `resume` (None: a new conversation) leaves the conversation the console has open.
-fn takes_up_another(open: &str, resume: Option<&str>) -> bool {
-    !open.is_empty() && resume != Some(open)
 }
 
 /// A run's start, what the HTTP side waits for: the run, or the error its request gets.
@@ -438,7 +377,7 @@ impl Server {
         };
         let mut stored = None;
         if let Some(id) = &resume {
-            if !super::api::valid_id(id) {
+            if !crate::session::valid_id(id) {
                 release(self);
                 return Err(ApiErr { code: 404, msg: "session to resume not found".into() });
             }
@@ -804,14 +743,6 @@ mod tests {
         assert_eq!(sscan_int(" -3x"), -3);
         assert_eq!(sscan_int("1_0"), 0);
         assert_eq!(sscan_int(""), 0);
-        assert_eq!(clip("abcdef", 3), "abc...");
-        let mut m = BTreeMap::new();
-        m.insert("1".to_owned(), "first".to_owned());
-        assert_eq!(expand_pastes("a [Pasted text #1 +2 lines] [Pasted text #2]", &m), "a first [Pasted text #2]");
-        let mut args = BTreeMap::new();
-        args.insert("b".to_owned(), Any::Number(5.0));
-        args.insert("a".to_owned(), s("x"));
-        assert_eq!(summarize("t", &args), "t(a=x, b=5)");
     }
 
     /// A run that takes up another conversation than the one the console has open (here a new one) stops what that

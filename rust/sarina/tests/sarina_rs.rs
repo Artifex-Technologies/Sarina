@@ -126,7 +126,9 @@ fn sarina_rs_starts_as_go_does() {
             &json!([2, "", format!("sarina: unknown command {q}\n\n{usage}")]),
         );
     }
-    check.eq("the table", &json!(sarina::cli::COMMANDS.len()), &json!(52));
+    // Go's 52 commands and one that is not Go's: `app-host` (SAR-138, the local app's interface)
+    let not_go: Vec<&str> = sarina::cli::COMMANDS.iter().map(|c| c.0).filter(|n| *n == "app-host").collect();
+    check.eq("the table", &json!([sarina::cli::COMMANDS.len() - not_go.len(), not_go]), &json!([52, ["app-host"]]));
     let _ = std::fs::remove_dir_all(&tmp);
     check.done("sarina-rs");
 }

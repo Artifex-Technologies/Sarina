@@ -20,6 +20,11 @@ Contents:
 - `sarina-service.service` — systemd unit for `sarina service`, the
   local HTTP integration service. Installed but **not enabled** by default,
   per Arch convention (packages never auto-enable services).
+- `sarina-app-host.socket` and `sarina-app-host.service` — systemd user units for
+  `sarina app-host`, the interface behind Sarina's local app (docs/CONTRACTS.md
+  "The app host"): the socket in the account's run-time folder starts the host
+  on the first connection, and the host ends after five idle minutes. This
+  PKGBUILD does not install them.
 - `sarina.sysusers` — declares the unprivileged `sarina`
   system user the service runs as.
 - `service.env.example` — installed to `/etc/sarina/service.env.example`;

@@ -611,6 +611,10 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   usage cases rewrite Go's line to exactly the new one (`CRYPTO_SUMMARY_NORM`), so the rest of the usage is still
   compared byte for byte.
 
+- **The usage lists `app-host`** (2026-12-10): the command behind Sarina's local app (docs/CONTRACTS.md "The app
+  host") is not Go's. The CLI differential's usage cases take its one line out of sarina-rs's usage (`APP_HOST_NORM`),
+  so the rest is still compared byte for byte with Go's.
+
 - **`sarina version` names rustc where Go named Go** (2026-11-18): the Rust build's stamp (`rust/sarina/build.rs`) is
   made as the Go toolchain makes the Go build's (`git status --porcelain`, then `git log -1 --format=%H:%ct`: commit,
   commit time in UTC, uncommitted changes), so commit, time and the flag read the same for one tree. Where Go printed
