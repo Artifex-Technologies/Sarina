@@ -1,9 +1,10 @@
 {
  "case": "test_ask_companion.Companion.test_the_same_question_asked_before_is_not_recalled",
- "from": "python",
+ "from": "sarina-voice",
+ "changed": "SAR-213: an earlier moment (a line of the talk log, jokes or inside jokes that vault-search found) is put before the question only when it shares a word with what was said (by stem, without stop words, the log's labels, fillers and times); the Python kept every line vault-search gave, so unrelated lines came with small talk",
  "exchanges": [
   {
-   "from": "python",
+   "from": "sarina-voice",
    "result": [
     [
      [
@@ -23,9 +24,7 @@
        ]
       ],
       [],
-      [
-       "2026-10-17: Slothmothra is Sloth plus Mothra."
-      ]
+      []
      ],
      [
       "recall",
@@ -45,8 +44,7 @@
       ],
       [],
       [
-       "2026-10-20 21:00 | they said: my cat knocked the mug over | I said: Gravity tests.",
-       "2026-10-17: Slothmothra is Sloth plus Mothra."
+       "2026-10-20 21:00 | they said: my cat knocked the mug over | I said: Gravity tests."
       ]
      ]
     ],

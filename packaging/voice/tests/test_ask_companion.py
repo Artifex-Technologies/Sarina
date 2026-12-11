@@ -60,8 +60,9 @@ class Companion(ParityCase):
         self.assertIn("low or tired in 5 of 12", c)
         self.assertIn("Sloth plus Mothra", c)
         c0 = self.m.companion("the cat did it once more", self.env)
-        self.assertNotIn("Your inside jokes", c0)  # not asked about: only the moments that match by meaning
-        self.assertIn("Sloth plus Mothra", c0)
+        self.assertNotIn("Your inside jokes", c0)  # not asked about: only the moments that share a word with it
+        self.assertNotIn("Sloth plus Mothra", c0)  # vault-search found it by meaning, but it shares no word (SAR-213)
+        self.assertIn("my cat knocked the mug over", c0)
         c2 = self.m.companion("why is my name funny again", dict(self.env, LABYRINTH_TONE="0"))
         self.assertIn("Your inside jokes", c2)
         self.assertEqual(c2.count("Sloth plus Mothra"), 1)
@@ -90,8 +91,9 @@ class Companion(ParityCase):
         self.assertEqual(d("Pixel ran gravity tests. Did the mug survive?"), "Pixel ran gravity tests. Did the mug survive?")
 
     def check_the_same_question_asked_before_is_not_recalled(self):
-        self.assertEqual(self.m.recall("my cat knocked the mug over", self.vault, self.env), ["2026-10-17: Slothmothra is Sloth plus Mothra."])
-        self.assertEqual(len(self.m.recall("what about my cat", self.vault, self.env)), 2)
+        # the inside joke shares no word with either question: not an earlier moment of this one (SAR-213)
+        self.assertEqual(self.m.recall("my cat knocked the mug over", self.vault, self.env), [])
+        self.assertEqual(self.m.recall("what about my cat", self.vault, self.env), ["2026-10-20 21:00 | they said: my cat knocked the mug over | I said: Gravity tests."])
 
     def check_what_she_learned_is_known_but_forgotten_is_not(self):
         with open(os.path.join(self.vault, "Entities", "About Sam.md"), "w") as f:
