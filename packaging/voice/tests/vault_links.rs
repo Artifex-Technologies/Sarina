@@ -253,7 +253,9 @@ fn a_folder_swapped_for_a_link_while_lines_are_written_never_leads_out() {
     let (vault, away) = (top.0.join("vault"), top.0.join("away"));
     std::fs::create_dir_all(&away).unwrap();
     std::fs::create_dir_all(vault.join("Talks-own")).unwrap();
-    symlink("Talks-own", vault.join("own-link")).unwrap();
+    // Talks is a link to the vault's own folder before the first line, so the first write never meets a missing name
+    // (it would make a real Talks folder there, which no rename can replace)
+    symlink("Talks-own", vault.join("Talks")).unwrap();
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (stop2, vault2, away2) = (stop.clone(), vault.clone(), away.clone());
     let swapper = std::thread::spawn(move || {
@@ -394,8 +396,15 @@ fn a_held_lock_makes_it_wait(dir: &Path, note: &str, write: impl FnOnce() + Send
     use std::sync::Arc;
     let path = dir.join(note);
     let held = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY).open(dir).unwrap();
+    // The set-up write has let the folder go, but a program another test starts at that moment can still hold it: a
+    // started child has a copy of every descriptor until its exec closes them (O_CLOEXEC included), and a copy of the
+    // set-up write's folder keeps its lock. So the lock is waited for, a few seconds at most, as the core waits for it.
+    let start = std::time::Instant::now();
     // SAFETY: flock on a descriptor this test owns
-    assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) }, 0, "the core's lock");
+    while unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        assert!(start.elapsed() < std::time::Duration::from_secs(5), "the core's lock: still held after 5 s");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
     let old = std::fs::read_to_string(&path).unwrap();
     let done = Arc::new(AtomicBool::new(false));
     let done2 = done.clone();
