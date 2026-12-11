@@ -7,12 +7,16 @@
 //!
 //! Not in the Python script, which wrote the marker only after the first answer, followed a link under its name and wrote
 //! none for a question without a conversation. Nothing here follows a link, waits on a named pipe or writes a file that is
-//! not this account's own regular file; a marker that is something else is left exactly as it is.
+//! not this account's own regular file; a marker that is something else is left exactly as it is. The marker of a question
+//! without a conversation ([`Once`]) keeps the core's rule for the folders too (`rust/sarina/src/convmark.rs`): the
+//! run-time folder and its `labyrinth-sarina` are opened without following a link (each refused when it is one, or when
+//! the folder is not this account's), and that marker is made and removed through the folder's descriptor, never by a
+//! path.
 
 use std::ffi::CString;
 use std::fs;
 use std::io::{self, Read, Write};
-use std::os::fd::FromRawFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 
 /// The flags a name is opened with before it is known to be a regular file: a link is not followed, a named pipe is not
@@ -96,29 +100,87 @@ pub fn note_session(path: &str, sid: &str) {
     }
 }
 
+/// The folder the markers are in, in the run-time folder.
+const DIR: &str = "labyrinth-sarina";
+
+fn euid() -> u32 {
+    // SAFETY: geteuid has no preconditions.
+    unsafe { libc::geteuid() }
+}
+
+/// The status of an open descriptor.
+fn fstat(fd: &OwnedFd) -> Option<libc::stat> {
+    // SAFETY: a zeroed stat is a valid value for fstat to fill in.
+    let mut st: libc::stat = unsafe { std::mem::zeroed() };
+    // SAFETY: fd is open; st is ours.
+    (unsafe { libc::fstat(fd.as_raw_fd(), &mut st) } == 0).then_some(st)
+}
+
+/// `name` opened in the folder `at` (None: an absolute path) with `flags` (and NOT_A_FILE_SAFE); the descriptor, or the
+/// error number.
+fn open_at(at: Option<&OwnedFd>, name: &str, flags: libc::c_int, mode: libc::c_uint) -> Result<OwnedFd, i32> {
+    let c = CString::new(name).map_err(|_| libc::EINVAL)?;
+    let dirfd = at.map_or(libc::AT_FDCWD, |d| d.as_raw_fd());
+    // SAFETY: a NUL-terminated name; the descriptor is owned by the OwnedFd below.
+    let fd = unsafe { libc::openat(dirfd, c.as_ptr(), flags | NOT_A_FILE_SAFE | libc::O_CLOEXEC, mode) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO));
+    }
+    // SAFETY: fd was just opened and is owned here.
+    Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+}
+
+/// A folder of this account, opened in `at` without following a link.
+fn own_folder(at: Option<&OwnedFd>, name: &str) -> Option<OwnedFd> {
+    let fd = open_at(at, name, libc::O_RDONLY | libc::O_DIRECTORY, 0).ok()?;
+    let st = fstat(&fd)?;
+    (st.st_mode & libc::S_IFMT == libc::S_IFDIR && st.st_uid == euid()).then_some(fd)
+}
+
+/// The markers' folder, `RUNTIME/labyrinth-sarina` (made 0700 when missing), opened: None when `runtime` is not an
+/// absolute path, or it is missing, or it or the folder is a link, not a folder, or not this account's.
+fn folder(runtime: &str) -> Option<OwnedFd> {
+    if !runtime.starts_with('/') {
+        return None;
+    }
+    let rt = own_folder(None, runtime)?;
+    let c = CString::new(DIR).ok()?;
+    // SAFETY: a NUL-terminated name in an open folder. An error (it is there already) is decided by the open below.
+    unsafe { libc::mkdirat(rt.as_raw_fd(), c.as_ptr(), 0o700) };
+    own_folder(Some(&rt), DIR)
+}
+
 /// The marker of a question asked without a conversation: there while the program runs, removed when this is dropped.
 #[derive(Debug)]
 pub struct Once {
-    path: String,
+    dir: OwnedFd,
+    name: String,
 }
 
 impl Once {
-    /// Makes `conv-once-PID-NANOS.session` in `dir` (made, 0700, when missing); None when that cannot be done (no runtime
-    /// folder, or something already under the name: then nothing is written or removed).
-    pub fn start(dir: &str) -> Option<Once> {
-        crate::py::makedirs(dir, 0o700).ok()?;
+    /// Makes `conv-once-PID-NANOS.session` in `RUNTIME/labyrinth-sarina` (the folder made, 0700, when missing); None when
+    /// that cannot be done (no usable run-time folder, as [`folder`] says, or something already under the name: then
+    /// nothing is written or removed). The turn goes on without a marker then, as the core's `sarina chat` does.
+    pub fn start(runtime: &str) -> Option<Once> {
+        let dir = folder(runtime)?;
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
-        let path = crate::py::join(dir, &format!("conv-once-{}-{}.session", std::process::id(), nanos));
-        create(&path).then_some(Once { path })
-    }
-
-    pub fn path(&self) -> &str {
-        &self.path
+        let name = format!("conv-once-{}-{}.session", std::process::id(), nanos);
+        // 0666 less the umask, as `create` makes a conversation's marker: the folder is this account's alone
+        let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL;
+        open_at(Some(&dir), &name, flags, 0o666).ok()?;
+        Some(Once { dir, name })
     }
 }
 
 impl Drop for Once {
+    /// The marker removed through the folder's descriptor, when it is still this account's own regular file.
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        let Ok(fd) = open_at(Some(&self.dir), &self.name, libc::O_RDONLY, 0) else { return };
+        if fstat(&fd).is_some_and(|st| st.st_mode & libc::S_IFMT == libc::S_IFREG && st.st_uid == euid()) {
+            if let Ok(c) = CString::new(self.name.as_str()) {
+                // SAFETY: a NUL-terminated name in an open folder.
+                unsafe { libc::unlinkat(self.dir.as_raw_fd(), c.as_ptr(), 0) };
+            }
+        }
     }
 }

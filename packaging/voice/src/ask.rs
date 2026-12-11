@@ -2039,7 +2039,7 @@ fn run(ctx: &Ctx, prog: &str, args: &[String], timing: &mut Timing) -> PyResult<
     }
     // not the Python's: a question without a conversation (typed, or spoken by the crash watch or the evals) is marked too,
     // for as long as it runs
-    let _once = if state.is_none() { convmark::Once::start(&run_dir) } else { None };
+    let _once = if state.is_none() { convmark::Once::start(&ctx.runtime_dir()) } else { None };
     let joined = a.question.join(" ");
     let mut question = joined.clone();
     let mut chat = false;

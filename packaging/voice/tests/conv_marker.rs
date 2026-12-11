@@ -255,3 +255,69 @@ fn a_last_turn_larger_than_64_kib_is_no_last_turn() {
     let (code, _) = w.ask(&["--voice", "--conversation", "e1", echo], &[]);
     assert_eq!(code, 3);
 }
+
+/// The names of the markers in the folder `rel` (no folder: none).
+fn markers_in(w: &World, rel: &str) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(w.root.join(rel))
+        .map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with("conv-")).collect())
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+#[test]
+fn a_question_without_a_conversation_writes_no_marker_through_a_linked_folder() {
+    for voice in [false, true] {
+        let w = World::new(if voice { "once-dirlink-spoken" } else { "once-dirlink-typed" });
+        // labyrinth-sarina is a link to a folder elsewhere: the marker is not made there, and the question is still answered
+        std::fs::remove_dir(w.root.join(RUN)).unwrap();
+        std::fs::create_dir_all(w.root.join("elsewhere/dir")).unwrap();
+        std::os::unix::fs::symlink(w.root.join("elsewhere/dir"), w.root.join(RUN)).unwrap();
+        answering(&w, false);
+        let mut args = vec![];
+        if voice {
+            args.push("--voice");
+        }
+        args.push("how full is my disk");
+        let (code, out) = w.ask(&args, &[]);
+        assert_eq!((code, out.as_str()), (0, "Hi there.\n"), "voice {voice}");
+        assert!(seen(&w).is_empty(), "voice {voice}: a marker was made through the link: {:?}", seen(&w));
+        assert!(markers_in(&w, "elsewhere/dir").is_empty(), "voice {voice}: {:?}", markers_in(&w, "elsewhere/dir"));
+        assert!(std::fs::symlink_metadata(w.root.join(RUN)).unwrap().file_type().is_symlink(), "voice {voice}: the link was replaced");
+    }
+}
+
+#[test]
+fn a_question_without_a_conversation_writes_no_marker_through_a_linked_runtime_folder() {
+    for voice in [false, true] {
+        let w = World::new(if voice { "once-rtlink-spoken" } else { "once-rtlink-typed" });
+        // $XDG_RUNTIME_DIR is a link to the run folder: nothing is made through it
+        std::os::unix::fs::symlink(w.root.join("run"), w.root.join("runlink")).unwrap();
+        answering(&w, false);
+        let mut args = vec![];
+        if voice {
+            args.push("--voice");
+        }
+        args.push("how full is my disk");
+        let (code, out) = w.ask(&args, &[("XDG_RUNTIME_DIR", "<D>/runlink")]);
+        assert_eq!((code, out.as_str()), (0, "Hi there.\n"), "voice {voice}");
+        assert!(seen(&w).is_empty(), "voice {voice}: a marker was made through the link: {:?}", seen(&w));
+        assert!(markers(&w).is_empty(), "voice {voice}");
+    }
+}
+
+#[test]
+fn a_missing_markers_folder_is_made_private_for_a_question_without_a_conversation() {
+    use std::os::unix::fs::PermissionsExt;
+    let w = World::new("once-missing");
+    std::fs::remove_dir(w.root.join(RUN)).unwrap();
+    answering(&w, false);
+    let (code, out) = w.ask(&["how full is my disk"], &[]);
+    assert_eq!((code, out.as_str()), (0, "Hi there.\n"));
+    let seen = seen(&w);
+    assert!(seen.len() == 1 && seen[0].starts_with("conv-once-") && seen[0].ends_with(".session:empty"), "{seen:?}");
+    let m = std::fs::symlink_metadata(w.root.join(RUN)).unwrap();
+    assert!(m.is_dir());
+    assert_eq!(m.permissions().mode() & 0o7777, 0o700);
+    assert!(markers(&w).is_empty(), "the marker was not removed");
+}
