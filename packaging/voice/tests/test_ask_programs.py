@@ -341,6 +341,15 @@ class Programs(unittest.TestCase):
         r = self.compare(["--voice", "is the internet up right now"], base_env(), scen)
         self.assertEqual(r[0], 4)
 
+    def test_an_answer_asked_again_after_an_empty_reply_is_spoken_once_whole(self):
+        # the stream the core writes when the model's first reply is all reasoning (cut off before its block closed): the
+        # core finds no answer, withdraws what streamed and asks again, and the second reply is the answer
+        stream = ["<think>They ask whether the network is up. ", "The router", "\n[\x1edraft withdrawn\x1e]\n",
+                  "The internet is up. ", "The router answered in four milliseconds.", "\n"]
+        scen = {"sarina route": [{"out": "network\n"}], "sarina chat": [{"stream": stream}]}
+        r = self.compare(["--voice", "is the internet up right now"], base_env(), scen)
+        self.assertEqual((r[0], r[1]), (0, "The internet is up.\nThe router answered in four milliseconds.\n"))
+
     def test_a_failed_model_keeps_its_exit_status(self):
         scen = {"sarina route": [{"out": "network\n"}], "sarina chat": [{"stream": ["Half an ans"], "rc": 7}]}
         r = self.compare(["--voice", "is the internet up right now"], base_env(), scen)

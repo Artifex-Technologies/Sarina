@@ -1,8 +1,10 @@
 //! `sarina chat --stream` (the binary): the draft-withdrawn marker (`\n[U+001E draft withdrawn U+001E]\n`) in standard
 //! output is only ever the core's. The spoken-question program starts a corrected draft wherever a marker stands, inside
 //! reasoning left open too, so a model that writes the marker's character, whole marker or not, must not reach the stream
-//! with it: the streamed text and the answer printed after a withdrawn draft lose the character. The model is a loopback
-//! stand-in on a free port that streams scripted answers in turn; home, workspace and environment are made up.
+//! with it: the streamed text and the answer printed after a withdrawn draft lose the character. A reply with no answer
+//! in it that streamed more than white space (reasoning alone) is withdrawn too, before the model is asked again. The
+//! model is a loopback stand-in on a free port that streams scripted answers in turn, each with its finish reason; home,
+//! workspace and environment are made up.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
@@ -20,7 +22,13 @@ struct Model {
 }
 
 impl Model {
+    /// Every answer ends as a finished reply ("stop").
     fn streaming(answers: Vec<Vec<String>>) -> Model {
+        Model::ending(answers.into_iter().map(|a| (a, "stop")).collect())
+    }
+
+    /// Each answer with the finish reason it ends with ("length": cut off at the output limit).
+    fn ending(answers: Vec<(Vec<String>, &'static str)>) -> Model {
         let ln = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/v1", ln.local_addr().unwrap());
         let asked = Arc::new(Mutex::new(Vec::new()));
@@ -49,7 +57,7 @@ impl Model {
                     let _ = c.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                     continue;
                 }
-                let parts = {
+                let (parts, finish) = {
                     let mut log = log.lock().unwrap();
                     log.push(String::from_utf8_lossy(&body).into_owned());
                     answers[(log.len() - 1).min(answers.len() - 1)].clone()
@@ -61,7 +69,7 @@ impl Model {
                     sse.push_str(&format!("data: {chunk}\n\n"));
                 }
                 let end = serde_json::json!({"id": "c1", "object": "chat.completion.chunk", "model": "made-up-model",
-                    "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                    "choices": [{"index": 0, "delta": {}, "finish_reason": finish}],
                     "usage": {"prompt_tokens": 9, "completion_tokens": 3, "total_tokens": 12}});
                 sse.push_str(&format!("data: {end}\n\ndata: [DONE]\n\n"));
                 let _ = c.write_all(sse.as_bytes());
@@ -151,4 +159,33 @@ fn a_stream_without_the_character_is_printed_as_it_came() {
     let model = Model::streaming(vec![parts(&["One ", "two \u{1d}\u{1f} three."])]);
     let out = b.chat(&model, "count");
     assert_eq!(String::from_utf8_lossy(&out.stdout), "One two \u{1d}\u{1f} three.\n", "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn a_reply_that_streamed_only_reasoning_is_withdrawn_before_the_model_is_asked_again() {
+    // all reasoning, cut off at the output limit; then all reasoning in a reply that ended (the block never closed): each
+    // time the loop finds no answer and asks again, and the answer asked for must not read as part of the open block
+    for (finish, why) in [("length", "cut off at the limit"), ("stop", "ended with its block open")] {
+        let b = Bench::new(&format!("empty-{finish}"));
+        let model =
+            Model::ending(vec![(parts(&["<think>The question is ", "about rain"]), finish), (parts(&["It will rain ", "today."]), "stop")]);
+        let out = b.chat(&model, "will it rain today");
+        let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert_eq!(out.status.code(), Some(0), "{why}: {stdout}\n{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(model.asked.lock().unwrap().len(), 2, "{why}: the model was not asked again: {stdout:?}");
+        assert_eq!(stdout, format!("<think>The question is about rain{MARKER}It will rain today.\n"), "{why}");
+    }
+}
+
+#[test]
+fn a_reply_that_streamed_nothing_to_read_is_not_withdrawn() {
+    // nothing streamed, or white space alone: there is no draft to withdraw, and the answer follows as it came
+    for (first, shown) in [(parts(&[]), ""), (parts(&["\n", " \n"]), "\n \n")] {
+        let b = Bench::new("empty-blank");
+        let model = Model::streaming(vec![first, parts(&["It is fine."])]);
+        let out = b.chat(&model, "is it fine");
+        let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert_eq!(model.asked.lock().unwrap().len(), 2, "the model was not asked again: {stdout:?}");
+        assert_eq!(stdout, format!("{shown}It is fine.\n"), "{}", String::from_utf8_lossy(&out.stderr));
+    }
 }
