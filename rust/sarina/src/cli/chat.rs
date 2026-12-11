@@ -690,11 +690,14 @@ fn event_hook(io: &Io, streamed: &Arc<AtomicBool>, started: &Arc<Mutex<Vec<Strin
     Arc::new(move |e: &Event| {
         let io = io.lock().unwrap_or_else(|p| p.into_inner()).clone();
         let s = |k: &str| e.get(k).map(crate::session::sprint).unwrap_or_else(|| "<nil>".into());
+        // the model's text without the marker's character (U+001E): a draft-withdrawn marker in the stream is only ever
+        // one written here, so a reader (the spoken-question program) can start the corrected draft wherever it stands
+        let model = |k: &str| s(k).replace('\u{1e}', "");
         if let Some(Any::String(t)) = e.get("type") {
             match t.as_str() {
                 "content_delta" => {
                     streamed.store(true, Ordering::SeqCst);
-                    io.out(&s("delta"));
+                    io.out(&model("delta"));
                 }
                 "claim_check" => {
                     if streamed.load(Ordering::SeqCst) {
@@ -705,7 +708,7 @@ fn event_hook(io: &Io, streamed: &Arc<AtomicBool>, started: &Arc<Mutex<Vec<Strin
                 // caution added
                 "nudge_withdrawn" | "answer_replaced" => {
                     if streamed.load(Ordering::SeqCst) {
-                        io.out(&format!("\n[{DRAFT_WITHDRAWN}]\n{}", s("answer")));
+                        io.out(&format!("\n[{DRAFT_WITHDRAWN}]\n{}", model("answer")));
                     }
                 }
                 "tool_start" => {

@@ -594,6 +594,13 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   fence is not seen, and neither is one whose fence the length limit split over two stored replies (the answer
   handed out is joined first and is clean).
 
+- **The draft-withdrawn marker in a streamed chat is the core's alone** (2026-12-10): `sarina chat --stream` writes
+  `\n[` U+001E `draft withdrawn` U+001E `]\n` between a draft a check sent back and the next one. Go printed the
+  model's streamed text and the answer after the marker as they came, so a model could write the marker itself, and the
+  spoken-question program, which starts the corrected draft at a marker, had to hold a marker inside open reasoning as
+  the reasoning's text, which silenced a real correction there. The chat now drops U+001E from the model's text
+  (`cli/chat.rs`, `event_hook`): every marker in standard output is one the core wrote. `tests/draft_marker.rs`.
+
 - **Sanitize reads the names and the JSON** (2026-12-09): Go's assignment rule wanted the keyword at a word's start with
   the separator right after it, so `DB_PASSWORD=...`, `client_secret: "..."`, `"access_token": "..."` and
   `AWS_SECRET_ACCESS_KEY=...` left for the next tier as they were; it knew no escaped quote, so neither

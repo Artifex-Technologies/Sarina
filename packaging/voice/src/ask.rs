@@ -1233,8 +1233,11 @@ pub struct Streamer {
     limit: usize,
     raw: String,
     pos: usize,
-    /// behind the last draft-withdrawn marker found inside open reasoning: it is the block's text and not looked at again
-    held: usize,
+    /// how far the reply has been looked through for a draft-withdrawn marker
+    looked: usize,
+    /// the block whose open tag ends what [`Streamer::ready`] found nothing finished before, at the place reached: until
+    /// it closes, nothing before it changes, and the reply is not read again from the place on every piece
+    open: Option<rx::OpenBlock>,
     pub out: Vec<String>,
     words: usize,
     /// a sentence did not fit the limit: the answer is over, until a withdrawn draft starts it again
@@ -1252,7 +1255,8 @@ impl Streamer {
             limit: SPOKEN_WORDS,
             raw: String::new(),
             pos: 0,
-            held: 0,
+            looked: 0,
+            open: None,
             out: Vec::new(),
             words: 0,
             full: false,
@@ -1262,12 +1266,14 @@ impl Streamer {
         }
     }
 
-    /// The finished sentences from the place reached, and how far into the reply (from that place) the last of them ends.
-    /// Only what stands outside every block and before a tag that is still open is a sentence, so the place never lands
-    /// inside a block.
-    fn ready(&self, fin: bool) -> (Vec<String>, usize) {
+    /// The finished sentences from the place reached, how far into the reply (from that place) the last of them ends, and
+    /// where in the reply (from that place) the tag still open stands that cuts the text short, if one does. Only what
+    /// stands outside every block and before a tag that is still open is a sentence, so the place never lands inside a
+    /// block.
+    fn ready(&self, fin: bool) -> (Vec<String>, usize, Option<usize>) {
         let (text, ends) = rx::strip_tag_blocks_map(&self.raw[self.pos..]);
-        let text = match rx::open_tag(&text) {
+        let open = rx::open_tag(&text);
+        let text = match open {
             Some(i) => &text[..i],
             None => &text[..],
         };
@@ -1284,7 +1290,8 @@ impl Streamer {
             used = ends[p.as_ptr() as usize - text.as_ptr() as usize + p.len()];
             out.push(s(p));
         }
-        (out, used)
+        // the tag's "<" is one byte: the reply's offset just after it, less one
+        (out, used, open.map(|i| ends[i + 1] - 1))
     }
 
     fn take(&mut self, sentence: &str, fin: bool) -> Option<String> {
@@ -1345,30 +1352,40 @@ impl Streamer {
     pub fn feed(&mut self, chunk: &str, fin: bool) -> Vec<String> {
         self.raw.push_str(chunk);
         let marker = format!("{}]", DRAFT_WITHDRAWN);
-        let mut from = self.pos.max(self.held);
-        while let Some(i) = self.raw[from..].find(&marker).map(|i| i + from) {
-            // a marker after a reasoning tag that is still open stands in the block, whoever wrote it: the block goes on
-            // to its close (the Python, and the port before, started anew there, and the rest of the reasoning was an
-            // answer). After any other open tag it starts the corrected draft, as it always did.
-            if rx::open_reasoning_tag(&rx::strip_tag_blocks_map(&self.raw[self.pos..i]).0) {
-                from = i + marker.len();
-                self.held = from;
-                continue;
-            }
+        // the marker is the core's alone (it drops the character from the model's text), so it starts the corrected draft
+        // wherever it stands, inside reasoning left open too; the part looked through before is not looked through again
+        let mut from = self.pos.max(self.looked.saturating_sub(marker.len() - 1));
+        while !self.raw.is_char_boundary(from) {
+            from -= 1;
+        }
+        if let Some(i) = self.raw[from..].find(&marker).map(|i| i + from) {
             let rest = s(py::lstrip_chars(&self.raw[i + marker.len()..], "\n "));
             self.raw = rest;
             self.pos = 0;
-            self.held = 0;
+            self.looked = 0;
+            self.open = None;
             self.said_before = self.out.clone();
             self.words = 0;
             self.full = false;
             return self.feed("", fin);
         }
-        let (ready, used) = self.ready(fin);
+        self.looked = self.raw.len();
+        if !fin {
+            if let Some(b) = &mut self.open {
+                if !b.closed(&self.raw) {
+                    return Vec::new();
+                }
+            }
+        }
+        let (ready, used, open) = self.ready(fin);
+        self.open = None;
         if fin {
             self.pos = self.raw.len();
         } else {
             self.pos += used;
+            if used == 0 {
+                self.open = open.and_then(|o| rx::OpenBlock::at(&self.raw, self.pos + o));
+            }
         }
         let mut emitted = Vec::new();
         for p in &ready {

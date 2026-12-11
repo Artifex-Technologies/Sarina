@@ -4,6 +4,8 @@ player, an add-on. Each writes what it was given (arguments, working folder, env
 from $FAKE_SCENARIO (a JSON file: per program or sarina subcommand, a list of answers taken in turn, the last one repeated).
 
 An answer: {"out": text, "rc": 0, "stream": [chunks], "bytes": [byte values], "session": true, "sleep": seconds}.
+"@after": {program: another} in the scenario holds back that program's line until a call of the other is in the log (at most
+4 seconds): the order a busy machine can give two programs that run at the same time.
 """
 import json
 import os
@@ -16,13 +18,23 @@ args = sys.argv[1:]
 key = name
 if name == "sarina" and args:
     key = "sarina " + ("skill" if args[0] == "skill" else args[0])
-with open(os.environ["FAKE_LOG"], "a") as f:
-    f.write(json.dumps({"prog": name, "args": args, "cwd": os.getcwd(), "env": dict(sorted(os.environ.items()))}) + "\n")
 try:
     with open(os.environ["FAKE_SCENARIO"]) as f:
         scen = json.load(f)
 except OSError:
     scen = {}
+after = scen.get("@after", {}).get(key)
+for _ in range(200 if after else 0):
+    try:
+        with open(os.environ["FAKE_LOG"]) as f:
+            seen = [json.loads(line) for line in f]
+    except (OSError, ValueError):  # a line still being written: looked at again
+        seen = []
+    if any(c["prog"] + ("" if c["prog"] != "sarina" or not c["args"] else " " + c["args"][0]) == after for c in seen):
+        break
+    time.sleep(0.02)
+with open(os.environ["FAKE_LOG"], "a") as f:
+    f.write(json.dumps({"prog": name, "args": args, "cwd": os.getcwd(), "env": dict(sorted(os.environ.items()))}) + "\n")
 answers = scen.get(key)
 if answers is None and name == "sarina" and args and args[0] in ("chat", "resume"):
     answers = scen.get("sarina answer")
