@@ -416,10 +416,7 @@ impl Agent {
         }
         let rules = crate::spoken::rules(&chosen);
         let env = crate::tools::exec::child_env(&self.tool_ctx);
-        let notes: Vec<String> = chosen
-            .iter()
-            .filter_map(|a| crate::spoken::prefetch(a, sp.said(), &env, &|t: &str| reg.offers(t), &*self.opts.getenv))
-            .collect();
+        let notes = crate::spoken::prefetches(&chosen, sp.said(), &env, &|t: &str| reg.offers(t), &*self.opts.getenv);
         if !rules.is_empty() && sess.messages.first().is_some_and(|m| m.role == "system") {
             let mut po = self.opts.prompt.clone();
             po.append = if trim_space(&po.append).is_empty() { rules } else { format!("{}\n\n{rules}", po.append) };

@@ -13,8 +13,9 @@
 //!   - its `voice.tools` are on the session's tool list ([`Spoken::widen`]: on `auto` every add-on's are, since the set
 //!     still decides what is offered and Norn's yes comes later; on `all` only the chosen ones');
 //!   - its `voice.rule` follows the spoken rules in the system prompt ([`rules`]);
-//!   - its `voice.prefetch` is run ([`prefetch`]): only while Heimdall has not contained Sarina, with what was said on
-//!     standard input, a filtered environment, `/` as its folder, five seconds; its answer must be one JSON object,
+//!   - its `voice.prefetch` is run ([`prefetches`]): only while Heimdall has not contained Sarina, with what was said on
+//!     standard input, a filtered environment, `/` as its folder, together with the other chosen add-ons' and all ended
+//!     five seconds after they start; nothing it starts outlives the prefetches; its answer must be one JSON object,
 //!     `{"ran": T, "result": R}`, with T one of its voice tools that is offered and R a checked text, or nothing is
 //!     used. The core writes the sentence around R itself and puts it before the message, as untrusted data.
 //!
@@ -46,8 +47,12 @@ use crate::gojson::{self, Value};
 pub const SAID: &str = "SARINA_SAID";
 /// Whether what was said is about the computer, as the voice program decided it: `chat` or `computer`.
 pub const ROUTE: &str = "SARINA_SPOKEN_ROUTE";
-/// The prefetch's time.
+/// The time all the prefetches of one turn have together.
 pub const PREFETCH_BOUND: Duration = Duration::from_secs(5);
+/// How many times the processes the prefetches left behind are looked for and ended, their children after them.
+const REAP_ROUNDS: usize = 64;
+/// How long one round waits for the processes it killed to be reaped.
+const REAP_WAIT: Duration = Duration::from_millis(200);
 /// What was said larger than this is not given to a prefetch (Norn's text limit too).
 pub const MAX_SAID_BYTES: usize = 65_536;
 /// The prefetch's output read at most (a larger one is refused).
@@ -156,19 +161,108 @@ pub fn rules(chosen: &[&Addon]) -> String {
     chosen.iter().map(|a| a.voice.rule.as_str()).filter(|r| !r.is_empty()).collect::<Vec<_>>().join("\n")
 }
 
-/// A chosen add-on's prefetch for what was said (`env`: the child's environment, `KEY=value`): the framed text to put
-/// before the message, or None (no prefetch, Heimdall's lock, nothing said or too much, the program failed, timed out or
-/// printed nothing, or its answer is out of shape). Never a line on standard error.
-pub fn prefetch(a: &Addon, said: &str, env: &[Vec<u8>], offers: &dyn Fn(&str) -> bool, getenv: &dyn Fn(&str) -> String) -> Option<String> {
-    if a.voice.prefetch.is_empty() || said.trim().is_empty() || said.len() > MAX_SAID_BYTES {
-        return None;
+/// The chosen add-ons' prefetches for what was said (`env`: the children's environment, `KEY=value`): the framed texts to
+/// put before the message, in the add-ons' order. Nothing is run for nothing said or too much, or under Heimdall's lock;
+/// an add-on without a prefetch, or whose program failed, missed the deadline, printed nothing or answered out of shape,
+/// adds nothing. The programs run together until one deadline ([`gather`]), with this process a subreaper so that
+/// nothing they start outlives them ([`reaping`]). Never a line on standard error.
+pub fn prefetches(
+    chosen: &[&Addon],
+    said: &str,
+    env: &[Vec<u8>],
+    offers: &dyn Fn(&str) -> bool,
+    getenv: &dyn Fn(&str) -> String,
+) -> Vec<String> {
+    let due: Vec<&Addon> = chosen.iter().copied().filter(|a| !a.voice.prefetch.is_empty()).collect();
+    if due.is_empty() || said.trim().is_empty() || said.len() > MAX_SAID_BYTES || crate::trust::contained(getenv).0 {
+        return Vec::new();
     }
-    if crate::trust::contained(getenv).0 {
-        return None;
+    reaping(|| gather(&due, said, env, offers))
+}
+
+/// Every prefetch of `due` started at once and given until the same deadline, [`PREFETCH_BOUND`] from now, so a turn
+/// waits for them at most that long whatever their number; the answers read in `due`'s order, not the order they ended.
+fn gather(due: &[&Addon], said: &str, env: &[Vec<u8>], offers: &dyn Fn(&str) -> bool) -> Vec<String> {
+    let deadline = Instant::now() + PREFETCH_BOUND;
+    let outs: Vec<Option<Vec<u8>>> = std::thread::scope(|s| {
+        let runs: Vec<_> = due
+            .iter()
+            .map(|a| std::thread::Builder::new().spawn_scoped(s, move || run(&a.voice.prefetch, said.as_bytes(), env, deadline)))
+            .collect();
+        runs.into_iter().map(|r| r.ok().and_then(|h| h.join().ok().flatten())).collect()
+    });
+    due.iter()
+        .zip(outs)
+        .filter_map(|(a, out)| {
+            let (ran, result) = answer(&out?, a, offers)?;
+            Some(frame(a, &ran, &result))
+        })
+        .collect()
+}
+
+/// `f` with this process a child subreaper (the call the app host makes, [`crate::app::socket::become_subreaper`]): a
+/// program a prefetch started that leaves its group and its parent (setsid, a double fork) comes to this process instead
+/// of init, and when `f` returns every process that came to it meanwhile and was started while the prefetches ran is
+/// killed and reaped, then those that came to it from them. One started before (an orphan of an MCP server that came to
+/// this process in that time) is left alone. Only the process of a spoken `sarina chat` turn runs prefetches, before its
+/// first request. A subreaper only for this, unless it was one already; when it cannot become one, the prefetches run
+/// as before.
+fn reaping<T>(f: impl FnOnce() -> T) -> T {
+    use crate::app::socket::{children_of, started_at};
+    let me = std::process::id() as i32;
+    let before = children_of(me);
+    let mut was: libc::c_int = 0;
+    // SAFETY: PR_GET_CHILD_SUBREAPER writes one int through the pointer given.
+    unsafe { libc::prctl(libc::PR_GET_CHILD_SUBREAPER, &mut was as *mut libc::c_int) };
+    if was == 0 && crate::app::socket::become_subreaper().is_err() {
+        return f();
     }
-    let out = run(&a.voice.prefetch, said.as_bytes(), env, PREFETCH_BOUND)?;
-    let (ran, result) = answer(&out, a, offers)?;
-    Some(frame(a, &ran, &result))
+    let opened = boot_ticks();
+    let t = f();
+    for _ in 0..REAP_ROUNDS {
+        // a stat that cannot be read counts as the prefetches'
+        let left: Vec<i32> =
+            children_of(me).into_iter().filter(|p| !before.contains(p) && started_at(*p).is_none_or(|s| s >= opened)).collect();
+        if left.is_empty() {
+            break;
+        }
+        // children of this process not yet waited for: only this process reaps them, so each pid names that child alone
+        for &p in &left {
+            // SAFETY: a signal to a child of this process; no memory is touched.
+            unsafe { libc::kill(p, libc::SIGKILL) };
+        }
+        // reaped without blocking: one still there after REAP_WAIT is left, and looked for again in the next round
+        let until = Instant::now() + REAP_WAIT;
+        let mut waiting = left;
+        loop {
+            // SAFETY: waitpid on a child of this process, with no status kept; WNOHANG never blocks.
+            waiting.retain(|&p| unsafe { libc::waitpid(p, std::ptr::null_mut(), libc::WNOHANG) } == 0);
+            if waiting.is_empty() || Instant::now() >= until {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    if was == 0 {
+        // SAFETY: prctl with PR_SET_CHILD_SUBREAPER takes one integer argument.
+        unsafe {
+            libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 0 as libc::c_ulong, 0 as libc::c_ulong, 0 as libc::c_ulong, 0 as libc::c_ulong)
+        };
+    }
+    t
+}
+
+/// Now, in clock ticks since boot (CLOCK_BOOTTIME, rounded down), the clock of a process's start in /proc/PID/stat.
+fn boot_ticks() -> u64 {
+    // SAFETY: a zeroed timespec is a valid value; clock_gettime fills it.
+    let mut ts: libc::timespec = unsafe { std::mem::zeroed() };
+    // SAFETY: clock_gettime writes the timespec owned here; sysconf reads a constant.
+    let (r, tck) = unsafe { (libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut ts), libc::sysconf(libc::_SC_CLK_TCK)) };
+    if r != 0 || tck <= 0 {
+        return 0;
+    }
+    let tck = tck as u128;
+    (ts.tv_sec as u128 * tck + ts.tv_nsec as u128 * tck / 1_000_000_000) as u64
 }
 
 /// The prefetch's answer read: one JSON object on one line with exactly `ran` (one of the add-on's voice tools that is
@@ -209,9 +303,10 @@ pub fn frame(a: &Addon, ran: &str, result: &str) -> String {
 }
 
 /// `argv` started with `input` on standard input, `env` as its whole environment, `/` as its folder, in a process group of
-/// its own and with no signal blocked: its standard output when it ends with status 0 within `bound` and printed at most
-/// [`MAX_OUTPUT_BYTES`]. On the bound the group is killed. Standard error goes nowhere.
-fn run(argv: &[String], input: &[u8], env: &[Vec<u8>], bound: Duration) -> Option<Vec<u8>> {
+/// its own and with no signal blocked: its standard output when it ends with status 0 by `deadline` and printed at most
+/// [`MAX_OUTPUT_BYTES`]. Then, or at the deadline, the group is killed, always before the program is reaped. Standard
+/// error goes nowhere.
+fn run(argv: &[String], input: &[u8], env: &[Vec<u8>], deadline: Instant) -> Option<Vec<u8>> {
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::process::CommandExt;
     let (program, args) = argv.split_first()?;
@@ -225,9 +320,16 @@ fn run(argv: &[String], input: &[u8], env: &[Vec<u8>], bound: Duration) -> Optio
     }
     let mut child = cmd.spawn().ok()?;
     let group = child.id() as libc::pid_t;
+    // the group is signalled only while its leader is not reaped: until then the leader's pid, the group's number, is
+    // taken and names this group alone
     let kill = || {
-        // SAFETY: a signal to the process group the child leads; no memory is touched.
-        unsafe { libc::kill(-group, libc::SIGKILL) };
+        let unreaped = ended(group).is_some();
+        #[cfg(test)]
+        tests::GROUP_SIGNALS.with(|s| s.borrow_mut().push(unreaped));
+        if unreaped {
+            // SAFETY: a signal to the process group the child leads; no memory is touched.
+            unsafe { libc::kill(-group, libc::SIGKILL) };
+        }
     };
     if let Some(mut stdin) = child.stdin.take() {
         let input = input.to_vec();
@@ -245,24 +347,42 @@ fn run(argv: &[String], input: &[u8], env: &[Vec<u8>], bound: Duration) -> Optio
         let _ = std::io::copy(&mut stdout, &mut std::io::sink());
         let _ = tx.send(kept.map(|_| out));
     });
-    let deadline = Instant::now() + bound;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(st)) => break st,
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+    loop {
+        match ended(group) {
+            Some(true) => break,
+            Some(false) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
             _ => {
                 kill();
                 let _ = child.wait();
                 return None;
             }
         }
-    };
-    // a program it left behind holding the pipe must not hold the turn past the bound either, and nothing it left behind
-    // outlives the run (the group is still taken while one of it lives, so it names no other process)
+    }
+    // a program it left behind holding the pipe must not hold the turn past the deadline either, and nothing it left in
+    // its group outlives the run; the program, ended but not reaped, keeps the group's number taken until then
     let got = rx.recv_timeout(deadline.saturating_duration_since(Instant::now()));
     kill();
+    let status = child.wait().ok()?;
     let Ok(Ok(out)) = got else { return None };
     (status.success() && out.len() <= MAX_OUTPUT_BYTES).then_some(out)
+}
+
+/// Whether this process's child `pid` has ended, without reaping it (waitid with WNOWAIT, so its pid stays taken); None
+/// when it is no child to wait for (reaped already).
+fn ended(pid: libc::pid_t) -> Option<bool> {
+    // SAFETY: a zeroed siginfo_t is a valid value; waitid fills it.
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    loop {
+        // SAFETY: waitid on one child, WNOWAIT leaves it as it is; the siginfo_t is owned here.
+        let r = unsafe { libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT) };
+        if r == 0 {
+            // SAFETY: waitid succeeded, so si_pid is set (0 when the child has not ended).
+            return Some(unsafe { info.si_pid() } != 0);
+        }
+        if std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
+            return None;
+        }
+    }
 }
 
 /// The tool whose call is a note write ([`NoteWrite`]).
@@ -459,6 +579,11 @@ fn says_failure(answer: &str) -> bool {
 mod tests {
     use super::*;
 
+    std::thread_local! {
+        /// Each group signal `run` meant to send on this thread: whether the group's leader was still unreaped then.
+        pub(super) static GROUP_SIGNALS: std::cell::RefCell<Vec<bool>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
     #[test]
     fn the_route_is_chat_or_computer_exactly_and_only_with_what_was_said() {
         use crate::agent::prompt::SpokenRoute;
@@ -644,11 +769,14 @@ mod tests {
                 }
                 libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
             }
-            prefetch(&a, "a tarot reading", &env, &offered, &none)
+            gather(&[&a], "a tarot reading", &env, &offered)
         })
         .join()
         .unwrap();
-        assert_eq!(got.as_deref(), Some(frame(&addon("cards", &["tarot"], "", ""), "reverse_engineer", "The Tower.").as_str()));
+        assert_eq!(
+            got.first().map(String::as_str),
+            Some(frame(&addon("cards", &["tarot"], "", ""), "reverse_engineer", "The Tower.").as_str())
+        );
         let seen = std::fs::read_to_string(&out).unwrap();
         assert!(seen.contains("said=a tarot reading\n") && seen.contains("pwd=/\n"), "{seen}");
         assert!(seen.contains("SigBlk:\t0000000000000000\n"), "{seen}");
@@ -672,7 +800,7 @@ mod tests {
         // too long: the group is killed at the bound (here one second)
         let started = Instant::now();
         let slow = format!("sleep 30 & echo $! > {}; sleep 30; {ok}", t.path("grandchild"));
-        assert_eq!(run(&[sh(), "-c".into(), slow], b"", &env, Duration::from_secs(1)), None);
+        assert_eq!(run(&[sh(), "-c".into(), slow], b"", &env, Instant::now() + Duration::from_secs(1)), None);
         assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
         let gc: i32 = std::fs::read_to_string(t.path("grandchild")).unwrap().trim().parse().unwrap();
         std::thread::sleep(Duration::from_millis(200));
@@ -680,7 +808,7 @@ mod tests {
         assert!(gone, "the grandchild {gc} is still running");
         // answered and ended, a child left behind with its output closed: the answer is used, and the child ended with it
         let left = format!("sleep 30 >/dev/null 2>&1 </dev/null & echo $! > {}; {ok}", t.path("left"));
-        assert!(run(&[sh(), "-c".into(), left], b"", &env, Duration::from_secs(5)).is_some());
+        assert!(run(&[sh(), "-c".into(), left], b"", &env, Instant::now() + Duration::from_secs(5)).is_some());
         let lc: i32 = std::fs::read_to_string(t.path("left")).unwrap().trim().parse().unwrap();
         std::thread::sleep(Duration::from_millis(200));
         let gone = std::fs::read_to_string(format!("/proc/{lc}/stat")).map_or(true, |s| s.split(' ').nth(2) == Some("Z"));
@@ -688,34 +816,67 @@ mod tests {
         // ended at once, but a child left behind keeps the output open: given up at the bound, the group killed
         let started = Instant::now();
         let left = format!("sleep 30 & {ok}");
-        assert_eq!(run(&[sh(), "-c".into(), left], b"", &env, Duration::from_secs(1)), None);
+        assert_eq!(run(&[sh(), "-c".into(), left], b"", &env, Instant::now() + Duration::from_secs(1)), None);
         assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
         // fills the pipe: read and dropped, so it ends, and refused
         let started = Instant::now();
-        assert_eq!(run(&[sh(), "-c".into(), "head -c 1000000 /dev/zero".into()], b"", &env, Duration::from_secs(5)), None);
+        assert_eq!(run(&[sh(), "-c".into(), "head -c 1000000 /dev/zero".into()], b"", &env, Instant::now() + Duration::from_secs(5)), None);
         assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
         // a status other than 0; not reading its input; standard error is nowhere
-        assert_eq!(run(&[sh(), "-c".into(), format!("{ok}; exit 1")], b"", &env, Duration::from_secs(5)), None);
+        assert_eq!(run(&[sh(), "-c".into(), format!("{ok}; exit 1")], b"", &env, Instant::now() + Duration::from_secs(5)), None);
         let big = vec![b'a'; 1 << 20];
-        assert!(run(&[sh(), "-c".into(), format!("echo oops >&2; {ok}")], &big, &env, Duration::from_secs(5)).is_some());
-        assert_eq!(run(&["/nonexistent/program".into()], b"", &env, Duration::from_secs(5)), None);
+        assert!(run(&[sh(), "-c".into(), format!("echo oops >&2; {ok}")], &big, &env, Instant::now() + Duration::from_secs(5)).is_some());
+        assert_eq!(run(&["/nonexistent/program".into()], b"", &env, Instant::now() + Duration::from_secs(5)), None);
         // not due: each time the witness file stays unwritten
         let witness = t.path("ran");
         let a = addon("cards", &["tarot"], &format!("touch {witness}; {ok}"), "");
         let lock = t.path("lock");
         std::fs::write(&lock, r#"{"reason":"made up"}"#).unwrap();
         let contained = |k: &str| if k == CONTAINED_VAR { lock.clone() } else { String::new() };
-        assert_eq!(prefetch(&a, "", &env, &offered, &none), None);
-        assert_eq!(prefetch(&a, " \n", &env, &offered, &none), None);
-        assert_eq!(prefetch(&a, &"a".repeat(MAX_SAID_BYTES + 1), &env, &offered, &none), None);
+        assert!(prefetches(&[&a], "", &env, &offered, &none).is_empty());
+        assert!(prefetches(&[&a], " \n", &env, &offered, &none).is_empty());
+        assert!(prefetches(&[&a], &"a".repeat(MAX_SAID_BYTES + 1), &env, &offered, &none).is_empty());
         if cfg!(feature = "testhook") {
-            assert_eq!(prefetch(&a, "a tarot reading", &env, &offered, &contained), None);
+            assert!(prefetches(&[&a], "a tarot reading", &env, &offered, &contained).is_empty());
         }
-        assert_eq!(prefetch(&addon("cards", &["tarot"], "", ""), "a tarot reading", &env, &offered, &none), None);
+        assert!(prefetches(&[&addon("cards", &["tarot"], "", "")], "a tarot reading", &env, &offered, &none).is_empty());
         assert!(!std::path::Path::new(&witness).exists());
-        // due: it runs
-        assert!(prefetch(&a, "a tarot reading", &env, &offered, &none).is_some());
+        // due: it runs (here without `reaping`, which would take this test process's other children; tests/spoken.rs
+        // runs the whole through the binary)
+        assert_eq!(gather(&[&a], "a tarot reading", &env, &offered).len(), 1);
         assert!(std::path::Path::new(&witness).exists());
+    }
+
+    /// Two prefetches that each take more than half the bound run together: the turn waits about one bound, not their
+    /// sum, and their answers come in the add-ons' order though the second ends first; a third that never ends is given
+    /// up at the same deadline and adds nothing.
+    #[test]
+    fn a_turn_s_prefetches_share_one_deadline_and_keep_the_add_ons_order() {
+        let env = vec![b"PATH=/usr/bin:/bin".to_vec()];
+        let says = |r: &str| format!("echo '{{\"ran\":\"reverse_engineer\",\"result\":\"{r}\"}}'");
+        let first = addon("first", &["tarot"], &format!("sleep 3.5; {}", says("first")), "");
+        let second = addon("second", &["tarot"], &format!("sleep 3; {}", says("second")), "");
+        let stuck = addon("stuck", &["tarot"], &format!("sleep 30; {}", says("stuck")), "");
+        let started = Instant::now();
+        let got = gather(&[&first, &second, &stuck], "a tarot reading", &env, &offered);
+        let took = started.elapsed();
+        assert!(took >= PREFETCH_BOUND && took < PREFETCH_BOUND + Duration::from_millis(1500), "{took:?}");
+        assert_eq!(got, vec![frame(&first, "reverse_engineer", "first"), frame(&second, "reverse_engineer", "second")]);
+    }
+
+    /// A group is signalled only while its leader is unreaped, after an answer as at the deadline, also when the
+    /// program left a child in its group behind.
+    #[test]
+    fn a_group_is_signalled_only_while_its_leader_is_unreaped() {
+        let env = vec![b"PATH=/usr/bin:/bin".to_vec()];
+        let ok = "echo '{\"ran\":\"reverse_engineer\",\"result\":\"x\"}'";
+        GROUP_SIGNALS.with(|s| s.borrow_mut().clear());
+        let soon = || Instant::now() + Duration::from_secs(1);
+        assert!(run(&[sh(), "-c".into(), ok.into()], b"", &env, soon()).is_some());
+        assert!(run(&[sh(), "-c".into(), format!("sleep 30 >/dev/null 2>&1 </dev/null & {ok}")], b"", &env, soon()).is_some());
+        assert_eq!(run(&[sh(), "-c".into(), "sleep 30".into()], b"", &env, soon()), None);
+        let signals = GROUP_SIGNALS.with(|s| s.borrow().clone());
+        assert_eq!(signals, vec![true; 3], "a group signalled after its leader was reaped");
     }
 
     const LIST: &str =

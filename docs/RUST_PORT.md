@@ -1606,8 +1606,8 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   namespace of its own, so the made-up files are root's there).
 - **An add-on's spoken part, and `SARINA_SAID` taken out of the environment** (2026-12-11; docs/CONTRACTS.md "Add-on
   files", "The spoken part"): the core reads `voice` (its tools, prefetch and rule), and on a spoken turn that an
-  add-on is chosen for it adds the rule, runs the prefetch once (bounded, its own process group, the filtered tool
-  environment) and puts its checked answer before the message in a fixed frame. `sarina-rs` removes `SARINA_SAID` from
+  add-on is chosen for it adds the rule, runs the prefetch once (its own process group, the filtered tool
+  environment, together with the other chosen add-ons' until one shared deadline, nothing it starts left after it) and puts its checked answer before the message in a fixed frame. `sarina-rs` removes `SARINA_SAID` from
   its environment when it starts and keeps the value for itself, so no program it starts gets it. Without `SARINA_SAID`,
   or with no add-on that has `voice.tools`, nothing changes: no recorded case and no differential case changed or was
   recorded again. Tests: `addons::tests` (every `voice` field), `spoken::tests` (the choice, the prefetch's run and
