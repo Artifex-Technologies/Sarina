@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use super::state::{bad, wrong_type, ApiErr, State};
 use super::{detail, fail, json_any, json_str, obj, query_get, raw_obj, read_json, s, write_json, write_raw, Server};
+use crate::app::readers::{self, session_files};
 use crate::goany::Any;
 use crate::goctx::Ctx;
 use crate::gohttpd::{Exchange, Request, Response};
@@ -16,7 +17,6 @@ use crate::gopath::{self, Kind};
 use crate::gostruct::{self, Field, Ty, Val};
 use crate::gotext;
 use crate::runkit;
-use crate::session::message::Message;
 
 pub use crate::session::valid_id;
 
@@ -34,43 +34,6 @@ fn base(p: &str) -> String {
 
 fn clean(p: &str) -> String {
     gotext::lossy(&gopath::clean(p.as_bytes()))
-}
-
-/// Go's `preview`.
-fn preview(msgs: &[Message]) -> String {
-    for m in msgs {
-        if m.role == "user" && !m.is_reminder() && !gotext::trim_space(&m.content).is_empty() {
-            return super::run::clip(&gotext::fields(&m.content).join(" "), 120);
-        }
-    }
-    String::new()
-}
-
-/// Go's `userText`.
-fn user_text(msgs: &[Message]) -> String {
-    let mut b = String::new();
-    for m in msgs {
-        if m.role == "user" && !m.is_reminder() {
-            b.push_str(&gotext::to_lower(&m.content));
-            b.push('\n');
-        }
-    }
-    b
-}
-
-/// The session files of a folder (Go's ReadDir filtered as the handlers do): name and path, in name order. Not Go's:
-/// the lists load each by its id (`load_by_id`), so a file that holds another session's id is not listed under it.
-fn session_files(dir: &str) -> Vec<(String, String)> {
-    let Ok(entries) = gopath::read_dir(dir.as_bytes()) else { return Vec::new() };
-    let mut out = Vec::new();
-    for e in entries {
-        let name = gotext::lossy(&e.name);
-        if matches!(e.kind, Kind::Dir) || !name.ends_with(".json") || !name.strip_suffix(".json").is_some_and(valid_id) {
-            continue;
-        }
-        out.push((name.clone(), join(dir, &name)));
-    }
-    out
 }
 
 /// Go's `os.ReadFile` of a regular file, at most `max` bytes of it, opened without blocking (a named pipe is refused at
@@ -172,31 +135,22 @@ impl Server {
     pub(super) fn list_sessions(&self, req: &Request, w: &mut Response) {
         let st = self.settings();
         let scrub = self.scrubber();
-        let q = gotext::to_lower(gotext::trim_space(&query_get(&req.url.raw_query, "q")));
-        let mut rows: Vec<(Any, i128)> = Vec::new();
-        for (name, path) in session_files(&st.session_dir) {
-            let Ok(info) = std::fs::symlink_metadata(gopath::os_path(path.as_bytes())) else { continue };
-            let Ok(sess) = crate::session::readfile::load_by_id(&st.session_dir, name.strip_suffix(".json").unwrap_or(&name)) else {
-                continue;
-            };
-            if !q.is_empty() && !user_text(&sess.messages).contains(&q) && !gotext::to_lower(&sess.id).contains(&q) {
-                continue;
-            }
-            let mtime = std::os::unix::fs::MetadataExt::mtime(&info);
-            let nanos = i128::from(mtime) * 1_000_000_000 + i128::from(std::os::unix::fs::MetadataExt::mtime_nsec(&info));
-            let row = obj(vec![
-                ("session_id", s(&sess.id)),
-                ("turns", Any::Int(sess.turns)),
-                ("tool_calls", Any::Int(sess.tool_calls)),
-                ("preview", s(&scrub(&preview(&sess.messages)))),
-                ("modified_at", Any::Int(mtime)),
-                ("model", s(&sess.model.model)),
-                ("total_cost_usd", Any::Number(sess.total_cost_usd)),
-            ]);
-            rows.push((row, nanos));
-        }
-        rows.sort_by_key(|r| std::cmp::Reverse(r.1));
-        write_json(w, 200, &Any::Array(rows.into_iter().take(500).map(|r| r.0).collect()));
+        let q = query_get(&req.url.raw_query, "q");
+        let rows = readers::sessions(&st.session_dir, &q, 500)
+            .into_iter()
+            .map(|r| {
+                obj(vec![
+                    ("session_id", s(&r.session.id)),
+                    ("turns", Any::Int(r.session.turns)),
+                    ("tool_calls", Any::Int(r.session.tool_calls)),
+                    ("preview", s(&scrub(&readers::preview(&r.session.messages)))),
+                    ("modified_at", Any::Int(r.mtime)),
+                    ("model", s(&r.session.model.model)),
+                    ("total_cost_usd", Any::Number(r.session.total_cost_usd)),
+                ])
+            })
+            .collect();
+        write_json(w, 200, &Any::Array(rows));
     }
 
     pub(super) fn get_session(&self, w: &mut Response, id: &str) {
@@ -206,20 +160,7 @@ impl Server {
         let st = self.settings();
         let Ok(sess) = crate::session::readfile::load_by_id(&st.session_dir, id) else { return detail(w, 404, "session not found") };
         let scrub = self.scrubber();
-        let sc = |x: &str| scrub(x);
-        let plan = sess.plan();
-        let fh: Vec<Any> = sess.file_history.iter().map(|e| runkit::scrub_any(&Any::Object(e.clone()), &sc)).collect();
-        let mut m: BTreeMap<&str, String> = BTreeMap::new();
-        m.insert("session_id", json_str(&sess.id));
-        m.insert("turns", sess.turns.to_string());
-        m.insert("tool_calls", sess.tool_calls.to_string());
-        m.insert("messages", json_any(&runkit::transcript(&sess.messages, Some(&sc))));
-        m.insert("usage", sess.usage.to_json());
-        m.insert("total_cost_usd", json_any(&Any::Number(sess.total_cost_usd)));
-        m.insert("model", json_str(&sess.model.model));
-        m.insert("file_history", json_any(&Any::Array(fh)));
-        m.insert("plan", json_any(&obj(vec![("mode", s(&plan.mode)), ("pending", s(&sc(&plan.pending))), ("note", s(&sc(&plan.note)))])));
-        write_raw(w, 200, raw_obj(&m));
+        write_raw(w, 200, raw_obj(&readers::session_view(&sess, &*scrub)));
     }
 
     pub(super) fn delete_session(&self, w: &mut Response, id: &str) {
@@ -357,51 +298,7 @@ impl Server {
 
     pub(super) fn get_memory(&self, w: &mut Response) {
         let st = self.settings();
-        let scrub = self.scrubber();
-        let rt = crate::memory::Runtime::from_workspace(&st.cwd, &self.cfg.home);
-        let mut scopes = BTreeMap::new();
-        for sc in crate::memory::SCOPES {
-            let (es, err) = match rt.entries(sc) {
-                Ok(es) => (es, None),
-                Err(e) => (Vec::new(), Some(e)),
-            };
-            let mut entry = BTreeMap::new();
-            entry.insert("entries".to_owned(), Any::Array(es.iter().map(|e| s(&scrub(e))).collect()));
-            if let Some(e) = err {
-                entry.insert("error".to_owned(), s(&scrub(&e)));
-            }
-            scopes.insert(sc.to_string(), Any::Object(entry));
-        }
-        let opt = |p: &Option<String>| p.as_ref().map_or(Any::Null, |t| s(&scrub(t)));
-        // a queue file that cannot be used is said so (`pending_review_error`), not shown as an empty queue
-        let (waiting, queue_err) = match crate::memory::review::Queue::from_workspace(&st.cwd).pending() {
-            Ok(ps) => (ps, None),
-            Err(e) => (Vec::new(), Some(e)),
-        };
-        let pending: Vec<Any> = waiting
-            .iter()
-            .map(|p| {
-                obj(vec![
-                    ("entry_id", s(&p.entry_id)),
-                    ("session_id", s(&p.session_id)),
-                    ("scope", s(&p.scope)),
-                    ("action", s(&p.action)),
-                    ("old_text", opt(&p.old_text)),
-                    ("content", opt(&p.content)),
-                    ("rationale", s(&scrub(&p.rationale))),
-                    ("created_at", s(&p.created_at)),
-                ])
-            })
-            .collect();
-        let limits = obj(vec![
-            ("entry_chars", Any::Int(crate::memory::MAX_ENTRY_CHARS as i64)),
-            ("scope_chars", Any::Int(crate::memory::MAX_SCOPE_CHARS as i64)),
-        ]);
-        let mut out = vec![("scopes", Any::Object(scopes)), ("pending_review", Any::Array(pending)), ("limits", limits)];
-        if let Some(e) = queue_err {
-            out.push(("pending_review_error", s(&scrub(&e))));
-        }
-        write_json(w, 200, &obj(out));
+        write_json(w, 200, &readers::memory(&st.cwd, &self.cfg.home, &*self.scrubber()));
     }
 
     /// Go's `reviewMemory`: approving applies the proposal through the same scanned entry points a tool call uses.
@@ -409,21 +306,11 @@ impl Server {
         let Some(body) = read_json(ex, w) else { return };
         let Some(v) = super::decode(&body, &REVIEW, w) else { return };
         let st = self.settings();
-        let q = crate::memory::review::Queue::from_workspace(&st.cwd);
-        match gostruct::str_field(&REVIEW, &v, "decision") {
-            "approve" => match q.approve(id, &crate::memory::Runtime::from_workspace(&st.cwd, &self.cfg.home)) {
-                Err(e) => detail(w, 409, &self.scrubber()(&e)),
-                Ok(m) => write_json(
-                    w,
-                    200,
-                    &obj(vec![("entry_id", s(id)), ("status", s("approved")), ("scope", s(&m.scope)), ("action", s(&m.action))]),
-                ),
-            },
-            "reject" => match q.reject(id) {
-                Err(e) => detail(w, 409, &self.scrubber()(&e)),
-                Ok(()) => write_json(w, 200, &obj(vec![("entry_id", s(id)), ("status", s("rejected"))])),
-            },
-            _ => detail(w, 400, "decision must be approve or reject"),
+        let decision = gostruct::str_field(&REVIEW, &v, "decision");
+        match readers::review_memory(&st.cwd, &self.cfg.home, id, decision, &*self.scrubber()) {
+            Ok(v) => write_json(w, 200, &v),
+            Err(readers::ReviewErr::BadDecision) => detail(w, 400, "decision must be approve or reject"),
+            Err(readers::ReviewErr::Refused(e)) => detail(w, 409, &e),
         }
     }
 
@@ -610,79 +497,9 @@ impl Server {
     }
 
     pub(super) fn tier_status(&self, w: &mut Response) {
-        use crate::tiers::config as tc;
-        let scrub = self.scrubber();
         let st = self.settings();
-        let getenv = self.cfg.getenv.clone();
-        let (mut cfg, err) = tc::load(&self.cfg.home, Some(&*getenv));
-        if err.is_none() {
-            if let Some(mut o) = self.cfg.escalation.clone() {
-                o.accept_edits = st.allow_write || st.allow_shell;
-                cfg = tc::from_escalation(&cfg, &crate::config::EscalationConfig::default(), &o, Some(&*getenv));
-            }
-        }
-        let warnings = cfg.warnings.as_ref().map_or(Any::Null, |ws| Any::Array(ws.iter().map(|x| s(x)).collect()));
-        let mut out = BTreeMap::new();
-        out.insert("configured".to_owned(), Any::Bool(false));
-        out.insert("config_path".to_owned(), s(&cfg.path));
-        out.insert("tiers".to_owned(), Any::Array(Vec::new()));
-        out.insert("warnings".to_owned(), warnings);
-        if let Some(e) = err {
-            out.insert("error".into(), s(&scrub(&e)));
-            return write_json(w, 200, &Any::Object(out));
-        }
-        let (m, _) = st.model_runtime();
-        let multi = cfg.multi();
-        let g = getenv.clone();
-        let router = match crate::tiers::router::Router::new(crate::tiers::router::Options {
-            config: cfg,
-            base: m,
-            getenv: Box::new(move |k: &str| g(k)),
-            ..crate::tiers::router::Options::default()
-        }) {
-            Ok(r) => r,
-            Err(e) => {
-                out.insert("error".into(), s(&scrub(&e)));
-                return write_json(w, 200, &Any::Object(out));
-            }
-        };
-        let ctx = Ctx::with_deadline(Instant::now() + Duration::from_secs(15));
-        let rows: Vec<Any> = router
-            .status(&ctx)
-            .iter()
-            .map(|t| {
-                let mut row = BTreeMap::new();
-                for (k, v) in [
-                    ("name", s(&t.name)),
-                    ("kind", s(&t.kind)),
-                    ("base_url", s(&scrub(&t.base_url))),
-                    ("model", s(&t.model)),
-                    ("api_key_env", s(&t.api_key_env)),
-                    ("api_key_set", Any::Bool(t.key_set)),
-                    ("allow_data", s(&t.allow_data)),
-                    ("max_context", Any::Int(t.max_context)),
-                    ("enabled", Any::Bool(t.enabled)),
-                    ("auto", Any::Bool(t.auto)),
-                    ("healthy", Any::Bool(t.healthy)),
-                    ("why", s(&scrub(&t.why))),
-                    ("current", Any::Bool(t.current)),
-                ] {
-                    row.insert(k.to_owned(), v);
-                }
-                if t.kind == tc::KIND_CLAUDE_CLI {
-                    row.insert("cli_path".into(), s(&scrub(&t.cli_path)));
-                    row.insert("cli_found".into(), Any::Bool(t.cli_found));
-                }
-                Any::Object(row)
-            })
-            .collect();
-        out.insert("configured".into(), Any::Bool(multi));
-        out.insert("tiers".into(), Any::Array(rows));
-        let (_, why) = router.pressure(&ctx);
-        if !why.is_empty() {
-            out.insert("pressure".into(), s(&why));
-        }
-        write_json(w, 200, &Any::Object(out));
+        let v = readers::tiers(&self.cfg.home, &self.cfg.getenv, self.cfg.escalation.as_ref(), &st, &*self.scrubber());
+        write_json(w, 200, &v);
     }
 
     /// Go's `backend`: whether the model backend answers (GET <base_url>/models, 4 s).

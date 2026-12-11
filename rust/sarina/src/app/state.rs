@@ -1,5 +1,6 @@
 //! Go: `gui/state.go`: the operator's settings, their snapshot for the page (never the API key) and the partial update
-//! with its checks, all or nothing.
+//! with its checks, all or nothing. Moved from `gui` (SAR-138): the app host builds its runs from the same settings and
+//! never applies a partial update (the app cannot change what Sarina may do).
 
 use std::collections::BTreeMap;
 

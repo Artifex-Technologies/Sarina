@@ -757,7 +757,7 @@ fn lossy(b: &[u8]) -> String {
 }
 
 /// Go's `resolve`: absolute, with links followed through the deepest part that exists.
-fn resolve(p: &str) -> Vec<u8> {
+pub(crate) fn resolve(p: &str) -> Vec<u8> {
     let abs = match gopath::abs(p.as_bytes()) {
         Ok(a) => a,
         Err(_) => return gopath::clean(p.as_bytes()),

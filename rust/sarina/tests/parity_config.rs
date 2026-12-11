@@ -103,3 +103,11 @@ fn config_matches_go() {
     }
     check.done("config");
 }
+
+/// The access ladder, written once (`config::tier_access`) for `sarina chat` and the app host: file writes from tier 1,
+/// shell commands from tier 3.
+#[test]
+fn the_access_ladder() {
+    let got: Vec<(bool, bool)> = (-1..=4).map(config::tier_access).map(|a| (a.write, a.shell)).collect();
+    assert_eq!(got, [(false, false), (false, false), (true, false), (true, false), (true, true), (true, true)]);
+}

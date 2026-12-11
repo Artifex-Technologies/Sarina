@@ -756,7 +756,7 @@ Ways to use it:
 | Members get **no tools** | Requests are built with no tool definitions; tests read the wire body, for both the OpenAI-shaped and Claude members. |
 | **Local vs online is derived from the URL**, not a flag | Only loopback hosts are local. A LAN address is online. A `claude` member with no `base_url` is online. |
 | **Online members are asked about on every `council_ask` call**, showing each member's host and the exact text | Through the dedicated confirm channel (`tools::registry::Confirm`; Go's `tools.RuntimeOperatorConfirm`), **not** the `Approver`: the GUI's "allow for this session" grant would turn a per-call question into a standing yes. The Rust tool reads only the context's `confirm`; Go's test fails if `tool.go` touches the Approver. |
-| **No way to ask means no online contact** | Service sessions, headless runs and the GUI (not wired to this channel yet) get local members only, and the reply says online members were not asked. The interactive CLI and one-shot `sarina chat` can ask. |
+| **No way to ask means no online contact** | Service sessions, headless runs, the GUI and the app host (not wired to this channel) get local members only, and the reply says online members were not asked. The interactive CLI and one-shot `sarina chat` can ask. |
 | Online members default to `allow_data: [no_secrets, no_captures]` | Same sanitiser as compute tiers (`tiers::guard::sanitize`, Go's `tiers.Sanitize`); capture dumps refuse the member outright. |
 | Keys are env-var **names** in the config | A pasted key is rejected; keys are scrubbed from error text. |
 | Answers are **untrusted text** | Control characters and terminal escapes stripped, length capped, every answer labelled; nothing is run or applied. |
@@ -770,3 +770,20 @@ Ways to use it:
 mode that browses is still future work; today the online models answer from what
 they know). Streaming (a comparison reads whole answers anyway). A price table.
 Wiring the GUI's approval screen to the confirm channel.
+
+## 10. Sarina's local app — **built** (`sarina app-host`)
+
+I decided on 2026-12-09 that Sarina is local only and never reached through a browser: a native window on Yggdrasil
+(`yggdrasil-sarina`) follows and steers the one ongoing conversation through `sarina app-host`, a per-user program on a
+Unix socket of the account (`$XDG_RUNTIME_DIR/labyrinth-sarina/app.sock`, 0600, peer checked by account), started by a
+systemd user socket unit and ending when idle. No port, no token, no page. The window shows the run as it happens,
+answers approval cards (allow once, deny, and for a file write inside the workspace "for the rest of this task"),
+stops and resumes conversations (the voice path's folder, so spoken ones are listed too), reviews memory and shows the
+tiers; it cannot raise what Sarina may do, which comes from the access tier alone.
+
+| | |
+| --- | --- |
+| Provider | Sarina (`rust/sarina/src/app/`) |
+| Consumer | Yggdrasil's Sarina app |
+| Wire | one JSON object per line, `hello` first each way, requests with `id` and `op`, events with `seq` from a ring of 4,000 |
+| Contract | docs/CONTRACTS.md "The app host" |

@@ -3,6 +3,7 @@
 //! [`not_a_command`] is Go's `cli.Main` for no command, help and an unknown one. The `sarina-rs` binary dispatches
 //! (docs/RUST_PORT.md "The switch").
 
+pub mod apphostcmd;
 pub mod chat;
 pub mod chatopts;
 pub mod doctorcmd;
@@ -112,6 +113,7 @@ pub type Command = fn(&mut Env, &[String]) -> i32;
 /// One summary is not Go's: `crypto`'s, reworded (the differential's `CRYPTO_SUMMARY_NORM` holds both wordings).
 pub const COMMANDS: &[(&str, &str, Command)] = &[
     ("agents", "show sub-agent profiles: agents list", extcmd::agents),
+    ("app-host", "the interface behind Sarina's local app: a socket of this account in the run-time folder, no network", apphostcmd::app_host),
     ("chat", "run a prompt once, or hold an interactive conversation", chat::chat_command),
     ("chymaera-analyze", "statistical triage of recent Argus App captures (duplicate NFC UIDs, rare Sub-GHz frequencies)", crate::chymaera::analyze_command),
     ("chymaera-console", "show the Argus App console status and recent captures", crate::chymaera::console_command),

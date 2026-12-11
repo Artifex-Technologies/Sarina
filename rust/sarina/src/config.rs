@@ -367,6 +367,18 @@ pub fn access_tier_from_env_with(getenv: &dyn Fn(&str) -> String, load: impl FnO
     }
 }
 
+/// What an access tier lets a run do: file writes from tier 1, shell commands from tier 3. The one place the ladder is
+/// written; the chat command's flags and the app host both take it from here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TierAccess {
+    pub write: bool,
+    pub shell: bool,
+}
+
+pub fn tier_access(tier: i64) -> TierAccess {
+    TierAccess { write: tier >= 1, shell: tier >= 3 }
+}
+
 fn default_escalation() -> EscalationConfig {
     EscalationConfig {
         cli_path: "claude".into(),

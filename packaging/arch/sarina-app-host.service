@@ -1,0 +1,13 @@
+# Started by sarina-app-host.socket; ends by itself after five idle minutes (no client, no run, no background process).
+# The model and the access tier come from sarina.env, as for the voice path; a changed file applies from the next start.
+[Unit]
+Description=Sarina app host
+Requires=sarina-app-host.socket
+
+[Service]
+Type=simple
+EnvironmentFile=-%h/.config/labyrinth/sarina.env
+ExecStart=/usr/bin/sarina app-host
+NoNewPrivileges=yes
+UMask=0077
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK

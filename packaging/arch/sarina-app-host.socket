@@ -1,0 +1,13 @@
+# Sarina's local app interface (`sarina app-host`), started on the first connection (docs/CONTRACTS.md "The app host").
+# A user unit: one per account, in the account's run-time folder, never a network socket.
+[Unit]
+Description=Sarina app host socket
+
+[Socket]
+ListenStream=%t/labyrinth-sarina/app.sock
+SocketMode=0600
+DirectoryMode=0700
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

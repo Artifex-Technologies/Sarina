@@ -213,8 +213,9 @@ impl ChatOpts {
             self.keep_preferences(s, &mut m, &mut rt);
         }
         let p = &mut rt.permissions;
-        p.allow_file_write = fs.is_true("allow-write") || tier >= 1;
-        p.allow_shell_commands = fs.is_true("allow-shell") || tier >= 3;
+        let access = crate::config::tier_access(tier);
+        p.allow_file_write = fs.is_true("allow-write") || access.write;
+        p.allow_shell_commands = fs.is_true("allow-shell") || access.shell;
         p.allow_destructive_shell_commands = fs.is_true("unsafe");
         rt.additional_working_directories = fs.values("add-dir");
         rt.disable_claude_md_discovery = rt.disable_claude_md_discovery || fs.is_true("disable-claude-md");
