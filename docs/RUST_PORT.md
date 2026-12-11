@@ -660,6 +660,13 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   usage cases rewrite Go's line to exactly the new one (`CRYPTO_SUMMARY_NORM`), so the rest of the usage is still
   compared byte for byte.
 
+- **The interactive chat keeps a conversation marker** (2026-12-11): Go's interactive `chat` (and `resume` without a
+  prompt) wrote nothing for Heimdall, which holds its advisories only while a fresh `conv-*.session` is in
+  `$XDG_RUNTIME_DIR/labyrinth-sarina`, so an advisory could load the model while I typed. The loop now keeps
+  `conv-chat.PID-N.session` there while it runs (`src/convmark.rs`, docs/CONTRACTS.md "The spoken-question programs"),
+  refreshed every minute and removed when it ends. Nothing it prints changes; without `XDG_RUNTIME_DIR`, as in the
+  differentials, it writes nothing. `tests/conversation_marker.rs`.
+
 - **The usage lists `app-host`** (2026-12-10): the command behind Sarina's local app (docs/CONTRACTS.md "The app
   host") is not Go's. The CLI differential's usage cases take its one line out of sarina-rs's usage (`APP_HOST_NORM`),
   so the rest is still compared byte for byte with Go's.

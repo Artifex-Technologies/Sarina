@@ -543,6 +543,12 @@ labelled as untrusted. It cannot change a record's status or release a guest;
 only a human verdict can. Assume the advisory can be wrong or manipulated; the
 design makes that survivable rather than relying on Sarina resisting it.
 
+An advisory that is not for a critical alert waits while a conversation with Sarina is
+open: a fresh `conv-*.session` marker in `$XDG_RUNTIME_DIR/labyrinth-sarina`, kept by the
+voice program, by `sarina app-host` during a run or while the window has a conversation
+open, and by the interactive `sarina chat` (docs/CONTRACTS.md "The spoken-question
+programs" and "The app host"). Heimdall reads only the markers' names and times.
+
 This is Heimdall initiating contact with Sarina, which Heimdall's contract had not
 allowed before; recorded in both repos. It needed one additive Sarina change,
 the `tool_allowlist` field and `tools` count described above.

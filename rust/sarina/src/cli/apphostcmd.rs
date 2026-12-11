@@ -2,7 +2,8 @@
 //! The socket handed over by the systemd user socket unit (`packaging/arch/sarina-app-host.socket`), or bound here at
 //! `$XDG_RUNTIME_DIR/labyrinth-sarina/app.sock`; the model from the environment (`OPENAI_*`, as the unit reads it from
 //! sarina.env); the workspace `~/Documents/Sarina`, made when missing (`app::workspace`); what a run may do from the
-//! access tier alone; ends after a few idle minutes, or on SIGTERM, SIGINT or SIGHUP, the same way.
+//! access tier alone; keeps the conversation marker Heimdall waits on while a run is in progress or a window has a
+//! conversation open (`convmark`); ends after a few idle minutes, or on SIGTERM, SIGINT or SIGHUP, the same way.
 
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
@@ -168,6 +169,8 @@ pub fn app_host(env: &mut Env, args: &[String]) -> i32 {
         },
     };
     let session_dir = st.session_dir.clone();
+    // where the conversation marker goes (SAR-171): the run-time folder the socket's folder is in
+    let runtime_dir = crate::testguard::checked_dir("XDG_RUNTIME_DIR", getenv("XDG_RUNTIME_DIR"));
     let host = Arc::new(Host::new(Config {
         initial: st,
         home: env.home.clone(),
@@ -176,6 +179,7 @@ pub fn app_host(env: &mut Env, args: &[String]) -> i32 {
         approval_timeout: Duration::from_secs(timeout as u64),
         tier: None,
         limits: Limits { idle_exit: (idle > 0).then(|| Duration::from_secs(idle as u64)), ..Limits::default() },
+        runtime_dir,
     }));
     if let Some(w) = crate::app::watch::Watch::start(host.clone(), &session_dir) {
         let _ = host.watch.set(w);

@@ -9,6 +9,7 @@ pub mod app;
 pub mod chymaera;
 pub mod cli;
 pub mod config;
+pub mod convmark;
 pub mod council;
 pub mod cryptotools;
 pub mod daily;

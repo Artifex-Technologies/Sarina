@@ -1164,6 +1164,11 @@ impl Chat {
             return turn(self, a, &mut current, first.to_owned());
         }
 
+        // Not in Go (SAR-171): an interactive conversation is marked for Heimdall while it runs (convmark), so its
+        // advisories wait instead of loading the model while someone types to Sarina; gone when this returns (also after
+        // Ctrl-C at the prompt), left only when the program is killed, and then stale ten minutes after its last refresh
+        let rt = crate::testguard::checked_dir("XDG_RUNTIME_DIR", (self.getenv)("XDG_RUNTIME_DIR"));
+        let _marker = crate::convmark::Once::start(&rt, "chat", crate::convmark::REFRESH);
         let lines = Lines::start(&ints);
         {
             let (io2, l2, i2) = (Arc::new(Mutex::new(self.io.clone())), lines.clone(), ints.clone());

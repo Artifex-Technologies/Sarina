@@ -244,7 +244,8 @@ pub enum Ended {
 }
 
 /// The host on `listener` until `stop` fires (or its sender goes) or it has been idle for its idle time; then nothing
-/// it started is left (`Host::shut_down`).
+/// it started is left (`Host::shut_down`). The conversation marker is looked after on every round (`Host::keep_marker`)
+/// and removed at the end.
 pub fn serve(host: Arc<Host>, listener: UnixListener, stop: Receiver<()>) -> Ended {
     let _ = listener.set_nonblocking(true);
     let own = euid();
@@ -279,6 +280,7 @@ pub fn serve(host: Arc<Host>, listener: UnixListener, stop: Receiver<()>) -> End
             Ok(()) | Err(TryRecvError::Disconnected) => break Ended::Stopped,
             Err(TryRecvError::Empty) => {}
         }
+        host.keep_marker();
         if let Some(after) = host.cfg.limits.idle_exit {
             let mut g = host.lock();
             if host.idle(&g) {

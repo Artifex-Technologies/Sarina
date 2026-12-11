@@ -52,6 +52,8 @@ pub struct Limits {
     pub outbox: usize,
     /// the host ends after this long with no client, no run, no card and no background process (None: never)
     pub idle_exit: Option<Duration>,
+    /// how often the conversation marker's time is made now while it is kept ([`crate::convmark::REFRESH`])
+    pub marker_refresh: Duration,
 }
 
 impl Default for Limits {
@@ -66,6 +68,7 @@ impl Default for Limits {
             write_timeout: Duration::from_secs(10),
             outbox: 32,
             idle_exit: Some(Duration::from_secs(300)),
+            marker_refresh: crate::convmark::REFRESH,
         }
     }
 }
@@ -85,6 +88,8 @@ pub struct Config {
     /// (`config::access_tier_from_env`). Tests only.
     pub tier: Option<i64>,
     pub limits: Limits,
+    /// `$XDG_RUNTIME_DIR`, where the conversation marker is kept (`labyrinth-sarina/conv-app.session`); "" keeps none
+    pub runtime_dir: String,
 }
 
 /// An error a request is answered with: a short code a client can act on, and a sentence for a person.
@@ -148,6 +153,16 @@ pub struct Host {
     scrub: Scrub,
     /// the session folder's watch, made again after a run when the folder was not there yet
     pub watch: std::sync::OnceLock<Arc<super::watch::Watch>>,
+    /// the conversation marker, as last kept
+    marker: Mutex<Marker>,
+}
+
+/// The conversation marker as the host last left it.
+struct Marker {
+    /// it may be there: made by this host, or left by one that was killed (so the first look removes a leftover)
+    maybe_there: bool,
+    /// when its time was last made now
+    kept: Option<Instant>,
 }
 
 pub const STATE_RUNNING: &str = "running";
@@ -325,6 +340,7 @@ impl Host {
             wake: Condvar::new(),
             scrub,
             watch: std::sync::OnceLock::new(),
+            marker: Mutex::new(Marker { maybe_there: true, kept: None }),
         }
     }
 
@@ -665,6 +681,8 @@ impl Host {
             g.run = Some(r.clone());
             r
         };
+        // marked from the run's first moment, not at the serve loop's next look
+        self.keep_marker();
         let fail = |e: ReqErr| {
             r.finish();
             r.ctx.cancel();
@@ -1018,6 +1036,35 @@ impl Host {
         readers::tiers(&self.cfg.home, &self.cfg.getenv, None, &st, &*self.scrub)
     }
 
+    /// The conversation marker (SAR-171, docs/CONTRACTS.md "The app host") kept while a run is in progress or waits on
+    /// a card, or while a client is connected and the host has a current conversation: made when missing, its time
+    /// made now every `marker_refresh`; otherwise, and once the host is ending, removed. Called by the serve loop on
+    /// every look (at most 250 ms apart), when a run starts, and when the host ends.
+    pub(crate) fn keep_marker(&self) {
+        let rt = &self.cfg.runtime_dir;
+        if rt.is_empty() {
+            return;
+        }
+        let want = {
+            let g = self.lock();
+            !g.stopping
+                && (g.run.as_ref().is_some_and(|r| r.running())
+                    || !g.approvals.is_empty()
+                    || (!g.clients.is_empty() && !g.current.is_empty()))
+        };
+        let mut m = self.marker.lock().unwrap_or_else(|p| p.into_inner());
+        if want {
+            if m.kept.is_none_or(|t| t.elapsed() >= self.cfg.limits.marker_refresh) {
+                crate::convmark::keep(rt, crate::convmark::HOST);
+                m.kept = Some(Instant::now());
+                m.maybe_there = true;
+            }
+        } else if m.maybe_there {
+            crate::convmark::remove(rt, crate::convmark::HOST);
+            *m = Marker { maybe_there: false, kept: None };
+        }
+    }
+
     /// Whether nothing is going on: no client, no run, no card, no background process.
     pub(crate) fn idle(&self, g: &Inner) -> bool {
         g.clients.is_empty() && !g.run.as_ref().is_some_and(|r| r.running()) && g.approvals.is_empty() && self.procs.running() == 0
@@ -1043,6 +1090,8 @@ impl Host {
             r.wait(Duration::from_secs(5));
         }
         self.procs.close();
+        // `stopping` is set: the marker goes
+        self.keep_marker();
     }
 }
 
@@ -1067,6 +1116,7 @@ mod tests {
             approval_timeout: Duration::ZERO,
             tier: Some(0),
             limits: Limits::default(),
+            runtime_dir: String::new(),
         });
         let (tx, rx) = sync_channel::<(String, String)>(1);
         let ap = Arc::new(Approval {

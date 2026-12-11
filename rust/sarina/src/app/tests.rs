@@ -166,6 +166,7 @@ impl World {
             approval_timeout: Duration::from_secs(60),
             tier: Some(1),
             limits: Limits { idle_exit: None, ..Limits::default() },
+            runtime_dir: top.join("run").to_string_lossy().into_owned(),
         };
         tweak(&mut cfg);
         let host = Arc::new(Host::new(cfg));
@@ -929,5 +930,161 @@ fn after_help_the_state_names_the_conversation_run_start_named() {
     let evs = c.until("done", &mut seen);
     assert_eq!(gs(evs.iter().find(|e| gs(e, &["event"]) == "run_start").unwrap(), &["session_id"]), "");
     assert_eq!(gs(&c.ask("state", "", &mut seen), &["result", "session_id"]), sid);
+    w.end();
+}
+
+/// The conversation marker Heimdall waits on (SAR-171), as Heimdall reads it: the newest of its time and its `.last`'s
+/// is less than ten minutes old.
+fn marker_fresh(p: &Path) -> bool {
+    let md = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let last = md(p).max(md(&PathBuf::from(format!("{}.last", p.display()))));
+    last.is_some_and(|t| t.elapsed().unwrap_or_default() < Duration::from_secs(600))
+}
+
+/// Waits up to ten seconds for `cond`.
+fn soon(cond: impl Fn() -> bool) -> bool {
+    let until = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < until {
+        if cond() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    cond()
+}
+
+/// An old time on `p` (twenty minutes ago), through the file, as a marker no one refreshed would have.
+fn age(p: &Path) {
+    let f = std::fs::File::options().write(true).open(p).unwrap();
+    f.set_modified(std::time::SystemTime::now() - Duration::from_secs(1200)).unwrap();
+}
+
+/// SAR-171: the host keeps `conv-app.session` while a run is in progress (a new conversation, so only the run counts),
+/// keeps it fresh while the window has the conversation open, removes it when no window has one, and the host's idle
+/// end finds it gone; the marker is an empty file of this account that Heimdall's check counts.
+#[test]
+fn the_conversation_marker_follows_the_run_and_the_open_conversation() {
+    let mut w = World::new("marker", |c| {
+        c.limits.idle_exit = Some(Duration::from_secs(1));
+        c.limits.marker_refresh = Duration::from_millis(300);
+    });
+    let m = w.top.join("run").join(crate::convmark::DIR).join(crate::convmark::HOST);
+    let mut c = w.client();
+    let mut seen = Vec::new();
+    c.ask("events", "", &mut seen);
+    std::thread::sleep(Duration::from_millis(600));
+    assert!(!m.exists(), "a marker with a client but no conversation and no run");
+    c.ask("start", r#""prompt":"SCRIPT-ONE""#, &mut seen);
+    let card = c.until("approval_request", &mut seen).pop().unwrap();
+    assert!(m.exists() && marker_fresh(&m), "no fresh marker while the run waits");
+    let md = std::fs::symlink_metadata(&m).unwrap();
+    assert!(md.file_type().is_file() && md.len() == 0 && md.uid() == unsafe { libc::geteuid() }, "{md:?}");
+    assert_eq!(md.mode() & 0o777, 0o600);
+    // refreshed while the run goes on
+    age(&m);
+    assert!(soon(|| marker_fresh(&m)), "not refreshed during the run");
+    let id = gs(&card, &["approval", "approval_id"]);
+    c.ask("approve", &format!(r#""approval_id":"{id}","decision":"allow_once""#), &mut seen);
+    let done = c.until("done", &mut seen).pop().unwrap();
+    assert_eq!(gs(&done, &["ok"]), "true", "{done:?}");
+    // the run is over; the window has the conversation open: kept, and refreshed
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(m.exists(), "gone while the window has the conversation open");
+    age(&m);
+    assert!(!marker_fresh(&m));
+    assert!(soon(|| marker_fresh(&m)), "not refreshed while the conversation is open");
+    // the window goes: the marker goes, and the host ends idle without it
+    drop(c);
+    assert!(soon(|| !m.exists()), "left after the window went");
+    let serving = w.serving.take().unwrap();
+    assert!(soon(|| serving.is_finished()), "no idle end");
+    assert_eq!(serving.join().unwrap(), Ended::Idle);
+    assert!(!m.exists());
+    let _ = std::fs::remove_dir_all(&w.top);
+}
+
+/// SAR-171: a host that is stopped (a signal) while the window has a conversation open removes its marker, and one left
+/// by a host that was killed is removed at the first look when nothing is open.
+#[test]
+fn the_conversation_marker_goes_when_the_host_is_stopped() {
+    let leftover;
+    {
+        // a killed host's marker, there before the host starts
+        let top = std::env::temp_dir().join(format!("sarina-app-marker-left-{}", std::process::id()));
+        let w = World::new("marker-left", |_| {
+            use std::os::unix::fs::DirBuilderExt;
+            let d = top.join("run").join(crate::convmark::DIR);
+            std::fs::DirBuilder::new().mode(0o700).create(&d).unwrap();
+            std::fs::write(d.join(crate::convmark::HOST), "").unwrap();
+        });
+        leftover = w.top.join("run").join(crate::convmark::DIR).join(crate::convmark::HOST);
+        assert!(soon(|| !leftover.exists()), "a leftover marker stays");
+        w.end();
+    }
+    let mut w = World::new("marker-stop", |c| c.limits.marker_refresh = Duration::from_millis(200));
+    let m = w.top.join("run").join(crate::convmark::DIR).join(crate::convmark::HOST);
+    let mut c = w.client();
+    let mut seen = Vec::new();
+    c.ask("events", "", &mut seen);
+    c.ask("start", r#""prompt":"SCRIPT-PLAIN""#, &mut seen);
+    c.until("done", &mut seen);
+    assert!(soon(|| m.exists()), "no marker for the open conversation");
+    drop(w.stop.take());
+    assert_eq!(w.serving.take().unwrap().join().unwrap(), Ended::Stopped);
+    assert!(!m.exists(), "the marker outlived the host");
+    drop(c);
+    let _ = std::fs::remove_dir_all(&w.top);
+}
+
+/// SAR-171: a link under the marker's name is never followed: what it points at keeps its content and time, the link
+/// stays; a run-time folder that is a link gets no marker at all (nothing is made through it).
+#[test]
+fn the_conversation_marker_follows_no_link() {
+    let w = World::new("marker-link", |c| c.limits.marker_refresh = Duration::from_millis(100));
+    let m = w.top.join("run").join(crate::convmark::DIR).join(crate::convmark::HOST);
+    let target = w.top.join("outside/target");
+    std::fs::write(&target, "keep me").unwrap();
+    age(&target);
+    let before = std::fs::metadata(&target).unwrap().modified().unwrap();
+    std::os::unix::fs::symlink(&target, &m).unwrap();
+    let mut c = w.client();
+    let mut seen = Vec::new();
+    c.ask("events", "", &mut seen);
+    c.ask("start", r#""prompt":"SCRIPT-ONE""#, &mut seen);
+    let card = c.until("approval_request", &mut seen).pop().unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "keep me");
+    assert_eq!(std::fs::metadata(&target).unwrap().modified().unwrap(), before, "the link's target was touched");
+    let id = gs(&card, &["approval", "approval_id"]);
+    c.ask("approve", &format!(r#""approval_id":"{id}","decision":"deny""#), &mut seen);
+    c.until("done", &mut seen);
+    drop(c);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(std::fs::symlink_metadata(&m).unwrap().file_type().is_symlink(), "the link was removed or replaced");
+    assert!(target.exists());
+    w.end();
+
+    // the run-time folder named through a link: the socket's folder is real, the marker's run-time folder is the link
+    let w = World::new("marker-rtlink", |c| {
+        c.limits.marker_refresh = Duration::from_millis(100);
+        let top = std::env::temp_dir().join(format!("sarina-app-marker-rtlink-{}", std::process::id()));
+        c.runtime_dir = top.join("runlink").to_string_lossy().into_owned();
+    });
+    std::os::unix::fs::symlink(w.top.join("run"), w.top.join("runlink")).unwrap();
+    let mut c = w.client();
+    let mut seen = Vec::new();
+    c.ask("events", "", &mut seen);
+    c.ask("start", r#""prompt":"SCRIPT-ONE""#, &mut seen);
+    let card = c.until("approval_request", &mut seen).pop().unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    let names: Vec<String> = std::fs::read_dir(w.top.join("run").join(crate::convmark::DIR))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, vec![socket::SOCKET.to_owned()], "a marker made through a linked run-time folder");
+    let id = gs(&card, &["approval", "approval_id"]);
+    c.ask("approve", &format!(r#""approval_id":"{id}","decision":"deny""#), &mut seen);
+    c.until("done", &mut seen);
+    drop(c);
     w.end();
 }
