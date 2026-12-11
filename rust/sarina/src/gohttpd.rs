@@ -10,7 +10,8 @@
 //! what its 4 KiB reads took from the socket (the same answer but within 4 KiB of the limit); a trailer after a chunked
 //! body must arrive with the last chunk; past [`MAX_CONNS`] connections a new one takes the place of the connection
 //! that has waited longest for its next request or, when none waits, of the one that has taken longest over a request's
-//! head, and is closed at once when every connection is in a request (Go has no limit);
+//! head or a body that has not come, and is closed at once when every other connection is in a request (Go has no
+//! limit);
 //! the body of a request refused for its `Expect` header is left unread (Go drains it with no deadline); an answer the
 //! client does not take within [`Settings::write_timeout`] ends the connection (Go's service sets no `WriteTimeout`, so
 //! a client that asks and never reads holds its goroutine for good; here it would hold one of the threads). A connection
@@ -890,8 +891,10 @@ pub struct Exchange<'a> {
     wrote_continue: bool,
     close_after: bool,
     limit_hit: bool,
-    /// the server is shutting down (Go's `doKeepAlives` false)
-    shutting: &'a AtomicBool,
+    /// the connection's entry: its state while it waits for the body, and the server shutting down (Go's
+    /// `doKeepAlives` false)
+    tracker: &'a Tracker,
+    id: usize,
     /// an answer whose head was written by [`Exchange::begin_stream`]
     stream: Option<Streamed>,
 }
@@ -913,12 +916,31 @@ impl Exchange<'_> {
             self.wrote_continue = true;
             let _ = self.conn.write_all(b"HTTP/1.1 100 Continue\r\n\r\n");
         }
-        let r = self.body.read_all(self.conn, max);
+        // while it waits for the body the connection is in no request yet: one whose body never comes can be closed to
+        // make room ([`Tracker::make_room`]), and then what was read of it is not served
+        let waits = self.body.remains();
+        if waits && !self.tracker.set(self.id, State::Body) {
+            return Err(BodyErr::Broken);
+        }
+        let mut r = self.body.read_all(self.conn, max);
+        if waits && !self.tracker.set(self.id, State::Active) {
+            r = Err(BodyErr::Broken);
+        }
         if r == Err(BodyErr::TooLarge) {
             self.close_after = true;
             self.limit_hit = true;
         }
         r
+    }
+
+    /// The body closed ([`Body::close`]): what is left of it drained, during which the connection waits for its client
+    /// as it does for a body the handler reads.
+    fn close_body(&mut self) {
+        let waits = !self.body.closed && self.body.remains() && self.tracker.set(self.id, State::Body);
+        self.body.close(self.conn);
+        if waits {
+            self.tracker.set(self.id, State::Active);
+        }
     }
 
     /// Go's `ResponseController.SetReadDeadline`.
@@ -995,6 +1017,9 @@ enum State {
     /// Not Go's (which leaves such a connection active): its last answer is written and it waits a moment before it
     /// closes (`close_write_and_wait`)
     Closing,
+    /// Not Go's (which leaves such a connection active): in a request, but waiting for its body, which the handler
+    /// reads or what is left of it is drained after the answer
+    Body,
 }
 
 /// A connection in the [`Tracker`]: its socket (the connection's own descriptor, shared), its state and since when.
@@ -1010,11 +1035,13 @@ pub struct Tracker {
     pub shutting_down: AtomicBool,
 }
 
-/// A connection's entry in the [`Tracker`], taken out when its thread leaves `serve_conn`, also by a handler's panic
-/// (the socket then closes with the thread, as Go's `conn.serve` closes it after recovering).
-struct Tracked<'a>(&'a Tracker, usize);
+/// A connection's entry in the [`Tracker`], made by the accept loop before the connection's thread starts (so a thread
+/// that is slow to start, or never does, holds no place that cannot be taken back) and taken out when the thread ends,
+/// also by a handler's panic (the socket then closes with the thread, as Go's `conn.serve` closes it after recovering),
+/// or when it cannot start.
+struct Tracked(Arc<Tracker>, usize);
 
-impl Drop for Tracked<'_> {
+impl Drop for Tracked {
     fn drop(&mut self) {
         self.0.conns.lock().unwrap_or_else(|p| p.into_inner()).remove(&self.1);
     }
@@ -1041,6 +1068,13 @@ impl Tracker {
             }
             None => false,
         }
+    }
+
+    /// A new connection's entry ([`Tracked`]), not yet in a request.
+    fn register(self: &Arc<Self>, stream: Arc<TcpStream>) -> Tracked {
+        let id = self.next.fetch_add(1, Ordering::SeqCst);
+        self.conns.lock().unwrap_or_else(|p| p.into_inner()).insert(id, (stream, State::New, Instant::now()));
+        Tracked(self.clone(), id)
     }
 
     fn listed(&self, id: usize) -> bool {
@@ -1072,16 +1106,17 @@ impl Tracker {
     /// the half second of that wait). Then the one that has waited longest for its next request: a client that keeps
     /// idle keep-alive connections open (each may wait [`Settings::idle_timeout`], and a new one costs it nothing)
     /// cannot hold every place. When none waits, the one that has taken longest over a head (a connection that has
-    /// sent nothing yet, or a head begun and not ended, may take [`Settings::read_header_timeout`]): silent
-    /// connections cannot hold every place either, and a caller that sends its head at once has its request under way
-    /// long before it is the oldest of them. A connection in a request (its head read, its answer not yet written) is
-    /// never closed here. The entry leaves the list, so the connection is not picked a second time and its thread,
+    /// sent nothing yet, or a head begun and not ended, may take [`Settings::read_header_timeout`]) or over a body (a
+    /// head that announced one that does not come may take the handler's read deadline): silent connections cannot
+    /// hold every place either, and a caller that sends its request at once has it under way long before it is the
+    /// oldest of them. A connection in a request (its head and body read, its answer not yet written) is never closed
+    /// here. The entry leaves the list, so the connection is not picked a second time and its thread,
     /// should it have read a head in that moment, serves nothing ([`Tracker::set`]): the client finds the connection
     /// closed with no answer, as when the idle timeout closes it, and may ask again.
     fn make_room(&self) -> bool {
         let mut m = self.conns.lock().unwrap_or_else(|p| p.into_inner());
         let oldest = |of: &[State]| m.iter().filter(|(_, e)| of.contains(&e.1)).min_by_key(|(_, e)| e.2).map(|(id, _)| *id);
-        let pick = oldest(&[State::Closing]).or_else(|| oldest(&[State::Idle])).or_else(|| oldest(&[State::New, State::Head]));
+        let pick = oldest(&[State::Closing]).or_else(|| oldest(&[State::Idle])).or_else(|| oldest(&[State::New, State::Head, State::Body]));
         let Some(id) = pick else {
             return false;
         };
@@ -1119,12 +1154,12 @@ pub struct Settings {
     pub write_timeout: Duration,
 }
 
-/// Serves one connection until it ends (Go's `conn.serve`).
-pub fn serve_conn(stream: TcpStream, settings: &Settings, handler: &Handler, tracker: &Tracker) {
-    let id = tracker.next.fetch_add(1, Ordering::SeqCst);
-    let stream = Arc::new(stream);
-    tracker.conns.lock().unwrap_or_else(|p| p.into_inner()).insert(id, (stream.clone(), State::New, Instant::now()));
-    let _tracked = Tracked(tracker, id);
+/// Serves one connection, listed as `id` ([`Tracker::register`]), until it ends (Go's `conn.serve`).
+fn serve_conn(stream: Arc<TcpStream>, id: usize, settings: &Settings, handler: &Handler, tracker: &Tracker) {
+    if !tracker.listed(id) {
+        // closed to make room before its thread started
+        return;
+    }
     let mut c = Conn {
         stream,
         buf: Vec::new(),
@@ -1223,7 +1258,8 @@ fn serve_loop(c: &mut Conn, settings: &Settings, handler: &Handler, tracker: &Tr
             body,
             wrote_continue: false,
             limit_hit: false,
-            shutting: &tracker.shutting_down,
+            tracker,
+            id,
             stream: None,
         };
         if !expects && !ex.req.header("Expect").is_empty() {
@@ -1233,12 +1269,12 @@ fn serve_loop(c: &mut Conn, settings: &Settings, handler: &Handler, tracker: &Tr
             let mut resp = Response::new(417);
             resp.set("Connection", "close");
             ex.body.closed = true;
-            finish(&mut ex, resp, tracker);
+            finish(&mut ex, resp);
             close_write_and_wait(ex.conn, tracker, id);
             return;
         }
         let resp = handler(&mut ex);
-        let reuse = finish(&mut ex, resp, tracker);
+        let reuse = finish(&mut ex, resp);
         if !reuse {
             if ex.limit_hit || ex.body.early_close {
                 close_write_and_wait(ex.conn, tracker, id);
@@ -1270,7 +1306,7 @@ struct Head {
 /// Go's `chunkWriter.writeHeader` for an answer whose first bytes are `p` (`handler_done`: the handler returned with no
 /// more than these; else the head goes out before the body is known).
 fn head(ex: &mut Exchange, resp: &Response, p: &[u8], handler_done: bool) -> Head {
-    let keep_alives = !ex.shutting.load(Ordering::SeqCst);
+    let keep_alives = !ex.tracker.shutting_down.load(Ordering::SeqCst);
     let req = &ex.req;
     let is_head = req.method == "HEAD";
     let is_connect = req.method == "CONNECT";
@@ -1331,7 +1367,7 @@ fn head(ex: &mut Exchange, resp: &Response, p: &[u8], handler_done: bool) -> Hea
         } else if ex.body.unread() >= MAX_POST_HANDLER_READ {
             too_big = true;
         } else {
-            ex.body.close(ex.conn);
+            ex.close_body();
             if ex.body.early_close {
                 close_after = true;
             }
@@ -1390,13 +1426,13 @@ fn head(ex: &mut Exchange, resp: &Response, p: &[u8], handler_done: bool) -> Hea
 
 /// Writes the answer as Go's `chunkWriter.writeHeader`, `Write` and `finishRequest` do (a streamed answer only gets its
 /// end); whether the connection may serve another request (Go's `shouldReuseConnection`).
-fn finish(ex: &mut Exchange, resp: Response, _tracker: &Tracker) -> bool {
+fn finish(ex: &mut Exchange, resp: Response) -> bool {
     if let Some(st) = ex.stream.take() {
         let mut wrote = st.wrote;
         if st.chunking && !st.eat && wrote {
             wrote = ex.conn.write_all(b"0\r\n\r\n");
         }
-        ex.body.close(ex.conn);
+        ex.close_body();
         ex.close_after = st.close_after;
         return !st.close_after && wrote && !ex.body.early_close;
     }
@@ -1422,7 +1458,7 @@ fn finish(ex: &mut Exchange, resp: Response, _tracker: &Tracker) -> bool {
     }
     let wrote = ex.conn.write_all(&out);
     // finishRequest: the body closed (drained up to 256 KiB, with the connection's read deadline)
-    ex.body.close(ex.conn);
+    ex.close_body();
     ex.close_after = h.close_after;
     if h.close_after || !wrote {
         return false;
@@ -1469,11 +1505,24 @@ fn accept_pause(last: Duration) -> Duration {
 /// Go's `Serve` does: tried at once, it would fail again at once and take a whole core for as long as the descriptors
 /// are held.
 pub fn accept_loop(listener: std::net::TcpListener, settings: Arc<Settings>, handler: Arc<Handler>, tracker: Arc<Tracker>) {
-    accept_up_to(MAX_CONNS, listener, settings, handler, tracker);
+    accept_up_to(MAX_CONNS, listener, settings, handler, tracker, &|serve| {
+        // a thread that cannot start drops the closure, and with it the place, the entry and the connection
+        let _ = std::thread::Builder::new().name("conn".into()).stack_size(CONN_STACK).spawn(serve);
+    });
 }
 
-/// [`accept_loop`] with at most `max` connections at once.
-fn accept_up_to(max: usize, listener: std::net::TcpListener, settings: Arc<Settings>, handler: Arc<Handler>, tracker: Arc<Tracker>) {
+/// A connection's thread started (`serve`: what it runs).
+type Start = dyn Fn(Box<dyn FnOnce() + Send>);
+
+/// [`accept_loop`] with at most `max` connections at once, their threads started by `start`.
+fn accept_up_to(
+    max: usize,
+    listener: std::net::TcpListener,
+    settings: Arc<Settings>,
+    handler: Arc<Handler>,
+    tracker: Arc<Tracker>,
+    start: &Start,
+) {
     let mut pause = Duration::ZERO;
     for conn in listener.incoming() {
         if tracker.shutting_down.load(Ordering::SeqCst) {
@@ -1494,12 +1543,16 @@ fn accept_up_to(max: usize, listener: std::net::TcpListener, settings: Arc<Setti
         }
         tracker.live.fetch_add(1, Ordering::SeqCst);
         let place = Place(tracker.clone());
+        let stream = Arc::new(stream);
+        // listed before its thread starts: a connection whose thread has yet to run can make room like any other
+        let tracked = tracker.register(stream.clone());
         let (s, h, t) = (settings.clone(), handler.clone(), tracker.clone());
-        // a thread that cannot start drops the closure, and with it the place and the connection
-        let _ = std::thread::Builder::new().name("conn".into()).stack_size(CONN_STACK).spawn(move || {
+        start(Box::new(move || {
+            // dropped in this order: the entry, then the place
             let _place = place;
-            serve_conn(stream, &s, &*h, &t);
-        });
+            let tracked = tracked;
+            serve_conn(stream, tracked.1, &s, &*h, &t);
+        }));
     }
 }
 
@@ -2058,14 +2111,31 @@ mod tests {
     // ---- the places and who gets one --------------------------------------------------------------------------------
 
     /// A server that serves at most `max` connections at once. Its handler holds a request for `/held` until `release`
-    /// is dropped and answers every other with an empty 200.
+    /// is dropped, reads the body of one for `/body` as the service does (with its 30 s deadline), and answers every
+    /// other with an empty 200.
     fn small_server(max: usize) -> (SocketAddr, Arc<Tracker>, std::sync::mpsc::Sender<()>) {
+        small_server_started(max, |serve| {
+            std::thread::spawn(serve);
+        })
+    }
+
+    /// [`small_server`] with its connections' threads started by `start`.
+    fn small_server_started(
+        max: usize,
+        start: impl Fn(Box<dyn FnOnce() + Send>) + Send + 'static,
+    ) -> (SocketAddr, Arc<Tracker>, std::sync::mpsc::Sender<()>) {
         let (release, held) = std::sync::mpsc::channel::<()>();
         let held = Mutex::new(held);
         let handler = move |ex: &mut Exchange| {
             if ex.req.url.path == b"/held" {
                 let rx = held.lock().unwrap();
                 let _ = rx.recv_timeout(Duration::from_secs(20));
+            }
+            if ex.req.url.path == b"/body" {
+                ex.set_read_deadline(Some(Instant::now() + Duration::from_secs(30)));
+                if ex.read_body(1 << 20).is_err() {
+                    return Response::new(400);
+                }
             }
             Response::new(200)
         };
@@ -2078,7 +2148,7 @@ mod tests {
             write_timeout: Duration::from_secs(30),
         });
         let t = tracker.clone();
-        std::thread::spawn(move || accept_up_to(max, ln, settings, Arc::new(handler), t));
+        std::thread::spawn(move || accept_up_to(max, ln, settings, Arc::new(handler), t, &start));
         (addr, tracker, release)
     }
 
@@ -2223,6 +2293,73 @@ mod tests {
         }
         let mut c = TcpStream::connect(addr).unwrap();
         assert!(served(&ask(&mut c, "/")), "an idle connection makes room again");
+        assert!(live() <= 4);
+    }
+
+    /// A request whose head announces a body that never comes held its place for the handler's whole read deadline
+    /// (30 s in the service), as a request under way: a client could hold every place with heads alone. While it waits
+    /// for the body the connection can make room like one that has not ended its head; the place is free at once.
+    #[test]
+    fn requests_whose_body_never_comes_cannot_hold_every_place() {
+        let (addr, tracker, _release) = small_server(4);
+        let live = || tracker.live.load(Ordering::SeqCst);
+        // one after the other, each handler reading its body before the next comes
+        let mut heads: Vec<TcpStream> = (0..4)
+            .map(|n| {
+                let mut c = TcpStream::connect(addr).unwrap();
+                c.write_all(b"POST /body HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n").unwrap();
+                wait_for(|| live() == n + 1, "the head to have its place");
+                std::thread::sleep(Duration::from_millis(100));
+                c
+            })
+            .collect();
+        // a body that has begun and not ended is still awaited
+        heads[3].write_all(b"12345").unwrap();
+        let start = Instant::now();
+        let mut new1 = TcpStream::connect(addr).unwrap();
+        let got = ask(&mut new1, "/");
+        assert!(served(&got), "a new connection is not served while bodies that never come hold every place: {got:?}");
+        assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
+        let (got, closed) = read_to_close(&mut heads[0], Instant::now() + Duration::from_secs(5));
+        assert!(closed && got.is_empty(), "the one that waited longest made room, unanswered: {got:?}");
+        assert!(live() <= 4);
+        // the others still wait for their bodies, and one that comes is read and answered
+        heads[1].write_all(b"0123456789").unwrap();
+        assert!(served(&read_head(&mut heads[1])));
+    }
+
+    /// The accept loop takes a connection's place before its thread runs, and the thread listed the connection only
+    /// once it ran: with every place held by threads yet to start, there was none to close and a new connection was
+    /// closed unanswered. A connection is listed from its accept on, so one whose thread has not started makes room
+    /// like any other; the thread, when it starts, finds it closed and gives the place back.
+    #[test]
+    fn a_connection_whose_thread_has_not_started_can_make_room() {
+        type Held = Arc<Mutex<Option<Vec<Box<dyn FnOnce() + Send>>>>>;
+        let held: Held = Arc::new(Mutex::new(Some(Vec::new())));
+        let h = held.clone();
+        let (addr, tracker, _release) = small_server_started(4, move |serve| match h.lock().unwrap().as_mut() {
+            Some(waiting) => waiting.push(serve),
+            None => {
+                std::thread::spawn(serve);
+            }
+        });
+        let live = || tracker.live.load(Ordering::SeqCst);
+        let mut silent: Vec<TcpStream> = (0..4).map(|_| TcpStream::connect(addr).unwrap()).collect();
+        wait_for(|| held.lock().unwrap().as_ref().is_some_and(|w| w.len() == 4), "four threads waiting to start");
+        assert_eq!(live(), 4);
+        let asker = std::thread::spawn(move || {
+            let mut c = TcpStream::connect(addr).unwrap();
+            ask(&mut c, "/")
+        });
+        wait_for(|| tracker.conns.lock().unwrap().len() == 3, "the oldest connection to be closed to make room");
+        // the threads start now: the closed connection's ends at once, the others serve
+        for serve in held.lock().unwrap().take().unwrap() {
+            std::thread::spawn(serve);
+        }
+        let got = asker.join().unwrap();
+        assert!(served(&got), "a new connection is not served while threads yet to start hold every place: {got:?}");
+        assert!(closed_by_server(&mut silent[0]));
+        assert!(served(&ask(&mut silent[1], "/")));
         assert!(live() <= 4);
     }
 

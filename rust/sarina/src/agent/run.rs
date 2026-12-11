@@ -230,6 +230,9 @@ struct Run {
     /// Not in Go: the backend gave one id to two different calls, so its ids do not tell a call sent again from a new
     /// one (`name_own_ids`).
     ids_reused: bool,
+    /// Not in Go: the ids of their own given to calls the backend sent again, which are refused, not run
+    /// (`name_own_ids`).
+    replays: HashSet<String>,
     /// Not in Go: when the run began by the computer's clock, for the file-claim check (`changed_since`).
     started: std::time::SystemTime,
     segments: Vec<String>,
@@ -926,6 +929,22 @@ impl Agent {
         }
     }
 
+    /// Not in Go: why the loop may not begin another turn, or "": the model-call budget ([`Agent::model_call_refused`]),
+    /// or `max_session_turns` reached. That limit is how many turns the session has, its earlier prompts' with this
+    /// run's: Go checked it after a turn and stopped only once the count was past it, so a session had one turn more than
+    /// allowed. A notes update or a summary is no turn and is not refused by it.
+    fn turn_refused(&self, r: &Run) -> String {
+        let why = self.model_call_refused(r);
+        if !why.is_empty() {
+            return why;
+        }
+        let turns = r.base_turn.saturating_add(r.turns_run);
+        match self.opts.runtime.budget_config.max_session_turns {
+            Some(l) if turns >= l => format!("session-turn budget reached: {turns} used, limit {l}"),
+            _ => String::new(),
+        }
+    }
+
     fn drive(&mut self, ctx: &Ctx, mut sess: Session, prompt: &str, resumed: bool) -> (Option<RunResult>, Option<String>) {
         let rt = self.opts.runtime.clone();
         sess.model = self.opts.model.clone();
@@ -943,6 +962,7 @@ impl Agent {
             done: HashMap::new(),
             earlier: HashSet::new(),
             ids_reused: false,
+            replays: HashSet::new(),
             started: std::time::SystemTime::now(),
             segments: Vec::new(),
             last_text: String::new(),
@@ -1007,7 +1027,7 @@ impl Agent {
             if ctx.err().is_some() {
                 finish!(STOP_INTERRUPTED, "Interrupted before the model was called.", turn - 1);
             }
-            let why = self.model_call_refused(&r);
+            let why = self.turn_refused(&r);
             if !why.is_empty() {
                 finish!(STOP_BUDGET_EXCEEDED, &why, turn - 1);
             }
@@ -1086,7 +1106,7 @@ impl Agent {
 
             // whether the model may be asked once more in this run: a send-back or a nudge needs it, and where there is
             // none the answer in hand leaves as the last turn's does
-            let more = turn < max_turns && self.model_call_refused(&r).is_empty();
+            let more = turn < max_turns && self.turn_refused(&r).is_empty();
             if t.tool_calls.is_empty() {
                 let msgs_from = msg_start.min(r.sess.messages.len());
                 if trim_space(&t.content).is_empty() && is_finish_cut(&t.finish_reason) {
@@ -1707,7 +1727,8 @@ impl Agent {
                 answer_pending(r, &calls[ci..], "not run: the session was interrupted");
                 return (STOP_INTERRUPTED.into(), "Interrupted during tool execution.".into());
             }
-            if r.done.contains_key(&call.id) {
+            if r.replays.remove(&call.id) || r.done.contains_key(&call.id) {
+                r.done.insert(call.id.clone(), same_call(call));
                 let id = r.sess.next_message_id("tool");
                 let mut meta = BTreeMap::new();
                 meta.insert("error_kind".to_owned(), s_any("duplicate_call"));
@@ -2523,23 +2544,29 @@ fn replay_count_matches(msgs: &[Message], n: i64) -> bool {
 /// place in its message.
 ///
 /// An id the backend sent is its word that the call is that call, and the guard is for the server that sends a call
-/// it sent before once more: the same id with the same tool and arguments, which is left as it is and refused. A
-/// backend that numbers its calls within each answer sends the same id (`call_0`) for another call on every turn: an
-/// id the run has answered that now comes with another tool or other arguments is no call sent again, and it is named
-/// as a call without an id is. So is an id a call of an earlier prompt of the session had (`Run::earlier`): no server
-/// sends a call of an answer that is long finished again. From then on that backend's ids say nothing
+/// it sent before once more: the same id with the same tool and arguments, which is refused, not run, under an id of
+/// its own (`Run::replays`): a transcript that holds one id for two calls is refused by a backend that wants every id
+/// once. A backend that numbers its calls within each answer sends the same id (`call_0`) for another call on every
+/// turn: an id the run has answered that now comes with another tool or other arguments is no call sent again, and it
+/// is named as a call without an id is. So is an id a call of an earlier prompt of the session had (`Run::earlier`):
+/// no server sends a call of an answer that is long finished again. From then on that backend's ids say nothing
 /// (`Run::ids_reused`), so a call that only looks like an earlier one (the same file read again after a change) is run
-/// too.
+/// too. (One id twice in one answer was told apart before this, by `normalize`.)
 fn name_own_ids(r: &mut Run, calls: &mut [ToolCall], turn: i64) {
-    for c in calls.iter_mut().filter(|c| !c.synthesized_id && !c.id.is_empty()) {
+    let mut replays = HashSet::new();
+    for (i, c) in calls.iter_mut().enumerate().filter(|(_, c)| !c.synthesized_id && !c.id.is_empty()) {
         let reused = match r.done.get(&c.id) {
             Some(was) => r.ids_reused || *was != same_call(c),
             None => r.earlier.contains(&c.id),
         };
         if reused {
             r.ids_reused = true;
-            c.synthesized_id = true;
+        } else if r.done.contains_key(&c.id) {
+            replays.insert(i);
+        } else {
+            continue;
         }
+        c.synthesized_id = true;
     }
     let own = |c: &ToolCall| c.synthesized_id || c.id.is_empty();
     let mut taken: HashSet<String> = calls.iter().filter(|c| !own(c)).map(|c| c.id.clone()).collect();
@@ -2555,6 +2582,9 @@ fn name_own_ids(r: &mut Run, calls: &mut [ToolCall], turn: i64) {
             n += 1;
         }
         taken.insert(id.clone());
+        if replays.contains(&i) {
+            r.replays.insert(id.clone());
+        }
         c.id = id;
         c.synthesized_id = true;
     }
