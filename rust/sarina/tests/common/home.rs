@@ -24,7 +24,7 @@ pub const FOLDERS: [(&str, &str); 6] = [
 ];
 
 /// The variables that can name the owner's own Sarina files or folders: none of them is passed on to a test.
-pub const DROPPED: [&str; 8] = [
+pub const DROPPED: [&str; 9] = [
     "SARINA_VAULT",
     "SARINA_SESSION_DIR",
     "SARINA_SESSION_DIRS",
@@ -33,6 +33,7 @@ pub const DROPPED: [&str; 8] = [
     "SARINA_MCP_FILE",
     "SARINA_POLICY_FILE",
     "SARINA_SKILLS_DIR",
+    "SARINA_ADDONS_DIR",
 ];
 
 static TOP: OnceLock<PathBuf> = OnceLock::new();

@@ -29,7 +29,7 @@ One JSON object. Tarot's, in full, is [tarot/tarot.json](tarot/tarot.json).
 | `id` | lower-case letters, digits and `-`, at most 32 characters; the same as the file's name without `.json` |
 | `name`, `description` | what the add-on is called and what it does, for people: at most 60 and 200 characters |
 | `ask` | the yes-or-no question that decides whether a turn belongs to the add-on, when its words alone do not |
-| `words` | at most 16 words or phrases, each at least 4 letters, only letters and spaces; one of them in what was said (without case, on word boundaries) gives the turn to the add-on |
+| `words` | at most 16 words or phrases, each at least 4 letters and at most 40 characters, only ASCII letters and single spaces; one of them in what was said (without case, on word boundaries) gives the turn to the add-on |
 | `mcpServers` | the add-on's MCP servers by name, in the shape of `mcp.json`: `command` (an absolute path under `/usr`), `args`, `timeout_seconds`, and `read_only_tools` |
 | `enables` | sets of tools built into the core that the add-on switches on; `[]` when it has its own server |
 | `voice.tools` | the tools a spoken turn may use when it belongs to the add-on, as Sarina names them: `mcp__<server>__<tool>` |
@@ -37,8 +37,15 @@ One JSON object. Tarot's, in full, is [tarot/tarot.json](tarot/tarot.json).
 | `voice.rule` | one short sentence for the spoken rules when the turn belongs to the add-on; may be empty |
 
 What a package may not say about itself is not in the file: no environment, no working folder, and no claim that a whole
-server is read-only. `read_only_tools` lists single tools, and only tools that write nothing at all. Tarot lists one,
-`tarot_state`; every other tarot tool keeps state, changes what the window shows, or starts the window.
+server is read-only (Sarina ignores `env`, `cwd`, a server's `read_only` and `tools`, and `sarina doctor` names them).
+`read_only_tools` lists single tools, and only tools that write nothing at all. Tarot lists one, `tarot_state`; every
+other tarot tool keeps state, changes what the window shows, or starts the window.
+
+Sarina reads the file only when it and its folder are root's and no one else may write them, and skips the whole file
+when any field is out of shape: an unknown field, a field given twice, a text over its length or with a control or
+hidden character, a `command` that is not the exact path of a program under `/usr` (outside `/usr/local`, no link on
+the way) that root owns and no one else may write. `sarina doctor` gives each file a line: what it brings and which
+package owns it, or the fixed reason it was skipped. docs/CONTRACTS.md "Add-on files" has every rule.
 
 ## The live marker
 
@@ -77,10 +84,9 @@ $CAP rust/scripts/nicecargo.sh test -j4 --locked -p sarina-tarot
 
 ## Known limitations
 
-The core built from this tree has no reader for `/usr/share/sarina/addons`. The add-on file, the live marker and the
-prefetch's output are formats that Tarot's program keeps to and its tests check, with a stand-in for the core's choice
-of a turn (`chosen` in `rust/tarot/tests/program.rs`). With this core the program is used as an ordinary MCP server, as
-the next section shows.
+The core reads the add-on file's servers, `enables`, `words`, `ask` and live marker. It does not read `voice`
+(only its shape is checked), so the prefetch's output is a format that Tarot's program keeps to and its tests check,
+with a stand-in for the core's choice of a turn (`chosen` in `rust/tarot/tests/program.rs`).
 
 ## Using the Tarot add-on from a checkout
 

@@ -1580,6 +1580,15 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   never asks, so the differentials are unchanged. Tests: `tools::norn::tests` and the Norn tests in
   `tests/toolsets.rs` and `tests/lazy_start.rs`, all against a stand-in Norn on a socket in the test's own runtime
   folder.
+- **Add-on files** (2026-12-11; docs/CONTRACTS.md "Add-on files"): Go had no add-ons. The core reads the folder
+  `SARINA_ADDONS_DIR` names (the binary sets it to `/usr/share/sarina/addons` when it is unset), checks the folder and
+  each file (root's, no one else may write, no link, at most 64 KiB, 32 files) and every field, and skips a whole file
+  for one field out of shape with a fixed reason in `sarina doctor`. An add-on's servers join the operator's MCP
+  definitions, its `enables` can switch the reverse-engineering set on while `SARINA_REVERSE` is unset, and on `auto`
+  its words, its live marker and Norn's yes to its `ask` load its sets. With no add-on file nothing changes: the
+  differentials run with `/usr/share/sarina` empty, and no case changed or was recorded again. Tests: `addons::tests`
+  (every field and file check, the marker with the clock given), `tests/addons.rs` (the binary as root of a user
+  namespace of its own, so the made-up files are root's there).
 - **Paths**: `realRoot` follows links with a port of Go's `EvalSymlinks` (not `std::fs::canonicalize`, which differs for
   relative paths and missing parts).
 

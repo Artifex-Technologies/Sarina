@@ -59,7 +59,12 @@ pub struct Options {
     pub system_skills_dir: String,
     /// the ports the informational check looks at; None: the service's and the console's
     pub ports: Option<Vec<(String, u16)>>,
+    /// the package that owns a file (None: owned by none); None: pacman's answer
+    pub package_of: Option<PackageOf>,
 }
+
+/// Which package owns a file (an add-on's line in the check-up).
+pub type PackageOf = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 struct Runner {
     o: Options,
@@ -686,6 +691,8 @@ impl Runner {
             );
         }
 
+        self.addons(&trust, &cat.collisions);
+
         let env = self.env.clone();
         let pol = crate::policy::load(&crate::policy::Options {
             home: self.home.clone(),
@@ -715,6 +722,123 @@ impl Runner {
                 format!("policy.json {}; {} denial rule(s), trusted={}", presence(&ppath), pol.deny_rules(), pol.trusted),
                 "",
             );
+        }
+    }
+}
+
+// ---- the add-ons ----
+
+/// The package that owns `path`, as pacman says (`pacman -Qqo`, five seconds at most): None when no package does, or
+/// when pacman cannot be asked.
+fn pacman_owner(path: &str) -> Option<String> {
+    owner_by("/usr/bin/pacman", path, Duration::from_secs(5))
+}
+
+/// `program -Qqo path` with an empty environment (but `LC_ALL=C`), no signal blocked (`tools::exec::unblock_signals`:
+/// the service, console and app host block INT/TERM/HUP), its output read while it runs (a child that fills the pipe
+/// still ends), at most `bound`: the package name it prints, when it ends well and prints one.
+fn owner_by(program: &str, path: &str, bound: Duration) -> Option<String> {
+    use std::process::{Command, Stdio};
+    let mut cmd = Command::new(program);
+    cmd.args(["-Qqo", path]).env_clear().env("LC_ALL", "C").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    crate::tools::exec::unblock_signals(&mut cmd);
+    let mut child = cmd.spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    // the first 4,096 bytes are kept, the rest read and dropped, so the child never waits on a full pipe
+    std::thread::spawn(move || {
+        let mut out = Vec::new();
+        let kept = (&mut stdout).take(4096).read_to_end(&mut out);
+        let _ = std::io::copy(&mut stdout, &mut std::io::sink());
+        let _ = tx.send(kept.map(|_| out));
+    });
+    let deadline = Instant::now() + bound;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    // a grandchild holding the pipe open must not hold the doctor past the bound either
+    let out = rx.recv_timeout(deadline.saturating_duration_since(Instant::now())).ok()?.ok()?;
+    let name = gotext::lossy(gotext::trim_space_bytes(&out));
+    let ok = status.success()
+        && (1..=128).contains(&name.len())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'@' | b'.' | b'_' | b'+' | b'-'));
+    ok.then_some(name)
+}
+
+impl Runner {
+    /// A line per add-on file (`SARINA_ADDONS_DIR`): what a usable one brings, the package that owns its file, what of it
+    /// is ignored or shadowed by a file in the home; for one that is not used, the fixed reason (never the file's text).
+    fn addons(&mut self, trust: &crate::mcp::config::Trust, collisions: &[crate::skills::discover::Collision]) {
+        let env = self.env.clone();
+        let cat = crate::addons::for_run(&*env, &self.home, &self.o.cwd, trust);
+        let owner: PackageOf = self.o.package_of.clone().unwrap_or_else(|| Arc::new(pacman_owner));
+        let package = |path: &str| match owner(path) {
+            Some(p) => format!("owned by the package {p}"),
+            None => "owned by no package".to_owned(),
+        };
+        let dir = gotext::lossy(&crate::gopath::clean(env(crate::addons::ENV).as_bytes()));
+        let system = if self.o.system_skills_dir.is_empty() {
+            crate::skills::discover::DEFAULT_SYSTEM_DIR.to_owned()
+        } else {
+            self.o.system_skills_dir.clone()
+        };
+        for a in &cat.addons {
+            let sets = a.sets();
+            let mut finding = format!(
+                "{} ({}): brings {}",
+                a.name,
+                a.id,
+                if sets.is_empty() { "no tool set".to_owned() } else { format!("the tool set(s) {}", sets.join(", ")) }
+            );
+            let other: Vec<&str> = a.enables.iter().map(String::as_str).filter(|e| !sets.iter().any(|s| s == e)).collect();
+            if !other.is_empty() {
+                finding.push_str(&format!(", switches on {}", other.join(", ")));
+            }
+            let mine = owner(&a.path);
+            finding.push_str(&format!("; {}", package(&a.path)));
+            for sv in &a.servers {
+                if !sv.ignored.is_empty() {
+                    finding.push_str(&format!("; ignored in its server {}: {}", sv.name, sv.ignored.join(", ")));
+                }
+            }
+            // a skill its package installs, shadowed by an operator's skill of the same name
+            for c in collisions.iter().filter(|c| c.shadowed.starts_with(&format!("{system}/"))) {
+                if mine.is_some() && owner(&c.shadowed) == mine {
+                    finding.push_str(&format!("; its skill {} is shadowed by {}", gotext::quote(&c.name), c.kept));
+                }
+            }
+            self.add(&format!("addon_{}", a.id), PASS, finding, "");
+        }
+        for p in &cat.problems {
+            if p.file.is_empty() {
+                self.add(
+                    "addons",
+                    WARN,
+                    format!("add-on folder {} not read: {}", gotext::quote(&dir), p.reason),
+                    "the add-on folder must be a real folder owned by root that only root may write (packages use /usr/share/sarina/addons)",
+                );
+                continue;
+            }
+            let stem = p.file.strip_suffix(".json").filter(|_| p.reason != crate::addons::R_NAME);
+            let id = stem.map_or_else(|| "addon_file".to_owned(), |s| format!("addon_{s}"));
+            let mut finding = format!("{}: not used: {}", p.file, p.reason);
+            if let Some(stem) = stem {
+                finding.push_str(&format!("; {}", package(&format!("{dir}/{stem}.json"))));
+            }
+            let remedy = if p.reason == crate::addons::R_TAKEN {
+                "a server of the same name in the home's mcp.json (or a file SARINA_MCP_FILE names) shadows the add-on's: rename or remove that definition"
+            } else {
+                "reinstall the package that owns the file, or remove it; only add-on files that pass every check are read"
+            };
+            self.add(&id, WARN, finding, remedy);
         }
     }
 }
@@ -950,5 +1074,63 @@ impl Runner {
             })
             .collect();
         self.add("ports", PASS, format!("{} (informational: 'in use' is normal while that server runs)", parts.join("; ")), "");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A stand-in for pacman in a folder of its own: a shell script with this body.
+    fn stand_in(tag: &str, body: &str) -> (std::path::PathBuf, String) {
+        let dir = std::env::temp_dir().join(format!("sarina-doctor-owner-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).unwrap();
+        let prog = dir.join("pacman");
+        std::fs::write(&prog, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let p = prog.to_str().unwrap().to_owned();
+        (dir, p)
+    }
+
+    #[test]
+    fn the_package_question_runs_with_no_signal_blocked_even_when_the_caller_blocks_some() {
+        let (dir, prog) = stand_in("sigblk", r#"while read k v; do [ "$k" = SigBlk: ] && echo "blk$v"; done < /proc/$$/status; exit 0"#);
+        // the caller blocks what the service blocks, in a thread of its own (the mask is per thread)
+        let got = std::thread::spawn(move || {
+            // SAFETY: a zeroed sigset_t filled by sigemptyset/sigaddset, set on this thread only.
+            unsafe {
+                let mut set: libc::sigset_t = std::mem::zeroed();
+                libc::sigemptyset(&mut set);
+                for s in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+                    libc::sigaddset(&mut set, s);
+                }
+                assert_eq!(libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut()), 0);
+            }
+            owner_by(&prog, "/usr/bin/true", Duration::from_secs(5))
+        })
+        .join()
+        .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(got.as_deref(), Some("blk0000000000000000"));
+    }
+
+    #[test]
+    fn a_package_question_that_fills_the_pipe_still_ends_at_once() {
+        let (dir, prog) = stand_in("flood", "head -c 1000000 /dev/zero | tr '\\0' a; echo");
+        let t = Instant::now();
+        let got = owner_by(&prog, "/usr/bin/true", Duration::from_secs(5));
+        let took = t.elapsed();
+        let (dir2, prog2) = stand_in("name", "echo ' sarina-tarot-git '");
+        let named = owner_by(&prog2, "/usr/bin/true", Duration::from_secs(5));
+        let (dir3, prog3) = stand_in("none", "echo 'error: No package owns /x' >&2; exit 1");
+        let none = owner_by(&prog3, "/usr/bin/true", Duration::from_secs(5));
+        for d in [dir, dir2, dir3] {
+            std::fs::remove_dir_all(&d).unwrap();
+        }
+        assert_eq!(got, None);
+        assert!(took < Duration::from_secs(3), "took {took:?}: the pipe was not read while the child ran");
+        assert_eq!(named.as_deref(), Some("sarina-tarot-git"));
+        assert_eq!(none, None);
     }
 }

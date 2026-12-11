@@ -56,13 +56,15 @@ pub fn mcp(env: &mut Env, args: &[String]) -> i32 {
     }
     // the command's environment (None: this process's, which the loader reads itself)
     let getenv: Option<crate::mcp::config::Getenv> = env.getenv.clone().map(|g| -> crate::mcp::config::Getenv { g });
-    let cfg = crate::mcp::config::load(&crate::mcp::config::LoadOptions {
+    let addons = crate::addons::for_run(&env.getenv_fn(), &env.home_dir(), &ws, &t);
+    let mut cfg = crate::mcp::config::load(&crate::mcp::config::LoadOptions {
         home: env.home_dir(),
         getenv,
         workspace: ws,
         trust_workspace,
         trust: Some(t),
     });
+    crate::mcp::config::add_addons(&mut cfg, &addons);
     for n in &cfg.notices {
         env.println(&format!("NOTICE: {n}"));
     }
@@ -72,6 +74,11 @@ pub fn mcp(env: &mut Env, args: &[String]) -> i32 {
     for s in &cfg.servers {
         let ro = if s.read_only { "   read-only" } else { "" };
         env.println(&format!("{}\n    {} {}\n    source: {} ({}){ro}", s.name, s.command, s.args.join(" "), s.source, s.file));
+        // an add-on's server: the tools it says only read (its server-wide read_only is ignored)
+        if s.source == crate::addons::SOURCE && !s.read_only_tools.is_empty() {
+            let names: Vec<&str> = s.read_only_tools.keys().map(String::as_str).collect();
+            env.println(&format!("    read-only tools: {}", names.join(", ")));
+        }
     }
     for p in &cfg.problems {
         env.println(&format!("PROBLEM: {p}"));

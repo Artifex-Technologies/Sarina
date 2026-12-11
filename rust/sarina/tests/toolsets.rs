@@ -176,7 +176,7 @@ impl Bench {
                 _ => String::new(),
             }
         };
-        let sets = sarina::tools::sets::for_session(&getenv, None).unwrap();
+        let sets = sarina::tools::sets::for_session(&getenv, None, Vec::new()).unwrap();
         assert_eq!(sets.is_some(), getenv("SARINA_TOOLSETS") == "auto", "auto gives a choice, all none");
         let deny: Vec<String> = deny.iter().map(|d| d.to_string()).collect();
         let model = ModelConfig {

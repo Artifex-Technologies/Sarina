@@ -101,6 +101,30 @@ pub fn load(o: &LoadOptions) -> Config {
     c
 }
 
+/// Not in Go: the add-ons' servers ([`crate::addons`]), read after the operator's files and before the workspace's. An
+/// add-on server whose name the operator's files use is not added (the catalog was settled against them already); a
+/// workspace server whose name an add-on's server has is left out, as a second definition of a name always is.
+pub fn add_addons(c: &mut Config, addons: &crate::addons::Catalog) {
+    let operator: HashSet<String> = c.servers.iter().filter(|s| s.source == SOURCE_OPERATOR).map(|s| s.name.to_lowercase()).collect();
+    let mine: Vec<ServerDef> = addons.servers().into_iter().filter(|s| !operator.contains(&s.name.to_lowercase())).collect();
+    if mine.is_empty() {
+        return;
+    }
+    let names: HashMap<String, String> = mine.iter().map(|s| (s.name.to_lowercase(), s.file.clone())).collect();
+    let mut kept = Vec::new();
+    for s in std::mem::take(&mut c.servers) {
+        match names.get(&s.name.to_lowercase()) {
+            Some(first) if s.source != SOURCE_OPERATOR => {
+                c.problems.push(format!("{}: server {} is already defined in {first}; this one is ignored", s.file, gotext::quote(&s.name)))
+            }
+            _ => kept.push(s),
+        }
+    }
+    let at = kept.iter().rposition(|s| s.source == SOURCE_OPERATOR).map_or(0, |i| i + 1);
+    kept.splice(at..at, mine);
+    c.servers = kept;
+}
+
 fn load_file(c: &mut Config, path: &str, source: &str, by_name: &mut HashMap<String, String>) {
     let f = match std::fs::File::open(path) {
         Ok(f) => f,

@@ -276,6 +276,9 @@ pub fn build(s: Spec) -> Result<Built, String> {
             trust: Some(&*trust),
         }))
     });
+    // the add-ons (`SARINA_ADDONS_DIR`): no MCP server is started here, so only their switches and rules count
+    let addons = crate::addons::for_run(&*getenv, &s.home, &rt.cwd, &trust);
+    let enables = addons.enables();
     let pol = Arc::new(pol);
     let p2 = pol.clone();
     let g = getenv.clone();
@@ -286,9 +289,9 @@ pub fn build(s: Spec) -> Result<Built, String> {
         tools: Builder {
             allowlist: s.allowlist.clone(),
             per_prompt: if s.builtins.is_none() { crate::cli::chat::per_prompt() } else { Vec::new() },
-            builtins: s.builtins.unwrap_or_else(crate::cli::chat::builtins),
+            builtins: s.builtins.unwrap_or_else(|| crate::cli::chat::builtins_enabling(&enables)),
             deny: Some(Arc::new(move |t: &str| p2.denied(t))),
-            sets: crate::tools::sets::for_session(&*getenv, None)?,
+            sets: crate::tools::sets::for_session(&*getenv, None, addons.addons)?,
             ..Builder::default()
         },
         prompt: s.prompt,

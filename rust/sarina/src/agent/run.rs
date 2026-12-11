@@ -392,7 +392,8 @@ impl Agent {
 
     /// Not in Go: the tool sets of the message that begins (`SARINA_TOOLSETS=auto`, [`crate::tools::sets`]): what the
     /// session's record keeps (a resumed session's own; never what its file shows, and nothing for a file of another
-    /// account), the rules on what was said, Norn's yes or no on the sets still not loaded ([`crate::tools::norn`]),
+    /// account), the rules on what was said (an add-on's words and live marker too), Norn's yes or no on the sets still not
+    /// loaded and on the add-ons' questions ([`crate::tools::norn`]),
     /// then the registry built again. The event of Norn's answer, when one came.
     fn begin_sets(&mut self, id: &str, prompt: &str, resumed: bool) -> Option<Event> {
         let c = self.opts.tools.sets.clone()?;
@@ -414,9 +415,13 @@ impl Agent {
         let loaded = c.loaded();
         let ask: std::collections::BTreeSet<String> =
             exist.iter().filter(|s| crate::tools::sets::listed(s) && !loaded.contains(*s)).cloned().collect();
-        let norn = crate::tools::norn::decide(&*self.opts.getenv, &said, &ask);
+        let extra = c.addon_questions(&exist);
+        let norn = crate::tools::norn::decide(&*self.opts.getenv, &said, &ask, &extra);
         if let Some(d) = &norn {
-            c.load_sets(&d.load, &exist);
+            // a yes to an add-on's question loads that add-on's sets
+            let load: std::collections::BTreeSet<String> =
+                d.load.iter().flat_map(|n| if extra.iter().any(|e| e.name == *n) { c.addon_sets(n) } else { vec![n.clone()] }).collect();
+            c.load_sets(&load, &exist);
         }
         c.take_changed();
         self.refresh_registry();

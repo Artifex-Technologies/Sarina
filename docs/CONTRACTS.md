@@ -262,7 +262,8 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   a bound is replaced by `{"type":"object","properties":{}}` (the tool stays callable), and tools past a bound are
   not offered. A chat names each case when it starts (a line beginning `[mcp]`).
 - **Who uses it:** Icarus (`icarus mcp`, opt-in through a file named in `SARINA_MCP_FILE`); Heimdall's trust list watches
-  `~/.sarina/mcp.json` (`heimdalld trust`).
+  `~/.sarina/mcp.json` (`heimdalld trust`). An add-on package's servers come from its add-on file ("Add-on files"),
+  after these files.
 - **Where:** `rust/sarina/src/mcp/config.rs` (`load`, `parse_server`), `mcp/manager.rs` (`bound_tools`).
 
 ## Menu categorisation (`sarina desktop-audit`)
@@ -348,7 +349,8 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   permissions); nothing here widens that.
 - **`SARINA_TOOLSETS`:** `all` (the default, also when unset or empty) offers every set on every request, as before.
   `auto` offers, for each message of the person's, the core, the sets kept from earlier messages, the sets whose rule
-  matches what was said (the crypto pattern loads `crypto` and `stego`, the math pattern `math`; judged on
+  matches what was said (the crypto pattern loads `crypto` and `stego`, the math pattern `math`, an add-on's words or
+  live marker its sets; judged on
   `SARINA_SAID` when it is set and not empty, else on the message, never on a flag's value), and what `load_tools`
   loads during the turn. Any other value is refused before anything is sent: `sarina chat`, `resume` and `skill run`
   answer with exit status 2 and `sarina: SARINA_TOOLSETS must be all or auto, not "VALUE"`; the service, the console and
@@ -374,8 +376,8 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   have a question are asked about in one request to Norn, per Norn's contract (its `docs/CONTRACTS.md`): one
   connection to `$XDG_RUNTIME_DIR/norn/norn.sock` per message of the person's, one request line, one answer line,
   closed. The request holds only `state` (what was said, as the rules judge it) and one `noul` question per set, named
-  by the set, with a fixed question and threshold per set in the core (`tools/norn.rs`, `QUESTIONS`; MCP servers' sets
-  are not asked about). A P(yes) at or over the set's threshold loads the set for the message, as a rule's match does.
+  by the set, with a fixed question and threshold per set in the core (`tools/norn.rs`, `QUESTIONS`; an MCP server's
+  set is not asked about by itself), then one question per add-on (`addon:<id>`, its `ask`; "Add-on files"). A P(yes) at or over the set's threshold loads the set for the message, as a rule's match does.
   The socket is used only in a folder of the account's that no one else may enter. No socket, 300 ms passed
   (connecting, sending and reading together), an error object, a closed connection or an answer that does not answer
   every set asked: nothing is loaded and nothing is written (no line on standard error), and the message goes on. A
@@ -388,6 +390,55 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
 - **Where:** `rust/sarina/src/tools/sets.rs`, `tools/norn.rs`, `tools/registry.rs` (`Builder::sets`, the refusal),
   `session/usedsets.rs` (`read_kept`, `write_kept`), `agent/run.rs` (`begin_sets`), `cli/chat.rs` (`LazyMcp`),
   `mcp/manager.rs` (`Manager::lazy`, `connect_named`).
+
+## Add-on files (`/usr/share/sarina/addons`, `SARINA_ADDONS_DIR`)
+
+- **What (since 2026-12-11):** a package that adds to Sarina drops one JSON file, `/usr/share/sarina/addons/<id>.json`
+  (the shape: `addons/README.md`). The core reads the folder `SARINA_ADDONS_DIR` names; `sarina` sets it to
+  `/usr/share/sarina/addons` when it is unset, and an empty value means no add-ons. The folder must be an absolute
+  path with no link anywhere on it, a real folder owned by root that its group and others cannot write; a folder other
+  than the packages' is refused inside the workspace, and its files go through the owner's signed list like a skill
+  file. A file is read only when it is a regular file (a link is not followed), owned by root, not writable by its group
+  or others, at most 64 KiB; files ending in `.json`, at most 32, in name order.
+- **The fields:** `id` (`[a-z0-9-]{1,32}`, the file's name without `.json`) and `name` (at most 60 characters) are
+  required; `description` (at most 200), `ask` (at most 200), `words`, `mcpServers`, `enables` and `voice` are not. Every
+  text is trimmed and refused when it holds a control, format or other hidden character (a newline or a tab too) or
+  text the shared scan gate refuses. `words`: at most 16, each ASCII letters and single spaces, at least 4 letters and at
+  most 40 characters; one of them in what was said (case ignored, on word boundaries) chooses the add-on.
+  `mcpServers`: at most 4 servers named `[a-z0-9_-]{1,32}`, each with `command` (required: an absolute path under `/usr`
+  and outside `/usr/local`, exactly as it resolves, with no link, `.` or `..` on its way, an existing file with an
+  execute bit, owned by root and not writable by group or others), `args` (at most 32 texts without control
+  characters, each at most 4,096 bytes), `description`, `read_only_tools` (at most 64 tool names), `timeout_seconds`
+  (over 0, at most 300) and `transport` (`stdio` only). `args` are free text and `command` may be an interpreter
+  (`/usr/bin/python3` with a script in `args`): that is within the trust of a root-owned file a package installs, and
+  the file's and the program's checks are what keep anyone else from using it. A server's
+  `env`, `cwd`, a server-wide `read_only` and `tools` are ignored (not applied; `sarina doctor` names them). `enables`:
+  `reverse` (the reverse-engineering set is on while `SARINA_REVERSE` is unset or empty; the operator's own value wins,
+  and the policy still denies) and `argus`, each at most once. `voice`: an object, read by the spoken path. Any other
+  field, a field given twice, or any field that is not as above: the whole file is skipped. A server name the
+  operator's MCP files (`~/.sarina/mcp.json`, `SARINA_MCP_FILE`) or an earlier add-on file already use skips the later
+  add-on; a workspace definition of an add-on's server name is left out.
+- **The servers:** after the operator's definitions and before the workspace's, with the source `addon`; `sarina mcp
+  list` shows them with their `read_only_tools`. On `SARINA_TOOLSETS=all` they start like the operator's; on `auto`
+  each is a set (`mcp__<server>`) that starts only when it is loaded.
+- **Choosing an add-on (`auto`):** its sets (its servers' and `reverse` when it enables it) are loaded for a message
+  when one of its `words` is in what was said, or while its live marker holds, and they count as used then. The marker
+  is `$XDG_STATE_HOME/sarina-<id>/active` (`~/.local/state` when the variable is unset or not absolute): a regular file
+  (no link) of the account's in a real folder (no link), not writable by its group or others, holding decimal
+  digits only (white space around them allowed): a Unix time that is ahead of now by at most 24 hours. Otherwise, when
+  one of its sets exists and is not loaded, its `ask` goes to Norn in the same request as the sets' questions, named
+  `addon:<id>`, as the checked text; a P(yes) of 0.7 or more loads its sets. A file that was skipped is not in the
+  session at all.
+- **`sarina doctor`:** a line per add-on file, `addon_<id>` (`addon_file` for a file whose name is no add-on id, `addons`
+  for the folder): for a usable one what it brings, the package that owns the file (`pacman -Qqo`; "owned by no
+  package" when none does), the fields of its servers that were ignored, and a skill of its package that a file in the
+  home shadows; for one that is skipped a fixed reason (never the file's text) and the package. Nothing is shown when
+  no folder is named or the folder is not there.
+- **Who uses it:** the packages that install an add-on file: Labyrinth_OS's `sarina-tarot-git` recipe installs
+  `addons/tarot/tarot.json` (root's, mode 0644).
+- **Where:** `rust/sarina/src/addons.rs`, `mcp/config.rs` (`add_addons`), `tools/sets.rs` (`Choice::begin`,
+  `addon_questions`), `agent/run.rs` (`begin_sets`), `doctor.rs` (`addons`), `cli/extcmd.rs` (`mcp list`),
+  `bin/sarina-rs.rs` (the default folder).
 
 ## The decompile profile (`limbo-decompile`)
 
