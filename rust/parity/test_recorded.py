@@ -416,6 +416,38 @@ class CaseInputs(unittest.TestCase):
                 hours = 0  # no zone of that name: both builds read it as UTC
             self.assertEqual(cd.ZONE_HOURS[tz], hours, tz)
 
+    def settled_at(self, hms, minutes=25, after=None):
+        """Where `Clock.settle` leaves a run started at this time of day (UTC), with the clock set and its waits
+        moving the set clock instead of the real one."""
+        h, m, s = hms
+        now = [datetime.datetime(2026, 12, 10, h, m, s, 500000, tzinfo=datetime.timezone.utc)]
+        sleep = lambda secs: now.__setitem__(0, now[0] + datetime.timedelta(seconds=secs))
+        real_now, real_sleep = rec.utc_now, rec.time.sleep
+        rec.utc_now, rec.time.sleep = (lambda: now[0]), sleep
+        try:
+            c = rec.Clock()
+            with contextlib.redirect_stdout(io.StringIO()):
+                c.settle(minutes, after=cd.TODAY_AGO if after is None else after)
+        finally:
+            rec.utc_now, rec.time.sleep = real_now, real_sleep
+        return c.now
+
+    def test_a_run_just_after_midnight_dates_every_file_today(self):
+        """Every case that dates a file less than a day back means it to be today's (fleet-usage's sessions): started
+        at 00:00:30 UTC, the run waits until the oldest of them is."""
+        agos = sorted({ago for c in cd.cases() for ago in c.get("mtimes", {}).values() if ago < 86400})
+        self.assertTrue(agos and agos[-1] <= cd.TODAY_AGO, agos)
+        for start in [(0, 0, 30), (0, 0, 0), (0, 16, 39), (23, 40, 0), (23, 59, 59)]:
+            now = self.settled_at(start)
+            for ago in agos:
+                self.assertEqual((now - datetime.timedelta(seconds=ago)).date(), now.date(), (start, ago, now))
+            # and the run still has its 25 minutes before the next midnight
+            self.assertLessEqual(now.hour * 3600 + now.minute * 60 + now.second, 86400 - 25 * 60, (start, now))
+        # a run in the middle of the day does not wait
+        self.assertEqual(self.settled_at((12, 0, 0)), datetime.datetime(2026, 12, 10, 12, 0, 0, tzinfo=datetime.timezone.utc))
+        # nor one with no files dated back, just after midnight
+        self.assertEqual(self.settled_at((0, 0, 30), after=0).time(), datetime.time(0, 0, 30))
+
     def test_a_day_in_a_zone_of_half_hours(self):
         c = rec.Clock()
         there = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=5.5)).strftime("%Y-%m-%d")

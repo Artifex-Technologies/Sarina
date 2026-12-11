@@ -58,6 +58,9 @@ _spec.loader.exec_module(rec)
 
 HANGUP = "hangup"
 CLOCK = rec.Clock()
+# the oldest a case dates a file that must be today's (`mtimes` under a day: fleet-usage's sessions, 1,000 s at most);
+# a run started less than this after midnight UTC waits (`Clock.settle`)
+TODAY_AGO = 20 * 60
 
 
 def resp(body=b"", status="200 OK", headers=(), ctype="application/json"):
@@ -3919,7 +3922,7 @@ def main():
     o = ap.parse_args()
     mode = rec.mode(o, "cli-differential.py")
     if mode != "list":
-        CLOCK.settle(25)
+        CLOCK.settle(25, after=TODAY_AGO)
     every = cases()
     if mode == "list":
         rec.list_changed("cli", [c["name"] for c in every if c.get("intended")])

@@ -1065,7 +1065,9 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   earlier prompt of the session had. Once a backend has shown this, its ids say nothing for the rest of the run, and a
   call that looks like an earlier one (the same file read again after a change) runs too. What stays: on such a
   backend the first call that repeats an earlier one exactly, before any id was seen with another call, is refused
-  once as a call sent again; the two cannot be told apart.
+  once as a call sent again; the two cannot be told apart. A call refused as sent again is stored under an id of its
+  own (`call_s<N>_<i>`, as above; 2026-12-10): with the backend's id kept, the transcript held one id for two calls,
+  which a backend that wants every id once refuses on the next request.
 - **`max_model_calls` is how many requests are made (2026-12-09).** Go counted a model call after its answer and
   stopped once the count was past the limit: with 4 allowed, a fifth request was made and its answer thrown away
   ("5 used, limit 4"), and a helper given what was left, even nothing, made one more again. The port asks before
@@ -1075,7 +1077,17 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   without the model. An answer that a check would send back when no call is left for the second try leaves as the
   last turn's does, with what an answer may not carry taken out on the way. A request that fails is not a model call,
   as in Go: the client's one retry and the one retry after a prompt that was too long are requests the count does not
-  hold. The other budgets are checked as before; `max_session_turns` still stops after the turn that passed it.
+  hold. The other budgets are checked as before, except `max_session_turns` (below).
+- **`max_session_turns` is how many turns a session has (2026-12-10).** Go checked it after a turn and stopped once
+  the count was past the limit, so a session got one turn more than allowed. The port asks before each turn and
+  begins none once the session's turns (its earlier prompts' with this run's) are at the limit: the run ends with
+  `session-turn budget reached: 2 used, limit 2`, after the last allowed turn's tool calls have run, and a resumed
+  session already at its limit makes no request. A notes update or a summary is no turn and is not refused by it. The
+  CLI differential's `chat max session turns` is regenerated from sarina-rs (`changed`).
+- **Token sums stop at the ends of the range (2026-12-10).** Go's `Usage.Add` and `Total` wrap like any int, so a
+  run's tokens past the top turned negative, under every token budget. The port's sums stop at the top (and at the
+  bottom). `llmtypes.json`'s six cases of numbers past the range changed by hand: a sum of two smallest integers is the
+  smallest, not 0 (and such a usage is no longer "zero").
 - **A session file's counts cannot wrap (2026-12-09).** `turns`, `tool_calls` and `budget_state.model_calls` come
   from a file. At the top of the range the next turn's number (`base + turn`) stopped a debug build and wrapped below
   zero in a release one, which put the session under every budget; and a count at the top, written back as the number
@@ -1228,11 +1240,15 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   for its next request (an idle keep-alive connection), then the one that has taken longest over a request's head
   (nothing sent yet, or a head begun and not ended). So a local client cannot shut every other caller out with 256
   idle connections renewed every 120 s, with 256 silent ones renewed every 15 s, or with requests whose broken body
-  ends in the wait before the close. A connection closed this way serves nothing its thread may have read in that
-  moment, so no request runs without its answer: the client finds the connection closed, as after the idle timeout,
-  and asks again. A connection in a request (its head read, its answer not yet written) is never closed for another;
-  with one in every place the new connection is closed at once, so a request whose body does not come still holds
-  its place for the 30 s the service gives a body. A connection is one descriptor (its reader, the handler's hang-up
+  ends in the wait before the close. A connection that waits for its request's body (the head announced one, the
+  handler reads it or what is left is drained after the answer) is taken with those that have not ended a head, by how
+  long it has waited, so 256 heads whose bodies never come do not hold every place for the 30 s the service gives a
+  body (2026-12-10). A connection is listed from its accept, before its thread runs, so one whose thread has yet to
+  start makes room like any other; the thread then finds it closed and ends. A connection closed this way serves
+  nothing its thread may have read in that moment, so no request runs without its answer: the client finds the
+  connection closed, as after the idle timeout, and asks again. A connection in a request (its head and body read,
+  its answer not yet written) is never closed for another; with one in every place the new connection is closed at
+  once. A connection is one descriptor (its reader, the handler's hang-up
   watch and the shutdown's list share it), so 256 connections stay far below the usual limit of 1024 descriptors, where
   Go lifts the process's limit instead (a lifted limit would be inherited by every tool Sarina starts); a failed accept
   is tried again after Go's pause (5 ms doubling to 1 s), and a handler's panic closes its connection and gives its
@@ -1645,14 +1661,13 @@ as `go:`), in the same commit as the code, with the row and the reason in the co
 -- testdata/parity` lists them. A Rust-side writer for 78 fixtures of different shapes would be a second copy of every
 test; the hand edit is reviewed line by line instead.
 
-**Proof** (2026-12-09, my PC; the Go build of `go-final` by `go-sarina.sh`):
+**Proof** (2026-12-10, my PC; the Go build of `go-final` by `go-sarina.sh`):
 
 | | CLI | service | console |
 | --- | --- | --- | --- |
-| recorded from the Go build | 1,754 cases | 36 scenarios | 59 scenarios |
-| sarina-rs with the recordings | 8,770 comparisons, no difference | 301 steps, 252 comparisons, no difference | 531 steps, 413 comparisons, no difference |
-| both builds side by side (`--go`) | 8,770 comparisons, no difference | 301 steps, 252 comparisons, no difference | 531 steps, 413 comparisons, no difference |
-| the same on main before, side by side in CI | 1,754 cases, 8,770 comparisons | 35 scenarios, 283 steps, 245 comparisons | 59 scenarios, 531 steps, 413 comparisons |
+| recorded from the Go build | 1,762 cases | 36 scenarios | 59 scenarios |
+| sarina-rs with the recordings | 8,810 comparisons, no difference | 301 steps, 252 comparisons, no difference | 531 steps, 413 comparisons, no difference |
+| both builds side by side (`--go`) | 8,810 comparisons; no difference but on purpose, and two cases (`council status remote all`, `council ask remote all`) marked regenerated whose answer the Go build gives too | 301 steps, 252 comparisons, no difference | 531 steps, 413 comparisons, no difference |
 
 - Recorded twice into two folders, the two sets are the same byte for byte (`diff -r`), also with the CLI cases run one
   at a time for one set and four or eight at a time for the other.

@@ -5,7 +5,8 @@ use crate::goany::Any;
 use crate::gojson::{self, Obj};
 use std::collections::BTreeMap;
 
-/// Token counts. Go's ints: sums wrap as Go's do.
+/// Token counts. Not Go's: a sum stops at the ends of the range (Go's ints wrap: a run's tokens past the top turned
+/// negative, which is under any token budget).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Usage {
     pub input_tokens: i64,
@@ -20,18 +21,18 @@ impl Usage {
     /// Input + output + cache creation + cache read (reasoning is part of output).
     pub fn total(&self) -> i64 {
         self.input_tokens
-            .wrapping_add(self.output_tokens)
-            .wrapping_add(self.cache_creation_input_tokens)
-            .wrapping_add(self.cache_read_input_tokens)
+            .saturating_add(self.output_tokens)
+            .saturating_add(self.cache_creation_input_tokens)
+            .saturating_add(self.cache_read_input_tokens)
     }
 
     pub fn add(&self, o: &Usage) -> Usage {
         Usage {
-            input_tokens: self.input_tokens.wrapping_add(o.input_tokens),
-            output_tokens: self.output_tokens.wrapping_add(o.output_tokens),
-            cache_creation_input_tokens: self.cache_creation_input_tokens.wrapping_add(o.cache_creation_input_tokens),
-            cache_read_input_tokens: self.cache_read_input_tokens.wrapping_add(o.cache_read_input_tokens),
-            reasoning_tokens: self.reasoning_tokens.wrapping_add(o.reasoning_tokens),
+            input_tokens: self.input_tokens.saturating_add(o.input_tokens),
+            output_tokens: self.output_tokens.saturating_add(o.output_tokens),
+            cache_creation_input_tokens: self.cache_creation_input_tokens.saturating_add(o.cache_creation_input_tokens),
+            cache_read_input_tokens: self.cache_read_input_tokens.saturating_add(o.cache_read_input_tokens),
+            reasoning_tokens: self.reasoning_tokens.saturating_add(o.reasoning_tokens),
         }
     }
 
@@ -234,5 +235,34 @@ impl ToolSpec {
             ("function".to_owned(), Any::Object(function)),
         ]));
         gojson::marshal_any(&v)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Usage;
+
+    #[test]
+    fn a_sum_at_the_64_bit_limit_stays_there() {
+        let top = Usage {
+            input_tokens: i64::MAX,
+            output_tokens: i64::MAX - 1,
+            cache_creation_input_tokens: 7,
+            cache_read_input_tokens: 0,
+            reasoning_tokens: i64::MAX,
+        };
+        let more =
+            Usage { input_tokens: 1, output_tokens: 5, cache_creation_input_tokens: 3, cache_read_input_tokens: 2, reasoning_tokens: 9 };
+        let sum = top.add(&more);
+        assert_eq!(sum, Usage { cache_creation_input_tokens: 10, cache_read_input_tokens: 2, ..top.add(&top) });
+        assert_eq!((sum.input_tokens, sum.output_tokens, sum.reasoning_tokens), (i64::MAX, i64::MAX, i64::MAX));
+        assert_eq!(sum.total(), i64::MAX);
+        assert_eq!(sum.add(&sum).total(), i64::MAX, "added again it stays there");
+        // and at the bottom (a count a provider's number could not be read into)
+        let bottom = Usage { input_tokens: i64::MIN, output_tokens: i64::MIN, ..Usage::default() };
+        assert_eq!(bottom.add(&bottom).input_tokens, i64::MIN);
+        assert_eq!(bottom.total(), i64::MIN);
+        // within the range nothing changes
+        assert_eq!(more.add(&more).total(), 22);
     }
 }

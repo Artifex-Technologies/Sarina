@@ -312,6 +312,11 @@ with open(os.path.join(REPO, "VERSION")) as _f:
     VERSION = _f.read().strip()   # read here: the repository is out of sight once the view is entered
 
 
+def utc_now():
+    """The clock the harness reads (a test sets it)."""
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")   # as both builds write them, whatever the locale
 
 
@@ -320,17 +325,27 @@ class Clock:
     the patterns that write a clock's date or time by name in what is compared (`norm`)."""
 
     def __init__(self):
-        self.now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+        self.now = utc_now().replace(microsecond=0)
         self.named = {}
 
-    def settle(self, minutes):
+    def settle(self, minutes, after=0):
         """Called before the cases are built: a run that could cross midnight UTC within `minutes` waits for it first
-        (the cases' dates are made once, at the start, and the builds read the clock themselves)."""
-        t = datetime.datetime.now(datetime.timezone.utc)
-        left = 86400 - (t.hour * 3600 + t.minute * 60 + t.second)
-        if left <= minutes * 60:
-            print(f"midnight UTC is {left} s away and the run could cross it: waiting until it has passed", flush=True)
-            time.sleep(left + 2)
+        (the cases' dates are made once, at the start, and the builds read the clock themselves). A run whose cases
+        write files dated up to `after` seconds before now, to be today's, also waits while midnight is less than that
+        far behind (a file dated 100 s back at 00:00:30 is yesterday's)."""
+        while True:
+            t = utc_now()
+            since = t.hour * 3600 + t.minute * 60 + t.second
+            left = 86400 - since
+            if left <= minutes * 60:
+                print(f"midnight UTC is {left} s away and the run could cross it: waiting until it has passed", flush=True)
+                time.sleep(left + 2)
+            elif since < after:
+                print(f"midnight UTC was {since} s ago and the cases date files up to {after} s back: waiting until they "
+                      "are today's", flush=True)
+                time.sleep(after - since + 2)
+            else:
+                break
         self.__init__()
 
     def at(self, **delta):

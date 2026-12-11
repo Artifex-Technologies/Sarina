@@ -41,9 +41,14 @@ jobs:
         working-directory: rust
         env:
           SARINA_CHECKS_NEED_SANDBOX: "1"
+        # the install is tried three times, each after the package index is read again: a runner's index can be
+        # caught mid-update ("Unable to locate package cargo")
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends bubblewrap cargo
+          for try in 1 2 3; do
+            sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends bubblewrap cargo && break
+            if [ "$try" = 3 ]; then exit 1; fi
+            sleep $((try * 20))
+          done
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           bwrap --version
           cargo test --locked --workspace --features testhook

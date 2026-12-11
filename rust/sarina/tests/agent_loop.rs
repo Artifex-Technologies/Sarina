@@ -235,7 +235,8 @@ fn calls_in_the_function_call_form_run_on_every_turn() {
 }
 
 /// An id the backend sent itself is the backend's word that it is the same call: sent again on a later turn with the
-/// same tool and arguments, it is answered as a duplicate and not run, as before.
+/// same tool and arguments, it is answered as a duplicate and not run, as before, but under an id of its own: a
+/// transcript that held the backend's id for two calls is refused by a backend that wants every id once.
 #[test]
 fn a_call_the_backend_sends_twice_is_still_refused() {
     let b = Bench::new("replay", vec![read("c1", "a.txt"), read("c1", "a.txt"), say("Done.")]);
@@ -248,7 +249,11 @@ fn a_call_the_backend_sends_twice_is_still_refused() {
     assert!(!got[1].content.contains("alpha-content"), "{}", got[1].content);
     assert!(got[1].content.contains("duplicate_call"), "{}", got[1].content);
     assert_eq!(res.tool_calls, 1, "a refused replay is not a tool call");
-    assert_eq!(call_ids(&res.transcript), ["c1", "c1"]);
+    assert_eq!(call_ids(&res.transcript), ["c1", "call_s2_0"]);
+    assert_eq!(got.iter().map(|m| m.tool_call_id.as_str()).collect::<Vec<_>>(), ["c1", "call_s2_0"]);
+    // and the session file holds it so, for the next request of a resumed session
+    let stored = b.stored(&b.runtime(), &res.session_id);
+    assert!(all_different(&call_ids(&stored.messages)), "{:?}", call_ids(&stored.messages));
 }
 
 /// A backend that numbers its calls within each answer sends the same id on every turn, for a different call each
@@ -877,9 +882,45 @@ fn a_session_file_with_counts_below_zero_gets_no_allowance_from_them() {
     };
     let hit = |text: &str, requests: usize| (STOP_BUDGET_EXCEEDED.to_owned(), text.to_owned(), requests);
     let turns = BudgetConfig { max_session_turns: Some(1), ..BudgetConfig::default() };
-    assert_eq!(stop_of("below-turns", "turns", turns), hit("session-turn budget exceeded: 2 used, limit 1", 3));
+    assert_eq!(stop_of("below-turns", "turns", turns), hit("session-turn budget reached: 1 used, limit 1", 2));
     assert_eq!(stop_of("below-model", "model_calls", budget(Some(2), None)), hit("model-call budget reached: 2 used, limit 2", 3));
     assert_eq!(stop_of("below-tools", "tool_calls", budget(None, Some(1))), hit("tool-call budget exceeded: 2 used, limit 1", 3));
+}
+
+/// `max_session_turns` is how many turns a session has: the loop stops before the turn past it, not after it (Go
+/// checked after each turn, so a session got one turn more). The tool calls of the last allowed turn are run and
+/// answered; a resumed session counts its earlier turns, and one at its limit makes no request.
+#[test]
+fn a_session_stops_at_exactly_its_turn_limit() {
+    let b = Bench::new(
+        "turn-limit",
+        vec![read("r1", "a.txt"), read("r2", "b.txt"), read("r3", "c.txt"), say("past it"), read("r4", "d.txt"), say("past it")],
+    );
+    let mut rt = b.runtime();
+    rt.budget_config = BudgetConfig { max_session_turns: Some(2), ..BudgetConfig::default() };
+    let res = run(&mut b.agent(rt.clone(), vec![], false), "Read the files.");
+    assert_eq!(
+        (res.stop_reason.as_str(), res.final_output.as_str()),
+        (STOP_BUDGET_EXCEEDED, "session-turn budget reached: 2 used, limit 2")
+    );
+    assert_eq!((res.turns, res.model_calls, res.tool_calls, b.requests()), (2, 2, 2, 2));
+    assert_all_read(&res, &["alpha-content", "beta-content"]);
+    assert_eq!(b.stored(&rt, &res.session_id).turns, 2);
+
+    // resumed with one turn more allowed: one turn, then the stop
+    rt.budget_config.max_session_turns = Some(3);
+    let (more, err) = b.agent(rt.clone(), vec![], false).resume(&Ctx::background(), "And c.txt.", b.stored(&rt, &res.session_id));
+    let more = more.unwrap_or_else(|| panic!("{err:?}"));
+    assert_eq!(
+        (more.stop_reason.as_str(), more.final_output.as_str()),
+        (STOP_BUDGET_EXCEEDED, "session-turn budget reached: 3 used, limit 3")
+    );
+    assert_eq!(b.requests(), 3);
+    // resumed at its limit: no request at all
+    let (none, err) = b.agent(rt.clone(), vec![], false).resume(&Ctx::background(), "And d.txt.", b.stored(&rt, &more.session_id));
+    let none = none.unwrap_or_else(|| panic!("{err:?}"));
+    assert_eq!(none.stop_reason, STOP_BUDGET_EXCEEDED, "{}", none.final_output);
+    assert_eq!(b.requests(), 3);
 }
 
 /// Whatever a session file says its counts are, the session resumes without stopping the program, never with less
