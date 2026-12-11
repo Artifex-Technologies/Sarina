@@ -32,9 +32,9 @@ One JSON object. Tarot's, in full, is [tarot/tarot.json](tarot/tarot.json).
 | `words` | at most 16 words or phrases, each at least 4 letters and at most 40 characters, only ASCII letters and single spaces; one of them in what was said (without case, on word boundaries) gives the turn to the add-on |
 | `mcpServers` | the add-on's MCP servers by name, in the shape of `mcp.json`: `command` (an absolute path under `/usr`), `args`, `timeout_seconds`, and `read_only_tools` |
 | `enables` | sets of tools built into the core that the add-on switches on; `[]` when it has its own server |
-| `voice.tools` | the tools a spoken turn may use when it belongs to the add-on, as Sarina names them: `mcp__<server>__<tool>` |
-| `voice.prefetch` | a command (an absolute path under `/usr` and its arguments) that does the plain step a spoken turn asks for, before the model |
-| `voice.rule` | one short sentence for the spoken rules when the turn belongs to the add-on; may be empty |
+| `voice.tools` | at most 64 tools a spoken turn may use when it belongs to the add-on, as Sarina names them: `mcp__<server>__<tool>` of its own servers, or a tool of a set it `enables` |
+| `voice.prefetch` | a command (an absolute path under `/usr`, the same rule as a server's `command`, and at most 32 arguments) that does the plain step a spoken turn asks for, before the model; `[]` for none, and only with `voice.tools` |
+| `voice.rule` | one short sentence (at most 200 characters) for the spoken rules when the turn belongs to the add-on; may be empty |
 
 What a package may not say about itself is not in the file: no environment, no working folder, and no claim that a whole
 server is read-only (Sarina ignores `env`, `cwd`, a server's `read_only` and `tools`, and `sarina doctor` names them).
@@ -60,6 +60,11 @@ Tarot writes a day from the start of a reading while one is open, and ten minute
 
 ## The prefetch
 
+Sarina's core runs it, once, on the first message of a spoken turn that belongs to the add-on (by its words, its live
+marker, or on `auto` Norn's yes to its `ask`), and only when one of its `voice.tools` is offered then. It runs in `/`,
+with the environment the core gives any tool, with standard error discarded and in a process group of its own that is
+killed after 5 seconds; it does not run while Heimdall's containment lock holds. The voice program never runs it.
+
 The command gets what was said on standard input and prints either nothing or one JSON object on one line:
 
 ```json
@@ -69,6 +74,11 @@ The command gets what was said on standard input and prints either nothing or on
 `ran` is one of the add-on's `voice.tools`: the tool the command ran in the model's place. `result` is that tool's
 answer, and it is untrusted data like any tool's answer: the command writes no sentence of its own around it, and text
 kept from an earlier turn appears nowhere else in the output. Printing nothing means the turn is handled as usual.
+
+Sarina uses the answer only when it is exactly that shape: `ran` one of the add-on's `voice.tools` that is offered,
+`result` not blank, at most 12,000 characters, without hidden characters, without the framing lines and with nothing
+the security scan refuses. Anything else, more than 64 KiB, a failed exit or no exit in time adds nothing; nothing is
+cut. A good answer goes before the message in a frame the core writes, which tells the model it is untrusted data.
 
 ## Testing an add-on
 
@@ -84,9 +94,10 @@ $CAP rust/scripts/nicecargo.sh test -j4 --locked -p sarina-tarot
 
 ## Known limitations
 
-The core reads the add-on file's servers, `enables`, `words`, `ask` and live marker. It does not read `voice`
-(only its shape is checked), so the prefetch's output is a format that Tarot's program keeps to and its tests check,
-with a stand-in for the core's choice of a turn (`chosen` in `rust/tarot/tests/program.rs`).
+The prefetch runs for the first message of a spoken question only; a typed question never runs it. When the voice
+program asks again with the same words (its retry of a joke), the prefetch may run a second time. The rule and the
+prefetch come with an add-on chosen at the message's start: a set that `load_tools` loads later in the turn brings its
+tools, not its rule or prefetch.
 
 ## Using the Tarot add-on from a checkout
 

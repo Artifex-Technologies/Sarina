@@ -9,10 +9,16 @@ use std::os::unix::ffi::OsStringExt;
 use sarina::cli::entry;
 
 fn getenv(k: &str) -> Vec<u8> {
+    if k == sarina::spoken::SAID {
+        return sarina::spoken::said().into_bytes();
+    }
     std::env::var_os(k).map(OsStringExt::into_vec).unwrap_or_default()
 }
 
 fn main() {
+    // what was said (SARINA_SAID) is kept and taken out of the environment at once, before any thread is started, so no
+    // program Sarina starts sees it; it is read through `spoken::said` from here on
+    sarina::spoken::take_said();
     let mut args: Vec<Vec<u8>> = std::env::args_os().map(OsStringExt::into_vec).collect();
     let argv0 = if args.is_empty() { Vec::new() } else { args.remove(0) };
     if let Some(c) = entry::alias_command(&argv0) {

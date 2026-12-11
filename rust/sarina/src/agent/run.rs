@@ -171,6 +171,8 @@ pub struct Agent {
     /// Not in Go: what the person said, for the next message's tool-set rules when the prompt carries more than that
     /// ([`Agent::set_said`])
     said: Option<String>,
+    /// Not in Go: the add-ons' part of the next message when it is spoken ([`Agent::set_spoken`])
+    spoken: Option<crate::spoken::Spoken>,
 }
 
 /// Go's `Registry()` read while the loop runs (the GUI names a starting tool's effect from the registry as it is then):
@@ -350,6 +352,7 @@ impl Agent {
             ctx_settings,
             registry_watch: None,
             said: None,
+            spoken: None,
             opts,
         };
         let cwd = a.opts.runtime.cwd.clone();
@@ -390,6 +393,41 @@ impl Agent {
         self.said = said;
     }
 
+    /// Not in Go: the add-ons' part of the next message, when it is spoken (`crate::spoken`): a chosen add-on's rule and
+    /// prefetch. Used once.
+    pub fn set_spoken(&mut self, spoken: Option<crate::spoken::Spoken>) {
+        self.spoken = spoken;
+    }
+
+    /// Not in Go: the spoken message that begins (after its tool sets): the add-ons chosen for it whose voice tool is
+    /// offered now; their rules after the spoken rules in the session's system message, and what their prefetches
+    /// answered, framed, before `prompt`. The message's text.
+    fn begin_spoken(&mut self, sess: &mut Session, prompt: &str) -> String {
+        let Some(sp) = self.spoken.take() else { return prompt.to_owned() };
+        let by_choice = self.opts.tools.sets.as_ref().map(|c| c.chosen());
+        let reg = &self.registry;
+        let chosen = sp.chosen(by_choice, &|t: &str| reg.offers(t));
+        if chosen.is_empty() {
+            return prompt.to_owned();
+        }
+        let rules = crate::spoken::rules(&chosen);
+        let env = crate::tools::exec::child_env(&self.tool_ctx);
+        let notes: Vec<String> = chosen
+            .iter()
+            .filter_map(|a| crate::spoken::prefetch(a, sp.said(), &env, &|t: &str| reg.offers(t), &*self.opts.getenv))
+            .collect();
+        if !rules.is_empty() && sess.messages.first().is_some_and(|m| m.role == "system") {
+            let mut po = self.opts.prompt.clone();
+            po.append = if trim_space(&po.append).is_empty() { rules } else { format!("{}\n\n{rules}", po.append) };
+            sess.system_prompt_parts = self.system_parts_with(&po);
+            sess.messages[0].content = render_system_message(&sess.system_prompt_parts, &sess.system_context);
+        }
+        if notes.is_empty() {
+            return prompt.to_owned();
+        }
+        format!("{}\n\n{prompt}", notes.join("\n\n"))
+    }
+
     /// Not in Go: the tool sets of the message that begins (`SARINA_TOOLSETS=auto`, [`crate::tools::sets`]): what the
     /// session's record keeps (a resumed session's own; never what its file shows, and nothing for a file of another
     /// account), the rules on what was said (an add-on's words and live marker too), Norn's yes or no on the sets still not
@@ -419,8 +457,18 @@ impl Agent {
         let norn = crate::tools::norn::decide(&*self.opts.getenv, &said, &ask, &extra);
         if let Some(d) = &norn {
             // a yes to an add-on's question loads that add-on's sets
-            let load: std::collections::BTreeSet<String> =
-                d.load.iter().flat_map(|n| if extra.iter().any(|e| e.name == *n) { c.addon_sets(n) } else { vec![n.clone()] }).collect();
+            let load: std::collections::BTreeSet<String> = d
+                .load
+                .iter()
+                .flat_map(|n| {
+                    if extra.iter().any(|e| e.name == *n) {
+                        c.choose(n);
+                        c.addon_sets(n)
+                    } else {
+                        vec![n.clone()]
+                    }
+                })
+                .collect();
             c.load_sets(&load, &exist);
         }
         c.take_changed();
@@ -759,6 +807,11 @@ impl Agent {
     /// The system prompt's parts for a session of this run: the prompt options, the workspace, the model, the tools
     /// and the permissions this run has.
     fn system_parts(&self) -> Vec<String> {
+        self.system_parts_with(&self.opts.prompt)
+    }
+
+    /// [`Agent::system_parts`] with other prompt options (a spoken message's add-on rules after the appended part).
+    fn system_parts_with(&self, prompt: &PromptOptions) -> Vec<String> {
         let rt = &self.opts.runtime;
         let env = EnvInfo {
             cwd: rt.cwd.clone(),
@@ -766,7 +819,7 @@ impl Agent {
             extra_dirs: rt.additional_working_directories.clone(),
             model: self.opts.model.model.clone(),
         };
-        build_system_prompt_parts(&self.opts.prompt, &env, &self.base_tool_names(), &rt.permissions)
+        build_system_prompt_parts(prompt, &env, &self.base_tool_names(), &rt.permissions)
     }
 
     /// Not in Go: the system message of a resumed session is this run's, written as a new session's is, and it is the
@@ -1066,12 +1119,13 @@ impl Agent {
         if let Some(e) = self.begin_sets(&id, prompt, resumed) {
             self.emit(&mut r, e);
         }
+        let message = self.begin_spoken(&mut r.sess, prompt);
         let (n, src) = self.resolve_window();
         if src.starts_with("backend:") {
             self.emit(&mut r, ev(vec![("type", s("context_window")), ("tokens", i(n)), ("source", s(&src))]));
         }
         let id = r.sess.next_message_id("user");
-        r.sess.append(Message { role: "user".into(), content: prompt.into(), message_id: id, ..Message::default() });
+        r.sess.append(Message { role: "user".into(), content: message, message_id: id, ..Message::default() });
 
         macro_rules! finish {
             ($stop:expr, $out:expr, $turns:expr) => {

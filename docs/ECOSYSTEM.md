@@ -220,8 +220,9 @@ Rules that hold on every side:
   manager. So the window must be installed beside the server (both in `/usr/bin`).
 - `view.json` is a display. Texts in it (a question, a reflection) are what a person or a model said; the window draws
   them and never acts on them. `begin` takes one of the eight spread names and nothing else.
-- The prefetch prints one JSON object, `{"ran": "mcp__tarot__<tool>", "result": "..."}`, or nothing. Whoever runs it
-  writes any sentence around it and treats `result` as untrusted data.
+- The prefetch prints one JSON object, `{"ran": "mcp__tarot__<tool>", "result": "..."}`, or nothing. The core runs it
+  (never the voice program) on a spoken turn that is tarot's, writes the sentence around it and treats `result` as
+  untrusted data (docs/CONTRACTS.md "Add-on files", "The spoken part").
 - The live marker (`active` in the state folder) is how words without "tarot" in them ("another one", "that's all")
   still reach tarot: it holds the Unix time until which they do.
 - The add-on file marks one tool read-only, `tarot_state`, because it is the only one that writes nothing.
