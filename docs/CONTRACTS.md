@@ -128,6 +128,17 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     is `~/Documents/Sarina` (`--cwd`; the unit names it, `--cwd %h/Documents/Sarina`, and it is also the default; see
     the workspace, below); conversations are kept where the voice path keeps them (`SARINA_SESSION_DIR`, else
     `/var/lib/sarina/sessions`; `--session-dir`).
+  - **The conversation marker** (since 2026-12-11). Heimdall holds its advisories while a conversation with Sarina is
+    open (section "The spoken-question programs"), so the host keeps `$XDG_RUNTIME_DIR/labyrinth-sarina/conv-app.session`
+    while a run is in progress or waits on a card, and while a client is connected and the host has a current
+    conversation (`state`'s `session_id` is not empty): made empty (0600) when missing, its time made now every minute,
+    removed as soon as neither holds, and at the idle end, a signal or any other end of the host. A marker left by a
+    host that was killed is taken over or removed at the next host's first look, or stops counting ten minutes after
+    its last refresh. The name has a dot, which no conversation id of the voice program can hold, so no spoken conversation and
+    no panel shares it. Nothing is followed through a link: `$XDG_RUNTIME_DIR` and `labyrinth-sarina` are opened as
+    folders of this account without following one, and the marker is made, touched and removed through that folder's
+    descriptor; a link, a named pipe or another account's file under the name is left exactly as it is, and then the
+    host keeps no marker. No run-time folder, no marker.
   - **The workspace.** I decided on 2026-12-11 that Sarina works in `~/Documents/Sarina`, not in the home folder, where
     a grant for the rest of a task is never offered (it would cover shell start files, SSH keys, autostart entries and
     Sarina's own settings), so every write there is asked. The folder, and `~/Documents`, are made when missing (0700),
@@ -229,7 +240,8 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     still be written. Every text that leaves the host goes through the run's scrubber (keys and tokens removed).
 - **Who uses it:** Yggdrasil's Sarina app (`yggdrasil-sarina`).
 - **Where:** `rust/sarina/src/app/` (`wire.rs` the protocol, `host.rs` the conversation and the cards, `cards.rs` what a
-  card offers, `socket.rs` the socket and the peer check, `workspace.rs` the workspace), `rust/sarina/src/cli/apphostcmd.rs`,
+  card offers, `socket.rs` the socket and the peer check, `workspace.rs` the workspace), `rust/sarina/src/convmark.rs` (the
+  conversation marker), `rust/sarina/src/cli/apphostcmd.rs`,
   `packaging/arch/sarina-app-host.socket` and `.service`; tests `rust/sarina/src/app/tests.rs`,
   `rust/sarina/tests/app_host.rs`. ECOSYSTEM.md section 10.
 
@@ -337,11 +349,18 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   program is killed). Typed and spoken questions are marked the same way. The program never removes a conversation's
   marker (the panel does when the conversation ends) and does not make one again that was removed while it answered; a
   marker that is a link, or not this account's own regular file, is neither followed nor written. Heimdall reads the
-  markers' names and times to hold its advisories while someone is talking to Sarina.
+  markers' names and times to hold its advisories while someone is talking to Sarina. The core keeps markers of its own
+  in the same folder, by the same rules (since 2026-12-11): `sarina app-host` keeps `conv-app.session` (section "The app
+  host"), and the interactive `sarina chat` (and `sarina resume` without a prompt, the same loop) keeps
+  `conv-chat.PID-N.session` from its first prompt until it ends, its time made now every minute, removed at `/exit`, the
+  end of input and Ctrl-C at the prompt; left only when the program is killed (SIGKILL, SIGTERM), and then counted by
+  Heimdall for at most ten minutes after its last refresh. A one-turn `sarina chat PROMPT` or `sarina resume ID PROMPT`
+  keeps none: its caller does (`labyrinth-ask-sarina` marks every question it asks).
 - **Who uses it:** Labyrinth_OS's image (its `/usr/local/bin` names link to `/usr/bin/sarina-voice`), Yggdrasil's talk key
   (through the panel and `labyrinth-sarina-ask`); the core (`SARINA_SAID`, `SARINA_SPOKEN_ROUTE`); the conversation marker: Yggdrasil's panel
   (removes it) and Heimdall (reads it).
-- **Where:** `packaging/voice/src/` (`ask.rs`: `SAID`, `ROUTE`; `convmark.rs`: the marker); `rust/sarina/src/trachtenberg.rs`
+- **Where:** `packaging/voice/src/` (`ask.rs`: `SAID`, `ROUTE`; `convmark.rs`: the marker); the core's markers
+  `rust/sarina/src/convmark.rs` (tests `rust/sarina/tests/conversation_marker.rs`); `rust/sarina/src/trachtenberg.rs`
   (`auto_decisions`), `rust/sarina/src/spoken.rs` (`take_said`, `route_of`), `rust/sarina/src/agent/prompt.rs`
   (`SpokenRoute`); `docs/VOICE_RUST_PORT.md`.
 
