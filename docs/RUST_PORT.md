@@ -1615,6 +1615,21 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   binary: both orders, today's bytes without the route, the same tools and permissions for every route, no child gets
   the variable, a resumed session's system message written again per message), and in `packaging/voice`
   `tests/test_ask_said.py`.
+- **A spoken message that saves a note still says what it saved** (2026-12-11; docs/CONTRACTS.md "The spoken-question
+  programs"): asked aloud for a shopping list, a model called `vault_write` with the list and, when the write failed,
+  answered only "I can't write to that file right now." Go hands out the last reply alone (the reply that made the call
+  is not part of the answer), so the list was never said. Now, for a spoken message (the route's gate: `SARINA_SAID`
+  set and not blank, `SARINA_SPOKEN_ROUTE` `chat` or `computer`), the loop keeps the last `vault_write` call (what was
+  meant, the note, whether it was saved) and `Agent::deliver` adds after the answer what it does not say
+  (`spoken::note_addition`): without the note's text, a short form of it (the first five list items and a count of
+  the rest, or the first 25 words, Markdown taken out) with "Saved to NAME" or "Saving failed" ("What I saved" when the
+  answer names the note); with it, only where it was saved or that saving failed, when the answer does not say so. The
+  note is named by its last part alone (no folder, no path), and what the scan gate refuses or what holds a secret value
+  is not read out. The answer, the session's last reply and, when the reply streamed, an event `answer_added` (`turn`,
+  `text`), which `sarina chat --stream` prints after the draft, all get the same text, so the voice program speaks it
+  as more sentences. A typed message is answered as before, byte for byte: no differential case changed. Tests:
+  `spoken::tests`, `tests/spoken_note.rs` (the binary, streamed and whole: failed, saved, already said, typed), and in
+  `packaging/voice` `tests/spoken_note.rs` (the voice program with the real core).
 - **Paths**: `realRoot` follows links with a port of Go's `EvalSymlinks` (not `std::fs::canonicalize`, which differs for
   relative paths and missing parts).
 

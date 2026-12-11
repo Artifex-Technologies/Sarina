@@ -254,6 +254,8 @@ struct Run {
     no_think: bool,
     tool_turns_since: i64,
     compact_failures: i64,
+    /// Not in Go: the last note this prompt wrote, when it is spoken (`crate::spoken::note_addition`).
+    note: Option<crate::spoken::NoteWrite>,
 }
 
 fn ev(pairs: Vec<(&str, Any)>) -> Event {
@@ -1086,6 +1088,7 @@ impl Agent {
             no_think: trim_space(prompt).ends_with("/no_think"),
             tool_turns_since: 0,
             compact_failures: 0,
+            note: None,
         };
         self.tool_ctx.ctx = ctx.clone();
         if let Some(t) = self.opts.tiers.clone() {
@@ -1435,7 +1438,15 @@ impl Agent {
         let what = suggests_security_off(&answer);
         let caution = if what.is_empty() { String::new() } else { format!("\n\n{}", security_off_caution(&what)) };
         answer.push_str(&caution);
-        if !hidden && removed == 0 && caution.is_empty() {
+        // not in Go: a spoken message that wrote a note says what it meant to save and where it went (or that saving
+        // failed) when its answer does not; a typed message's answer is never changed here
+        // (only a spoken message's note is kept: `run_tool_calls`)
+        let added = match r.note.as_ref().map(|w| crate::spoken::note_addition(&answer, w)) {
+            Some(a) if !a.is_empty() => format!("\n\n{}", hide(&a, &secrets).0),
+            _ => String::new(),
+        };
+        answer.push_str(&added);
+        if !hidden && removed == 0 && caution.is_empty() && added.is_empty() {
             return answer;
         }
         // compaction may have shortened the list since the prompt was added, so the last reply is named by itself
@@ -1448,6 +1459,7 @@ impl Agent {
             m.content = strip_exfil(&hide(&m.content, &secrets).0).0;
             if Some(n) == last {
                 m.content.push_str(&caution);
+                m.content.push_str(&added);
             }
         }
         if hidden {
@@ -1462,6 +1474,9 @@ impl Agent {
         if removed > 0 || !what.is_empty() {
             // a listener that showed the draft as it streamed shows this in its place
             self.emit(r, ev(vec![("type", s("answer_replaced")), ("turn_index", i(turn)), ("answer", s(&answer))]));
+        } else if !added.is_empty() {
+            // a listener that showed the draft as it streamed shows this after it
+            self.emit(r, ev(vec![("type", s("answer_added")), ("turn_index", i(turn)), ("text", s(&added))]));
         }
         answer
     }
@@ -2033,6 +2048,18 @@ impl Agent {
                         ("source", s("tool_runtime")),
                     ]),
                 );
+            }
+            // not in Go: what a spoken message meant to save in a note, and whether it was saved, for its answer
+            if self.opts.prompt.spoken.is_some() && call.name == crate::spoken::NOTE_TOOL && call.parse_error.is_empty() {
+                let arg = |k: &str| match call.arguments.as_ref().and_then(|a| a.get(k)) {
+                    Some(Any::String(v)) => v.clone(),
+                    _ => String::new(),
+                };
+                let path = match res.metadata.get("path") {
+                    Some(Any::String(p)) if res.ok => p.clone(),
+                    _ => arg("path"),
+                };
+                r.note = Some(crate::spoken::NoteWrite { content: arg("content"), path, saved: res.ok });
             }
             {
                 let m = &mut r.sess.messages[idx];

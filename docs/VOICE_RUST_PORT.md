@@ -203,6 +203,10 @@ side-by-side tests pass again, except the one that checks the old wording):
   side-by-side tests check it beside `SARINA_SAID` (set on exactly the same calls, one of the two values) and take it out
   of the comparison (`tests/parity.py`, `without_declared_difference`); no recording changed. `tests/test_ask_said.py`
   (7 tests now) checks its values on the port alone.
+- **A note the model saved is still said** (2026-12-11). When the model of a spoken question saves a note and its
+  answer leaves out what it saved, the core adds a short form of it after the answer, with where it was saved or that
+  saving failed (docs/CONTRACTS.md, "The spoken-question programs"). The port reads it as more of the streamed answer;
+  nothing in the port changed. `tests/spoken_note.rs` runs it with the real core (a failed write and a saved one).
 
 ### Differences on purpose, 2026-12-09
 
