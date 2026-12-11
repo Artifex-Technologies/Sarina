@@ -1598,6 +1598,23 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   recorded again. Tests: `addons::tests` (every `voice` field), `spoken::tests` (the choice, the prefetch's run and
   answer, the frame), `tests/spoken.rs` (the binary as root of a user namespace), and in `packaging/voice`
   `tests/addon_turn.rs` (the voice program with the real core).
+- **A spoken message's system prompt leads with the persona** (2026-12-11; docs/CONTRACTS.md "The spoken-question
+  programs"): Go's prompt opened with "a security-minded coding assistant" and put what the voice program appends (the
+  persona, the spoken rules) after the code rules and the lessons, so a question about dinner was answered by a coding
+  assistant. The voice program now says what it decided a spoken question is about (`SARINA_SPOKEN_ROUTE`: `chat` or
+  `computer`), and the core, only while `SARINA_SAID` is set and not blank, orders the parts by it
+  (`agent::prompt::SpokenRoute`): talk is the appended part, "How you operate", the care with actions, the restriction
+  (and the no-tools line) and the lessons; the computer is the appended part, then Go's parts without the identity line.
+  The safety parts are Go's text word for word. It changes the prompt's text alone: the tools, the sets, the
+  permissions and the approvals are what they were. For the voice program's tool list the core's own part of a talk
+  prompt is 1,256 bytes against 2,425 (`tools::sets::tests::the_sizes_stay_under_their_caps` caps it at 1,400). A switch
+  between talk and the computer inside one conversation changes the system message, so the model reads the whole prompt
+  again once for that message (no prompt-cache reuse for that turn). Without the variable, with any other value, or
+  without `SARINA_SAID` the prompt is Go's byte for byte: no differential case changed or was recorded again, and
+  `tests/parity_agentpure.rs` is as it was. Tests: `agent::prompt::tests`, `spoken::tests`, `tests/spoken_route.rs` (the
+  binary: both orders, today's bytes without the route, the same tools and permissions for every route, no child gets
+  the variable, a resumed session's system message written again per message), and in `packaging/voice`
+  `tests/test_ask_said.py`.
 - **Paths**: `realRoot` follows links with a port of Go's `EvalSymlinks` (not `std::fs::canonicalize`, which differs for
   relative paths and missing parts).
 

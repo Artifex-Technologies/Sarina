@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 import fakes
-from parity import SAID, rust_program, snapshot
+from parity import ROUTE, SAID, rust_program, snapshot
 
 ASK = "labyrinth-ask-sarina"
 
@@ -94,12 +94,38 @@ class Said(unittest.TestCase):
         self.assertEqual(len(chat), 2)
         self.assertIn("You told that one before", chat[1]["args"][-1])
         self.assertEqual([c["env"][SAID] for c in chat], ["got any jokes about printers?"] * 2)
+        self.assertEqual([c["env"][ROUTE] for c in chat], ["chat"] * 2)
 
     def test_a_typed_question_sets_nothing(self):
         calls = run(["what", "is", "in", "this", "folder?"], {"sarina chat": [{"out": "Three files.\n"}]})
         chat = of(calls, "chat")
         self.assertEqual(len(chat), 1)
         self.assertNotIn(SAID, chat[0]["env"])
+        self.assertNotIn(ROUTE, chat[0]["env"])
+
+    def test_what_it_is_about_is_passed_with_what_was_said(self):
+        # SARINA_SPOKEN_ROUTE: this program's own decision (talk or the computer), on the calls that get SARINA_SAID only;
+        # one from outside never stands
+        cases = [("good evening to you", "chat\n", "chat"), ("why is my disk so full", "system\n", "computer"),
+                 ("please restart the printer service", "chat\n", "computer")]
+        for said, topics, want in cases:
+            scen = {"sarina route": [{"out": topics}], "sarina chat": [{"stream": ["All right."]}]}
+            calls = run(["--voice", said], scen, env={ROUTE: "nonsense"})
+            chat = of(calls, "chat")
+            self.assertEqual(len(chat), 1, said)
+            self.assertEqual(chat[0]["env"][ROUTE], want, said)
+            for c in calls:
+                if c not in chat:
+                    self.assertEqual(c["env"].get(ROUTE), "nonsense", c["prog"])
+
+    def test_a_resumed_turn_is_told_what_it_is_about(self):
+        scen = {"sarina route": [{"out": "chat\n"}, {"out": "system\n"}],
+                "sarina chat": [{"stream": ["It is doing cardio."], "session": True}],
+                "sarina resume": [{"stream": ["It is the fan."]}]}
+        calls = run([["--voice", "--conversation", "t2", "good evening to you"],
+                     ["--voice", "--conversation", "t2", "why is the fan loud tonight"]], scen, runs=2)
+        self.assertEqual(of(calls, "chat")[0]["env"][ROUTE], "chat")
+        self.assertEqual(of(calls, "resume")[0]["env"][ROUTE], "computer")
 
 
 if __name__ == "__main__":

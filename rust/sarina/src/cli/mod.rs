@@ -53,8 +53,10 @@ impl Env {
     pub fn getenv(&self, k: &str) -> String {
         match &self.getenv {
             Some(f) => f(k),
-            // what was said is no longer in the process's environment once main has taken it (`spoken::take_said`)
+            // what was said, and what it is about, are no longer in the process's environment once main has taken them
+            // (`spoken::take_said`)
             None if k == crate::spoken::SAID => crate::spoken::said(),
+            None if k == crate::spoken::ROUTE => crate::spoken::route(),
             None => {
                 std::env::var_os(k).map(|v| crate::gotext::lossy(std::os::unix::ffi::OsStrExt::as_bytes(v.as_os_str()))).unwrap_or_default()
             }

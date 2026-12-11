@@ -18,6 +18,11 @@
 //!     `{"ran": T, "result": R}`, with T one of its voice tools that is offered and R a checked text, or nothing is
 //!     used. The core writes the sentence around R itself and puts it before the message, as untrusted data.
 //!
+//! - **What it is about.** With [`SAID`] the voice program also sets [`ROUTE`] to `chat` or `computer`, its own decision
+//!   whether what was said is about the computer. [`take_said`] takes it out of the environment as it takes [`SAID`];
+//!   [`route_of`] reads it only while [`SAID`] is set and not blank, and any other value is none. It orders the system
+//!   prompt's parts (`crate::agent::prompt::SpokenRoute`) and decides nothing else: no tool, set, permission or approval.
+//!
 //! What it must never do: run an add-on's program for a turn that is not the add-on's, give the model anything of an
 //! add-on that was refused, cut or rewrite an add-on's text (a text out of shape is refused whole), or write to
 //! standard error (the voice path keeps it quiet).
@@ -33,6 +38,8 @@ use crate::gojson::{self, Value};
 
 /// What was said, as the voice program passes it.
 pub const SAID: &str = "SARINA_SAID";
+/// Whether what was said is about the computer, as the voice program decided it: `chat` or `computer`.
+pub const ROUTE: &str = "SARINA_SPOKEN_ROUTE";
 /// The prefetch's time.
 pub const PREFETCH_BOUND: Duration = Duration::from_secs(5);
 /// What was said larger than this is not given to a prefetch (Norn's text limit too).
@@ -46,25 +53,46 @@ const OPEN: &str = "<<<add-on output";
 const CLOSE: &str = "add-on output>>>";
 
 static TAKEN: OnceLock<String> = OnceLock::new();
+static TAKEN_ROUTE: OnceLock<String> = OnceLock::new();
 
-/// Takes [`SAID`] out of this process's environment and keeps its value for [`said`]. For `main`, before any thread is
-/// started (the environment is the process's).
+/// The environment's value of `k` ("" when unset).
+fn env_text(k: &str) -> String {
+    std::env::var_os(k).map(|v| crate::gotext::lossy(std::os::unix::ffi::OsStrExt::as_bytes(v.as_os_str()))).unwrap_or_default()
+}
+
+/// Takes [`SAID`] and [`ROUTE`] out of this process's environment and keeps their values for [`said`] and [`route`].
+/// For `main`, before any thread is started (the environment is the process's).
 pub fn take_said() {
-    let v = std::env::var_os(SAID);
-    if v.is_some() {
-        std::env::remove_var(SAID);
+    for (k, kept) in [(SAID, &TAKEN), (ROUTE, &TAKEN_ROUTE)] {
+        let text = env_text(k);
+        if std::env::var_os(k).is_some() {
+            std::env::remove_var(k);
+        }
+        let _ = kept.set(text);
     }
-    let text = v.map(|v| crate::gotext::lossy(std::os::unix::ffi::OsStrExt::as_bytes(v.as_os_str()))).unwrap_or_default();
-    let _ = TAKEN.set(text);
 }
 
 /// What was said: the value [`take_said`] kept, or the environment's where it was not called (the library in a test).
 pub fn said() -> String {
-    match TAKEN.get() {
-        Some(v) => v.clone(),
-        None => {
-            std::env::var_os(SAID).map(|v| crate::gotext::lossy(std::os::unix::ffi::OsStrExt::as_bytes(v.as_os_str()))).unwrap_or_default()
-        }
+    TAKEN.get().cloned().unwrap_or_else(|| env_text(SAID))
+}
+
+/// [`ROUTE`]'s value as [`said`] reads [`SAID`].
+pub fn route() -> String {
+    TAKEN_ROUTE.get().cloned().unwrap_or_else(|| env_text(ROUTE))
+}
+
+/// The kind of a spoken message: [`ROUTE`]'s value `chat` or `computer` (exactly), and only while what was said is
+/// not blank; None otherwise, and the system prompt is Go's.
+pub fn route_of(said: &str, route: &str) -> Option<crate::agent::prompt::SpokenRoute> {
+    use crate::agent::prompt::SpokenRoute;
+    if said.trim().is_empty() {
+        return None;
+    }
+    match route {
+        "chat" => Some(SpokenRoute::Chat),
+        "computer" => Some(SpokenRoute::Computer),
+        _ => None,
     }
 }
 
@@ -234,6 +262,20 @@ fn run(argv: &[String], input: &[u8], env: &[Vec<u8>], bound: Duration) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_route_is_chat_or_computer_exactly_and_only_with_what_was_said() {
+        use crate::agent::prompt::SpokenRoute;
+        assert_eq!(route_of("how was your day", "chat"), Some(SpokenRoute::Chat));
+        assert_eq!(route_of("why is my disk full", "computer"), Some(SpokenRoute::Computer));
+        for said in ["", " ", "\t\n"] {
+            assert_eq!(route_of(said, "chat"), None, "{said:?}");
+            assert_eq!(route_of(said, "computer"), None, "{said:?}");
+        }
+        for value in ["", "Chat", " chat", "chat\n", "computer ", "nonsense", "chat,computer"] {
+            assert_eq!(route_of("hello", value), None, "{value:?}");
+        }
+    }
 
     /// The shell under /usr, links resolved (an add-on's program must be canonical).
     fn sh() -> String {
