@@ -176,8 +176,9 @@ that clean-room Go code, which is ours, never from ClawCode.
   inputs, session files, the integration service on 8899, ports, the agent fleet, menu categorisation, the voice socket,
   the spoken-question programs, `sarina.env`, the decompile profile, the Tarot add-on); the full wording in [`docs/ECOSYSTEM.md`](docs/ECOSYSTEM.md).
 - What Sarina uses from others: Argus_App's console API (`docs/SARINA_API.md` there), Limbo's agent socket
-  (`docs/QUARANTINE.md` there), Heimdall's review, grant, rule-draft, containment and trust surfaces (its docs), and
-  Labyrinth_OS's `sarina-git` recipe: the table at the end of `docs/CONTRACTS.md`.
+  (`docs/QUARANTINE.md` there), Norn's decision socket (`docs/CONTRACTS.md` there), Heimdall's review, grant,
+  rule-draft, containment and trust surfaces (its docs), and Labyrinth_OS's `sarina-git` recipe: the table at the end
+  of `docs/CONTRACTS.md`.
 
 ## 5. Open work
 

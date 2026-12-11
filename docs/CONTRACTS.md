@@ -363,16 +363,29 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   `load_tools` with that set. On `auto` an MCP server starts only when its set is loaded, and nothing else starts it.
 - **Kept:** a set loaded for a message stays for the next ones. It leaves after 4 messages of the person's in a row in
   which none of its tools ran and its rule did not match, and every set leaves when the person's previous message is 30
-  minutes old or more; `load_tools` or a rule brings it back. The record is the one of "Session files" (used sets):
+  minutes old or more; `load_tools`, a rule or Norn brings it back. The record is the one of "Session files" (used sets):
   `$XDG_RUNTIME_DIR/sarina-used-sets/<SHA-256 of the session folder's real path and the id>`, mode 0600 in a 0700
   folder, at most 4 KiB, written when a turn has saved its session: `at UNIX-SECONDS` (the time of that message) and one
   `set NAME COUNT` line a set (messages since its last use). Only names the sets of the run hold are read, and nothing
   of the conversation is written. No runtime folder, a record that is not this account's, not private, not a plain file
   or of another session folder or id, and a session file of another account: nothing is kept. The calls a session file
   shows load nothing.
+- **Norn (since 2026-12-11):** on `auto`, after the kept sets and the rules, the sets that exist, are not loaded and
+  have a question are asked about in one request to Norn, per Norn's contract (its `docs/CONTRACTS.md`): one
+  connection to `$XDG_RUNTIME_DIR/norn/norn.sock` per message of the person's, one request line, one answer line,
+  closed. The request holds only `state` (what was said, as the rules judge it) and one `noul` question per set, named
+  by the set, with a fixed question and threshold per set in the core (`tools/norn.rs`, `QUESTIONS`; MCP servers' sets
+  are not asked about). A P(yes) at or over the set's threshold loads the set for the message, as a rule's match does.
+  The socket is used only in a folder of the account's that no one else may enter. No socket, 300 ms passed
+  (connecting, sending and reading together), an error object, a closed connection or an answer that does not answer
+  every set asked: nothing is loaded and nothing is written (no line on standard error), and the message goes on. A
+  message of more than 65,536 bytes, or one that is empty, is not sent. Norn only chooses among the sets that exist:
+  the policy, the permissions and the approvals are the same for a set Norn loaded. When Norn answered, the run's
+  events hold `{"type": "toolset_norn", "probabilities": {SET: P, ...}, "loaded": [SET, ...]}` (nothing of the
+  message). With `all` Norn is never asked.
 - **Who uses it:** Labyrinth_OS's `sarina.env` (the setting; not written yet), the voice program (`SARINA_SAID`, its
   `--tools` list: the sets it names are the ones that exist for a spoken question).
-- **Where:** `rust/sarina/src/tools/sets.rs`, `tools/registry.rs` (`Builder::sets`, the refusal),
+- **Where:** `rust/sarina/src/tools/sets.rs`, `tools/norn.rs`, `tools/registry.rs` (`Builder::sets`, the refusal),
   `session/usedsets.rs` (`read_kept`, `write_kept`), `agent/run.rs` (`begin_sets`), `cli/chat.rs` (`LazyMcp`),
   `mcp/manager.rs` (`Manager::lazy`, `connect_named`).
 
@@ -426,4 +439,5 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
 | Firmware version strings and advisories | Argus_Firmware | ECOSYSTEM.md section 2; `rust/sarina/src/chymaera/firmware.rs` |
 | The agent socket (`SARINA_LIMBO_SOCKET`), profiles, validation runs | Limbo | its `docs/QUARANTINE.md`; `rust/sarina/src/limbo.rs` |
 | `POST /v1/review` (`HEIMDALL_REVIEW_URL`), the grant gate, `POST /v1/rules/drafts`, the containment lock, the signed list of behaviour files | Heimdall | its docs; `rust/sarina/src/heimdall.rs`, `guard.rs`, `tiers/`, `reverse.rs`, `trust.rs` |
+| The decision socket (`$XDG_RUNTIME_DIR/norn/norn.sock`): one request line, one answer line | Norn | its `docs/CONTRACTS.md`; `rust/sarina/src/tools/norn.rs` |
 | The `sarina-git` recipe and the voice unit | Labyrinth_OS | `packages/pkgbuilds/sarina-git`, `labyrinth-voiced.service` |
