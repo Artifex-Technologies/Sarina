@@ -151,7 +151,8 @@ core's recorded referee the run happens in a made-up view of the system (its own
 namespaces, a made-up home and PATH), so nothing of the computer reaches a recording, and the clock is written by name
 (`{DAY}`, `{HH:MM}`, `{2 HOURS AGO}`) where a program reads the real one, so a recording holds at any hour of any day.
 `cargo test` without the feature runs the plain Rust tests: the command line handed to the core (`tests/command.rs`),
-the 75-word limit of a spoken answer (`tests/spoken_limit.rs`), think blocks in a reply (`tests/think.rs`), whole
+the 75-word limit of a spoken answer (`tests/spoken_limit.rs`), list markers and markdown in a reply
+(`tests/spoken_marks.rs`), think blocks in a reply (`tests/think.rs`), whole
 spoken turns with a stand-in `sarina` written by the test (`tests/turns.rs`) and stopping speech with a stand-in
 service and player (`tests/speak_stop.rs`). They hold what the port does on purpose where the Python did otherwise,
 which no recording of the Python can hold.
@@ -169,7 +170,9 @@ Where the Rust now differs from the originals on purpose, the test's recording w
 reason in it (`--regen TEST --why "..."`; `--list-changed` lists them): 26 tests, all for the two changes below (the
 wording of the spoken-answer rule, and thinking off unless `LABYRINTH_VOICE_THINK` asks for it). With those two changes
 made to a copy of the originals every test agrees, so none of the 26 is a defect of the port. Four of the 26 also hold a
-change of 2026-12-09 ("Differences on purpose, 2026-12-09" below).
+change of 2026-12-09 ("Differences on purpose, 2026-12-09" below). Two recordings hold the change of 2026-12-11 ("List
+markers are never spoken" below): `test_list_numbers_are_not_sentences` (written from the port for it alone) and
+`test_computer_question_streams_with_guides_and_prefetch` (one of the 26).
 
 Found while measuring: on my PC `~/.local/bin` comes first in the desktop's PATH, and it still held a Python
 `labyrinth-ask-sarina` (and a dev `sarina`) from 2026-11-10. So Super+S ran those, not `/usr/bin/sarina-voice`: the voice test
@@ -337,6 +340,35 @@ then writes the call the Python's way, so everything else in it is still compare
 written again from the port: `test_turns_of_one_conversation` (its third turn is an echo: no route, tone or
 vault-search is asked and no route-cache entry is left) and the three of `test_ask_rules` (their stand-in writes its
 arguments to a file in the order given).
+
+### Differences on purpose, 2026-12-11
+
+- **List markers are never spoken.** The Streamer cut the reply into sentences first and took the markdown out of each
+  sentence after. A list number at the reply's start (where the cut found no space before it), on a line of its own,
+  in bold, or at the start of the draft after a withdrawn one was a sentence of its own, and " 2. " at the end of what
+  had arrived counted as a sentence's end: "1." and "2." were handed to the voice. Now the marks are taken out before
+  the cut (`ask::unmark`, which keeps for every byte where it came from in the reply, so the place reached is still
+  counted in the reply itself): a list marker at a line's start (a number of one or two digits with "." or ")", "-",
+  "*" or "•", then a space or the line's end, and a marker in front of another), heading marks, `**`, `__`,
+  backticks, `*stress*` and `_stress_` (only as a pair around words, so `snake_case`, `2*3*4` and `5 * 3` stay), a link or
+  picture written `[text](address)` (its text stays; the address must start with a scheme, `/`, `#` or `www.`, so
+  `[joking](so it is)` stays), a table's pipes (a row is said as its cells, ", " between them; the line under the
+  heading row goes) and a rule (`---`). A list item without a full stop gets one when its line ends, so each item is a
+  sentence as soon as its line is complete, not all of them at the answer's end. A marker with nothing after it is
+  dropped with its line. And " 2. " at the end of what has arrived waits for the next word, as the cut of a whole
+  answer always did, so "Version 2. Then restart it." is one sentence however it arrives. A number inside a line
+  is no marker ("Version 2.", "3.5 cups", "5.30", "2026 was", "-5 degrees"); a line that starts with "2. " is read as a
+  list item, as markdown reads it. `flatten`, for an answer that is not streamed, uses the same rules.
+  `tests/spoken_marks.rs` (a numbered list, bullets, headings, marks, links, a table, the numbers that stay, a marker
+  cut across pieces, a withdrawn draft that starts a list again, a whole spoken turn of a list question streamed and
+  not). The generated texts and replies of `tests/test_text_fuzz.py` that meet one of these are held to the rule
+  instead of the Python's answer: 9 of the 700 texts for `flatten` and 11 for `clean_sentence` differ only in list
+  markers standing alone; 91 of the 300 replies differ from the first place a marker may stand (until there they are
+  compared feed for feed; 47 of the 91 only because of the wait after " 2. "), and in 21 of them the Python spoke a
+  marker alone; the port speaks none in all 300.
+
+  The length of a spoken answer is left as it was: the cut at 75 words (above). The spoken brief asks for about 30
+  words, but a cut nearer 30 would drop the steps of a list answer, which are spoken and not shown anywhere else.
 
 ## Not ported, on purpose
 

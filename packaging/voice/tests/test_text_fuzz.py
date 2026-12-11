@@ -5,6 +5,7 @@ breaks of every kind, combining-free accents, emoji, digits of other scripts. Fi
 import json
 import os
 import random
+import re
 import unittest
 
 from parity import Hook, original
@@ -19,6 +20,37 @@ TOKENS = ["the", "cat", "CPU", "drive", "proton drive", "Proton Drive", "my driv
           "sudo pacman", "slow", "boot", "sound", "error", "stutters", "what time is it", "tell me a joke", "make me laugh",
           "Would you like more?", "Let me know if you need anything.", "I'm here for you.", "\x1edraft withdrawn\x1e]",
           "(a long aside here)", "It is fine.", "Rebuild it.", "٣.", "Ä", "ı", "K", "drıve", "dİsk", "ſlow", "cpu²", "help‿", "wifi\u0301", "Ⓐ", "game\ufe0f", "\u200cboot", "½"]
+
+
+# A difference on purpose (SAR-209, docs/VOICE_RUST_PORT.md "List markers are never spoken"): the port takes list markers
+# and marks out before it cuts a reply into sentences, so a marker alone ("1.", "-") is never spoken; it drops a marker
+# with nothing after it, and a marker in front of another; a list item becomes a sentence when its line ends; and " 2. "
+# at the end of what has arrived does not end a sentence yet ("Version 2. Then ..."). The Python spoke such markers.
+# A generated text or reply that meets one is held to the rule, not to the original's answer, and the number of such
+# cases is fixed: one more or one less is a change to look at.
+MARKER_TOKEN = re.compile(r"(?<!\S)(?:[-*•]|\d{1,2}[.)])(?!\S)")
+# where a list marker may stand: at the start of the reply, of a line (a withdrawn draft starts one) or of a sentence,
+# behind spaces and marks; and " 2. ", a number the end of what has arrived may stop at
+MARKER_PLACE = re.compile(r"(?:^|[\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]|\x1edraft withdrawn\x1e\]|[.!?]\s)[\s#*_`]*(?=[-*•]|\d)|\s\d{1,2}\.\s")
+DECLARED_TEXTS = {"flatten": 9, "clean_sentence": 11}
+DECLARED_REPLIES = 91
+PYTHON_SPOKE_A_MARKER = 21
+
+
+def without_markers(t):
+    """The words of a text, without list markers standing alone and with one space between them."""
+    return " ".join(MARKER_TOKEN.sub(" ", t).split())
+
+
+def bare_marker(sentence):
+    return bool(MARKER_TOKEN.fullmatch(sentence.strip()))
+
+
+def first_marker_place(reply):
+    """Where in `reply` the first thing starts that the port may read otherwise than the Python (MARKER_PLACE), or None:
+    until there, both have read the same."""
+    m = MARKER_PLACE.search(reply)
+    return m.start() if m else None
 
 
 def text(rng, n):
@@ -43,26 +75,37 @@ class Fuzz(unittest.TestCase):
     def test_text_functions(self):
         rng = random.Random(20261110)
         m, h = self.py, self.hook
+        declared = {f: 0 for f in DECLARED_TEXTS}
         for i in range(700):
             t = text(rng, rng.randint(0, 40))
             t2 = text(rng, rng.randint(0, 12))
+            # every answer is asked for, in the order recorded, before any is compared: a difference leaves the next text its own
+            answers = [("spoken", m.spoken(t), h.call("spoken", t)),
+                       ("laugh", bool(m.LAUGH_RX.search(t)), h.call("laugh", t)),
+                       ("drop_offers", m.drop_offers(t), h.call("drop_offers", t)),
+                       ("flatten", m.flatten(t), h.call("flatten", t)),
+                       ("shorten", m.shorten(t), h.call("shorten", t)),
+                       ("clean_sentence", m.clean_sentence(t), h.call("clean_sentence", t)),
+                       ("keyword_topics", m.keyword_topics(t), h.call("keyword_topics", t)),
+                       ("words_of", sorted(m.words_of(t)), h.call("words_of", t)),
+                       ("is_echo", m.is_echo(t, t2), h.call("is_echo", t, t2)),
+                       ("a_repeat", m.a_repeat(t, [t2, t]), h.call("a_repeat", t, [t2, t])),
+                       ("about", m.about_the_computer([], t), h.call("about_the_computer", [], t)),
+                       ("plain", m.plain(t, 50), h.call("plain", t, 50))]
             with self.subTest(i=i, text=t):
-                self.same("spoken", m.spoken(t), h.call("spoken", t))
-                self.same("laugh", bool(m.LAUGH_RX.search(t)), h.call("laugh", t))
-                self.same("drop_offers", m.drop_offers(t), h.call("drop_offers", t))
-                self.same("flatten", m.flatten(t), h.call("flatten", t))
-                self.same("shorten", m.shorten(t), h.call("shorten", t))
-                self.same("clean_sentence", m.clean_sentence(t), h.call("clean_sentence", t))
-                self.same("keyword_topics", m.keyword_topics(t), h.call("keyword_topics", t))
-                self.same("words_of", sorted(m.words_of(t)), h.call("words_of", t))
-                self.same("is_echo", m.is_echo(t, t2), h.call("is_echo", t, t2))
-                self.same("a_repeat", m.a_repeat(t, [t2, t]), h.call("a_repeat", t, [t2, t]))
-                self.same("about", m.about_the_computer([], t), h.call("about_the_computer", [], t))
-                self.same("plain", m.plain(t, 50), h.call("plain", t, 50))
+                for f, py, rust in answers:
+                    if f in declared and py != rust:
+                        # the difference on purpose: only list markers standing alone, and the spaces around them
+                        declared[f] += 1
+                        self.assertEqual(without_markers(py), without_markers(rust), f + ": more differs than the markers")
+                    else:
+                        self.same(f, py, rust)
+        self.assertEqual(declared, DECLARED_TEXTS, "the generated texts in which a list marker is read otherwise than by the Python")
 
     def test_the_streamer(self):
         rng = random.Random(7)
         m, h = self.py, self.hook
+        declared = py_bare = 0
         for i in range(300):
             said = text(rng, rng.randint(0, 8))
             reply = text(rng, rng.randint(0, 60))
@@ -73,9 +116,26 @@ class Fuzz(unittest.TestCase):
                 # every answer is asked for before any is compared, so a difference leaves the next reply its own
                 fed = [(st.feed(ch), h.call("streamer_feed", sid, ch, False)) for ch in reply]
                 end = [(st.finish(), h.call("streamer_finish", sid)), (st.text(), h.call("streamer_text", sid))]
-                self.same("feed", [x for x, _ in fed], [x for _, x in fed])
-                self.same("finish", *end[0])
-                self.same("text", *end[1])
+                py_fed, rust_fed = [x for x, _ in fed], [x for _, x in fed]
+                spoke = rust_fed + [end[0][1]]
+                for sentences in spoke:
+                    self.assertFalse(any(bare_marker(x) for x in sentences), "a list marker was spoken alone: %r" % sentences)
+                upto = first_marker_place(reply)
+                if upto is None or (py_fed, end[0][0], end[1][0]) == (rust_fed, end[0][1], end[1][1]):
+                    self.same("feed", py_fed, rust_fed)
+                    self.same("finish", *end[0])
+                    self.same("text", *end[1])
+                else:
+                    # the difference on purpose, from the first place a marker may stand: until there the port is held to
+                    # the original, feed for feed; from there to the rule (no marker alone above, no mark below)
+                    declared += 1
+                    py_bare += any(bare_marker(x) for xs in py_fed + [end[0][0]] for x in xs)
+                    self.same("feed before the first marker", py_fed[:upto], rust_fed[:upto])
+                    self.assertEqual(end[1][1], "\n".join(x for xs in spoke for x in xs), "what is kept is what was spoken")
+                    for mark in ("**", "__", "`"):
+                        self.assertNotIn(mark, end[1][1])
+        self.assertEqual(declared, DECLARED_REPLIES, "the generated replies in which a list marker is read otherwise than by the Python")
+        self.assertEqual(py_bare, PYTHON_SPOKE_A_MARKER, "of those, the replies in which the Python spoke a marker alone")
 
     def test_json_written_back(self):
         rng = random.Random(3)
