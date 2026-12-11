@@ -190,7 +190,7 @@ pub fn own_folders(home: &str, getenv: &dyn Fn(&str) -> String, extra: &[&str]) 
 
 /// Whether a call may be covered by a grant for the rest of the task: one of [`FILE_WRITE_TOOLS`], its `path` (relative
 /// to the workspace, or absolute) inside the workspace with links followed, and none of these:
-/// - the workspace is `/`, the home folder, or above it;
+/// - the workspace is `/`, the home folder, or above it, or is itself a link (as when one was put in its place);
 /// - a part of the path below the workspace begins with `.` (`.git/hooks`, `.config`, ...), as given or resolved;
 /// - the target exists and is not a plain file, or may be run (any execute bit);
 /// - the target, resolved, is in one of Sarina's own folders.
@@ -210,8 +210,12 @@ pub fn workspace_write(req: &ApprovalRequest, scope: &Scope) -> bool {
         Some(parts) if !parts.is_empty() && !dotted(&parts) => {}
         _ => return false,
     }
-    // resolved: links followed
+    // resolved: links followed; the workspace itself must not be a link (one put in its place after the host chose it
+    // could lead anywhere below the home folder)
     let rroot = crate::service::resolve(&scope.root);
+    if rroot != root_abs {
+        return false;
+    }
     let resolved = crate::service::resolve(&abs);
     match below(&rroot, &resolved) {
         Some(parts) if !parts.is_empty() && !dotted(&parts) => {}
@@ -380,6 +384,22 @@ mod tests {
         t.link("home", "home-link");
         assert!(!workspace_write(&w("a.txt"), &Scope::new(&t.p("home-link"), &home, &[])));
         assert!(workspace_write(&w("a.txt"), &Scope::new(&t.p("home/ws"), &home, &[])));
+    }
+
+    /// A workspace that is a link, or has been made one since the run's scope was built (a folder swapped for a link
+    /// to another folder below the home folder), takes no grant.
+    #[test]
+    fn no_grant_when_the_workspace_is_a_link() {
+        let t = Tree::new("wslink");
+        t.link("home/outside", "home/ws-link");
+        let home = t.p("home");
+        assert!(!workspace_write(&w("a.txt"), &Scope::new(&t.p("home/ws-link"), &home, &[])));
+        let sc = t.scope();
+        assert!(workspace_write(&w("a.txt"), &sc));
+        std::fs::rename(t.top.join("home/ws"), t.top.join("home/ws-was")).unwrap();
+        t.link("home/outside", "home/ws");
+        assert!(!workspace_write(&w("a.txt"), &sc));
+        assert_eq!(choices(&w("a.txt"), &sc), &["allow_once", "deny"]);
     }
 
     /// (b) No part of the path below the workspace may begin with `.`, as given or resolved.

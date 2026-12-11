@@ -207,7 +207,7 @@ rust/
   desktop.rs         application-menu categorisation (reports by default)
   doctor.rs          read-only checkup of the whole setup
   service.rs gui/ runkit.rs   integration API (:8899) and operator GUI (:8765) over gohttpd (Go's HTTP server)
-  app/               `sarina app-host`: the local app's socket, protocol, run and cards (docs/CONTRACTS.md "The app host");
+  app/               `sarina app-host`: the local app's socket, protocol, run, cards and workspace (docs/CONTRACTS.md "The app host");
                      the settings and readers the console shares
   helpers.rs         bridge to the ML/voice helper (sarina-helpers; SARINA_HELPERS_BIN names another)
   forge/             agents Sarina writes, run only inside Limbo guests (docs/AGENT_FORGE.md)

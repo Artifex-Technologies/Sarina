@@ -102,7 +102,7 @@ fn text(t: &str) -> String {
 fn answer(body: &str) -> String {
     // the newest user line decides the script (a continued conversation holds the earlier ones too), and the tool
     // results after it the step
-    let (at, last) = ["SCRIPT-ONE", "SCRIPT-TASK", "SCRIPT-PLAIN", "SCRIPT-GRANT", "SCRIPT-PLAN", "SCRIPT-STREAM"]
+    let (at, last) = ["SCRIPT-ONE", "SCRIPT-TASK", "SCRIPT-PLAIN", "SCRIPT-GRANT", "SCRIPT-PLAN", "SCRIPT-STREAM", "SCRIPT-OUT"]
         .iter()
         .filter_map(|m| body.rfind(m).map(|i| (i, *m)))
         .max()
@@ -117,6 +117,12 @@ fn answer(body: &str) -> String {
         ("SCRIPT-GRANT", 1) => write_call(".git/hooks/pre-commit", "hook"),
         ("SCRIPT-GRANT", 2) => write_call("run.sh", "prog"),
         ("SCRIPT-GRANT", 3) => write_call("sub/b.txt", "b"),
+        // run in ~/Documents/Sarina: the home folder's own file twice, a file beside the workspace, one inside it
+        ("SCRIPT-OUT", 0) => write_call("a.txt", "a"),
+        ("SCRIPT-OUT", 1) => write_call("../../notes.txt", "n1"),
+        ("SCRIPT-OUT", 2) => write_call("../../notes.txt", "n2"),
+        ("SCRIPT-OUT", 3) => write_call("../other.txt", "o"),
+        ("SCRIPT-OUT", 4) => write_call("b.txt", "b"),
         ("SCRIPT-PLAN", 0) => call("enter_plan_mode", "{}"),
         ("SCRIPT-PLAN", 1) => call("exit_plan_mode", r#"{"plan":"1. Read the notes. 2. Write the summary."}"#),
         ("SCRIPT-STREAM", 0) => streamed(&["Hel", "lo, ", "world."]),
@@ -469,6 +475,41 @@ fn the_task_grant_does_not_cover_hooks_or_programs() {
     assert!(!w.top.join("ws/.git/hooks/pre-commit").exists());
     assert_eq!(std::fs::read_to_string(w.top.join("ws/run.sh")).unwrap(), "#!/bin/sh\n");
     assert_eq!(std::fs::read_to_string(w.top.join("ws/sub/b.txt")).unwrap(), "b");
+    w.end();
+}
+
+/// In the default workspace (`~/Documents/Sarina`, made by `workspace::prepare`), a grant for the rest of the task on
+/// a.txt covers no write outside it: the home folder's file is asked each of the two times, a file beside the workspace
+/// too, none with the task choice; b.txt inside it passes.
+#[test]
+fn a_task_grant_in_the_default_workspace_does_not_cover_a_write_outside_it() {
+    let w = World::new("out", |cfg| {
+        cfg.initial.cwd = super::workspace::prepare(&cfg.home).unwrap();
+    });
+    let ws = w.top.join("home/Documents/Sarina");
+    assert_eq!(w.host.settings().cwd, ws.to_string_lossy());
+    let mut c = w.client();
+    let mut seen = Vec::new();
+    c.ask("events", "", &mut seen);
+    c.ask("start", r#""prompt":"SCRIPT-OUT""#, &mut seen);
+    let card = c.until("approval_request", &mut seen).pop().unwrap();
+    let id = gs(&card, &["approval", "approval_id"]);
+    c.ask("approve", &format!(r#""approval_id":"{id}","decision":"allow_task""#), &mut seen);
+    for (want, decision) in [("notes.txt", "deny"), ("notes.txt", "allow_once"), ("other.txt", "deny")] {
+        let card = c.until("approval_request", &mut seen).pop().unwrap();
+        assert!(gs(&card, &["approval", "summary"]).contains(want), "{card:?}");
+        let choices = format!("{:?}", get(&card, &["approval", "choices"]));
+        assert!(!choices.contains("allow_task"), "{choices}");
+        let id = gs(&card, &["approval", "approval_id"]);
+        c.ask("approve", &format!(r#""approval_id":"{id}","decision":"{decision}""#), &mut seen);
+    }
+    let evs = c.until("done", &mut seen);
+    assert_eq!(evs.iter().filter(|e| gs(e, &["event"]) == "approval_request").count(), 0, "b.txt was asked about");
+    assert_eq!(std::fs::read_to_string(ws.join("a.txt")).unwrap(), "a");
+    assert_eq!(std::fs::read_to_string(ws.join("b.txt")).unwrap(), "b");
+    // the one allowed once is still refused by the write tool: it is outside the workspace
+    assert!(!w.top.join("home/notes.txt").exists());
+    assert!(!w.top.join("home/Documents/other.txt").exists());
     w.end();
 }
 

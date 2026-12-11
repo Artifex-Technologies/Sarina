@@ -766,3 +766,153 @@ fn a_stopped_command_ends_at_its_sigterm() {
     drop(host);
     let _ = std::fs::remove_dir_all(&t);
 }
+
+// ---- the workspace (SAR-172) ---------------------------------------------------------------------------------------
+
+/// `sarina-rs app-host --idle-exit 1 ARGS` in the world at `t` (HOME `t/home`), under umask 0, at access tier `tier`
+/// with the stand-in model at `url` ("" none); `wrap` is put before the binary (a user namespace's set-up).
+fn workspace_host(t: &Path, wrap: &[&str], args: &[&std::ffi::OsStr], url: &str, tier: &str) -> Child {
+    common::needs_test_hooks();
+    let mut cmd = Command::new(wrap.first().copied().unwrap_or(env!("CARGO_BIN_EXE_sarina-rs")));
+    if !wrap.is_empty() {
+        cmd.args(&wrap[1..]).arg(env!("CARGO_BIN_EXE_sarina-rs"));
+    }
+    cmd.args(["app-host", "--idle-exit", "1", "--session-dir"])
+        .arg(t.join("sessions"))
+        .args(args)
+        .env_clear()
+        .env("HOME", t.join("home"))
+        .env("XDG_RUNTIME_DIR", t.join("run"))
+        .env("PATH", "/usr/bin:/bin")
+        .env("SARINA_CONTAINED_PATH", t.join("no-lock"))
+        .env("SARINA_ACCESS_TIER", tier)
+        .env("OPENAI_BASE_URL", if url.is_empty() { "http://127.0.0.1:9/v1" } else { url })
+        .env("OPENAI_API_KEY", "sk-made-up-key-for-the-test")
+        .env("OPENAI_MODEL", "made-up-model")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    // SAFETY: umask only changes the child's mask before it runs the program.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::umask(0);
+            Ok(())
+        });
+    }
+    cmd.spawn().unwrap()
+}
+
+/// The host's `workspace` (from `state`), and what it wrote to stderr once it ended idle.
+fn workspace_of(mut child: Child, t: &Path) -> (String, String) {
+    wait_for_socket(&mut child, &sock(t));
+    let ws = {
+        let mut c = Conn::open(&sock(t));
+        c.send(r#"{"id":1,"op":"state"}"#);
+        let state = c.until(r#""id":1"#);
+        let at = state.find(r#""workspace":""#).expect(&state) + r#""workspace":""#.len();
+        state[at..].split('"').next().unwrap().to_owned()
+    };
+    let out = child.wait_with_output().unwrap();
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(out.status.success() && err.contains("idle, ending"), "{err}");
+    (ws, err)
+}
+
+fn mode(p: &Path) -> u32 {
+    std::fs::symlink_metadata(p).unwrap().mode() & 0o7777
+}
+
+/// With no `--cwd`, the host works in ~/Documents/Sarina, made (with ~/Documents) 0700 under umask 0, and says
+/// nothing about it; the unit's spelling (`--cwd %h/Documents/Sarina`) is the same folder, used as it is.
+#[test]
+fn the_default_workspace_is_made_0700_and_used() {
+    let t = top("ws-default");
+    let ws = t.join("home/Documents/Sarina");
+    let (got, err) = workspace_of(workspace_host(&t, &[], &[], "", "0"), &t);
+    assert_eq!(got, ws.to_string_lossy());
+    assert_eq!((mode(&t.join("home/Documents")), mode(&ws)), (0o700, 0o700));
+    assert!(!err.contains("not working in"), "{err}");
+    let (got, err) = workspace_of(workspace_host(&t, &[], &["--cwd".as_ref(), ws.as_os_str()], "", "0"), &t);
+    assert_eq!(got, ws.to_string_lossy());
+    assert!(!err.contains("not working in"), "{err}");
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+/// A link at ~/Documents/Sarina is refused and left alone: the host works in the home folder and says why in one line.
+#[test]
+fn a_link_at_the_default_workspace_falls_back_to_the_home_folder() {
+    let t = top("ws-link");
+    std::fs::create_dir_all(t.join("home/Documents")).unwrap();
+    std::os::unix::fs::symlink(t.join("ws"), t.join("home/Documents/Sarina")).unwrap();
+    let (got, err) = workspace_of(workspace_host(&t, &[], &[], "", "0"), &t);
+    assert_eq!(got, t.join("home").to_string_lossy());
+    let lines: Vec<&str> = err.lines().filter(|l| l.contains("not working in")).collect();
+    assert_eq!(lines.len(), 1, "{err}");
+    assert!(lines[0].contains("Documents/Sarina is a symbolic link") && lines[0].contains("where every write is asked"), "{err}");
+    assert!(std::fs::symlink_metadata(t.join("home/Documents/Sarina")).unwrap().file_type().is_symlink());
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+/// A folder of another account at ~/Documents/Sarina, or at ~/Documents, is refused: in a user namespace of its own
+/// (where this account is root), a root-owned folder of the machine is mounted there, which is nobody's in it.
+#[test]
+fn another_accounts_folder_falls_back_to_the_home_folder() {
+    let probe = Command::new("/usr/bin/unshare")
+        .args(["-r", "-m", "/usr/bin/true"])
+        .env_clear()
+        .env("HOME", common::home::top().join("home"))
+        .output();
+    if !probe.is_ok_and(|o| o.status.success()) {
+        eprintln!("SKIPPED: no user namespaces here (unshare -r -m), so no folder can be another account's");
+        return;
+    }
+    for at in ["Documents/Sarina", "Documents"] {
+        let t = top("ws-foreign");
+        let target = t.join("home").join(at);
+        std::fs::create_dir_all(&target).unwrap();
+        let mount = "mount --bind /usr/share \"$1\" && shift && exec \"$@\"";
+        let target_s = target.to_str().unwrap();
+        let wrap = ["/usr/bin/unshare", "-r", "-m", "--", "/usr/bin/sh", "-c", mount, "sh", target_s];
+        let (got, err) = workspace_of(workspace_host(&t, &wrap, &[], "", "0"), &t);
+        assert_eq!(got, t.join("home").to_string_lossy(), "{at}: {err}");
+        assert!(err.contains(&format!("/{at} belongs to another account")) && err.contains("working in the home folder"), "{at}: {err}");
+        assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0, "{at}: something was made in the mount point");
+        let _ = std::fs::remove_dir_all(&t);
+    }
+}
+
+/// `--cwd` the home folder is still possible, and a write there offers no grant for the rest of the task (the
+/// production host has no home folder of its own in its settings: the scope must use the account's); nothing is made
+/// in ~/Documents.
+#[test]
+fn an_explicit_home_workspace_offers_no_task_grant() {
+    if Path::new("/etc/heimdall/grants.json").exists() {
+        eprintln!("skipped: Heimdall's grant gate is on here, and this test needs writes (tier 1) in a made-up home");
+        return;
+    }
+    let t = top("ws-home");
+    let (url, _) = stand_in(|body| match results(body) {
+        0 => Say::Call("write_file", r#"{"path":"a.txt","content":"never"}"#.into()),
+        _ => Say::Text("Done."),
+    });
+    let home = t.join("home");
+    let mut host = Ends(workspace_host(&t, &[], &["--cwd".as_ref(), home.as_os_str()], &url, "1"));
+    wait_for_socket(&mut host.0, &sock(&t));
+    let mut c = Conn::open(&sock(&t));
+    c.send(r#"{"id":1,"op":"state"}"#);
+    let state = c.until(r#""id":1"#);
+    assert!(state.contains(&format!(r#""workspace":"{}""#, home.display())), "{state}");
+    c.send(r#"{"id":2,"op":"events"}"#);
+    c.until(r#""id":2"#);
+    c.send(r#"{"id":3,"op":"start","prompt":"write it"}"#);
+    let card = c.until(r#""event":"approval_request""#);
+    assert!(card.contains(r#""tool_name":"write_file""#), "{card}");
+    assert!(card.contains(r#""choices":["allow_once","deny"]"#), "{card}");
+    c.send(&format!(r#"{{"id":4,"op":"approve","approval_id":"{}","decision":"deny"}}"#, approval_id(&card)));
+    c.until(r#""event":"done""#);
+    assert!(!home.join("a.txt").exists());
+    assert!(!home.join("Documents").exists(), "the default workspace was made for --cwd ~");
+    drop(c);
+    drop(host);
+    let _ = std::fs::remove_dir_all(&t);
+}

@@ -125,8 +125,18 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     ignores it), the socket is removed when the host bound it itself (one the socket unit handed over stays: the unit owns
     it), and the exit status is 0. The model comes from the environment (`OPENAI_*`;
     the unit reads `~/.config/labyrinth/sarina.env`, so a changed file applies from the host's next start); the workspace
-    is the home folder (`--cwd`); conversations are kept where the voice path keeps them (`SARINA_SESSION_DIR`, else
+    is `~/Documents/Sarina` (`--cwd`; the unit names it, `--cwd %h/Documents/Sarina`, and it is also the default; see
+    the workspace, below); conversations are kept where the voice path keeps them (`SARINA_SESSION_DIR`, else
     `/var/lib/sarina/sessions`; `--session-dir`).
+  - **The workspace.** I decided on 2026-12-11 that Sarina works in `~/Documents/Sarina`, not in the home folder, where
+    a grant for the rest of a task is never offered (it would cover shell start files, SSH keys, autostart entries and
+    Sarina's own settings), so every write there is asked. The folder, and `~/Documents`, are made when missing (0700),
+    and used only when each is a real folder (a link at either is refused, never followed, and nothing is made through
+    it) of this account that the group and others cannot write to; a folder that is already there keeps its mode. When
+    one is refused the host works in the home folder instead and writes one line to its log (the journal) saying why;
+    `state`'s `workspace` names the folder in use. `--cwd` with any other folder (it must exist; nothing is made) is used
+    as named, the home folder too (`--cwd ~`), where no grant is offered. To use another folder, override the unit's
+    `ExecStart` (`systemctl --user edit sarina-app-host.service`).
   - **Hello.** The host's first line is
     `{"hello":"sarina","protocol":"1.0","ops":["state",...],"first_seq":F,"last_seq":L}`. The client's first line must be
     `{"hello":"<its name>","protocol":"1.<minor>"}` within 10 seconds; a different major version, anything else, or
@@ -197,7 +207,8 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     `choices`, `timeout_seconds`; a tool card adds `tool_name`, `effect` and `arguments`, a plan card `plan`. A tool
     whose effect is read is never asked about (the secret guards stay in the tools). A tool card offers `allow_once` and
     `deny`, and `allow_task` only for `write_file` or `edit_file` on a path inside the workspace (links followed), and
-    never when the workspace is the home folder, above it or `/`, when a part of the path below the workspace begins
+    never when the workspace is the home folder, above it or `/`, or is itself a link (as when one was put in its place
+    after the host chose it), when a part of the path below the workspace begins
     with `.` (as given or resolved), when the target exists and is not a plain file or may be run, or when it resolves
     into Sarina's own config, state, session or vault folders. `allow_task` lets every write that passes the same check
     through for the rest of the run (each one is checked again when it comes); any other write is still asked. A write
@@ -218,7 +229,7 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     still be written. Every text that leaves the host goes through the run's scrubber (keys and tokens removed).
 - **Who uses it:** Yggdrasil's Sarina app (`yggdrasil-sarina`).
 - **Where:** `rust/sarina/src/app/` (`wire.rs` the protocol, `host.rs` the conversation and the cards, `cards.rs` what a
-  card offers, `socket.rs` the socket and the peer check), `rust/sarina/src/cli/apphostcmd.rs`,
+  card offers, `socket.rs` the socket and the peer check, `workspace.rs` the workspace), `rust/sarina/src/cli/apphostcmd.rs`,
   `packaging/arch/sarina-app-host.socket` and `.service`; tests `rust/sarina/src/app/tests.rs`,
   `rust/sarina/tests/app_host.rs`. ECOSYSTEM.md section 10.
 

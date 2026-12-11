@@ -1,7 +1,8 @@
 //! Not in Go (SAR-138): `sarina app-host`, the interface behind Sarina's local app (docs/CONTRACTS.md "The app host").
 //! The socket handed over by the systemd user socket unit (`packaging/arch/sarina-app-host.socket`), or bound here at
 //! `$XDG_RUNTIME_DIR/labyrinth-sarina/app.sock`; the model from the environment (`OPENAI_*`, as the unit reads it from
-//! sarina.env); what a run may do from the access tier alone; ends after a few idle minutes, or on SIGTERM, SIGINT or SIGHUP, the same way.
+//! sarina.env); the workspace `~/Documents/Sarina`, made when missing (`app::workspace`); what a run may do from the
+//! access tier alone; ends after a few idle minutes, or on SIGTERM, SIGINT or SIGHUP, the same way.
 
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
@@ -10,7 +11,8 @@ use std::time::Duration;
 use super::{Env, Getenv, EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 use crate::app::host::{Config, Host, Limits};
 use crate::app::socket;
-use crate::app::state::{abs_dir, default_state};
+use crate::app::state::default_state;
+use crate::app::workspace::{self, Chosen};
 use crate::goflag::{FlagSet, HELP};
 use crate::gotext;
 
@@ -60,6 +62,12 @@ fn take_stop_signals() -> Result<Receiver<()>, String> {
     Ok(rx)
 }
 
+/// Where the host listens: the socket a unit handed over, or one bound here at the path.
+enum Listen {
+    Handed(std::os::unix::net::UnixListener),
+    Bind(std::path::PathBuf),
+}
+
 /// `sarina app-host [flags]`.
 pub fn app_host(env: &mut Env, args: &[String]) -> i32 {
     let getenv: Getenv = match &env.getenv {
@@ -67,7 +75,7 @@ pub fn app_host(env: &mut Env, args: &[String]) -> i32 {
         None => Arc::new(|k: &str| Env::default().getenv(k)),
     };
     let mut fs = FlagSet::new("app-host");
-    fs.string("cwd", "", "workspace folder Sarina works in (default: the home folder)");
+    fs.string("cwd", "", "workspace folder Sarina works in (default: ~/Documents/Sarina, made when missing)");
     fs.string(
         "session-dir",
         "",
@@ -114,17 +122,30 @@ pub fn app_host(env: &mut Env, args: &[String]) -> i32 {
             return EXIT_FAILURE;
         }
     };
-    let mut cwd = fs.str("cwd");
-    if cwd.is_empty() {
-        cwd = env.home_dir();
-    }
-    let cwd = match abs_dir(&cwd) {
-        Ok(a) => a,
+    // where the socket goes, before anything is made (a host outside a user session is refused first)
+    let listen = match handed {
+        Some(l) => Listen::Handed(l),
+        None => match socket::socket_path(&*getenv) {
+            Ok(p) => Listen::Bind(p),
+            Err(e) => {
+                env.eprintln(&format!("sarina app-host: {e}"));
+                return EXIT_FAILURE;
+            }
+        },
+    };
+    let cwd = match workspace::choose(&fs.str("cwd"), &env.home_dir()) {
+        Ok(c) => c,
         Err(e) => {
-            env.eprintln(&format!("sarina app-host: --cwd: {}", e.msg));
+            env.eprintln(&format!("sarina app-host: --cwd: {e}"));
             return EXIT_USAGE;
         }
     };
+    if let Chosen::Home { home, default, why } = &cwd {
+        env.eprintln(&format!(
+            "sarina app-host: not working in {default} ({why}); working in the home folder {home}, where every write is asked"
+        ));
+    }
+    let cwd = cwd.path().to_owned();
     let mut st = default_state(&*getenv, &cwd);
     st.cwd = cwd;
     let mut sessions = fs.str("session-dir");
@@ -136,24 +157,15 @@ pub fn app_host(env: &mut Env, args: &[String]) -> i32 {
     }
     st.session_dir = crate::gopath::abs(sessions.as_bytes()).map(|a| gotext::lossy(&a)).unwrap_or(sessions);
     st.session_dir_explicit = true;
-    let (listener, bound) = match handed {
-        Some(l) => (l, None),
-        None => {
-            let path = match socket::socket_path(&*getenv) {
-                Ok(p) => p,
-                Err(e) => {
-                    env.eprintln(&format!("sarina app-host: {e}"));
-                    return EXIT_FAILURE;
-                }
-            };
-            match socket::bind(&path) {
-                Ok((l, lock)) => (l, Some((path, lock))),
-                Err(e) => {
-                    env.eprintln(&format!("sarina app-host: {e}"));
-                    return EXIT_FAILURE;
-                }
+    let (listener, bound) = match listen {
+        Listen::Handed(l) => (l, None),
+        Listen::Bind(path) => match socket::bind(&path) {
+            Ok((l, lock)) => (l, Some((path, lock))),
+            Err(e) => {
+                env.eprintln(&format!("sarina app-host: {e}"));
+                return EXIT_FAILURE;
             }
-        }
+        },
     };
     let session_dir = st.session_dir.clone();
     let host = Arc::new(Host::new(Config {
