@@ -448,12 +448,15 @@ impl Router {
             Some(Any::Object(o)) => o.clone(),
             _ => BTreeMap::new(),
         };
+        // Not in Go: the count already stored is the session file's, so it is read as the file's other counters are
+        // (`Session::floor_counts`: none below zero, none past 2^53) and added to without overflowing. Go's sum wrapped
+        // round to below zero; in a debug build of the port the addition panicked.
         for (k, n) in &st.redacted {
             let prev_n = match reds.get(k) {
-                Some(Any::Number(v)) => crate::config::go_int(*v),
+                Some(Any::Number(v)) => crate::config::go_int(*v).clamp(0, crate::session::MAX_COUNT),
                 _ => 0,
             };
-            reds.insert(k.clone(), Any::Number((prev_n + n) as f64));
+            reds.insert(k.clone(), Any::Number(prev_n.saturating_add(*n).min(crate::session::MAX_COUNT) as f64));
         }
         let mut rec = ev(&[
             ("current_tier", s(&self.name(st.cur))),
@@ -1061,5 +1064,51 @@ impl Router {
 impl Completer for Router {
     fn complete(&self, ctx: &Ctx, req: &Request, on: Option<&mut dyn FnMut(StreamEvent)>) -> Result<Turn, Error> {
         Router::complete(self, ctx, req, on)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn router() -> Router {
+        let doc = r#"{"tiers":[{"name":"local"},{"name":"up","base_url":"http://made-up.invalid/v1"}]}"#;
+        Router::new(Options {
+            config: super::super::config::parse(doc.as_bytes()).unwrap(),
+            grants: Some(Box::new(Grants::default)),
+            ..Options::default()
+        })
+        .unwrap()
+    }
+
+    /// The redactions of this turn added to the count a session file holds.
+    fn recorded(stored: f64, now: i64) -> Any {
+        let r = router();
+        r.lock().redacted.insert("up".into(), now);
+        let mut prev = BTreeMap::new();
+        prev.insert("redactions".to_owned(), Any::Object([("up".to_owned(), Any::Number(stored))].into()));
+        let rec = r.record(Some(&Any::Object(prev))).expect("a record");
+        let Some(Any::Object(reds)) = rec.get("redactions") else { panic!("no redactions: {rec:?}") };
+        reds["up"].clone()
+    }
+
+    /// A planted session file's redaction count near the largest number there is: the sum stays at 2^53 instead of
+    /// overflowing (a panic in a debug build, a count below zero in a release build); one below zero counts as none.
+    #[test]
+    fn a_files_redaction_count_never_overflows() {
+        let cap = crate::session::MAX_COUNT as f64;
+        for stored in [9.2e18, 9_223_372_036_854_774_784.0, cap, cap - 1.0] {
+            for now in [1, 1024, 4096, i64::MAX] {
+                assert_eq!(recorded(stored, now), Any::Number(cap), "{stored} + {now}");
+            }
+        }
+        // past the largest int Go's conversion gives the smallest one, which counts as none
+        for stored in [1e300, f64::MAX] {
+            assert_eq!(recorded(stored, 7), Any::Number(7.0), "{stored}");
+            assert_eq!(recorded(stored, i64::MAX), Any::Number(cap), "{stored}");
+        }
+        assert_eq!(recorded(-5.0, 3), Any::Number(3.0));
+        assert_eq!(recorded(-1e300, 3), Any::Number(3.0));
+        assert_eq!(recorded(40.0, 2), Any::Number(42.0));
     }
 }

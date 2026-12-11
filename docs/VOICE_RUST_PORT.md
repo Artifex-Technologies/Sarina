@@ -40,7 +40,10 @@ Python's answers are recorded in `packaging/voice/testdata/recorded/` and the sa
   embeddings from a stand-in server, jokes and their repeats, conversations over three turns, a withdrawn draft, split UTF-8,
   bad bytes, add-ons, `sarina.env`, a damaged cache, every command-line error), 7 of the check-up (Heimdall's API stood in
   inside a network namespace of the test's own, `unshare -rn`, so the real one is never asked), 4 of the voice client (a
-  stand-in voice service on a socket, wav files of each header form, every way the loop ends);
+  stand-in voice service on a socket, wav files of each header form, every way the loop ends). The calls to the
+  stand-ins are compared in the order they were made, except `sarina-tone` and the vault lookups it runs beside (below):
+  on a busy machine its line can come after theirs, so in a run of those calls the tone's line is put first
+  (`parity.py`, `CONCURRENT`), and which calls there are and what each holds is still compared;
 - 700 generated texts through the text functions, 300 replies fed to the streamer a character at a time, JSON and paths.
 
 72 tests, all identical. A changed word in the spoken-answer rule makes 21 of them fail, so they do compare.
@@ -137,9 +140,10 @@ in Labyrinth_OS's history.
 
 The tests in `packaging/voice/tests` no longer need the originals: `tests/run.py --record --originals DIR` ran every test
 against the Python of Labyrinth_OS `1c905fe` once and wrote what it answered (results, output, exit status, every call to a
-stand-in program, every file left behind) to `testdata/recorded/`, one file per test, 70 for the 82 tests (twelve need
+stand-in program, every file left behind) to `testdata/recorded/`, one file per test, 70 for the 83 tests (thirteen need
 none: six check what only the port does, telling the core what was said and a check-up that meets a byte that is not
-UTF-8; two compare with Python's own library; four are the harness's own, of the names the clock is written by).
+UTF-8; two compare with Python's own library; five are the harness's own, of the names the clock is written by and of
+the calls that run at the same time).
 `cargo test --features testhook` runs the tests against
 the Rust and compares with the recordings; a test without a recording, or a recording without a test, fails. As in the
 core's recorded referee the run happens in a made-up view of the system (its own user, mount, network and process
@@ -155,7 +159,9 @@ One test runs the program against the real core instead of a stand-in (`tests/re
 two turns through `sarina-rs` (built in `rust/` with `--features testhook` and named by `SARINA_VOICE_TEST_CORE`) and
 two stand-in model servers on free loopback ports, with the server's address in `sarina.env` changed between the
 turns. The follow-up is answered by the server configured now, with the conversation so far, and the first server is
-not dialled again. Without the variable the test does nothing and says so; CI builds the core and names it.
+not dialled again. Without the variable the test does nothing and says so; CI builds the core and names it. The core is
+first asked whether it stops at a lock that `SARINA_CONTAINED_PATH` names (a command that does not exist, a made-up
+home, nothing on PATH): a build that does not is not run.
 
 Where the Rust now differs from the originals on purpose, the test's recording was written again from the Rust with the
 reason in it (`--regen TEST --why "..."`; `--list-changed` lists them): 25 tests, all for the two changes below (the
@@ -202,17 +208,15 @@ port; the Python originals are history and stay as they were. Each has tests of 
   keeps the block open, so that answer is not spoken at all: silence is the safe side); a close in another casing ends
   its block (`<Think>` ... `</think>`); and an answer that is not streamed (a joke, `LABYRINTH_VOICE_STREAM=0`) is cut at
   a tag that is never closed, as the streamed one always was (the Python spoke the unfinished reasoning there).
-  A draft-withdrawn marker that arrives after a reasoning tag that is still open (`<think>`, `<thinking>`,
-  `<thought>`, `<reasoning>`, `<reflection>`, in any casing) stands in that block: the block goes on to its close, and
-  with no close nothing more is said (the Streamer started anew behind the marker, so the rest of the reasoning was an
-  answer). The core writes the marker between drafts, never inside one, so this costs a corrected draft only when the
-  draft before it left its reasoning open; after any other open tag (a stray `<b>`) the marker starts the corrected
-  draft as it did in the Python. The generated replies of `tests/test_text_fuzz.py` are held to the Python's recorded
-  answers up to such a marker (12 of the 300 have one), and over the whole reply to the rule itself: each is spoken,
-  feed for feed, as the same reply with other text in the marker's place.
+  A draft-withdrawn marker starts the corrected draft wherever it stands, inside reasoning the draft left open too, as
+  in the Python: the core drops the marker's character (U+001E) from the model's text before it reaches standard
+  output, so every marker in the stream is the core's own, written between two drafts, and what follows it is the next
+  draft, never the rest of the reasoning. The generated replies of `tests/test_text_fuzz.py` are held to the Python's
+  recorded answers in full.
   `tests/think.rs` (every way of cutting the reply in two, a byte at a time, nested, unclosed, other casings, an answer
-  that quotes its reasoning), `tests/think_fuzz.rs` (thousands of generated replies, each arriving in several ways),
-  `tests/turns.rs`.
+  that quotes its reasoning, a draft withdrawn while its reasoning is open, 40 KB of reasoning that never closes read in
+  well under a second: a block left open is read once, not again with every piece that arrives), `tests/think_fuzz.rs`
+  (thousands of generated replies, each arriving in several ways), `tests/turns.rs`.
 
   A block is `<name>` ... `</name>`, the name letters, digits and `_` (so `<thinking>` and `<reasoning>` are blocks
   too); the tags are read as written. A tag with a space, a line break or an attribute in it (`<think >`), one written

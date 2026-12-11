@@ -337,6 +337,18 @@ impl Agent {
         };
         let cwd = a.opts.runtime.cwd.clone();
         a.rebuild_tools(&cwd)?;
+        // Not in Go: a session folder that is the workspace or holds it cannot be kept apart from what the model writes
+        // there (a `demo.json` written by a file tool or the shell is a session `resume demo` reads back), so no
+        // conversation starts in such a layout
+        let rt = &a.opts.runtime;
+        if let Some(dir) = crate::tools::fsutil::session_folder_holds_workspace(&rt.cwd, &rt.session_directory) {
+            return Err(format!(
+                "the session folder {} is the workspace {} or a folder above it, where a file written in the workspace could \
+                 become a saved conversation; move the session folder (--session-dir) to a place outside the workspace",
+                gotext::quote(&dir),
+                gotext::quote(&rt.cwd)
+            ));
+        }
         Ok(a)
     }
 
@@ -2836,6 +2848,94 @@ mod resume_id_tests {
         assert!(err.as_deref().is_none_or(|e| !e.starts_with("cannot resume")), "{err:?}");
         assert_eq!(res.map(|r| r.scratchpad_directory), Some(format!("{d}/.port_sessions/scratchpad/ok")));
         assert!(ws.join(".port_sessions/scratchpad/ok").is_dir());
+        let _ = std::fs::remove_dir_all(&top);
+    }
+}
+
+#[cfg(test)]
+mod session_folder_tests {
+    use super::*;
+
+    /// A session folder that is the workspace, or a folder above it, cannot be kept apart from what the model writes:
+    /// `write_file demo.json` (or `echo ... > demo.json`) there would be a session that `resume demo` reads back. No
+    /// conversation starts in that layout, under any name for the folder; one inside the workspace or elsewhere starts.
+    #[test]
+    fn a_session_folder_that_holds_the_workspace_is_refused_at_start() {
+        let top = std::env::temp_dir().join(format!("sarina-session-folder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        let ws = top.join("a").join("ws");
+        std::fs::create_dir_all(&ws).unwrap();
+        std::os::unix::fs::symlink(top.join("a"), top.join("door")).unwrap();
+        let ws = ws.canonicalize().unwrap();
+        let d = ws.to_string_lossy().into_owned();
+        let start = |session_dir: String| {
+            let mut o = super::confirm_tests::options(&d);
+            o.runtime.session_directory = session_dir;
+            Agent::new(o).err()
+        };
+        for dir in [d.clone(), format!("{d}/"), format!("{d}/sub/.."), ws.parent().unwrap().to_string_lossy().into_owned(), "/".into()] {
+            let err = start(dir.clone()).unwrap_or_else(|| panic!("{dir:?} started"));
+            assert!(err.starts_with("the session folder ") && err.contains("or a folder above it"), "{dir:?}: {err}");
+            assert!(err.ends_with("; move the session folder (--session-dir) to a place outside the workspace"), "{err}");
+            assert!(
+                err.contains(&format!(
+                    "the session folder \"{}\" is the workspace \"{d}\"",
+                    String::from_utf8_lossy(&crate::gopath::clean(dir.as_bytes()))
+                )),
+                "{err}"
+            );
+        }
+        // the same folder under another name: a link above the workspace
+        let err = start(top.join("door").to_string_lossy().into_owned()).expect("a link to the folder above started");
+        assert!(err.contains("or a folder above it"), "{err}");
+        // the default folder, one inside the workspace and one beside it start as before
+        for dir in
+            [String::new(), format!("{d}/.port_sessions/agent"), format!("{d}/state"), top.join("sessions").to_string_lossy().into_owned()]
+        {
+            assert_eq!(start(dir.clone()), None, "{dir:?}");
+        }
+        assert!(!top.join("sessions").exists() && !ws.join(".port_sessions/agent").exists(), "nothing is made at start");
+        let _ = std::fs::remove_dir_all(&top);
+    }
+
+    /// The layouts Sarina is started in by default all start: the voice path (labyrinth-ask-sarina: cwd = the home or the
+    /// caller's folder, sessions in /var/lib/sarina/sessions or SARINA_SESSION_DIR; packaging/voice/src/ask.rs `command`,
+    /// checkup.rs), an app host (cwd = home, sessions in a folder below home), the service (WorkingDirectory=/var/lib/sarina,
+    /// --session-dir /var/lib/sarina/sessions; packaging/arch/sarina-service.service), the eval harness (cwd = a case folder
+    /// under /tmp/sarina-evals or a repo, --session-dir /var/lib/sarina/sessions; evals/run_evals.py) and a plain `chat`
+    /// (the default folder .port_sessions/agent below the cwd). Made-up folders stand in for each.
+    #[test]
+    fn the_default_layouts_start() {
+        let top = std::env::temp_dir().join(format!("sarina-default-layouts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        let p = |rel: &str| {
+            let d = top.join(rel);
+            std::fs::create_dir_all(&d).unwrap();
+            d.canonicalize().unwrap().to_string_lossy().into_owned()
+        };
+        let (home, var_sessions, var_sarina) = (p("home/me"), p("var/lib/sarina/sessions"), p("var/lib/sarina"));
+        let layouts = [
+            ("voice, from home", home.clone(), var_sessions.clone()),
+            ("voice, from a project", p("home/me/Documents/Github/x"), var_sessions.clone()),
+            ("app host", home.clone(), p("home/me/.local/share/sarina/sessions")),
+            ("app host, folder not made yet", home.clone(), format!("{home}/.local/state/sarina/sessions")),
+            ("service", var_sarina.clone(), var_sessions.clone()),
+            ("service, a caller's cwd", p("srv/project"), format!("{var_sessions}/caller")),
+            ("eval harness", p("tmp/sarina-evals/case"), var_sessions.clone()),
+            ("plain chat", home.clone(), String::new()),
+        ];
+        for (name, cwd, sessions) in layouts {
+            let mut o = super::confirm_tests::options(&cwd);
+            o.runtime.session_directory = sessions.clone();
+            if let Err(e) = Agent::new(o) {
+                panic!("{name} (cwd {cwd:?}, sessions {sessions:?}) did not start: {e}");
+            }
+        }
+        // the one service layout that does not start: a caller's cwd inside the service's own session folder
+        let mut o = super::confirm_tests::options(&p("var/lib/sarina/sessions/inside"));
+        o.runtime.session_directory = var_sessions.clone();
+        let err = Agent::new(o).err().expect("a cwd inside the session folder started");
+        assert!(err.contains(&format!("\"{var_sessions}\" is the workspace")), "{err}");
         let _ = std::fs::remove_dir_all(&top);
     }
 }

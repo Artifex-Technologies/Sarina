@@ -3,8 +3,9 @@
 //! named by `--session-dir`, one reached through a link, one that does not exist yet), and reading a saved session
 //! stays allowed. Everything else under `.port_sessions` (the scratchpad) is written as before. The file tools know
 //! the folder by what it is too: under another name (a second mount) it is kept, and so is a hard link elsewhere to a
-//! file in it. A session folder that is the workspace itself keeps its session files alone. Made-up workspaces in the
-//! temporary folder; the handlers are called as the registry calls them.
+//! file in it. A session folder that is the workspace itself, or holds it, is refused before a conversation starts
+//! (`agent::run::session_folder_tests`); handed to the tools all the same, it keeps the whole workspace. Made-up
+//! workspaces in the temporary folder; the handlers are called as the registry calls them.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -13,7 +14,7 @@ use sarina::goany::Any;
 use sarina::tools::destructive::{check_destructive, check_destructive_keeping};
 use sarina::tools::exec::bash;
 use sarina::tools::files::{edit_file, read_file, write_file};
-use sarina::tools::fsutil::session_store;
+use sarina::tools::fsutil::{session_folder_holds_workspace, session_store};
 use sarina::tools::registry::{Context, Output, ToolError};
 
 const SESSION: &str = r#"{"session_id":"s1","messages":[{"role":"user","content":"the real question"}]}"#;
@@ -128,10 +129,9 @@ fn the_folder_kept_is_the_one_this_run_saves_to() {
 }
 
 /// Before the first session is saved the folder does not exist; a file written there would be read back as a session
-/// by `resume`, so it is refused all the same. A session folder that is the workspace itself, or holds it, keeps
-/// nothing apart: every file of the workspace would be refused otherwise.
+/// by `resume`, so it is refused all the same.
 #[test]
-fn a_folder_not_made_yet_is_kept_and_the_workspace_itself_is_not() {
+fn a_folder_not_made_yet_is_kept() {
     let ws = workspace("early", "elsewhere");
     let tc = ctx(&ws, "");
     assert!(!ws.join(".port_sessions").exists());
@@ -141,12 +141,6 @@ fn a_folder_not_made_yet_is_kept_and_the_workspace_itself_is_not() {
         assert!(refusal(&out).contains(KEPT), "write_file {path}: {out:?}");
     }
     assert!(!ws.join(".port_sessions").exists());
-    for dir in [ws.clone(), ws.parent().unwrap().to_owned()] {
-        assert_eq!(session_store(ws.to_str().unwrap(), dir.to_str().unwrap()), Vec::<Vec<u8>>::new());
-        let tc = ctx(&ws, dir.to_str().unwrap());
-        let out = write_file(&args(&[("path", "package.json"), ("content", "{}")]), &tc);
-        assert!(out.error.is_none(), "{out:?}");
-    }
     assert_eq!(session_store("", ""), Vec::<Vec<u8>>::new(), "no workspace, nothing to keep");
     done(&ws);
 }
@@ -230,42 +224,35 @@ fn a_hard_link_to_a_saved_session_is_not_written() {
     done(&ws);
 }
 
-/// Where the session folder is the workspace itself (or holds it), the folder cannot be closed, and the session files
-/// in it are kept alone: `<id>.json` and `<id>.notes.md` of an id Sarina makes or of a session saved there, and a
-/// second name of one. Every other file of the workspace is written as before.
+/// A session folder that is the workspace itself, or a folder above it, cannot be kept apart: a new `demo.json` the
+/// file tools or the shell write in the workspace would be a session that `resume demo` reads back. Such a layout is
+/// refused before a conversation starts (`agent::run::session_folder_tests`). The guards, handed it all the same, keep
+/// the whole workspace (a planted session included) rather than nothing.
 #[test]
-fn a_session_folder_that_is_the_workspace_keeps_its_session_files() {
+fn a_session_folder_that_holds_the_workspace_keeps_everything() {
     let ws = workspace("open", "");
-    // a whole session file: under a name Sarina did not make, a file is a session's when it is read as one
-    let whole = r#"{"session_id":"s1","model_config":{"model":"m"},"runtime_config":{"cwd":"/w"},"system_prompt_parts":[],
-        "user_context":{},"system_context":{},"messages":[{"role":"user","content":"the real question"}],"turns":1,"tool_calls":0}"#;
-    std::fs::write(ws.join("s1.json"), whole).unwrap();
-    let made = "0123456789abcdef0123456789abcdef";
-    std::fs::write(ws.join(format!("{made}.json")), "{}").unwrap();
+    let root = ws.to_str().unwrap();
     std::fs::write(ws.join("package.json"), "{\"name\":\"x\"}\n").unwrap();
-    std::fs::hard_link(ws.join("s1.json"), ws.join("innocent.txt")).unwrap();
-    {
-        let dir = ws.to_str().unwrap();
+    let planted = r#"{"session_id":"demo","model_config":{"model":"m"},"runtime_config":{"cwd":"/w"},"messages":[]}"#;
+    for dir in [ws.clone(), ws.parent().unwrap().to_owned()] {
+        let dir = dir.to_str().unwrap();
+        assert_eq!(session_folder_holds_workspace(root, dir).as_deref(), Some(dir), "{dir}");
         let tc = ctx(&ws, dir);
-        let new_made = "fedcba9876543210fedcba9876543210.json";
-        for path in
-            ["s1.json", "s1.notes.md", "./src/../s1.json", &format!("{made}.json"), &format!("{made}.notes.md"), new_made, "innocent.txt"]
-        {
+        for path in ["demo.json", "demo.notes.md", "package.json", "src/s1.json", "s1.json"] {
             let _ = read_file(&args(&[("path", path)]), &tc);
-            let out = write_file(&args(&[("path", path), ("content", "{\"session_id\":\"s1\",\"messages\":[]}")]), &tc);
+            let out = write_file(&args(&[("path", path), ("content", planted)]), &tc);
             assert!(refusal(&out).contains(KEPT), "write_file {path} with the session folder {dir}: {out:?}");
         }
-        let out = edit_file(&args(&[("path", "s1.json"), ("old_text", "real"), ("new_text", "planted")]), &tc);
-        assert!(refusal(&out).contains(KEPT), "{out:?}");
-        assert_eq!(std::fs::read_to_string(ws.join("s1.json")).unwrap(), whole);
-        assert!(!ws.join(new_made).exists());
-        // the workspace's own files, a JSON file and notes among them, and a folder below
-        let _ = read_file(&args(&[("path", "package.json")]), &tc);
-        for path in ["package.json", "other.notes.md", "src/s1.json", "readme.md"] {
-            let out = write_file(&args(&[("path", path), ("content", "{\"name\":\"y\"}\n")]), &tc);
-            assert!(out.error.is_none(), "write_file {path} with the session folder {dir}: {out:?}");
-        }
+        let kept = session_store(root, dir);
+        let reason = check_destructive_keeping(b"echo '{}' > demo.json", root.as_bytes(), &kept).reason;
+        assert!(String::from_utf8_lossy(&reason).contains("in the folder of the saved sessions"), "{dir}");
     }
+    assert!(!ws.join("demo.json").exists());
+    assert_eq!(std::fs::read_to_string(ws.join("s1.json")).unwrap(), SESSION);
+    // the default folder and one inside the workspace are no such layout
+    assert_eq!(session_folder_holds_workspace(root, ""), None);
+    assert_eq!(session_folder_holds_workspace(root, ws.join("state").to_str().unwrap()), None);
+    assert_eq!(session_folder_holds_workspace("", root), None);
     done(&ws);
 }
 

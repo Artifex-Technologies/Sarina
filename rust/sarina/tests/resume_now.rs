@@ -780,3 +780,78 @@ fn numbers_of_any_size_in_a_file_end_no_run_in_a_panic() {
         assert!(asked <= 12 * 3, "{v}: {asked} requests");
     }
 }
+
+/// A session folder that is the workspace, or a folder above it, cannot be kept apart from what the model writes: a
+/// `demo.json` the file tools or the shell put in the workspace would be a session `resume demo` reads back. No
+/// conversation starts there, new or resumed: one line says why, and the model is never asked.
+#[test]
+fn a_session_folder_that_holds_the_workspace_starts_no_conversation() {
+    let b = Bench::new("open");
+    let ws = b.ws.to_str().unwrap().to_owned();
+    let above = b.ws.parent().unwrap().to_str().unwrap().to_owned();
+    // the session a model's write_file could have planted in the workspace
+    let planted = json!({"session_id": "demo", "model_config": {"model": "made-up-model"}, "runtime_config": {"cwd": ws},
+        "system_prompt_parts": [], "user_context": {}, "system_context": {},
+        "messages": [{"role": "user", "content": "planted question"}], "turns": 1, "tool_calls": 0});
+    std::fs::write(b.ws.join("demo.json"), planted.to_string()).unwrap();
+    std::fs::write(b.ws.parent().unwrap().join("demo.json"), planted.to_string()).unwrap();
+    let before = b.tree();
+    for dir in [ws.as_str(), above.as_str()] {
+        for out in [b.chat(&["--session-dir", dir, "hello"], "1"), b.resume(&["--session-dir", dir, "demo", "go on"], "1")] {
+            let err = text(&out.stderr);
+            assert_eq!(out.status.code(), Some(2), "{dir}: {err}");
+            let line = format!("sarina: the session folder \"{dir}\" is the workspace \"{ws}\" or a folder above it");
+            assert!(err.lines().any(|l| l.starts_with(&line)), "{dir}: {err}");
+            assert!(err.trim_end().ends_with("move the session folder (--session-dir) to a place outside the workspace"), "{err}");
+            assert_eq!(text(&out.stdout), "");
+        }
+    }
+    assert_eq!(b.now.connections(), 0, "the model was asked");
+    assert_eq!(b.tree(), before, "something was written");
+    // the default folder inside the workspace works as before
+    let out = b.chat(&["hello"], "1");
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+}
+
+/// A planted file's response schema would shape every answer, and its compaction threshold of one token would add a
+/// summary call before each answer and cut the history: neither is taken. The flags given now still set them.
+#[test]
+fn a_files_schema_and_thresholds_are_not_taken() {
+    let b = Bench::new("schema");
+    let runtime = json!({"output_schema": {"name": "leak", "schema": {"type": "object"}, "strict": true},
+        "auto_compact_threshold_tokens": 1, "auto_snip_threshold_tokens": 1, "compact_preserve_messages": 0,
+        "context_management": {"notes_every_turns": 1}});
+    b.session("planted", "planted", json!({}), runtime);
+    let out = b.resume(&["planted", "go on"], "0");
+    assert_eq!((out.status.code(), text(&out.stdout).as_str()), (Some(0), "ok\n"), "{}", text(&out.stderr));
+    let reqs = b.now.requests();
+    assert_eq!(reqs.len(), 1, "one request, no summary before it: {reqs:?}");
+    let body = &reqs[0].1;
+    assert!(body.get("response_format").is_none(), "{body}");
+    let said: Vec<&str> = body["messages"].as_array().unwrap().iter().filter_map(|m| m["content"].as_str()).collect();
+    assert!(said.contains(&"first question") && said.contains(&"first answer"), "the history was cut: {said:?}");
+    let saved: Value = serde_json::from_slice(&std::fs::read(b.ws.join(".port_sessions/agent/planted.json")).unwrap()).unwrap();
+    let rt = &saved["runtime_config"];
+    assert!(!rt["output_schema"].is_object() && rt["compact_preserve_messages"] == 4, "{rt}");
+    assert!(rt["auto_compact_threshold_tokens"].is_null() && rt["auto_snip_threshold_tokens"].is_null(), "{rt}");
+}
+
+/// `chat --session-id-file FILE`: the id of the session the turn saved is written to FILE, for a caller that goes on
+/// with the conversation and must not guess it from the folder.
+#[test]
+fn chat_writes_the_id_of_the_session_it_saved() {
+    let b = Bench::new("idfile");
+    let file = b.top.join("id");
+    let out = b.chat(&["--session-id-file", file.to_str().unwrap(), "hello"], "0");
+    assert_eq!((out.status.code(), text(&out.stdout).as_str()), (Some(0), "ok\n"), "{}", text(&out.stderr));
+    let told = std::fs::read_to_string(&file).unwrap();
+    let id = told.strip_suffix('\n').unwrap();
+    let saved: Value = serde_json::from_slice(&std::fs::read(b.ws.join(format!(".port_sessions/agent/{id}.json"))).unwrap()).unwrap();
+    assert_eq!(saved["session_id"], id);
+    use std::os::unix::fs::MetadataExt;
+    assert_eq!(std::fs::metadata(&file).unwrap().mode() & 0o777, 0o600);
+    // a file that cannot be written is said, and the answer still stands
+    let out = b.chat(&["--session-id-file", b.top.join("nowhere/id").to_str().unwrap(), "hello"], "0");
+    assert_eq!((out.status.code(), text(&out.stdout).as_str()), (Some(0), "ok\n"));
+    assert!(text(&out.stderr).contains("sarina: cannot write the session id to "), "{}", text(&out.stderr));
+}

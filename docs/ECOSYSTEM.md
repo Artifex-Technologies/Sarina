@@ -442,8 +442,12 @@ message is this run's too (since 2026-12-09): the one a new chat on the same
 command line sends, never the one in the file. Since
 2026-12-09 a file names only itself: it is loaded by its name, an id of
 letters, digits, `_` or `-`, and only when the `session_id` inside is that
-name; and the model's own file tools do not write into the session folder. A
-program that continues a session passes its flags on every turn
+name; and the model's own file tools do not write into the session folder.
+Since 2026-12-10 the response schema and the compaction thresholds are this
+run's as well, no conversation starts where the session folder is the
+workspace or a folder above it, a file's tool calls open no tool set, and
+`sarina chat --session-id-file FILE` tells a caller the id of the session it
+saved. A program that continues a session passes its flags on every turn
 (docs/CONTRACTS.md, "Session files").
 (The legacy Python `session_store.py` layout, a flat `messages` list directly
 under `.port_sessions/`, is no longer what Heimdall reads.)

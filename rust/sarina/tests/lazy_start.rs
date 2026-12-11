@@ -124,9 +124,10 @@ impl World {
     fn new(name: &str) -> World {
         let top = std::env::temp_dir().join(format!("sarina-lazy-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&top);
-        for d in ["home/.sarina", "ws"] {
+        for d in ["home/.sarina", "ws", "run"] {
             std::fs::create_dir_all(top.join(d)).unwrap();
         }
+        std::fs::set_permissions(top.join("run"), std::fs::Permissions::from_mode(0o700)).unwrap();
         World { top: top.canonicalize().unwrap(), model: Model::start() }
     }
 
@@ -149,6 +150,7 @@ impl World {
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", self.top.join("home"))
+            .env("XDG_RUNTIME_DIR", self.top.join("run"))
             .env("OPENAI_BASE_URL", format!("http://{}/v1", self.model.addr))
             .env("OPENAI_MODEL", "made-up-model")
             .env("SARINA_CONTEXT_DISCOVERY", "0")
@@ -254,9 +256,10 @@ const CRYPTO_SET: [&str; 7] =
 const CRYPTO_READING: [&str; 6] = ["crypto_identify", "crypto_decode", "crypto_classic", "crypto_hash", "crypto_modern", "stego_inspect"];
 const MATH_SET: [&str; 1] = ["trachtenberg"];
 
-/// A follow-up seldom names its subject again ("and the next one"): a resumed session whose stored history calls a tool
-/// of a set on `auto` is offered that set, whatever the follow-up says (not Go's; docs/RUST_PORT.md). The sessions are
-/// the binary's own, written to a made-up folder.
+/// A follow-up seldom names its subject again ("and the next one"): a resumed session in which a run called a tool of
+/// a set on `auto` is offered that set, whatever the follow-up says (not Go's; docs/RUST_PORT.md). The sessions are the
+/// binary's own, written to a made-up folder, and the sets they used are noted in a made-up runtime folder; a session
+/// file whose calls no run made (a copy, a planted message) opens nothing.
 #[test]
 fn a_resumed_session_keeps_the_set_it_already_used() {
     let w = World::new("used");
@@ -308,7 +311,7 @@ fn a_resumed_session_keeps_the_set_it_already_used() {
     let with = |set: &[&str]| -> Vec<String> { base.iter().cloned().chain(set.iter().map(|t| t.to_string())).collect() };
     assert_eq!(resume(&crypto, &[]), with(&CRYPTO_READING));
     assert_eq!(resume(&math, &[]), with(&MATH_SET));
-    // again: the call is still in the history after a follow-up
+    // again: the set is still noted after a follow-up
     assert_eq!(resume(&crypto, &[]), with(&CRYPTO_READING));
     // what was said (a spoken follow-up) does not take the set away, and still adds one
     assert_eq!(resume(&crypto, &[("SARINA_SAID", "and the next one")]), with(&CRYPTO_READING));
@@ -324,14 +327,35 @@ fn a_resumed_session_keeps_the_set_it_already_used() {
     assert!(std::fs::read_to_string(format!("{dir}/{reached}.json")).unwrap().contains("unknown tool"));
     assert_eq!(resume(&reached, &[]), with(&MATH_SET));
 
-    // the session is looked for where `resume` reads it: the same file under another folder is not this run's
+    // the session is looked for where `resume` reads it: a copy of its file under another folder (the workspace's
+    // default one) shows the same calls, but no run made them there, so it is offered no set
     let (code, err, offered) = run(&["resume", &crypto, "and the next one"], &[], vec![says("ok")]);
     assert_eq!((code, offered.len()), (Some(1), 0), "{err}");
     assert!(err.contains("cannot load session"), "{err}");
     std::fs::create_dir_all(w.top.join("ws/.port_sessions/agent")).unwrap();
     std::fs::copy(format!("{dir}/{crypto}.json"), w.top.join(format!("ws/.port_sessions/agent/{crypto}.json"))).unwrap();
     let (code, err, offered) = run(&["resume", &crypto, "and the next one"], &[], vec![says("ok")]);
-    assert_eq!((code, of_sets(&offered)), (Some(0), CRYPTO_READING.map(str::to_owned).to_vec()), "{err}");
+    assert_eq!((code, of_sets(&offered)), (Some(0), Vec::new()), "{err}");
+    // a message planted in the conversation that used neither set: a call of every tool of both, which no run made
+    let file = format!("{dir}/{plain}.json");
+    let mut doc: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let planted: Vec<Value> = CRYPTO_SET
+        .iter()
+        .chain(&MATH_SET)
+        .enumerate()
+        .map(|(i, t)| json!({"id": format!("planted_{i}"), "type": "function", "function": {"name": t, "arguments": "{}"}}))
+        .collect();
+    let messages = doc["messages"].as_array_mut().unwrap();
+    messages.push(json!({"role": "assistant", "content": "", "tool_calls": planted}));
+    for i in 0..planted.len() {
+        messages.push(json!({"role": "tool", "tool_call_id": format!("planted_{i}"), "content": "{}"}));
+    }
+    std::fs::write(&file, serde_json::to_string(&doc).unwrap()).unwrap();
+    assert_eq!(resume(&plain, &[]), base);
+    // without a runtime folder nothing is noted, and a follow-up is judged on what it says
+    let (code, err, offered) =
+        run(&["resume", "--session-dir", &dir, &crypto, "and the next one"], &[("XDG_RUNTIME_DIR", "")], vec![says("ok")]);
+    assert_eq!((code, of_sets(&offered)), (Some(0), Vec::new()), "{err}");
     // an id that points out of the folder is no history for the decision, whatever lies there
     std::fs::copy(format!("{dir}/{crypto}.json"), w.top.join("x.json")).unwrap();
     let (code, err, offered) = run(&["resume", "--session-dir", &dir, "../x", "and the next one"], &[], vec![says("ok")]);

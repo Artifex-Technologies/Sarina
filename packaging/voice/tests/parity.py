@@ -782,6 +782,41 @@ def without_declared_difference(files, impl):
     return out
 
 
+# What runs at the same time: a program started before others and read after them. Its line in the fakes' log may come
+# before, between or after theirs, as the machine's load decides; each pair is (that program, what runs beside it).
+CONCURRENT = (("sarina-tone", "sarina vault-search"),)   # ask.rs `companion`: the tone is read after the vault lookups
+
+
+def _call_key(c):
+    return c["prog"] + (" " + c["args"][0] if c["prog"] == "sarina" and c["args"] else "")
+
+
+def concurrent_calls_in_order(files):
+    """The fakes' log of calls (calls.log) in a snapshot, with the calls that run at the same time (CONCURRENT) in one
+    order: in each run of lines that are all such a program or what runs beside it, the program's lines come first, each
+    kind in its own order. Which lines there are, what each holds, and the order of every other line, are left as they
+    were, so the run is still compared line for line; only where the order means nothing does it not count."""
+    out = []
+    for f in files:
+        if not f[0].endswith("calls.log") or f[1] in ("link", "special"):
+            out.append(f)
+            continue
+        lines = f[2].splitlines(keepends=True)
+        keys = [_call_key(json.loads(line)) for line in lines]
+        for first, beside in CONCURRENT:
+            i = 0
+            while i < len(lines):
+                j = i
+                while j < len(lines) and keys[j] in (first, beside):
+                    j += 1
+                if j > i:
+                    run = sorted(range(i, j), key=lambda k: keys[k] != first)
+                    lines[i:j], keys[i:j] = [lines[k] for k in run], [keys[k] for k in run]
+                i = j + 1
+        out.append([f[0], f[1], "".join(lines)])
+    return out
+
+
 # ---- programs, side by side
 
 def write_exe(path, text):
@@ -817,7 +852,7 @@ def run_both(name, args, env, setup=None, compare_stderr=False, stdin=None, time
                 cmd = [x.replace("<D>", root) for x in inside] + cmd
             before = snapshot(root)
             r = subprocess.run(cmd, env=e, capture_output=True, timeout=timeout, input=stdin, cwd=(cwd or root).replace("<D>", root))
-            after = without_declared_difference(snapshot(root), impl)
+            after = concurrent_calls_in_order(without_declared_difference(snapshot(root), impl))
             shutil.rmtree(root, ignore_errors=True)
             if today() == day:
                 break

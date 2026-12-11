@@ -8,7 +8,8 @@
 //! SARINA_MATH=on, the vault tools with SARINA_VAULT set, the forge's with SARINA_FORGE=on (the last set ported, 2026-11-17:
 //! the gate that handed a chat with an unported set on to the Go build is gone). SARINA_CRYPTO=auto and SARINA_MATH=auto
 //! are decided from the question first (`sarina-rs`'s main, as Go's `cli.Main`; [`question_words`]), and for `resume`
-//! from the tools the session's history already calls ([`resumed_session`]).
+//! from the sets a run noted the session using ([`resumed_sets`]; a conversation notes them as the model calls their
+//! tools, `Chat::converse`).
 //!
 //! Not Go's, so that a conversation pays only for what its tool list can use: MCP servers the list cannot name are not
 //! started ([`crate::mcp::manager::reachable`]), skills are not read when it names no skill tool, and the `skill` tool
@@ -682,17 +683,21 @@ pub fn doctor_tool() -> Tool {
 // ---- a turn and its report -------------------------------------------------------------------------------------------
 
 /// Go's `chatIO.onEvent`: streamed text, withdrawn drafts, tool starts and tier lines as they happen.
-fn event_hook(io: &Io, streamed: &Arc<AtomicBool>) -> crate::agent::run::EventHook {
+fn event_hook(io: &Io, streamed: &Arc<AtomicBool>, started: &Arc<Mutex<Vec<String>>>) -> crate::agent::run::EventHook {
     let io = Arc::new(Mutex::new(io.clone()));
     let streamed = streamed.clone();
+    let started = started.clone();
     Arc::new(move |e: &Event| {
         let io = io.lock().unwrap_or_else(|p| p.into_inner()).clone();
         let s = |k: &str| e.get(k).map(crate::session::sprint).unwrap_or_else(|| "<nil>".into());
+        // the model's text without the marker's character (U+001E): a draft-withdrawn marker in the stream is only ever
+        // one written here, so a reader (the spoken-question program) can start the corrected draft wherever it stands
+        let model = |k: &str| s(k).replace('\u{1e}', "");
         if let Some(Any::String(t)) = e.get("type") {
             match t.as_str() {
                 "content_delta" => {
                     streamed.store(true, Ordering::SeqCst);
-                    io.out(&s("delta"));
+                    io.out(&model("delta"));
                 }
                 "claim_check" => {
                     if streamed.load(Ordering::SeqCst) {
@@ -703,10 +708,15 @@ fn event_hook(io: &Io, streamed: &Arc<AtomicBool>) -> crate::agent::run::EventHo
                 // caution added
                 "nudge_withdrawn" | "answer_replaced" => {
                     if streamed.load(Ordering::SeqCst) {
-                        io.out(&format!("\n[{DRAFT_WITHDRAWN}]\n{}", s("answer")));
+                        io.out(&format!("\n[{DRAFT_WITHDRAWN}]\n{}", model("answer")));
                     }
                 }
-                "tool_start" => io.err(&format!("[tool] {}\n", s("tool_name"))),
+                "tool_start" => {
+                    if let Some(Any::String(name)) = e.get("tool_name") {
+                        started.lock().unwrap_or_else(|p| p.into_inner()).push(name.clone());
+                    }
+                    io.err(&format!("[tool] {}\n", s("tool_name")))
+                }
                 "tier_escalation" | "tier_refused" | "tier_redaction" | "tier_wake" | "tier_notice" => io.errln(&s("line")),
                 _ => {}
             }
@@ -930,6 +940,32 @@ fn find_user_skill<'a>(cat: &'a Catalog, name: &str) -> Result<&'a crate::skills
 // ---- the conversation ------------------------------------------------------------------------------------------------
 
 impl Chat {
+    /// Not in Go: `chat --session-id-file FILE` writes the id of the session a turn saved to FILE (the id and a line
+    /// end, readable by this account only), so a caller that continues the conversation (the voice helper's
+    /// `voice-chat`) takes the id from Sarina instead of guessing it from the session folder, where another
+    /// conversation's file can be newer. A file that cannot be written is said on standard error.
+    fn tell_session_id(&self, id: &str) {
+        if !self.o.fs.is_set("session-id-file") {
+            return;
+        }
+        let path = self.o.fs.str("session-id-file");
+        if path.is_empty() {
+            return;
+        }
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let wrote = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(crate::gopath::os_path(path.as_bytes()))
+            .and_then(|mut f| f.write_all(format!("{id}\n").as_bytes()));
+        if let Err(e) = wrote {
+            self.io.errln(&format!("sarina: cannot write the session id to {}: {e}", gotext::quote(&path)));
+        }
+    }
+
     /// Go's `conversation`: one turn when a prompt is given (unless --interactive), otherwise a read-eval loop on stdin.
     fn conversation(&mut self, a: &mut Agent, stored: Option<Session>, first: &str) -> i32 {
         let code = self.converse(a, stored, first);
@@ -948,7 +984,9 @@ impl Chat {
             let c = stdin_confirm(&self.io);
             r.set_confirm(Some(Box::new(move |p: &str| c(p))));
         }
-        a.set_event_hook(Some(event_hook(&self.io, &streamed)));
+        // the tools the model started since the session was last saved: the sets among them are noted for a follow-up
+        let started = Arc::new(Mutex::new(Vec::new()));
+        a.set_event_hook(Some(event_hook(&self.io, &streamed, &started)));
         // Not in Go: a session from a file names the workspace of the run that saved it, and the review when this
         // conversation ends stages its proposals in the session's workspace. Until a turn of this run has saved the
         // session, that is this run's workspace, never a folder of the file's choosing.
@@ -980,6 +1018,11 @@ impl Chat {
                     if let Ok(s) = crate::session::readfile::load(&r.session_path) {
                         *current = Some(s);
                     }
+                    let tools = std::mem::take(&mut *started.lock().unwrap_or_else(|p| p.into_inner()));
+                    let folder = gotext::lossy(&crate::gopath::dir(r.session_path.as_bytes()));
+                    let sets = crate::trachtenberg::sets_of(tools.iter().map(String::as_str));
+                    crate::session::usedsets::add(&*me.getenv, &folder, &r.session_id, &sets);
+                    me.tell_session_id(&r.session_id);
                 }
             }
             report(&io, &streamed, res.as_ref(), err.as_deref())
@@ -1069,6 +1112,7 @@ impl Chat {
 /// `sarina chat [flags] [prompt...]`.
 pub fn chat_command(env: &mut Env, args: &[String]) -> i32 {
     let mut c = Chat::new("chat", env);
+    chat_flags(&mut c.o.fs);
     let mut errb = Vec::new();
     let parsed = crate::flagx::parse(&mut c.o.fs, args, &mut errb);
     c.io.err(&gotext::lossy(&errb));
@@ -1102,6 +1146,11 @@ fn owner_other_than(path: &str, me: u32) -> Option<u32> {
     (st.uid() != me).then_some(st.uid())
 }
 
+/// The flags `chat` has beside the shared ones.
+fn chat_flags(fs: &mut crate::goflag::FlagSet) {
+    fs.string("session-id-file", "", "write the id of the session to this file once a turn has saved it");
+}
+
 /// The flags `resume` has beside the shared ones.
 fn resume_flags(fs: &mut crate::goflag::FlagSet) {
     fs.bool("approve-plan", false, "approve the plan this session is waiting on, then continue");
@@ -1120,7 +1169,11 @@ pub fn question_words(getenv: &dyn Fn(&str) -> String, command: &str, args: &[St
     let mut unused = Vec::new();
     let without_id = |words: Vec<String>| -> Vec<String> { words.into_iter().skip(1).collect() };
     match command {
-        "chat" => crate::flagx::parse(&mut ChatOpts::new("chat", getenv).fs, args, &mut unused).ok(),
+        "chat" => {
+            let mut o = ChatOpts::new("chat", getenv);
+            chat_flags(&mut o.fs);
+            crate::flagx::parse(&mut o.fs, args, &mut unused).ok()
+        }
         "resume" => resume_line(getenv, args).map(|(_, words)| without_id(words)),
         "skill" if args.first().is_some_and(|a| a == "run") => {
             crate::flagx::parse(&mut ChatOpts::new("skill run", getenv).fs, &args[1..], &mut unused).ok()
@@ -1148,31 +1201,34 @@ fn resume_folder(fs: &crate::goflag::FlagSet) -> String {
     dir
 }
 
-/// The session a `resume` line continues, for the one question the entry point has before the command runs: does its
-/// stored history already use a tool set that is on `auto` ([`crate::trachtenberg::auto_decisions`])? The file is found
-/// as [`resume_command`] finds it (the same flags read the same way, the same folder) and read once by the session
-/// loader, so never past [`crate::session::readfile::MAX_FILE_BYTES`]. None is "no history", never an error (`resume`
-/// reports its own when it runs): another command, a line `resume` refuses, no id, an id that cannot name a file, a
-/// file that cannot be read or parsed, and a file of another account (a transcript, not a configuration). Nothing is
-/// run, written or shown, and no thread is started; what the file holds is untrusted text, only to be compared.
-pub fn resumed_session(getenv: &dyn Fn(&str) -> String, command: &str, args: &[String]) -> Option<Session> {
+/// The tool sets the session a `resume` line continues already used, for the one question the entry point has before
+/// the command runs: is a set on `auto` on for this follow-up ([`crate::trachtenberg::auto_decisions`])? The session is
+/// found as [`resume_command`] finds it (the same flags read the same way, the same folder), and the sets are the ones a
+/// run of this account noted while the model called their tools in that session ([`crate::session::usedsets`]); the
+/// session file itself is not read, since a call it shows is its writer's text. Empty is "none", never an error
+/// (`resume` reports its own when it runs): another command, a line `resume` refuses, no id, an id that cannot name a
+/// file, nothing noted, and a file of another account under the name. Nothing is run, written or shown, and no thread
+/// is started.
+pub fn resumed_sets(getenv: &dyn Fn(&str) -> String, command: &str, args: &[String]) -> Vec<String> {
     // SAFETY: geteuid has no preconditions.
-    resumed_session_of(getenv, command, args, unsafe { libc::geteuid() })
+    resumed_sets_of(getenv, command, args, unsafe { libc::geteuid() })
 }
 
-/// [`resumed_session`] for the account `me`: the tests name another one, since a file cannot be given away without root.
-pub(crate) fn resumed_session_of(getenv: &dyn Fn(&str) -> String, command: &str, args: &[String], me: u32) -> Option<Session> {
+/// [`resumed_sets`] for the account `me`: the tests name another one, since a file cannot be given away without root.
+pub(crate) fn resumed_sets_of(getenv: &dyn Fn(&str) -> String, command: &str, args: &[String], me: u32) -> Vec<String> {
     if command != "resume" {
-        return None;
+        return Vec::new();
     }
-    let (o, words) = resume_line(getenv, args)?;
-    let id = words.first()?;
-    crate::session::check_stored_id(id).ok()?;
+    let Some((o, words)) = resume_line(getenv, args) else { return Vec::new() };
+    let Some(id) = words.first() else { return Vec::new() };
+    if crate::session::check_stored_id(id).is_err() {
+        return Vec::new();
+    }
     let dir = resume_folder(&o.fs);
     if owner_other_than(&crate::session::path(&dir, id), me).is_some() {
-        return None;
+        return Vec::new();
     }
-    crate::session::readfile::load_by_id(&dir, id).ok()
+    crate::session::usedsets::read(getenv, &dir, id)
 }
 
 /// `sarina resume [flags] <session_id> [prompt...]`.
