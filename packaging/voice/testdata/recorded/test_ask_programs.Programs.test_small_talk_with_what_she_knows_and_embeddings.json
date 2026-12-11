@@ -1,7 +1,7 @@
 {
  "case": "test_ask_programs.Programs.test_small_talk_with_what_she_knows_and_embeddings",
  "from": "sarina-voice",
- "changed": "SAR-115: the spoken brief asks for one or two short sentences, about 30 words (changed on purpose after the switch, commit 6c3221e, 2026-11-11); the Python original asks for at most three, about 60",
+ "changed": "SAR-115: the spoken brief asks for one or two short sentences, about 30 words (changed on purpose after the switch, commit 6c3221e, 2026-11-11); the Python original asks for at most three, about 60 | SAR-213: an earlier moment (a line of the talk log, jokes or inside jokes that vault-search found) is put before the question only when it shares a word with what was said (by stem, without stop words, the log's labels, fillers and times); the Python kept every line vault-search gave, so unrelated lines came with small talk",
  "exchanges": [
   {
    "from": "sarina-voice",
@@ -98,7 +98,7 @@
           "prog": "sarina",
           "args": [
            "chat",
-           "About this moment (for you, not to recite):\nIt is {WEEKDAY} {DAYPART}, {HH:MM}.\n\nHow they have sounded lately (from their voice only; do not bring it up unless the moment really fits, and if asked how you know, say so honestly): They sound rushed  lately.\n\nWhat you have learned about them that bears on this (your own note; you know it the way a friend does: use it only if it fits, never list it or say where it comes from):\n- Sam has a cat named Pixel\n- Sam likes the cat videos\n- Sam took the cat to the vet\n\nEarlier moments and inside jokes that may be about this (from your notes; use one only if it clearly is):\n- 2026-10-20 21:00 | they said: my cat knocked the mug over | I said: Gravity tests.\n- 2026-10-17: Slothmothra is Sloth plus Mothra.\n\nWhat they said: (Style hint, never mention it: be brief.) how is my cat doing, do you think /no_think",
+           "About this moment (for you, not to recite):\nIt is {WEEKDAY} {DAYPART}, {HH:MM}.\n\nHow they have sounded lately (from their voice only; do not bring it up unless the moment really fits, and if asked how you know, say so honestly): They sound rushed  lately.\n\nWhat you have learned about them that bears on this (your own note; you know it the way a friend does: use it only if it fits, never list it or say where it comes from):\n- Sam has a cat named Pixel\n- Sam likes the cat videos\n- Sam took the cat to the vet\n\nEarlier moments and inside jokes that may be about this (from your notes; use one only if it clearly is):\n- 2026-10-20 21:00 | they said: my cat knocked the mug over | I said: Gravity tests.\n\nWhat they said: (Style hint, never mention it: be brief.) how is my cat doing, do you think /no_think",
            "--cwd",
            "<D>",
            "--session-dir",

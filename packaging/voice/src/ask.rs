@@ -741,11 +741,22 @@ pub fn plain(t: &str, n: usize) -> String {
 rx!(R_NOTE_LINE, concat!(r"^([^\s\x1c-\x1f].*?\.md)", S!(), "{2}"));
 rx!(R_THEY_SAID, r"\| they said: (.*?) \| I said:");
 
-/// Earlier moments that fit what was just said, from her talk log, jokes and inside jokes (vault-search): at most three lines.
-pub fn recall(question: &str, vault: &str, env: &Env) -> Vec<String> {
+/// How many words (by stem, stop words left out: [`Topics`]) a line of her notes must share with what was said to be put
+/// before the question as an earlier moment. One, from the cases in tests/recall_floor.rs: a line that is about the same
+/// thing shares its thing ("my cat knocked the mug over" and "how is my cat"), and a spoken question is short, so two
+/// would drop most of those; with the fillers of talk taken out (`TOPIC_STOP`), an unrelated line shares none.
+const RECALL_FLOOR: usize = 1;
+
+/// Earlier moments that fit what was just said, from her talk log, jokes and inside jokes (vault-search): at most three lines,
+/// each sharing at least [`RECALL_FLOOR`] words with it. vault-search gives every note it finds, by keyword or by meaning,
+/// with one line of it, and a line was kept for being in a note it found: a dinner question got two talk lines about
+/// something else.
+pub fn recall(ctx: &Ctx, question: &str, vault: &str, env: &Env) -> PyResult<Vec<String>> {
+    let topics = Topics::new(ctx)?;
+    let about = topics.of(question);
     let out = match run_text(&argv(&["sarina", "vault-search", "--path", vault, "--", question]), Some(env), 10.0) {
         Some(r) => r.1,
-        None => return vec![],
+        None => return Ok(vec![]),
     };
     let mut res: Vec<String> = Vec::new();
     let mut note = String::new();
@@ -766,6 +777,9 @@ pub fn recall(question: &str, vault: &str, env: &Env) -> Vec<String> {
             if !q.is_empty() && (q.intersection(&said).count() as f64) >= 0.8 * q.len() as f64 {
                 continue;
             }
+            if shared(&about, &topics.of(&t)) < RECALL_FLOOR {
+                continue;
+            }
             if !res.contains(&t) {
                 res.push(t);
             }
@@ -774,7 +788,7 @@ pub fn recall(question: &str, vault: &str, env: &Env) -> Vec<String> {
             break;
         }
     }
-    res
+    Ok(res)
 }
 
 pub fn tail_lines(path: &str, n: usize, prefix: &str) -> PyResult<Vec<String>> {
@@ -931,7 +945,75 @@ const LEARN_STOP: &[&str] = &[
     "your", "just", "like", "some", "will", "would", "could", "should", "really", "today", "tell", "know", "want", "yes",
 ];
 
+/// Words beyond `LEARN_STOP` that a spoken question or a line of the talk log shares with almost anything: the log's own
+/// labels ("they said", "I said"), asking and thanking, numbers, when (a day, the time of day: "good morning" is no
+/// topic), and the small words of talk. Each was a word an unrelated line shared with a question in the cases of
+/// tests/recall_floor.rs, or is of the same kind.
+#[rustfmt::skip] // a table of words, laid out as LEARN_STOP above
+const TOPIC_STOP: &[&str] = &[
+    "said", "help", "make", "need", "give", "take", "let", "lets", "please", "thanks", "thank", "okay", "yeah", "sure", "maybe",
+    "something", "anything", "thing", "things", "much", "more", "very", "well", "good", "great", "nice", "sounds", "two", "three",
+    "four", "five", "first", "last", "next", "does", "done", "going", "into", "over", "than", "then", "there", "here", "where",
+    "which", "also", "only", "even", "still", "back", "been", "were", "these", "those", "each", "every", "other", "use", "don",
+    "didn", "doesn", "isn", "won", "wasn", "aren", "couldn", "wouldn", "shouldn", "right", "time", "little", "lot", "today",
+    "tonight", "tomorrow", "yesterday", "morning", "afternoon", "evening", "night", "week", "weekend", "month", "year", "monday",
+    "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+];
+
 rx!(R_AZ3, r"[a-z]{3,}");
+
+/// A lower-case word's stem, so that "dinners" and "dinner", "cooking", "cooked" and "cook", "baking" and "bake" meet: one
+/// ending ("ing", "ed", "es" or "s") taken off when three letters stay, then a closing "e" when four or more did. A rule
+/// of thumb, not a dictionary: it misses "speeding" and "speed", and "evening" meets "even".
+fn stem(w: &str) -> &str {
+    let mut t = w;
+    for end in ["ing", "ed", "es", "s"] {
+        if let Some(rest) = w.strip_suffix(end) {
+            if rest.len() >= 3 {
+                t = rest;
+                break;
+            }
+        }
+    }
+    match t.strip_suffix('e') {
+        Some(rest) if t.len() >= 4 => rest,
+        _ => t,
+    }
+}
+
+/// What a text is about, to tell whether two texts are about the same thing: its words of three letters or more, by
+/// [`stem`], without the stop words (`LEARN_STOP`, `TOPIC_STOP`) and the owner's name.
+pub struct Topics {
+    stop: HashSet<String>,
+}
+
+impl Topics {
+    pub fn new(ctx: &Ctx) -> PyResult<Topics> {
+        let mut stop: HashSet<String> = LEARN_STOP.iter().chain(TOPIC_STOP).map(|w| s(w)).collect();
+        for m in R_AZ3.find_iter(&py::lower(&owner_name(ctx)?)) {
+            stop.insert(s(m.as_str()));
+        }
+        Ok(Topics { stop })
+    }
+
+    pub fn of(&self, text: &str) -> HashSet<String> {
+        R_AZ3
+            .find_iter(&py::lower(text))
+            .map(|m| m.as_str())
+            .filter(|w| !self.stop.contains(*w) && !self.stop.contains(stem(w)))
+            .map(|w| s(stem(w)))
+            .collect()
+    }
+}
+
+/// How many of the words of one text (by [`Topics::of`]) the other has too.
+pub fn shared(a: &HashSet<String>, b: &HashSet<String>) -> usize {
+    a.intersection(b).count()
+}
+
+/// The most-seen observations whose meaning is compared with what was said (one request to the embedding model a turn);
+/// shared words are looked for in all of them.
+const MEANING_CANDIDATES: usize = 20;
 
 fn sha1_hex(data: &[u8]) -> String {
     crate::sha1::hex(data)
@@ -1076,22 +1158,21 @@ fn square(x: f64) -> f64 {
     unsafe { pow(x, std::hint::black_box(2.0)) }
 }
 
-/// The observations that are about what was just said: clearly closer to it in meaning than to everyday small talk, or sharing a word.
+/// The observations that are about what was just said (four at most, most seen first): sharing a word with it (by stem,
+/// [`Topics`]), any of them, or clearly closer to it in meaning than to everyday small talk, the first
+/// [`MEANING_CANDIDATES`]. Only the most seen were looked at, and only for the very same word, so a dinner question missed
+/// "quick weeknight dinners".
 pub fn relevant(ctx: &Ctx, question: &str, observations: &[String], env: &Env) -> PyResult<Vec<String>> {
     if observations.is_empty() {
         return Ok(vec![]);
     }
-    let mut stop: HashSet<String> = LEARN_STOP.iter().map(|w| s(w)).collect();
-    for m in R_AZ3.find_iter(&py::lower(&owner_name(ctx)?)) {
-        stop.insert(s(m.as_str()));
-    }
-    let words =
-        |t: &str| -> HashSet<String> { R_AZ3.find_iter(&py::lower(t)).map(|m| s(m.as_str())).filter(|w| !stop.contains(w)).collect() };
-    let said = words(question);
-    let mut out: Vec<String> = observations.iter().filter(|o| !said.is_disjoint(&words(o))).cloned().collect();
+    let topics = Topics::new(ctx)?;
+    let said = topics.of(question);
+    let mut out: Vec<String> = observations.iter().filter(|o| shared(&said, &topics.of(o)) > 0).cloned().collect();
     // what the embeddings add is left out when they cannot be had or are not vectors of numbers (the Python ended the turn
     // on a vector it could not multiply); the observations that share a word stand either way
-    if let Ok(close) = close_in_meaning(ctx, question, observations, env) {
+    let first = &observations[..observations.len().min(MEANING_CANDIDATES)];
+    if let Ok(close) = close_in_meaning(ctx, question, first, env) {
         for o in close {
             if !out.contains(&o) {
                 out.push(o);
@@ -1155,7 +1236,7 @@ pub fn companion(ctx: &Ctx, question: &str, env: &Env, now: Option<LocalTime>) -
     let mut vault_parts: Vec<String> = Vec::new();
     if !vault.is_empty() && py::isdir(&vault) {
         let sp = spoken(question);
-        let obs = learned(ctx, &vault, now.days(), 20)?;
+        let obs = learned(ctx, &vault, now.days(), usize::MAX)?;
         let known = relevant(ctx, &sp, &obs, env)?;
         if !known.is_empty() {
             vault_parts.push(format!(
@@ -1173,7 +1254,7 @@ pub fn companion(ctx: &Ctx, question: &str, env: &Env, now: Option<LocalTime>) -
                 ));
             }
         }
-        let moments: Vec<String> = recall(&sp, &vault, env).into_iter().filter(|x| !inside.contains(x)).collect();
+        let moments: Vec<String> = recall(ctx, &sp, &vault, env)?.into_iter().filter(|x| !inside.contains(x)).collect();
         if !moments.is_empty() {
             vault_parts.push(format!(
                 "Earlier moments and inside jokes that may be about this (from your notes; use one only if it clearly is):\n{}",

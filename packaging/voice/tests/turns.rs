@@ -292,14 +292,15 @@ fn bytes_that_are_not_utf8_from_a_program_do_not_end_the_turn() {
     let w = with_about("bad-bytes");
     w.stand_in("sarina-tone", "printf 'calm \\377 lately\\n'");
     w.sarina(&format!(
-        "route) printf 'chat\\n' ;;\nvault-search) printf 'Talks/2026-10.md  [meaning]\\n  - 2026-10-20 21:00 | they said: the mug \\377 fell | I said: Gravity.\\n' ;;\n{}",
+        "route) printf 'chat\\n' ;;\nvault-search) printf 'Talks/2026-10.md  [meaning]\\n  - 2026-10-20 21:00 | they said: my cat \\377 fell | I said: Gravity.\\n' ;;\n{}",
         chat_answers("Pixel is fine.")
     ));
     let (code, out) = w.ask(&TALK, &[("SARINA_VAULT", "<D>/vault"), ("SARINA_OWNER_NAME", "Sam")]);
     assert_eq!((code, out.as_str()), (0, "Pixel is fine.\n"), "the Python ended the turn here (UnicodeDecodeError)");
     let q = asked(&w, "chat");
     assert!(q.contains("calm \u{fffd} lately"), "{q}");
-    assert!(q.contains("they said: the mug \u{fffd} fell"), "{q}");
+    // the line shares "cat" with the question, so it is an earlier moment of it (ask::recall)
+    assert!(q.contains("they said: my cat \u{fffd} fell"), "{q}");
 }
 
 /// `rel` under the made-up computer, holding these bytes.

@@ -347,6 +347,26 @@ arguments to a file in the order given).
 
 ### Differences on purpose, 2026-12-11
 
+- **Earlier moments only when they are about it.** Before a spoken question that is not about the computer, the Python
+  put up to three lines of the talk log, jokes and inside jokes that `vault-search` gave for it: one line of every note
+  it found by keyword or by meaning, and a keyword hit's line is the first one holding any of the words (or the first
+  line of the note). So a dinner question came with two talk lines about something else, and "hello there friend" with
+  every line the search gave. Now a line is put there only when it shares a word with what was said (`ask::recall`,
+  `ask::Topics`): words of three letters or more, by a rough stem ("dinners" and "dinner", "cooking" and "cook" are one),
+  without the stop words, the talk log's own labels ("they said", "I said"), asking and thanking, numbers, and times (a
+  day, "morning", "tonight", "weekend"). One shared word is enough: a spoken question is short, and a line about the same
+  thing shares its thing ("my cat" and "how is my cat"). A line found only by meaning that shares no word is left out.
+  What Sarina learned about the owner (the About note) is chosen with the same words: an observation that shares a word
+  with what was said is used whatever its place in the note (only the 20 most seen were looked at, and only for the very
+  same word, so "quick weeknight dinners" was missed by a dinner question); the comparison by meaning is still made for
+  the 20 most seen only (one request a turn), and at most four are put before the question, as before.
+  `tests/recall_floor.rs` (an unrelated question, a related one, near misses on a time and on the labels, an About note
+  with more than 20 observations seen more often). Four recordings were written again from the port:
+  `test_small_talk_gets_what_a_friend_would_know`, `test_the_same_question_asked_before_is_not_recalled`,
+  `test_what_she_learned_is_known_but_forgotten_is_not` and `test_small_talk_with_what_she_knows_and_embeddings` (a made-up
+  inside joke that shares no word with the cat questions, and the cat line for "hello there friend" and "why is my name
+  funny again", are no longer put before them); the bodies of the first two check the new answer.
+
 - **List markers are never spoken.** The Streamer cut the reply into sentences first and took the markdown out of each
   sentence after. A list number at the reply's start (where the cut found no space before it), on a line of its own,
   in bold, or at the start of the draft after a withdrawn one was a sentence of its own, and " 2. " at the end of what
