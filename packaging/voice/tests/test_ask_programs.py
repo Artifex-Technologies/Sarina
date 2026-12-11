@@ -11,6 +11,7 @@ import threading
 import unittest
 
 import fakes
+import parity
 from parity import run_both, today, write_exe
 
 ASK = "labyrinth-ask-sarina"
@@ -198,8 +199,10 @@ class Programs(unittest.TestCase):
     # -- spoken talk (companion)
 
     def test_small_talk_with_what_she_knows_and_embeddings(self):
+        # the tone's line is written after the vault lookup's, as on a busy machine (it runs beside the lookups): the
+        # recording has it before, and the two are compared as calls made at the same time (parity.CONCURRENT)
         scen = {"sarina route": [{"out": "chat\n"}], "sarina vault-search": [{"out": SEARCH_OUT}],
-                "sarina-tone": [{"out": "They sound rushed\x07 lately.\n"}],
+                "sarina-tone": [{"out": "They sound rushed\x07 lately.\n"}], "@after": {"sarina-tone": "sarina vault-search"},
                 "sarina chat": [{"stream": ["Pixel is probably asleep. ", "Want me to remind you to feed her? ", "Is there anything else?"]}]}
 
         def setup(d):
@@ -216,6 +219,33 @@ class Programs(unittest.TestCase):
         self.assertIn("They sound rushed  lately.", prompt)
         files = dict((f[0], f[2]) for f in r[3])
         self.assertIn("run/labyrinth-sarina/embed-cache.json", files)
+
+    def test_only_calls_made_at_the_same_time_may_come_in_another_order(self):
+        """parity.concurrent_calls_in_order: the tone and the vault lookups beside it in any order; everything else in its own."""
+        def log(*keys):
+            lines = []
+            for k in keys:
+                prog, _, sub = k.partition(" ")
+                lines.append(json.dumps({"prog": prog, "args": [sub, k + "?"] if sub else [k], "cwd": "<D>", "env": []}) + "\n")
+            return [["bin/calls.log", "0o644", "".join(lines)], ["bin/scenario.json", "0o644", "{}"]]
+        same = parity.concurrent_calls_in_order
+        route, tone, vault, chat = "sarina route", "sarina-tone", "sarina vault-search", "sarina chat"
+        on_time = same(log(route, tone, vault, chat, route, tone, vault, chat))
+        self.assertEqual(on_time, log(route, tone, vault, chat, route, tone, vault, chat))
+        for busy in ((route, vault, tone, chat, route, tone, vault, chat), (route, vault, tone, chat, route, vault, tone, chat)):
+            self.assertEqual(same(log(*busy)), on_time, busy)
+        # a call that leaves the time it runs beside the lookups, or one more or fewer, is still a difference
+        one = same(log(route, tone, vault, chat))
+        for other in ((tone, route, vault, chat), (route, tone, chat, vault), (route, vault, chat, tone), (route, chat, tone, vault),
+                      (route, tone, vault), (route, tone, tone, vault, chat), (route, tone, vault, vault, chat)):
+            self.assertNotEqual(same(log(*other)), one, other)
+        for other in ((route, tone, vault, tone, chat, route, vault, chat), (route, tone, vault, chat, route, vault, chat, tone)):
+            self.assertNotEqual(same(log(*other)), on_time, other)
+        # the vault lookups keep their own order, and the files beside the log are untouched
+        a, b = json.loads(log(vault)[0][2]), dict(json.loads(log(vault)[0][2]), args=["vault-search", "another?"])
+        two = lambda x, y: [["bin/calls.log", "0o644", json.dumps(x) + "\n" + json.dumps(y) + "\n"]]
+        self.assertNotEqual(same(two(a, b)), same(two(b, a)))
+        self.assertEqual(same(log(tone, vault))[1], ["bin/scenario.json", "0o644", "{}"])
 
     def test_small_talk_without_a_vault_or_tone(self):
         scen = {"sarina route": [{"out": "chat\n"}], "sarina chat": [{"stream": ["Good evening. ", "Let me know if you need anything."]}]}

@@ -151,53 +151,95 @@ fn a_withdrawn_draft_inside_and_after_a_block() {
     assert!(!text.to_lowercase().contains("secret"));
 }
 
+/// `reply` cut in two in every way, whole, and a character at a time: none may speak one of `never`. (Where a draft is
+/// withdrawn, what was spoken before the marker depends on how the reply arrived, so only what is never spoken is held.)
+fn no_cut_speaks(reply: &str, never: &[&str]) {
+    let mut ways: Vec<Vec<&str>> = vec![vec![reply]];
+    for i in (1..reply.len()).filter(|&i| reply.is_char_boundary(i)) {
+        ways.push(vec![&reply[..i], &reply[i..]]);
+    }
+    ways.push(reply.char_indices().map(|(i, c)| &reply[i..i + c.len_utf8()]).collect());
+    for way in ways {
+        let (out, text) = spoken_in(&way);
+        for word in never {
+            assert!(!text.to_lowercase().contains(&word.to_lowercase()), "{word:?} was spoken: {out:?} (cut as {way:?})");
+        }
+        assert!(!text.contains("think>") && !text.contains('\u{1e}'), "a tag or the marker was spoken: {out:?} (cut as {way:?})");
+    }
+}
+
 #[test]
-fn a_withdrawn_draft_marker_inside_an_open_block_exposes_nothing() {
+fn a_draft_withdrawn_while_its_reasoning_is_open_is_corrected_aloud() {
     let marker = "\n[\u{1e}draft withdrawn\u{1e}]\n";
-    // the marker stands in the reasoning (a model can write anything there): the block goes on to its close. Before,
-    // the Streamer started anew behind the marker and spoke "Secret two." and "Still secret."
-    let reply = format!("<think>Secret one. {marker}Secret two. Still secret.</think>It is fine. You have used 80 percent.");
+    // the core drops the marker's character from the model's text, so a marker is the core's: it ends the draft wherever
+    // it stands, inside reasoning the draft left open too, and the corrected draft is spoken. Before, the marker was held
+    // as the block's text and the corrected draft was never said.
+    let reply = format!("It is broken. <think>Let me look again. {marker}It is fine. You have used 80 percent. ");
+    assert_eq!(spoken(&reply), ["It is broken.", "Sorry, let me correct that.", "It is fine.", "You have used 80 percent."]);
+    no_cut_speaks(&reply, &["look again"]);
+    // the corrected draft's own reasoning stays hidden, and nothing of the withdrawn draft's
+    let reply = format!("<think>Secret one. {marker}<think>Secret two.</think>It is fine. You have used 80 percent.");
     every_cut(&reply, FINE, &["secret"]);
-    // a block that never closes stays silent, with a marker in it too
-    every_cut(&format!("<think>Secret one. {marker}Secret two. It is"), &[], &["secret"]);
-    every_cut(&format!("It is fine. <think>Secret one. {marker}Secret two. It is"), &["It is fine."], &["secret"]);
-    // two markers in the block, and a block inside the block
-    let reply = format!("<think>Secret one. {marker}Secret two. {marker}<think>Secret three.</think> Four is secret.</think>It is fine.");
-    every_cut(&reply, &["It is fine."], &["secret"]);
-    // a draft withdrawn after the block is still corrected aloud (as the program feeds it: a character at a time)
-    let reply = format!("<think>Secret one. {marker}Secret two.</think>It is broken. {marker}It is fine. ");
+    let reply = format!("It is broken. <think>Secret one. {marker}<think>Secret two.</think>It is fine. ");
+    assert_eq!(spoken(&reply), ["It is broken.", "Sorry, let me correct that.", "It is fine."]);
+    no_cut_speaks(&reply, &["secret"]);
+    // a block nested in the open one, and two drafts withdrawn in a row
+    let reply =
+        format!("It is broken. <think>Secret. <think>Secret too.</think> Still {marker}It is odd. <think>Secret. {marker}It is fine. ");
+    assert_eq!(spoken(&reply), ["It is broken.", "Sorry, let me correct that.", "It is odd.", "It is fine."]);
+    no_cut_speaks(&reply, &["secret", "still"]);
+    // a draft withdrawn after its block closed is corrected as before
+    let reply = format!("<think>Secret one.</think>It is broken. {marker}It is fine. ");
     assert_eq!(spoken(&reply), ["It is broken.", "Sorry, let me correct that.", "It is fine."]);
 }
 
 #[test]
-fn a_corrected_draft_is_spoken_after_a_draft_that_left_ordinary_markup_open() {
+fn a_corrected_draft_is_spoken_after_a_draft_that_left_any_tag_open() {
     let marker = "\n[\u{1e}draft withdrawn\u{1e}]\n";
-    // a stray tag that is no reasoning tag cuts its own draft short, as it always did, and not the corrected one
-    for stray in ["<b>", "<br>", "<i>", "<x1>", "<thinker>", "<\u{434}\u{443}\u{43c}\u{430}\u{442}\u{44c}>"] {
-        let reply = format!("It is broken. Press {stray}Enter now. {marker}It is fine. ");
-        assert_eq!(spoken(&reply), ["It is broken.", "Sorry, let me correct that.", "It is fine."], "{stray}");
+    // a tag left open cuts its own draft short, as it always did, and not the corrected one: ordinary markup and every
+    // reasoning tag, in any casing, before the reasoning tag or inside it
+    for open in [
+        "<b>",
+        "<br>",
+        "<i>",
+        "<x1>",
+        "<thinker>",
+        "<\u{434}\u{443}\u{43c}\u{430}\u{442}\u{44c}>",
+        "<think>",
+        "<THINK>",
+        "<thinking>",
+        "<Thought>",
+        "<reasoning>",
+        "<reFlection>",
+        "<b>bold <think>",
+        "<think>Secret <b>bold ",
+    ] {
+        let reply = format!("It is broken. Press {open}Secret one. {marker}It is fine. ");
+        assert_eq!(spoken(&reply), ["It is broken.", "Sorry, let me correct that.", "It is fine."], "{open}");
+        no_cut_speaks(&reply, &["secret"]);
     }
-    // every reasoning tag holds the marker, in any casing
-    for name in ["think", "THINK", "thinking", "Thought", "reasoning", "reFlection"] {
-        every_cut(&format!("It is fine. <{name}>Secret one. {marker}Secret two. It is"), &["It is fine."], &["secret"]);
-        let closed = format!("<{name}>Secret one. {marker}Secret two.</{name}>It is fine. You have used 80 percent.");
-        every_cut(&closed, FINE, &["secret"]);
-    }
-    // ordinary markup left open before the reasoning tag, or inside it, does not let the marker start a draft there
-    every_cut(&format!("It is fine. <b>bold <think>Secret one. {marker}Secret two.</think> more"), &["It is fine."], &["secret"]);
-    every_cut(&format!("<think>Secret one. <b>bold {marker}Secret two.</think>It is fine."), &["It is fine."], &["secret"]);
-    // a marker held in its block does not keep the next one, outside every block, from starting a draft
-    every_cut(&format!("<think>Secret one. {marker}Secret two.</think>{marker}It is fine."), &["It is fine."], &["secret", "withdrawn"]);
 }
 
 #[test]
-fn many_markers_in_reasoning_that_never_closes_do_not_hold_the_answer_up() {
-    // a model that writes the marker over and over inside its reasoning: each is looked at once, not again with every
-    // piece that arrives (which took a hundred times as long)
-    let reply = format!("It is fine. <think>{}", "Secret. \n[\u{1e}draft withdrawn\u{1e}]\n".repeat(400));
+fn forty_kilobytes_of_reasoning_that_never_closes_are_read_in_time() {
+    // the reply was read again from the last spoken sentence with every piece that arrived: 40 KB of reasoning that never
+    // closed took 105 s in a debug build, a character at a time as the program feeds it
+    let thinking = "I weigh it again <b>and</b> once more, < 3 or </thin k>? ".repeat(800);
+    assert!(thinking.len() >= 40 * 1024);
+    let reply = format!("It is fine. <think>{thinking}");
     let start = std::time::Instant::now();
     assert_eq!(spoken(&reply), ["It is fine."]);
-    assert!(start.elapsed() < std::time::Duration::from_secs(60), "took {:?}", start.elapsed());
+    assert!(start.elapsed() < std::time::Duration::from_secs(1), "took {:?}", start.elapsed());
+    // and once it closes, the answer after it is spoken, whatever the pieces were
+    let reply = format!("It is fine. <think>{thinking}<think>{thinking}</think> {thinking}</think>You have used 80 percent.");
+    let start = std::time::Instant::now();
+    assert_eq!(spoken(&reply), FINE);
+    assert!(start.elapsed() < std::time::Duration::from_secs(3), "took {:?}", start.elapsed());
+    let cut = |at: usize| (at..reply.len()).find(|&i| reply.is_char_boundary(i)).unwrap();
+    for at in [7, 20, 4000, 40000, 60000, 120000, reply.len() - 30, reply.len() - 26, reply.len() - 25] {
+        let at = cut(at);
+        assert_eq!(spoken_in(&[&reply[..at], &reply[at..]]).0, FINE, "cut at {at}");
+    }
 }
 
 #[test]
