@@ -16,6 +16,8 @@ pub struct Checkup {
     pub environ: Env,
     pub state: String,
     pub requests: String,
+    /// The check-up's line has been kept outside the vault once in this run, and the error output has said why.
+    line_kept: std::cell::Cell<bool>,
 }
 
 impl Checkup {
@@ -26,7 +28,7 @@ impl Checkup {
         };
         let state = py::join_all(&[&base, "sarina", "checkup.json"]);
         let requests = environ.get_or("LABYRINTH_HEIMDALL_REQUESTS", "/var/lib/heimdall-requests").to_string();
-        Checkup { environ, state, requests }
+        Checkup { environ, state, requests, line_kept: std::cell::Cell::new(false) }
     }
 }
 
@@ -317,6 +319,22 @@ pub fn security_keys(audit: &Value) -> PyResult<Vec<(String, Value)>> {
     Ok(keys)
 }
 
+fn oserror(e: std::io::Error) -> Crash {
+    Crash::new(format!("OSError: {}", e))
+}
+
+/// Where a note of the check-up goes when the vault cannot take it: `name` in `$XDG_DATA_HOME/sarina/<folder>`
+/// (~/.local/share when unset), the folder made.
+fn kept_outside(c: &Checkup, folder: &str, name: &str) -> PyResult<String> {
+    let base = match c.environ.truthy("XDG_DATA_HOME") {
+        Some(d) => d.to_string(),
+        None => py::expanduser("~/.local/share", &c.environ),
+    };
+    let d = py::join_all(&[&base, "sarina", folder]);
+    py::makedirs(&d, 0o777).map_err(oserror)?;
+    Ok(py::join(&d, name))
+}
+
 /// Sarina's proposal for Heimdall's new findings: saved, and one notification.
 pub fn security_review(c: &Checkup, env: &Env, vault: &str, new: &[String]) -> PyResult<String> {
     let mut env = env.clone();
@@ -346,7 +364,6 @@ pub fn security_review(c: &Checkup, env: &Env, vault: &str, new: &[String]) -> P
             )
         }
     };
-    let oserror = |e: std::io::Error| Crash::new(format!("OSError: {}", e));
     // a Security that is a link leading out of the vault (or nowhere) gets nothing, as the core's own writers do it: the
     // review is then kept where it goes without a vault. So is one that cannot be opened (a file in its place, a folder
     // this account may not enter): an error here would end the check-up before it keeps its state, every day until
@@ -385,13 +402,7 @@ pub fn security_review(c: &Checkup, env: &Env, vault: &str, new: &[String]) -> P
     let path = match in_vault {
         Some(path) => path,
         None => {
-            let base = match c.environ.truthy("XDG_DATA_HOME") {
-                Some(d) => d.to_string(),
-                None => py::expanduser("~/.local/share", &c.environ),
-            };
-            let d = py::join_all(&[&base, "sarina", "security-reviews"]);
-            py::makedirs(&d, 0o777).map_err(oserror)?;
-            let path = py::join(&d, &name);
+            let path = kept_outside(c, "security-reviews", &name)?;
             py::append_sized(&path, review(String::new())).map_err(oserror)?;
             path
         }
@@ -405,19 +416,26 @@ pub fn security_review(c: &Checkup, env: &Env, vault: &str, new: &[String]) -> P
 }
 
 /// One check-up line in the day's note, above the status sections `sarina daily-report` keeps there.
-pub fn note(vault: &str, text: &str) -> PyResult<()> {
+pub fn note(c: &Checkup, vault: &str, text: &str) -> PyResult<()> {
     if vault.is_empty() || !py::isdir(vault) {
         return Ok(());
     }
-    // a Daily that is a link leading out of the vault gets no line, as the core refuses to write the day's note there
-    let Some(d) = vaultdir::open(vault, "Daily").map_err(|e| Crash::new(format!("OSError: {}", e)))? else {
-        eprintln!("Daily is a link that leads out of the vault: the check-up's line is not written");
-        return Ok(());
-    };
     let now = LocalTime::now();
     let today = now.date_iso();
     let name = format!("{}.md", today);
     let line = format!("- {} check-up: {}\n", now.hm(), text);
+    // a Daily that is a link leading out of the vault gets no line, as the core refuses to write the day's note there;
+    // one that cannot be opened (a file in its place, a folder this account may not enter) is left alone and the line
+    // is kept outside the vault, as the security review is: an error here would end the check-up before it keeps its
+    // state, every day until the name was cleared
+    let d = match vaultdir::open(vault, "Daily") {
+        Ok(Some(d)) => d,
+        Ok(None) => {
+            eprintln!("Daily is a link that leads out of the vault: the check-up's line is not written");
+            return Ok(());
+        }
+        Err(e) => return keep_line_outside(c, &name, &line, &format!("Daily cannot be opened ({})", e)),
+    };
     // `sarina daily-report` rewrites the same note: one of us at a time, from reading it to putting the new one in place
     d.lock();
     // a byte that is not UTF-8 is read as U+FFFD, as the core reads the note, so such a note does not end the check-up
@@ -437,8 +455,20 @@ pub fn note(vault: &str, text: &str) -> PyResult<()> {
     }
     // the name `sarina daily-report` gives its own copies, so a copy left by a run that was stopped is cleared by either
     let tmp = format!(".daily-{}.tmp", std::process::id());
-    d.replace_text(&name, &tmp, &format!("{}{}{}", head, line, &old[cut..])).map_err(|e| Crash::new(format!("OSError: {}", e)))?;
+    // a note that cannot be written anew (a Daily this account may not write to) is left as it is, the line kept outside
+    if let Err(e) = d.replace_text(&name, &tmp, &format!("{}{}{}", head, line, &old[cut..])) {
+        return keep_line_outside(c, &name, &line, &format!("Daily/{} cannot be written ({})", name, e));
+    }
     Ok(())
+}
+
+/// The check-up's line added to `name` where it goes without a vault (`$XDG_DATA_HOME/sarina/daily`); the first time in
+/// a run, one line on the error output says why.
+fn keep_line_outside(c: &Checkup, name: &str, line: &str, why: &str) -> PyResult<()> {
+    if !c.line_kept.replace(true) {
+        eprintln!("{}: the check-up's line is kept outside the vault", why);
+    }
+    py::append_text(&kept_outside(c, "daily", name)?, line).map_err(oserror)
 }
 
 /// The day's status section and numbers line, kept by Sarina herself (`sarina daily-report`).
@@ -487,7 +517,7 @@ fn run_main(c: &Checkup, args: &[String]) -> PyResult<i32> {
     let vault = env.get_or("SARINA_VAULT", "").to_string();
     let found = findings(&st.get("last").cloned().unwrap_or(json::s("")))?;
     if found.is_empty() {
-        note(&vault, "all fine")?;
+        note(c, &vault, "all fine")?;
     } else {
         let joined = found.join("; ");
         let q = format!(
@@ -511,7 +541,7 @@ fn run_main(c: &Checkup, args: &[String]) -> PyResult<i32> {
             }
             Err(_) => "(Sarina could not look at it)".to_string(),
         };
-        note(&vault, &format!("{}. {}", joined, answer.replace('\n', " ")))?;
+        note(c, &vault, &format!("{}. {}", joined, answer.replace('\n', " ")))?;
         let msg = format!("{}\n\n{}", joined, answer);
         proc::run_inherit(&argv(&["notify-send", "-a", "Sarina", "-i", "dialog-information", "Daily check-up", py::take(&msg, 800)]), None)
             .map_err(|_| Crash::new("FileNotFoundError: notify-send"))?;
@@ -549,7 +579,7 @@ fn run_main(c: &Checkup, args: &[String]) -> PyResult<i32> {
                 }
             }
             let r = security_review(c, &env, &vault, &strs)?;
-            note(&vault, &r)?;
+            note(c, &vault, &r)?;
         }
         st.set("security_seen", Value::Arr(sorted.iter().map(|(k, _)| json::s(k)).collect()));
     }

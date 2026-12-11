@@ -1,8 +1,9 @@
 //! The talk log, the joke log, the inside jokes, the security review and the check-up's line where `Talks`, `Jokes`,
 //! `Entities`, `Security` or `Daily` is a link: a folder that leads out of the vault (or nowhere) gets nothing, a link
 //! that stays inside the vault is written through, as the core does it for the day's note (rust/sarina/src/daily); and a
-//! day's note that is not UTF-8 does not end the check-up. A made-up vault under the temporary folder; no model. The
-//! security review needs the hook binary (`--features testhook`), the whole check-up a network namespace of its own.
+//! day's note that is not UTF-8, or a `Daily` or `Security` that cannot be opened or written, does not end the
+//! check-up. A made-up vault under the temporary folder; no model. The security review needs the hook binary
+//! (`--features testhook`), the whole check-up a network namespace of its own.
 
 use sarina_voice::py::Env;
 use sarina_voice::{ask, checkup};
@@ -49,6 +50,16 @@ fn only_file(dir: &Path) -> String {
     let n = names(dir);
     assert_eq!(n.len(), 1, "{n:?}");
     std::fs::read_to_string(dir.join(&n[0])).unwrap()
+}
+
+/// checkup::note with the check-up's homes in the test's folder (`home`, `data`), so a line kept outside the vault
+/// stays there.
+fn note_at(root: &Path, vault: &str, text: &str) -> sarina_voice::py::PyResult<()> {
+    let mut env = Env::default();
+    for (k, d) in [("HOME", "home"), ("XDG_DATA_HOME", "data")] {
+        env.set(k, root.join(d).to_str().unwrap());
+    }
+    checkup::note(&checkup::Checkup::new(env), vault, text)
 }
 
 fn talk(top: &Top) {
@@ -107,7 +118,7 @@ fn a_vault_that_is_itself_reached_through_a_link_is_written_to() {
     env.set("SARINA_VAULT", top.0.join("linked").to_str().unwrap());
     ask::log_talk("what do you think of the rain today", "I like the sound of it.", &env).unwrap();
     assert!(only_file(&top.0.join("vault/Talks")).contains("I said: I like the sound of it."));
-    checkup::note(top.0.join("linked").to_str().unwrap(), "all fine").unwrap();
+    note_at(&top.0, top.0.join("linked").to_str().unwrap(), "all fine").unwrap();
     assert!(only_file(&top.0.join("vault/Daily")).contains("check-up: all fine\n"));
 }
 
@@ -133,7 +144,7 @@ fn a_talk_log_that_is_a_link_is_not_added_to() {
 #[test]
 fn a_check_up_line_goes_into_a_daily_folder_of_the_vaults_own() {
     let top = Top::new("daily-own");
-    checkup::note(&top.vault(), "all fine").unwrap();
+    note_at(&top.0, &top.vault(), "all fine").unwrap();
     let text = only_file(&top.0.join("vault/Daily"));
     assert!(text.starts_with("---\ncreated: "), "{text}");
     assert!(text.ends_with(" check-up: all fine\n"), "{text}");
@@ -142,7 +153,7 @@ fn a_check_up_line_goes_into_a_daily_folder_of_the_vaults_own() {
     let file = dir.join(&names(&dir)[0]);
     std::fs::write(&file, format!("{text}\n## Status (as of 09:00)\n- disk fine\n")).unwrap();
     std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o640)).unwrap();
-    checkup::note(&top.vault(), "one thing").unwrap();
+    note_at(&top.0, &top.vault(), "one thing").unwrap();
     let text = only_file(&dir);
     let (line, status) = (text.find("check-up: one thing\n").expect("the line"), text.find("\n## Status (").expect("the status"));
     assert!(line < status, "{text}");
@@ -155,16 +166,16 @@ fn a_daily_link_that_leads_out_of_the_vault_gets_no_check_up_line() {
     let away = top.0.join("away");
     std::fs::create_dir_all(&away).unwrap();
     symlink(&away, top.0.join("vault/Daily")).unwrap();
-    checkup::note(&top.vault(), "all fine").unwrap();
+    note_at(&top.0, &top.vault(), "all fine").unwrap();
     assert_eq!(names(&away), Vec::<String>::new(), "written through the link");
     std::fs::remove_file(top.0.join("vault/Daily")).unwrap();
     symlink("../away", top.0.join("vault/Daily")).unwrap();
-    checkup::note(&top.vault(), "all fine").unwrap();
+    note_at(&top.0, &top.vault(), "all fine").unwrap();
     assert_eq!(names(&away), Vec::<String>::new(), "written through the relative link");
     // a link that leads nowhere: its target is not made
     std::fs::remove_file(top.0.join("vault/Daily")).unwrap();
     symlink(top.0.join("not-there"), top.0.join("vault/Daily")).unwrap();
-    checkup::note(&top.vault(), "all fine").unwrap();
+    note_at(&top.0, &top.vault(), "all fine").unwrap();
     assert!(!top.0.join("not-there").exists(), "the link's target was made");
     assert_eq!(names(&top.0), ["away", "vault"]);
 }
@@ -174,7 +185,7 @@ fn a_daily_link_that_stays_in_the_vault_is_written_through() {
     let top = Top::new("daily-in");
     std::fs::create_dir_all(top.0.join("vault/Journal")).unwrap();
     symlink(top.0.join("vault/Journal"), top.0.join("vault/Daily")).unwrap();
-    checkup::note(&top.vault(), "all fine").unwrap();
+    note_at(&top.0, &top.vault(), "all fine").unwrap();
     assert!(only_file(&top.0.join("vault/Journal")).ends_with(" check-up: all fine\n"));
 }
 
@@ -197,7 +208,7 @@ fn a_link_put_in_the_folders_place_after_it_was_opened_changes_nothing() {
 
 /// The name of today's note in the vault's Daily folder, the note made by a first check-up line.
 fn todays_note(top: &Top) -> PathBuf {
-    checkup::note(&top.vault(), "all fine").unwrap();
+    note_at(&top.0, &top.vault(), "all fine").unwrap();
     let dir = top.0.join("vault/Daily");
     let name = names(&dir).remove(0);
     dir.join(name)
@@ -213,7 +224,7 @@ fn a_days_note_that_is_a_link_is_not_read_into_the_vault() {
     std::fs::set_permissions(&elsewhere, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     std::fs::remove_file(&note).unwrap();
     symlink(&elsewhere, &note).unwrap();
-    checkup::note(&top.vault(), "one thing").unwrap();
+    note_at(&top.0, &top.vault(), "one thing").unwrap();
     assert_eq!(std::fs::read_to_string(&elsewhere).unwrap(), "someone else's\n");
     assert!(std::fs::symlink_metadata(&note).unwrap().file_type().is_file());
     let text = std::fs::read_to_string(&note).unwrap();
@@ -231,9 +242,9 @@ fn a_days_note_that_is_a_named_pipe_is_not_waited_on() {
     let c = std::ffi::CString::new(note.to_str().unwrap()).unwrap();
     // SAFETY: a NUL-ended name
     assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
-    let vault = top.vault();
+    let (root, vault) = (top.0.clone(), top.vault());
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || tx.send(checkup::note(&vault, "one thing").is_ok()));
+    std::thread::spawn(move || tx.send(note_at(&root, &vault, "one thing").is_ok()));
     let done = rx.recv_timeout(std::time::Duration::from_secs(20));
     if done.is_err() {
         // let the reader go, so the test ends
@@ -461,7 +472,7 @@ fn a_days_note_that_is_not_utf8_is_read_lossily_and_gets_the_line() {
     let mut old = std::fs::read(&note).unwrap();
     old.extend_from_slice(b"- 08:00 a caf\xe9 note saved in Latin-1\n\n## Status (as of 09:00)\n- disk fine\n");
     std::fs::write(&note, &old).unwrap();
-    checkup::note(&top.vault(), "one thing").expect("the check-up goes on");
+    note_at(&top.0, &top.vault(), "one thing").expect("the check-up goes on");
     let text = std::fs::read_to_string(&note).expect("the note is UTF-8 now");
     assert!(text.contains("- 08:00 a caf\u{fffd} note saved in Latin-1\n"), "{text}");
     let (line, status) = (text.find("check-up: one thing\n").expect("the line"), text.find("\n## Status (").expect("the status"));
@@ -754,6 +765,78 @@ fn a_security_that_is_a_file_or_a_folder_that_cannot_be_opened_does_not_stop_the
         let day = std::fs::read_to_string(top.0.join("vault/Daily").join(&today)).unwrap();
         assert!(day.contains(&format!("saved in {}", kept.join(&today).display())), "{what}: {day}");
     }
+}
+
+/// What the check-up kept outside the vault for today when `Daily` could not take its lines: one line for "all fine"
+/// and one for the security review, in that order.
+fn lines_kept_outside(top: &Top, today: &str, what: &str) {
+    let kept = std::fs::read_to_string(top.0.join("data/sarina/daily").join(today)).expect("the lines kept outside the vault");
+    let lines: Vec<&str> = kept.lines().collect();
+    assert_eq!(lines.len(), 2, "{what}: {kept}");
+    assert!(lines[0].starts_with("- ") && lines[0].ends_with(" check-up: all fine"), "{what}: {kept}");
+    let review = top.0.join("vault/Security").join(today);
+    assert!(lines[1].ends_with(&format!(" check-up: security review of 1 new finding(s) saved in {}", review.display())), "{what}: {kept}");
+    assert!(std::fs::read_to_string(&review).unwrap().contains("Do now: 1. fix kvm"), "{what}");
+}
+
+/// The whole check-up with `Daily` itself a plain file: the name is left as it is, the day's lines are kept where they
+/// go without a vault, one line on the error output says why, and the check-up finishes and keeps its state.
+#[test]
+fn a_daily_that_is_a_file_does_not_stop_the_check_up() {
+    let tools = match checkup_tools() {
+        Ok(t) => t,
+        Err(why) => return skip(&why),
+    };
+    let top = Top::new("daily-a-file");
+    let today = format!("{}.md", sarina_voice::py::LocalTime::now().date_iso());
+    let daily = top.0.join("vault/Daily");
+    std::fs::write(&daily, "someone's file\n").unwrap();
+    let (code, stdout, stderr) = checkup_with_a_finding(&top, tools, &[]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert_eq!(stdout, "all fine\n");
+    let state = std::fs::read_to_string(top.0.join("state/sarina/checkup.json")).expect("the state file was written");
+    assert!(state.contains("hard|kvm-world-writable|") && state.contains("\"last\""), "{state}");
+    assert_eq!(stderr.lines().count(), 1, "{stderr}");
+    assert!(stderr.starts_with("Daily cannot be opened (") && stderr.contains("kept outside the vault"), "{stderr}");
+    assert_eq!(std::fs::read_to_string(&daily).unwrap(), "someone's file\n", "the name was changed");
+    lines_kept_outside(&top, &today, "a plain file");
+}
+
+/// The whole check-up with today's note in a `Daily` this account may not write to (mode 0555: no new copy of the
+/// note can be made there, so it cannot be written anew): the note is left as it is, the day's lines are kept where
+/// they go without a vault, one line on the error output says why, and the check-up finishes and keeps its state.
+#[test]
+fn a_days_note_that_cannot_be_written_does_not_stop_the_check_up() {
+    let tools = match checkup_tools() {
+        Ok(t) => t,
+        Err(why) => return skip(&why),
+    };
+    // root writes into a folder of mode 0555 all the same: that case would prove nothing. So does the namespace root
+    // inside `unshare -r`: the check-up runs with no capabilities at all, as in the test of a Security of mode 000
+    // SAFETY: geteuid has no preconditions
+    if unsafe { libc::geteuid() } == 0 {
+        return skip("runs as root, which writes into a folder of mode 0555: the whole check-up did not run");
+    }
+    let Some(setpriv) = ["/usr/bin/setpriv", "/bin/setpriv"].into_iter().find(|p| Path::new(p).exists()) else {
+        return skip("needs setpriv (the check-up without the namespace root's capabilities): the whole check-up did not run");
+    };
+    let top = Top::new("daily-unwritable");
+    let note = todays_note(&top);
+    let today = note.file_name().unwrap().to_str().unwrap().to_string();
+    let before = std::fs::read(&note).unwrap();
+    let daily = top.0.join("vault/Daily");
+    std::fs::set_permissions(&daily, std::os::unix::fs::PermissionsExt::from_mode(0o555)).unwrap();
+    let (code, stdout, stderr) = checkup_with_a_finding(&top, tools, &[setpriv, "--bounding-set=-all", "--"]);
+    std::fs::set_permissions(&daily, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert_eq!(stdout, "all fine\n");
+    let state = std::fs::read_to_string(top.0.join("state/sarina/checkup.json")).expect("the state file was written");
+    assert!(state.contains("hard|kvm-world-writable|") && state.contains("\"last\""), "{state}");
+    assert_eq!(stderr.lines().count(), 1, "{stderr}");
+    assert!(stderr.starts_with(&format!("Daily/{today} cannot be written (")) && stderr.contains("kept outside the vault"), "{stderr}");
+    assert_eq!(std::fs::read(&note).unwrap(), before, "the note was changed");
+    assert_eq!(names(&daily), std::slice::from_ref(&today), "a copy was left");
+    lines_kept_outside(&top, &today, "an unwritable note");
 }
 
 /// The review waits for the folder's lock while a vault write holds it (a_held_lock_makes_it_wait): the vault write's
