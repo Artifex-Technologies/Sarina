@@ -156,22 +156,41 @@ fn rank(scores: &[f64]) -> Vec<usize> {
     idx
 }
 
-/// Go's `snippet`: the first line holding a query term (else the first line), not a heading, cut to 200 characters.
+/// The line shown for a keyword hit, not blank and not a heading, cut to 200 characters: the line holding the most of
+/// the query's terms as whole words (by [`terms`], so the stop words count for nothing), the earliest of equals. A line
+/// that only holds a term inside a word ("me" in "meeting") is not it: Go took the first line holding a term anywhere,
+/// so for a talk log the line shown was often not the one the query was about. When no line holds a whole term, Go's
+/// choice: the first line holding a term anywhere, else the first line.
 fn snippet(body: &str, q: &[String]) -> String {
-    let mut pick = "";
+    let want: HashSet<&str> = q.iter().map(String::as_str).collect();
+    let (mut first, mut inside, mut best, mut most) = ("", "", "", 0);
     for l in body.split('\n') {
         let l = gotext::trim_space(l);
         if l.is_empty() || l.starts_with("# ") {
             continue;
         }
-        if pick.is_empty() {
-            pick = l;
+        if first.is_empty() {
+            first = l;
         }
-        let low = gotext::to_lower(l);
-        if q.iter().any(|t| low.contains(t.as_str())) {
-            return cut(l, 200);
+        if inside.is_empty() {
+            let low = gotext::to_lower(l);
+            if q.iter().any(|t| low.contains(t.as_str())) {
+                inside = l;
+            }
+        }
+        let have: HashSet<String> = terms(l).into_iter().collect();
+        let n = want.iter().filter(|t| have.contains(**t)).count();
+        if n > most {
+            (best, most) = (l, n);
         }
     }
+    let pick = if most > 0 {
+        best
+    } else if !inside.is_empty() {
+        inside
+    } else {
+        first
+    };
     cut(pick, 200)
 }
 
