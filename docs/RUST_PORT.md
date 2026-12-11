@@ -1367,6 +1367,14 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   - *`vault-init` makes nothing through a link.* Go asked whether `Home.md`, `.gitignore`, a starting folder and
     `.git` were missing with `Stat` and wrote with `WriteFile`, so a name that was a link to nothing had its target
     made. The name itself is asked about now, and the two files are opened as new files only.
+  - *A keyword hit shows the line the query is about (2026-12-11).* Go's `snippet` showed the first line holding a
+    query word anywhere in it, so "my" found the line about the "academy" and a talk log showed its first line that
+    held such a word, not the one about the question; the spoken-question program keeps an earlier moment only when
+    the line shown shares a word with what was said (`ask.rs` `recall`), so the note was dropped. Now the line shown
+    is the one holding the most of the query's words as whole words (the same words the search counts, stop words
+    left out), the earliest of equals; when no line holds one, Go's choice as before. The heading rule and the
+    200-character cut are Go's. A hit found by meaning shows the paragraph that was close (unchanged). Five rows of
+    the fixture `vault.json` (`search`) changed by hand, 13 snippets and nothing else; `tests/vault_snippet.rs`.
 - **The day's note is saved under a lock, through a name of its own (2026-12-09).** Go's `daily-report` read the note,
   probed the computer for some seconds and wrote the note it had read, through the one name `<note>.tmp`: a check-up
   line added meanwhile was lost, and two reports at once could rename each other's half-written copy into place. Now
