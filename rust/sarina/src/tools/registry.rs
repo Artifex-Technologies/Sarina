@@ -9,7 +9,7 @@ use crate::gotext;
 use crate::llm::types::ToolSpec;
 use crate::tools::schema::validate_args;
 use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// What a tool needs from the operator before it may run.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -64,6 +64,46 @@ pub type Approver = Arc<dyn Fn(&ApprovalRequest) -> (bool, String) + Send + Sync
 /// is None (no one can be asked).
 pub type Confirm = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
+/// Not in Go: the requests to models one tool call may make for the session (council_ask asks other models), under the
+/// session's `max_model_calls`. The agent gives every call a new one with what is left (None: no limit) and adds what the
+/// call made to the session's count of model calls.
+#[derive(Debug, Default)]
+pub struct ModelCalls {
+    left: Option<i64>,
+    made: Mutex<i64>,
+}
+
+impl ModelCalls {
+    pub fn new(left: Option<i64>) -> ModelCalls {
+        ModelCalls { left: left.map(|l| l.max(0)), made: Mutex::new(0) }
+    }
+
+    fn made_mut(&self) -> std::sync::MutexGuard<'_, i64> {
+        self.made.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// One request more, when one is left: true when it may be made (it is counted from now on).
+    pub fn take(&self) -> bool {
+        let mut n = self.made_mut();
+        if self.left.is_some_and(|l| *n >= l) {
+            return false;
+        }
+        *n = n.saturating_add(1);
+        true
+    }
+
+    /// A request taken that failed: as the session's own, a request that fails is not a model call.
+    pub fn give_back(&self) {
+        let mut n = self.made_mut();
+        *n = (*n - 1).max(0);
+    }
+
+    /// The requests made.
+    pub fn made(&self) -> i64 {
+        *self.made_mut()
+    }
+}
+
 /// What a handler receives besides its arguments (the parts ported so far).
 #[derive(Clone, Default)]
 pub struct Context {
@@ -100,6 +140,8 @@ pub struct Context {
     pub approver: Option<Approver>,
     /// the per-call operator question; None: no one can be asked
     pub confirm: Option<Confirm>,
+    /// the model requests this call may make for the session; None: no session counts them (the council command)
+    pub model_calls: Option<Arc<ModelCalls>>,
 }
 
 /// Why a handler failed: refused by configuration (Go's PermissionDeniedError, found anywhere in the error chain) or any

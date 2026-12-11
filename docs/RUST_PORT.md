@@ -1055,6 +1055,20 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   where the budgets are checked and where a helper's allowance is worked out. The numbers a session reports as its
   own (`tool_calls`, `budget_state`) are as before; a delegation's entry in `file_history` now holds the helper's
   `child_model_calls` and `child_tool_calls`, which a resumed session adds up again (a count below zero is none).
+- **council_ask's requests are model calls of the session (2026-12-10).** Go's `max_model_calls` counted only the
+  session's own requests and its helpers': a council asked from a chat sent one request to each member and one for the
+  comparison, none of them counted, so a run held to N requests could make many more. The port gives each tool call
+  what is left of the budget: the council asks a member, and has the answers compared, only while a request is left
+  (one that is not asked says `the session's model-call budget is used up`), and the requests it made are added to the
+  session's own count (`budget_state.model_calls`, a resumed session's too). A member's request that fails is not
+  counted, as a failed request of the session's own is not. With four allowed, a chat that asks a council of three
+  ends with `model-call budget reached: 4 used, limit 4` after the members answer, without the comparison and without
+  a second turn. Left out on purpose: the memory review when an interactive conversation ends (`sarina chat` without
+  `--no-auto-memory-review`) asks the model once more after the run, and that request is not one of the budget's.
+  `sarina council` is not a session and has no such budget. Proved by `tests/agent_loop.rs`
+  (`a_councils_requests_count_against_the_sessions_budget`); the CLI differential's cases "council_ask local",
+  "council_ask remote approved", "council_ask remote declined" and "council_ask at the limit" are recorded from
+  sarina-rs, their session file's `budget_state.model_calls` now holding the council's requests.
 - **The file-claim check knows a file a shell command or forge_write wrote (2026-12-09).** `unbackedFileClaim`
   counted only the file tools' changes, so "I saved the list to services.txt" after `systemctl list-units >
   services.txt` was sent back as untrue, on the run's one claim check. For the shell the port asks the file system,

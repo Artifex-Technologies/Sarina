@@ -1,6 +1,7 @@
 {
  "case": "council_ask remote declined",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-159: council_ask's requests to its members and for the comparison are now model calls of the session, so the session file's budget_state.model_calls counts them",
  "result": {
   "stdout": "Asked.\n",
   "stderr": {
@@ -191,7 +192,7 @@
   "files": {
    "changed": {
     "ws/.port_sessions/agent/SESSIONID.json": {
-     "@pre": "file 600 e4f1439b25610019 ",
+     "@pre": "file 600 c86b885fbf46541c ",
      "@text": {
       "@json": {
        "session_id": "SESSIONID",
@@ -248,7 +249,7 @@
        "usage": {"input_tokens": 24, "output_tokens": 10, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 34},
        "total_cost_usd": 0,
        "file_history": [],
-       "budget_state": {"model_calls": 2, "session_turns": 2, "tool_calls": 1, "delegated_tasks": 0, "escalations": 0},
+       "budget_state": {"model_calls": 5, "session_turns": 2, "tool_calls": 1, "delegated_tasks": 0, "escalations": 0},
        "plugin_state": {},
        "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/SESSIONID"
       },

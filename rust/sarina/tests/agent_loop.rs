@@ -712,6 +712,91 @@ fn a_summary_of_the_history_is_a_call_of_the_budget() {
     assert_eq!(after_summary("summary-asked-twice", "prompt_too_long"), reached);
 }
 
+// ---- the council's requests and the budget --------------------------------------------------------------------------
+
+/// council_ask on a made-up council file in the bench's folder: the members (name, base_url) and the one who compares.
+fn council(b: &Bench, members: &[(&str, String)], synthesizer: &str) -> Tool {
+    let list: Vec<Value> =
+        members.iter().map(|(name, url)| json!({"name": name, "kind": "openai_compat", "base_url": url, "model": "made-up"})).collect();
+    let file = format!("{}/council.json", b.ws);
+    std::fs::write(&file, json!({"members": list, "synthesizer": synthesizer, "timeout_seconds": 5}).to_string()).unwrap();
+    let getenv: sarina::council::Getenv = Arc::new(move |k: &str| if k == "SARINA_COUNCIL_FILE" { file.clone() } else { String::new() });
+    sarina::tools::defs::tool(
+        "council_ask",
+        Arc::new(move |args: &BTreeMap<String, Any>, tc: &sarina::tools::registry::Context| {
+            sarina::council::ask_tool(args, tc, getenv.clone())
+        }),
+    )
+}
+
+fn ask_council(id: &str) -> Vec<Step> {
+    calls(&[(id, "council_ask", json!({"question": "Which sort is stable?"}))])
+}
+
+/// The requests council_ask makes for the session (to each member, and the comparison's) are the session's model calls:
+/// they are counted with its own, and one that no request is left for is not made. They used to be uncounted, so a run
+/// held to N requests could make many more.
+#[test]
+fn a_councils_requests_count_against_the_sessions_budget() {
+    let script = || vec![ask_council("c1"), say("merge sort"), say("insertion sort"), say("timsort"), say("never asked"), say("nor this")];
+    let three = |b: &Bench| {
+        let url = format!("http://{}", b.srv.addr);
+        council(b, &[("one", url.clone()), ("two", url.clone()), ("three", url)], "one")
+    };
+
+    // four allowed: the session's first, the three members; not the comparison, and no second turn
+    let b = Bench::new("council-budget", script());
+    let mut rt = b.runtime();
+    rt.budget_config = budget(Some(4), None);
+    let res = run(&mut b.agent(rt.clone(), vec![three(&b)], false), "Ask the council.");
+    assert_eq!(res.stop_reason, STOP_BUDGET_EXCEEDED);
+    assert_eq!(res.final_output, "model-call budget reached: 4 used, limit 4");
+    assert_eq!(b.requests(), 4);
+    let got = results(&res.transcript);
+    assert!(got[0].content.contains("timsort"), "{}", got[0].content);
+    assert!(got[0].content.contains("(no comparison: the session's model-call budget is used up)"), "{}", got[0].content);
+    assert_eq!(own_counts(&b, &rt, &res), (4, 1, 4, 1), "the council's requests are the session's own");
+    // the session's file carries them: resumed, it makes no request at all
+    let (res, err) = b.agent(rt.clone(), vec![three(&b)], false).resume(&Ctx::background(), "Go on.", b.stored(&rt, &res.session_id));
+    let res = res.unwrap_or_else(|| panic!("{err:?}"));
+    assert_eq!((res.final_output.as_str(), b.requests()), ("model-call budget reached: 4 used, limit 4", 4));
+
+    // three allowed: the third member is not asked either
+    let b = Bench::new("council-budget-short", script());
+    let mut rt = b.runtime();
+    rt.budget_config = budget(Some(3), None);
+    let res = run(&mut b.agent(rt.clone(), vec![three(&b)], false), "Ask the council.");
+    assert_eq!((res.final_output.as_str(), b.requests()), ("model-call budget reached: 3 used, limit 3", 3));
+    // the tool's result is stored as JSON: its line breaks are written out
+    let got = results(&res.transcript);
+    assert!(got[0].content.contains("== three (local) ==\\n(not asked: the session's model-call budget is used up)"), "{}", got[0].content);
+    assert_eq!(own_counts(&b, &rt, &res), (3, 1, 3, 1));
+
+    // a member whose request fails made no model call, as a failed request of the session's own makes none: with four
+    // allowed, the two that answered and the comparison are asked
+    let gone = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let gone_url = format!("http://{}", gone.local_addr().unwrap());
+    drop(gone);
+    let b = Bench::new(
+        "council-budget-failed",
+        vec![ask_council("c1"), say("merge sort"), say("timsort"), say("both stable"), say("nor this")],
+    );
+    let mut rt = b.runtime();
+    rt.budget_config = budget(Some(4), None);
+    let url = format!("http://{}", b.srv.addr);
+    let tool = council(&b, &[("one", url.clone()), ("gone", gone_url), ("three", url)], "one");
+    let res = run(&mut b.agent(rt.clone(), vec![tool], false), "Ask the council.");
+    assert_eq!((res.final_output.as_str(), b.requests()), ("model-call budget reached: 4 used, limit 4", 4));
+    let got = results(&res.transcript);
+    assert!(got[0].content.contains("== comparison by one (local) ==\\nboth stable"), "{}", got[0].content);
+    assert_eq!(own_counts(&b, &rt, &res), (4, 1, 4, 1));
+
+    // with no limit the whole council is asked, the comparison too
+    let b = Bench::new("council-no-budget", script());
+    let res = run(&mut b.agent(b.runtime(), vec![three(&b)], false), "Ask the council.");
+    assert_eq!((res.final_output.as_str(), res.model_calls, b.requests()), ("nor this", 6, 6));
+}
+
 // ---- a session file's counts ----------------------------------------------------------------------------------------
 
 /// The session's file with some of its numbers written over, read back as the program reads it.
