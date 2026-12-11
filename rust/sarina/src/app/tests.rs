@@ -68,6 +68,21 @@ fn write_call(path: &str, content: &str) -> String {
     )
 }
 
+/// One answer that calls `write_file` once for each (path, content), each call with the id `call_<content>`.
+fn write_calls(writes: &[(&str, &str)]) -> String {
+    let calls: Vec<String> = writes
+        .iter()
+        .map(|(path, content)| {
+            let args = format!(r#"{{\"path\":\"{path}\",\"content\":\"{content}\"}}"#);
+            format!(r#"{{"id":"call_{content}","type":"function","function":{{"name":"write_file","arguments":"{args}"}}}}"#)
+        })
+        .collect();
+    format!(
+        r#"{{"id":"c","object":"chat.completion","choices":[{{"index":0,"message":{{"role":"assistant","content":"","tool_calls":[{}]}},"finish_reason":"tool_calls"}}],"usage":{{"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}}}}"#,
+        calls.join(",")
+    )
+}
+
 /// A call of `name` with the JSON object `args`.
 fn call(name: &str, args: &str) -> String {
     let args = args.replace('\\', "\\\\").replace('"', "\\\"");
@@ -100,13 +115,30 @@ fn text(t: &str) -> String {
 }
 
 fn answer(body: &str) -> String {
+    // a verifier helper (SCRIPT-HELPER's) runs one command, then reports
+    if body.contains("You are a verification helper") {
+        return match body.matches(r#""role":"tool""#).count() {
+            0 => call("bash", r#"{"command":"true"}"#),
+            _ => text("VERDICT: PASS"),
+        };
+    }
     // the newest user line decides the script (a continued conversation holds the earlier ones too), and the tool
     // results after it the step
-    let (at, last) = ["SCRIPT-ONE", "SCRIPT-TASK", "SCRIPT-PLAIN", "SCRIPT-GRANT", "SCRIPT-PLAN", "SCRIPT-STREAM", "SCRIPT-OUT"]
-        .iter()
-        .filter_map(|m| body.rfind(m).map(|i| (i, *m)))
-        .max()
-        .unwrap_or((0, ""));
+    let (at, last) = [
+        "SCRIPT-ONE",
+        "SCRIPT-TASK",
+        "SCRIPT-PLAIN",
+        "SCRIPT-GRANT",
+        "SCRIPT-PLAN",
+        "SCRIPT-STREAM",
+        "SCRIPT-OUT",
+        "SCRIPT-PAIR",
+        "SCRIPT-HELPER",
+    ]
+    .iter()
+    .filter_map(|m| body.rfind(m).map(|i| (i, *m)))
+    .max()
+    .unwrap_or((0, ""));
     let results = body[at..].matches(r#""role":"tool""#).count();
     match (last, results) {
         ("SCRIPT-ONE", 0) => write_call("one.txt", "first"),
@@ -126,6 +158,10 @@ fn answer(body: &str) -> String {
         ("SCRIPT-PLAN", 0) => call("enter_plan_mode", "{}"),
         ("SCRIPT-PLAN", 1) => call("exit_plan_mode", r#"{"plan":"1. Read the notes. 2. Write the summary."}"#),
         ("SCRIPT-STREAM", 0) => streamed(&["Hel", "lo, ", "world."]),
+        // the grant lets the first write of the pair through; the second, outside the workspace, is asked
+        ("SCRIPT-PAIR", 0) => write_call("a.txt", "a"),
+        ("SCRIPT-PAIR", 1) => write_calls(&[("sub/b.txt", "b"), ("../outside/c.txt", "c")]),
+        ("SCRIPT-HELPER", 0) => call("agent", r#"{"profile":"verifier","prompt":"Check the build.","description":"check"}"#),
         _ => text("Done."),
     }
 }
@@ -529,6 +565,8 @@ fn a_plan_card() {
     let choices = format!("{:?}", get(&card, &["approval", "choices"]));
     assert!(choices.contains("approve") && choices.contains("revise") && choices.contains("reject"), "{choices}");
     assert!(!choices.contains("allow_"), "{choices}");
+    // a plan card is no tool call's: it names none
+    assert!(get(&card, &["approval", "tool_call_id"]).is_none(), "{card:?}");
     let id = gs(&card, &["approval", "approval_id"]);
     let a = c.ask("approve", &format!(r#""approval_id":"{id}","decision":"revise""#), &mut seen);
     assert_eq!(gs(&a, &["error", "code"]), "bad_request");
@@ -536,6 +574,68 @@ fn a_plan_card() {
     assert_eq!(gs(&a, &["error", "code"]), "bad_request");
     let a = c.ask("approve", &format!(r#""approval_id":"{id}","decision":"approve""#), &mut seen);
     assert_eq!(gs(&a, &["ok"]), "true", "{a:?}");
+    let done = c.until("done", &mut seen).pop().unwrap();
+    assert_eq!(gs(&done, &["ok"]), "true", "{done:?}");
+    w.end();
+}
+
+/// The `tool_call_id` of each `tool_call` event of `evs` whose `arguments` have `path`.
+fn call_id_for(evs: &[Value], path: &str) -> String {
+    let e = evs.iter().find(|e| gs(e, &["event"]) == "tool_call" && gs(e, &["arguments", "path"]) == path);
+    gs(e.unwrap_or_else(|| panic!("no tool_call for {path}")), &["tool_call_id"])
+}
+
+/// A card names the call it is for: two writes of one answer, the first let through by the task grant and the second
+/// asked, and the card (and `state`'s pending card) carries the second call's id from its `tool_call` event, not the
+/// first's, though both are calls of the same tool.
+#[test]
+fn a_card_names_its_tool_call() {
+    let w = World::new("callid", |_| {});
+    let mut c = w.client();
+    let mut seen = Vec::new();
+    c.ask("events", "", &mut seen);
+    c.ask("start", r#""prompt":"SCRIPT-PAIR""#, &mut seen);
+    let mut evs = c.until("approval_request", &mut seen);
+    let card = evs.last().unwrap().clone();
+    assert_eq!(gs(&card, &["approval", "tool_call_id"]), call_id_for(&evs, "a.txt"), "{card:?}");
+    let id = gs(&card, &["approval", "approval_id"]);
+    c.ask("approve", &format!(r#""approval_id":"{id}","decision":"allow_task""#), &mut seen);
+    evs.extend(c.until("approval_request", &mut seen));
+    let card = evs.last().unwrap().clone();
+    let (first, second) = (call_id_for(&evs, "sub/b.txt"), call_id_for(&evs, "../outside/c.txt"));
+    assert!(!first.is_empty() && first != second, "{first} {second}");
+    assert_eq!(gs(&card, &["approval", "tool_name"]), "write_file");
+    assert_eq!(gs(&card, &["approval", "tool_call_id"]), second, "{card:?}");
+    let state = c.ask("state", "", &mut seen);
+    let Some(Value::Array(pending)) = get(&state, &["result", "pending_approvals"]) else { panic!("{state:?}") };
+    assert_eq!(pending.len(), 1, "{state:?}");
+    assert_eq!(gs(&pending[0], &["approval_id"]), gs(&card, &["approval", "approval_id"]));
+    assert_eq!(gs(&pending[0], &["tool_call_id"]), second, "{state:?}");
+    let id = gs(&card, &["approval", "approval_id"]);
+    c.ask("approve", &format!(r#""approval_id":"{id}","decision":"deny""#), &mut seen);
+    let done = c.until("done", &mut seen).pop().unwrap();
+    assert_eq!(gs(&done, &["ok"]), "true", "{done:?}");
+    w.end();
+}
+
+/// A helper's call has no `tool_call` event of its own: the card one raises names the call that started the helper.
+#[test]
+fn a_helpers_card_names_the_call_that_started_it() {
+    // shell commands are allowed from tier 3 on, and only then may the verifier helper run one (asked, and refused here)
+    let w = World::new("helpercard", |cfg| cfg.tier = Some(3));
+    let mut c = w.client();
+    let mut seen = Vec::new();
+    c.ask("events", "", &mut seen);
+    c.ask("start", r#""prompt":"SCRIPT-HELPER""#, &mut seen);
+    let evs = c.until("approval_request", &mut seen);
+    let card = evs.last().unwrap();
+    let calls: Vec<&Value> = evs.iter().filter(|e| gs(e, &["event"]) == "tool_call").collect();
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(gs(calls[0], &["name"]), "agent");
+    assert_eq!(gs(card, &["approval", "tool_name"]), "bash");
+    assert_eq!(gs(card, &["approval", "tool_call_id"]), gs(calls[0], &["tool_call_id"]), "{card:?}");
+    let id = gs(card, &["approval", "approval_id"]);
+    c.ask("approve", &format!(r#""approval_id":"{id}","decision":"deny""#), &mut seen);
     let done = c.until("done", &mut seen).pop().unwrap();
     assert_eq!(gs(&done, &["ok"]), "true", "{done:?}");
     w.end();

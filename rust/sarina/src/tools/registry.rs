@@ -51,6 +51,9 @@ pub const TOOL_EXIT_PLAN_MODE: &str = "exit_plan_mode";
 #[derive(Clone, Debug, PartialEq)]
 pub struct ApprovalRequest {
     pub tool: String,
+    /// the id of the call, as the agent's `tool_start` event names it (a helper's call: the call that started the
+    /// helper; "" outside an agent's call)
+    pub tool_call_id: String,
     pub arguments: BTreeMap<String, Any>,
     pub needs: Permission,
 }
@@ -118,6 +121,8 @@ pub struct Context {
     pub state: Arc<crate::tools::files::FileState>,
     /// the call's context (Go passes it to every handler): a cancel stops a running command
     pub ctx: crate::goctx::Ctx,
+    /// the id of the call being run (the agent sets it before each one), handed to the approver
+    pub tool_call_id: String,
     /// a foreground command's time when the call sets none (zero or less: the default, 30 s)
     pub command_timeout: std::time::Duration,
     /// the parent environment ("KEY=value" entries) children start from; None is this process's
@@ -404,7 +409,12 @@ impl Registry {
             }
         };
         if let (Some(approver), true) = (&tc.approver, needs_approval(t)) {
-            let (allow, mut why) = approver(&ApprovalRequest { tool: name.into(), arguments: args.clone(), needs: t.requires });
+            let (allow, mut why) = approver(&ApprovalRequest {
+                tool: name.into(),
+                tool_call_id: tc.tool_call_id.clone(),
+                arguments: args.clone(),
+                needs: t.requires,
+            });
             if !allow {
                 if why.is_empty() {
                     why = "the operator did not approve this call".into();

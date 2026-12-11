@@ -265,7 +265,12 @@ mod tests {
     use super::*;
 
     fn req(tool: &str, needs: Permission, args: &[(&str, Any)]) -> ApprovalRequest {
-        ApprovalRequest { tool: tool.into(), arguments: args.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(), needs }
+        ApprovalRequest {
+            tool: tool.into(),
+            tool_call_id: String::new(),
+            arguments: args.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(),
+            needs,
+        }
     }
 
     #[test]
