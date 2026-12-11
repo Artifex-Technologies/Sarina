@@ -1111,6 +1111,9 @@ pub fn note_laugh(prev: Option<(String, String)>, env: &Env) -> PyResult<()> {
     let line = format!("- {}: they laughed when I said \"{}\" (to: {})\n", today, plain(&ans, 200), plain(&q, 120));
     // an Entities that is a link leading out of the vault gets nothing, as the core's own writers do it (vaultdir)
     let Ok(Some(d)) = vaultdir::open(vault, "Entities") else { return Ok(()) };
+    // a vault write rewrites the note through a new copy: under the folder's lock, from reading the note to adding the
+    // line, it sees this line or writes before it is added
+    d.lock();
     const NAME: &str = "Inside jokes.md";
     let head = format!(
         "---\ncreated: {}\nsource: sarina\n---\n\n# Inside jokes\n\nThings that made the owner laugh, so she can call back to them. One line each, with the date.\n\n",
@@ -1157,6 +1160,9 @@ pub fn log_joke(question: &str, answer: &str, env: &Env) -> PyResult<()> {
     let joke = plain(&R_TAGS.replace_all(answer, ""), 300);
     // a Jokes that is a link leading out of the vault gets nothing, as the core's own writers do it (vaultdir)
     let Ok(Some(d)) = vaultdir::open(vault, "Jokes") else { return Ok(()) };
+    // a vault write rewrites the log through a new copy: under the folder's lock it sees this line or writes before it
+    // is added
+    d.lock();
     let head = format!(
         "# Jokes {}\n\nEach line: when, what the owner said, what I said. I chose a joke because of what was said just before it.\n\n",
         now.year_month()

@@ -358,12 +358,21 @@ pub fn security_review(c: &Checkup, env: &Env, vault: &str, new: &[String]) -> P
     } else {
         None
     };
-    let path = match folder {
-        Some(d) => {
-            let front = format!("---\ncreated: {}\nsource: labyrinth-sarina-checkup (security-advisor)\ntags: [security]\n---\n\n", today);
-            d.append_sized(&name, review(front)).map_err(oserror)?;
-            py::join_all(&[vault, "Security", &name])
+    // today's note that cannot be added to (a link, a folder, anything but a regular file under its name) is left alone
+    // and the review is kept there too: an error here would end the check-up before it keeps its state, so every run
+    // of that day would end the same way
+    let in_vault = folder.and_then(|d| {
+        let front = format!("---\ncreated: {}\nsource: labyrinth-sarina-checkup (security-advisor)\ntags: [security]\n---\n\n", today);
+        match d.append_sized(&name, review(front)) {
+            Ok(()) => Some(py::join_all(&[vault, "Security", &name])),
+            Err(e) => {
+                eprintln!("Security/{} cannot be added to ({}): the review is kept outside the vault", name, e);
+                None
+            }
         }
+    });
+    let path = match in_vault {
+        Some(path) => path,
         None => {
             let base = match c.environ.truthy("XDG_DATA_HOME") {
                 Some(d) => d.to_string(),

@@ -28,15 +28,18 @@ for, who writes it, who reads it. Audited 2026-10-25.
 Empty today and fine that way: `Decisions/`, `Projects/`, `Inbox/`, `Sources/`. She writes Decisions and Projects only from a
 working session with the vault tools, which the owner has not had many of yet.
 
-One writer at a time: whoever rewrites a file in `Daily/` or `Talks/` (`sarina daily-report`, the check-up's line, a
-vault write, `sarina vault-tidy`, the talk line `labyrinth-ask-sarina` adds) holds an exclusive `flock` on that folder
-from reading the file to putting the new one in place (`rust/sarina/src/dirlock.rs`, `vaultdir` in
-`packaging/voice`). A file edited by hand needs no lock: vault-tidy leaves a file alone that changed while it asked.
+One writer at a time: a vault write holds an exclusive `flock` on the folder of the note it writes, and so does whoever
+rewrites or adds to a file in `Daily/`, `Talks/`, `Jokes/` or `Entities/` (`sarina daily-report`, the check-up's line,
+`sarina vault-tidy`, the talk, joke and laugh lines `labyrinth-ask-sarina` adds), from reading the file to putting the
+new one in place or adding the line (`rust/sarina/src/dirlock.rs`, `vaultdir` in `packaging/voice`). A file edited by
+hand needs no lock: vault-tidy leaves a file alone that changed while it asked.
 
 A `Talks`, `Daily`, `Jokes`, `Entities` or `Security` that is a link is written to only when it stays inside the vault:
 one that leads out of the vault, or nowhere, gets no talk line, no check-up line, no day's note, no joke line and no laugh
 line, and the security review is then kept outside the vault (`$XDG_DATA_HOME/sarina/security-reviews`). A note in one
-of them that is itself a link is not added to.
+of them that is itself a link is not added to; when today's Security note is such a link, a folder or anything else but
+a regular file, it is left alone and the review is kept outside the vault as well (the check-up says so on its error
+output and finishes).
 
 What the owner never sees unless they look: `Daily/`, `Security/` (a notification names the note), `Talks/`, `Jokes/`. The
 README in the vault says so.
