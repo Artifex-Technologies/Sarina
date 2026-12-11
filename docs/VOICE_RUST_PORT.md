@@ -309,6 +309,14 @@ One more came from a later look at how the programs write the vault:
   security review that is itself a link, or anything but a regular file, is not added to, and one that leads nowhere
   is not made. Outside the vault (the timing log, the review kept without a vault) a line is likewise added only to a
   regular file, never through a link.
+- **Today's Security note can no longer stop the check-up.** A link, a folder or anything else but a regular file under
+  the name of today's Security note was an error that ended the check-up (exit 1) before it wrote down when it last
+  ran and which findings it had seen, so every run that day ended the same way. Such a name is now left alone, the
+  review is kept where it goes without a vault, one line on the error output says why, and the check-up finishes.
+  `src/checkup.rs`, `tests/vault_links.rs`.
+- **The joke and laugh lines take the folder's lock.** The Python took no lock; a vault write in `Jokes/` or `Entities/`
+  rewrites its note through a new copy, so a line added while it did was lost. Both now hold the folder's lock (the
+  core's, as the talk line does) from reading the note to adding the line. `src/ask.rs`, `tests/vault_links.rs`.
 - **A day's note that is not UTF-8 no longer ends the check-up.** The check-up's line was put into the day's note after
   reading it as UTF-8; a byte that was not ended the check-up (exit 1) before it wrote down when it last ran, so every
   run that day failed. The note is now read as the core reads it, a byte that is not UTF-8 as U+FFFD, and the line is

@@ -384,6 +384,67 @@ fn inside_jokes_that_are_a_link_are_neither_added_to_nor_made() {
     assert!(!top.0.join("not-there.md").exists(), "the link's target was made");
 }
 
+/// The folder's lock held as the core's vault write holds it (rust/sarina/src/dirlock.rs: an exclusive flock on the
+/// folder itself, from reading the note to renaming its new copy over it) while `write` adds a line in another thread:
+/// the line waits for the lock, and the core's rewrite and the line both end up in `note`.
+fn a_held_lock_makes_it_wait(dir: &Path, note: &str, write: impl FnOnce() + Send + 'static) -> String {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    let path = dir.join(note);
+    let held = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY).open(dir).unwrap();
+    // SAFETY: flock on a descriptor this test owns
+    assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) }, 0, "the core's lock");
+    let old = std::fs::read_to_string(&path).unwrap();
+    let done = Arc::new(AtomicBool::new(false));
+    let done2 = done.clone();
+    let writer = std::thread::spawn(move || {
+        write();
+        done2.store(true, Ordering::SeqCst);
+    });
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    assert!(!done.load(Ordering::SeqCst), "the line was added while the core held the folder");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), old, "the note changed while the core held the folder");
+    // the core's rewrite of what it read, through a new file renamed over the note, then the lock let go
+    let tmp = dir.join(format!("{note}.tmp"));
+    std::fs::write(&tmp, format!("{old}\nthe core's line\n")).unwrap();
+    std::fs::rename(&tmp, &path).unwrap();
+    drop(held);
+    writer.join().unwrap();
+    assert!(done.load(Ordering::SeqCst));
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.starts_with(&format!("{old}\nthe core's line\n")), "the core's rewrite was lost: {text}");
+    text
+}
+
+#[test]
+fn a_joke_waits_for_the_folders_lock_and_no_line_is_lost() {
+    let top = Top::new("jokes-lock");
+    joke(&top);
+    let dir = top.0.join("vault/Jokes");
+    let note = names(&dir).remove(0);
+    let env = top.env();
+    let text = a_held_lock_makes_it_wait(&dir, &note, move || {
+        ask::log_joke("another joke about the cat please", "[joking] The cat filed a complaint.", &env).unwrap();
+    });
+    assert!(text.contains(" | they said: tell me a joke about printers | I said: The printer had a paper cut.\n"), "{text}");
+    assert!(text.ends_with(" | they said: another joke about the cat please | I said: The cat filed a complaint.\n"), "{text}");
+}
+
+#[test]
+fn a_laugh_waits_for_the_folders_lock_and_no_line_is_lost() {
+    let top = Top::new("laugh-lock");
+    laugh(&top);
+    let dir = top.0.join("vault/Entities");
+    let env = top.env();
+    let text = a_held_lock_makes_it_wait(&dir, "Inside jokes.md", move || {
+        ask::note_laugh(Some(("and the kettle".into(), "The kettle sings louder than I do.".into())), &env).unwrap();
+    });
+    assert!(text.contains("they laughed when I said \"The fan does cardio all day.\""), "{text}");
+    assert!(text.ends_with("they laughed when I said \"The kettle sings louder than I do.\" (to: and the kettle)\n"), "{text}");
+}
+
 #[test]
 fn a_days_note_that_is_not_utf8_is_read_lossily_and_gets_the_line() {
     let top = Top::new("daily-bytes");
@@ -498,18 +559,108 @@ fn a_security_review_goes_into_a_security_folder_of_the_vaults_own_and_never_thr
     assert!(text.starts_with("---\ncreated: ") && text.contains("tags: [security]"), "{text}");
     assert_eq!(text.matches("tags: [security]").count(), 1, "{text}");
     assert_eq!(text.matches("# Security review ").count(), 2, "{text}");
-    // today's note a link to a file outside the vault: that file is not added to
+    // today's note a link to a file outside the vault: that file is not added to, and the review is kept where it goes
+    // without a vault
     let name = names(&dir).remove(0);
     let elsewhere = top.0.join("elsewhere.md");
+    let kept = top.0.join("data/sarina/security-reviews");
     std::fs::write(&elsewhere, "someone else's\n").unwrap();
     std::fs::remove_file(dir.join(&name)).unwrap();
     symlink(&elsewhere, dir.join(&name)).unwrap();
-    let _ = security_review(&top, &top.vault());
+    let got = security_review(&top, &top.vault());
+    assert!(got.get("ok").and_then(|v| v.as_str()).is_some_and(|s| s.contains(kept.to_str().unwrap())), "{got:?}");
     assert_eq!(std::fs::read_to_string(&elsewhere).unwrap(), "someone else's\n");
+    assert_eq!(only_file(&kept).matches("# Security review ").count(), 1);
     std::fs::remove_file(dir.join(&name)).unwrap();
     symlink(top.0.join("not-there.md"), dir.join(&name)).unwrap();
-    let _ = security_review(&top, &top.vault());
+    assert!(security_review(&top, &top.vault()).get("ok").is_some());
     assert!(!top.0.join("not-there.md").exists(), "the link's target was made");
+    assert_eq!(only_file(&kept).matches("# Security review ").count(), 2);
+}
+
+/// The check-up run whole with a stand-in for Heimdall's API that reports one finding (tests/heimdall_ns.py, in a
+/// network namespace of the test's own, so the real Heimdall is never asked), today's Security note a link out of the
+/// vault, a link that leads nowhere, then a folder: the name is left alone, the review is kept where it goes without a
+/// vault, one line on the error output says so, and the check-up finishes and keeps its state.
+#[test]
+fn a_link_or_a_folder_under_todays_security_note_is_left_alone_and_the_check_up_finishes() {
+    let skip = |why: &str| {
+        assert!(std::env::var_os("SARINA_VOICE_NO_SKIPS").is_none_or(|v| v != "1"), "{why}");
+        eprintln!("skipped: {why}");
+    };
+    let Some(unshare) = ["/usr/bin/unshare", "/bin/unshare"].into_iter().find(|p| Path::new(p).exists()) else {
+        return skip("needs unshare: the whole check-up did not run");
+    };
+    let Some(python) = ["/usr/bin/python3", "/bin/python3"].into_iter().find(|p| Path::new(p).exists()) else {
+        return skip("needs python3 for the stand-in Heimdall: the whole check-up did not run");
+    };
+    if !std::process::Command::new(unshare).args(["-rn", "true"]).status().is_ok_and(|s| s.success()) {
+        return skip("needs unshare -rn (a network namespace of the test's own): the whole check-up did not run");
+    }
+    let top = Top::new("security-checkup");
+    let bin = top.0.join("bin");
+    for d in ["bin", "home", "state"] {
+        std::fs::create_dir_all(top.0.join(d)).unwrap();
+    }
+    for (name, body) in [("sarina", "echo 'Summary: nothing urgent.'; echo 'Do now: 1. fix kvm'"), ("notify-send", ":")] {
+        std::fs::write(bin.join(name), format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(bin.join(name), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    }
+    let audit = r#"{"hardening": [{"id": "kvm-world-writable", "now": "/dev/kvm is 0666 (every account)"}]}"#;
+    std::fs::write(top.0.join("audit.json"), audit).unwrap();
+    let at = |rel: &str| top.0.join(rel).to_str().unwrap().to_string();
+    let today = format!("{}.md", sarina_voice::py::LocalTime::now().date_iso());
+    let (security, kept) = (top.0.join("vault/Security"), top.0.join("data/sarina/security-reviews"));
+    std::fs::create_dir_all(&security).unwrap();
+    let elsewhere = top.0.join("elsewhere.md");
+    std::fs::write(&elsewhere, "someone else's\n").unwrap();
+    for (i, what) in ["a link out of the vault", "a link that leads nowhere", "a folder"].into_iter().enumerate() {
+        let note = security.join(&today);
+        let _ = std::fs::remove_file(&note);
+        let _ = std::fs::remove_dir(&note);
+        match i {
+            0 => symlink(&elsewhere, &note).unwrap(),
+            1 => symlink(top.0.join("not-there.md"), &note).unwrap(),
+            _ => std::fs::create_dir(&note).unwrap(),
+        }
+        // no state file, so the finding is new each time
+        let _ = std::fs::remove_file(top.0.join("state/sarina/checkup.json"));
+        let out = std::process::Command::new(unshare)
+            .args(["-rn", python, "-I", concat!(env!("CARGO_MANIFEST_DIR"), "/tests/heimdall_ns.py")])
+            .args([at("audit.json"), at("quarantine.json"), at("heimdall.log"), "--".into(), env!("CARGO_BIN_EXE_sarina-voice").into()])
+            .arg("checkup")
+            .env_clear()
+            .envs([
+                ("PATH", at("bin")),
+                ("HOME", at("home")),
+                ("XDG_STATE_HOME", at("state")),
+                ("XDG_DATA_HOME", at("data")),
+                ("SARINA_VAULT", top.vault()),
+            ])
+            .envs(std::env::var_os("TZ").map(|tz| ("TZ".to_string(), tz.to_string_lossy().into_owned())))
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert_eq!(out.status.code(), Some(0), "{what}: {stdout}{stderr}");
+        assert_eq!(stdout, "all fine\n", "{what}");
+        let state = std::fs::read_to_string(top.0.join("state/sarina/checkup.json")).expect("the state file was written");
+        assert!(state.contains("hard|kvm-world-writable|"), "{what}: {state}");
+        assert_eq!(stderr.lines().count(), 1, "{what}: {stderr}");
+        assert!(stderr.contains(&format!("Security/{today}")) && stderr.contains("kept outside the vault"), "{what}: {stderr}");
+        // the name is left as it was planted, and nothing is made where a link points
+        let st = std::fs::symlink_metadata(&note).unwrap();
+        assert!(if i == 2 { st.is_dir() } else { st.file_type().is_symlink() }, "{what}: the name was replaced");
+        assert_eq!(std::fs::read_to_string(&elsewhere).unwrap(), "someone else's\n", "{what}");
+        assert!(!top.0.join("not-there.md").exists(), "{what}: the link's target was made");
+        if i == 2 {
+            assert_eq!(names(&note), Vec::<String>::new(), "{what}: written into the folder");
+        }
+        let review = std::fs::read_to_string(kept.join(&today)).expect("the review kept outside the vault");
+        assert_eq!(review.matches("Do now: 1. fix kvm").count(), i + 1, "{what}: {review}");
+        let day = std::fs::read_to_string(top.0.join("vault/Daily").join(&today)).unwrap();
+        assert!(day.contains(&format!("saved in {}", kept.join(&today).display())), "{what}: {day}");
+    }
 }
 
 #[test]
