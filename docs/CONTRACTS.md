@@ -313,7 +313,12 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   sets `SARINA_SPOKEN_ROUTE` beside it, on the same calls: `chat` when it decided what was said is talk, `computer` when
   it is about the computer (its own decision: `sarina route`'s topics, its keyword rules, the action words). The core
   takes it out of its environment with `SARINA_SAID` and reads it only while `SARINA_SAID` is set and not blank; it
-  orders the system prompt and nothing else (no tool, set, permission or approval). `chat`: what the voice program
+  orders the system prompt and decides no tool, set, permission or approval. With it, a message whose model saved a
+  note (`vault_write`) gets after its answer what the answer does not say: a short form of what was meant (the first
+  five list items and a count of the rest, or the first 25 words) with "Saved to NAME" or "Saving failed", or only where
+  it was saved or that saving failed (NAME: the note's last part, never a path). It is part of the answer printed, of
+  the session's last reply and, streamed, follows the model's text as plain text, so the voice program speaks it as
+  more sentences. `chat`: what the voice program
   appends first (the persona, the spoken rules, a chosen add-on's rule), then "How you operate", the care with actions,
   the restriction (and the no-tools line) word for word, then the owner's lessons; `computer`: the appended part first,
   then every other part but the identity line, in the usual order. Unset, any other value, or no `SARINA_SAID`: the

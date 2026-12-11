@@ -831,6 +831,12 @@ fn event_hook(io: &Io, streamed: &Arc<AtomicBool>, started: &Arc<Mutex<Vec<Strin
                         io.out(&format!("\n[{DRAFT_WITHDRAWN}]\n{}", model("answer")));
                     }
                 }
+                // not in Go: `answer_added`, what a spoken answer gets after it (`crate::spoken::note_addition`)
+                "answer_added" => {
+                    if streamed.load(Ordering::SeqCst) {
+                        io.out(&model("text"));
+                    }
+                }
                 "tool_start" => {
                     if let Some(Any::String(name)) = e.get("tool_name") {
                         started.lock().unwrap_or_else(|p| p.into_inner()).push(name.clone());
