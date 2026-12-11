@@ -77,7 +77,7 @@ pub fn path(home: &str, getenv: &dyn Fn(&str) -> String) -> String {
     if !p.is_empty() {
         return p.to_owned();
     }
-    let home = if home.is_empty() { std::env::var("HOME").unwrap_or_default() } else { home.to_owned() };
+    let home = if home.is_empty() { crate::testguard::home() } else { crate::testguard::checked_home(home.to_owned()) };
     if home.is_empty() {
         return String::new();
     }

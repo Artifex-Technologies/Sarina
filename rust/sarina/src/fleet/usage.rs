@@ -52,11 +52,11 @@ fn non_neg_int(v: Option<&Any>) -> i64 {
 
 /// Go's `UsageDirectory`: where Omarchy's panel looks for usage records.
 pub fn usage_directory(getenv: &dyn Fn(&str) -> String, home: &str) -> Vec<u8> {
-    let s = getenv("XDG_STATE_HOME");
+    let s = crate::testguard::checked_dir("XDG_STATE_HOME", getenv("XDG_STATE_HOME"));
     if !s.is_empty() {
         return super::join(&[s.as_bytes(), b"omarchy", b"agents", b"usage"]);
     }
-    super::join(&[home.as_bytes(), b".local", b"state", b"omarchy", b"agents", b"usage"])
+    super::join(&[crate::testguard::checked_home(home).as_bytes(), b".local", b"state", b"omarchy", b"agents", b"usage"])
 }
 
 fn expand_user(p: &str, home: &str) -> Vec<u8> {

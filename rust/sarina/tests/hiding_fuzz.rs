@@ -7,6 +7,8 @@
 //! basic`, `authentication: enabled`), and a number under a name that counts (`max_tokens: 4096`). The tables of what
 //! must and must not be hidden are in `hiding.rs`.
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 

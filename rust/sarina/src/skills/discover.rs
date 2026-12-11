@@ -103,7 +103,7 @@ pub fn roots(o: &Options) -> Vec<Root> {
         }
     };
     if !o.home.is_empty() {
-        add(&format!("{}/.sarina/skills", o.home), SOURCE_OPERATOR);
+        add(&format!("{}/.sarina/skills", crate::testguard::checked_home(o.home.as_str())), SOURCE_OPERATOR);
     }
     let env = env_of(ENV_DIR);
     if !env.is_empty() {

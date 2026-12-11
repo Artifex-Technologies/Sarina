@@ -2,6 +2,8 @@
 //! (Heimdall names a held file it lent Sarina as /quarantine/<sha256>.sample) is read as that folder and checked like any
 //! other path, so it reaches nothing the folders do not hold. Its own test binary: it sets HOME and LABYRINTH_REA_SAMPLES.
 
+mod common;
+
 use sarina::reverse::{args, quarantine_dir, sandbox_path};
 use std::os::unix::ffi::OsStrExt;
 

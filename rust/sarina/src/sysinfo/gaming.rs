@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 
 /// Go's `os.UserHomeDir` as the topic uses it ("" when HOME is not set).
 fn home() -> String {
-    std::env::var("HOME").unwrap_or_default()
+    crate::testguard::home()
 }
 
 fn join(parts: &[&str]) -> String {

@@ -7,6 +7,8 @@
 //! that answers with a script and keeps each request. The environment this binary reads is set once, for every test
 //! of it: `SARINA_TOOLSETS=auto`, and the crypto and math switches on `auto`.
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -106,15 +108,12 @@ struct Bench {
 impl Drop for Bench {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.top);
-        // the made-up HOME, when nothing was written to it
-        let _ = std::fs::remove_dir(std::env::temp_dir().join(format!("sarina-toolsets-home-{}", std::process::id())));
     }
 }
 
 impl Bench {
     fn new(name: &str) -> Bench {
         static ENV: std::sync::Once = std::sync::Once::new();
-        static HOME: std::sync::Once = std::sync::Once::new();
         // set once, before any agent of this binary reads the environment
         ENV.call_once(|| {
             for (k, v) in [
@@ -129,13 +128,8 @@ impl Bench {
             }
         });
         let top = std::env::temp_dir().join(format!("sarina-toolsets-{name}-{}", std::process::id()));
-        // the user's memory file is under HOME: a made-up one (the tests use the workspace's scope, and this is the
-        // net under it)
-        HOME.call_once(|| {
-            let home = std::env::temp_dir().join(format!("sarina-toolsets-home-{}", std::process::id()));
-            std::fs::create_dir_all(&home).unwrap();
-            std::env::set_var("HOME", home);
-        });
+        // the user's memory file is under HOME: the made-up one of tests/common/home.rs (the tests use the workspace's
+        // scope, and this is the net under it)
         let _ = std::fs::remove_dir_all(&top);
         for d in ["ws", "home", "sessions", "run"] {
             std::fs::create_dir_all(top.join(d)).unwrap();

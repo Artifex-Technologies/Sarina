@@ -73,7 +73,7 @@ pub fn load(o: &LoadOptions) -> Config {
         load_file(c, &abs, source, &mut by_name);
     };
     if !o.home.is_empty() {
-        read(&mut c, &format!("{}/.sarina/mcp.json", o.home), SOURCE_OPERATOR);
+        read(&mut c, &format!("{}/.sarina/mcp.json", crate::testguard::checked_home(o.home.as_str())), SOURCE_OPERATOR);
     }
     let env = getenv(ENV_FILE);
     if !env.is_empty() {
@@ -216,7 +216,7 @@ fn parse_server(m: &BTreeMap<String, Any>, base_dir: &str) -> Result<ServerDef, 
     if let Some(cwd) = str_of(m, "cwd").filter(|c| !c.is_empty()) {
         let mut cwd = cwd.to_owned();
         if let Some(rest) = cwd.strip_prefix('~') {
-            let h = std::env::var("HOME").unwrap_or_default();
+            let h = crate::testguard::home();
             if !h.is_empty() {
                 cwd = gotext::lossy(&gopath::join(&[h.as_bytes(), rest.as_bytes()]));
             }

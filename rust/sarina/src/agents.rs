@@ -169,7 +169,7 @@ pub fn load(o: &Options) -> Catalog {
     }
     let mut dirs: Vec<Vec<u8>> = Vec::new();
     if !o.home.is_empty() {
-        dirs.push(gopath::join(&[o.home.as_bytes(), b".sarina", b"agents"]));
+        dirs.push(gopath::join(&[crate::testguard::checked_home(o.home.as_bytes()), b".sarina", b"agents"]));
     }
     let env = (o.getenv)(ENV_DIR);
     if !env.is_empty() {

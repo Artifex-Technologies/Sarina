@@ -236,9 +236,9 @@ impl Server {
 
     fn home_dir(&self) -> String {
         if !self.cfg.home.is_empty() {
-            return self.cfg.home.clone();
+            return crate::testguard::checked_home(self.cfg.home.clone());
         }
-        std::env::var("HOME").unwrap_or_default()
+        crate::testguard::home()
     }
 
     /// Go's `expand`: a leading `~` is the home folder.

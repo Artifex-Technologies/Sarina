@@ -454,7 +454,7 @@ pub fn path(home: &str, getenv: Option<&dyn Fn(&str) -> String>) -> String {
             return p.to_string();
         }
     }
-    let home = if home.is_empty() { std::env::var("HOME").unwrap_or_default() } else { home.to_string() };
+    let home = if home.is_empty() { crate::testguard::home() } else { crate::testguard::checked_home(home.to_string()) };
     if home.is_empty() {
         return String::new();
     }

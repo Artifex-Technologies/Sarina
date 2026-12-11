@@ -3,6 +3,8 @@
 //! empty line at the end), the bounds hold at exactly their size and refuse one byte more, and a stream that is cut,
 //! reports an error or is made to mislead ends as an error or an honest turn, never a panic.
 
+mod common;
+
 use sarina::llm::anthropic::{parse_anthropic, read_message_stream};
 use sarina::llm::openai::StreamEvent;
 use sarina::llm::types::Turn;

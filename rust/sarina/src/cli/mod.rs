@@ -44,9 +44,9 @@ impl Env {
     /// Go's `homeDir`.
     pub fn home_dir(&self) -> String {
         if !self.home.is_empty() {
-            return self.home.clone();
+            return crate::testguard::checked_home(self.home.clone());
         }
-        std::env::var("HOME").unwrap_or_default()
+        crate::testguard::home()
     }
 
     /// Go's `env.Getenv`.

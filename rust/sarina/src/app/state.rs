@@ -262,7 +262,7 @@ fn opt_positive_int(key: &str, raw: &Value) -> Result<Option<i64>, ApiErr> {
 
 /// Go's `os.UserHomeDir` (HOME; "" with an error when unset).
 fn user_home() -> String {
-    std::env::var_os("HOME").map(|v| gotext::lossy(std::os::unix::ffi::OsStrExt::as_bytes(v.as_os_str()))).unwrap_or_default()
+    gotext::lossy(&crate::testguard::home_bytes())
 }
 
 /// Go's `absDir`: an existing folder, absolute, `~` expanded, links followed.

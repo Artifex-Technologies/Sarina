@@ -18,7 +18,7 @@ pub const MAX_REPLY_BYTES: usize = 16 << 20;
 
 /// Go's `TokenFile`: $XDG_RUNTIME_DIR/argus/token, or "" without a runtime folder.
 fn token_file(getenv: &dyn Fn(&str) -> String) -> Vec<u8> {
-    let d = getenv("XDG_RUNTIME_DIR");
+    let d = crate::testguard::checked_dir("XDG_RUNTIME_DIR", getenv("XDG_RUNTIME_DIR"));
     if d.is_empty() {
         return Vec::new();
     }

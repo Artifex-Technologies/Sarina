@@ -644,7 +644,7 @@ fn sandbox_step(root: &str, dir: &str, step: &[String], deadline: Instant, tc: &
     if !ok {
         return Err(format!("copying the project failed: {}", trim_space(&to_valid_utf8(&out.bytes()))));
     }
-    let home = std::env::var("HOME").unwrap_or_default();
+    let home = crate::testguard::home();
     let gocache = join(&home, ".cache/sarina/sandbox-go");
     for sub in ["build", "mod"] {
         use std::os::unix::fs::DirBuilderExt;

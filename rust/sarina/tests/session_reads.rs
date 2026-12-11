@@ -2,6 +2,8 @@
 //! file's name is refused at once (not waited on), a file past the bound is not read; Load, MigrateDir and the session
 //! search agree.
 
+mod common;
+
 use std::ffi::CString;
 use std::time::Duration;
 

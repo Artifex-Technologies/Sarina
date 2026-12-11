@@ -4,6 +4,8 @@
 //! accepted (POSIX classes, `\x1b`, a brace that opens no repetition, named groups, `\Q...\E`, Unicode classes), which the
 //! port refused until 2026-12-09.
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::io::Write;
 

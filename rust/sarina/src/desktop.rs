@@ -374,11 +374,11 @@ fn parse_entry(text: &str, path: &[u8]) -> Option<Entry> {
 
 /// Go's `UserApplicationDir`: where generated entries belong.
 fn user_application_dir(getenv: &dyn Fn(&str) -> String) -> Vec<u8> {
-    let d = getenv("XDG_DATA_HOME");
+    let d = crate::testguard::checked_dir("XDG_DATA_HOME", getenv("XDG_DATA_HOME"));
     if !d.is_empty() {
         return crate::gopath::join(&[d.as_bytes(), b"applications"]);
     }
-    let home = getenv("HOME");
+    let home = crate::testguard::checked_home(getenv("HOME"));
     let home = if home.is_empty() { ".".to_string() } else { home };
     crate::gopath::join(&[home.as_bytes(), b".local", b"share", b"applications"])
 }

@@ -170,7 +170,7 @@ fn main() {
     let mut args: Vec<Vec<u8>> = std::env::args_os().map(OsString::into_vec).collect();
     let argv0 = if args.is_empty() { Vec::new() } else { args.remove(0) };
     // Go's os.UserHomeDir: $HOME, its error (when it is empty) ignored, so the defaults are relative then
-    let home = std::env::var_os("HOME").map(OsString::into_vec).unwrap_or_default();
+    let home = sarina::testguard::home_bytes();
     let state = |file: &[u8]| gopath::join(&[&home, b".local", b"state", b"labyrinth", file]);
     let (def_base, def_hist) = (state(b"tone-baseline.json"), state(b"mood-history.jsonl"));
     let mut f =

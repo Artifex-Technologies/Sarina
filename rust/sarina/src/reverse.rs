@@ -55,12 +55,12 @@ pub fn samples_dir() -> Vec<u8> {
     if !d.is_empty() {
         return d;
     }
-    gopath::join(&[&env_bytes("HOME"), b"Documents", b"Samples"])
+    gopath::join(&[&crate::testguard::home_bytes(), b"Documents", b"Samples"])
 }
 
 /// Go's `QuarantineDir`: the malware scan's quarantine (the sandbox sees it as /quarantine).
 pub fn quarantine_dir() -> Vec<u8> {
-    gopath::join(&[&env_bytes("HOME"), b".local", b"share", b"labyrinth", b"quarantine"])
+    gopath::join(&[&crate::testguard::home_bytes(), b".local", b"share", b"labyrinth", b"quarantine"])
 }
 
 /// Go's `SandboxPath`: a path on the computer as the sandbox sees it, or why it is refused. A path as the sandbox shows it
@@ -387,7 +387,7 @@ fn stage_roots() -> Vec<Vec<u8>> {
             .iter()
             .map(|s| s.as_bytes().to_vec())
             .collect();
-    let h = env_bytes("HOME");
+    let h = crate::testguard::home_bytes();
     if !h.is_empty() {
         r.push(gopath::join(&[&h, b".local", b"bin"]));
         r.push(gopath::join(&[&h, b".local", b"share", b"labyrinth", b"apps"]));

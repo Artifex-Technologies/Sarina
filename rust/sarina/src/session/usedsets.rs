@@ -34,7 +34,7 @@ fn euid() -> u32 {
 
 /// The records' folder: under an absolute `$XDG_RUNTIME_DIR` only.
 fn folder(getenv: &dyn Fn(&str) -> String) -> Option<PathBuf> {
-    let run = getenv("XDG_RUNTIME_DIR");
+    let run = crate::testguard::checked_dir("XDG_RUNTIME_DIR", getenv("XDG_RUNTIME_DIR"));
     run.starts_with('/').then(|| Path::new(&run).join(FOLDER))
 }
 

@@ -155,11 +155,11 @@ fn plan(agent: &str, prompt: &str, cwd: &[u8]) -> Result<Proposal, String> {
 
 /// Go's `AuditLogPath`.
 fn audit_log_path(getenv: &dyn Fn(&str) -> String, home: &str) -> Vec<u8> {
-    let s = getenv("XDG_STATE_HOME");
+    let s = crate::testguard::checked_dir("XDG_STATE_HOME", getenv("XDG_STATE_HOME"));
     if !s.is_empty() {
         return super::join(&[s.as_bytes(), b"sarina", b"agent-launch.jsonl"]);
     }
-    super::join(&[home.as_bytes(), b".local", b"state", b"sarina", b"agent-launch.jsonl"])
+    super::join(&[crate::testguard::checked_home(home).as_bytes(), b".local", b"state", b"sarina", b"agent-launch.jsonl"])
 }
 
 /// Go's `time.Now().UTC().Truncate(time.Microsecond).Format("2006-01-02T15:04:05.999999+00:00")`.

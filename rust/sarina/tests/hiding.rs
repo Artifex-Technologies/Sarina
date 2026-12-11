@@ -4,6 +4,8 @@
 //! password that passes, or an author's name, a token count and the word "enabled" blanked in every answer. The Go
 //! build's fixtures (`claims.json`, `tiers.json`) hold neither table: its rules were one pattern each.
 
+mod common;
+
 use sarina::agent::secrets::{hide_secrets_read, secret_values};
 use sarina::llm::openai::Request;
 use sarina::llm::types::{FunctionCall, Message, WireToolCall};

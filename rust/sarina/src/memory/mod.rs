@@ -136,7 +136,7 @@ fn unreadable(e: &str) -> String {
 impl Runtime {
     /// Go's `FromWorkspace`: home "" is the user's real home.
     pub fn from_workspace(cwd: &str, home: &str) -> Runtime {
-        let home = if home.is_empty() { std::env::var("HOME").unwrap_or_default() } else { home.to_owned() };
+        let home = if home.is_empty() { crate::testguard::home() } else { crate::testguard::checked_home(home.to_owned()) };
         let abs = gopath::abs(cwd.as_bytes()).map(|a| gotext::lossy(&a)).unwrap_or_else(|_| cwd.to_owned());
         Runtime {
             agent_path: join(&abs, ".port_sessions/memory/AGENT_MEMORY.md"),

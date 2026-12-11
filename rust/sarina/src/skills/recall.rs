@@ -58,9 +58,9 @@ pub struct Library {
 
 /// Go's `DefaultIndexDir`: $XDG_STATE_HOME/sarina/skill-index (~/.local/state/... without it).
 pub fn default_index_dir(getenv: &dyn Fn(&str) -> String, home: &str) -> String {
-    let mut base = getenv("XDG_STATE_HOME");
+    let mut base = crate::testguard::checked_dir("XDG_STATE_HOME", getenv("XDG_STATE_HOME"));
     if base.is_empty() {
-        base = format!("{home}/.local/state");
+        base = format!("{}/.local/state", crate::testguard::checked_home(home));
     }
     format!("{base}/sarina/skill-index")
 }

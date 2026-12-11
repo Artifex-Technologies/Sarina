@@ -86,9 +86,9 @@ const MAX_CACHE_BYTES: u64 = 64 << 20;
 
 /// Go's `cacheFile`: never relative (no home: the temporary folder).
 pub fn cache_file(model: &str) -> String {
-    let mut base = std::env::var("XDG_STATE_HOME").unwrap_or_default();
+    let mut base = crate::testguard::checked_dir("XDG_STATE_HOME", std::env::var("XDG_STATE_HOME").unwrap_or_default());
     if base.is_empty() {
-        let h = std::env::var("HOME").unwrap_or_default();
+        let h = crate::testguard::home();
         if h.is_empty() {
             let tmp = std::env::var("TMPDIR").ok().filter(|t| !t.is_empty()).unwrap_or_else(|| "/tmp".into());
             return join(&[&tmp, "sarina-route", &format!("route-{model}.json")]);
