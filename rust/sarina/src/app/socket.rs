@@ -205,12 +205,29 @@ pub fn become_subreaper() -> Result<(), String> {
     Ok(())
 }
 
-/// A process's parent, from /proc/PID/stat (the field after the command's closing parenthesis and the state).
-fn parent_of(pid: i32) -> Option<i32> {
+/// Field `n` (counted from 1, as proc(5) does; 3 or more) of /proc/PID/stat, read after the command's LAST closing
+/// parenthesis, so a command name holding one cannot move the fields.
+fn stat_field<T: std::str::FromStr>(pid: i32, n: usize) -> Option<T> {
     let stat = std::fs::read(format!("/proc/{pid}/stat")).ok()?;
     let close = stat.iter().rposition(|&b| b == b')')?;
     let rest = std::str::from_utf8(&stat[close + 1..]).ok()?;
-    rest.split_whitespace().nth(1)?.parse().ok()
+    rest.split_whitespace().nth(n.checked_sub(3)?)?.parse().ok()
+}
+
+/// A process's parent (field 4 of /proc/PID/stat).
+fn parent_of(pid: i32) -> Option<i32> {
+    stat_field(pid, 4)
+}
+
+/// When a process started, in clock ticks since boot (field 22 of /proc/PID/stat).
+pub(crate) fn started_at(pid: i32) -> Option<u64> {
+    stat_field(pid, 22)
+}
+
+/// The processes whose parent is `pid` now, from /proc (what a spoken turn's prefetches left, `crate::spoken`).
+pub(crate) fn children_of(pid: i32) -> Vec<i32> {
+    let Ok(dir) = std::fs::read_dir("/proc") else { return Vec::new() };
+    dir.filter_map(|e| e.ok()?.file_name().to_str()?.parse::<i32>().ok()).filter(|&p| parent_of(p) == Some(pid)).collect()
 }
 
 /// Whether `pid` must be refused as started by the host `host`: the host is among its parents, or its parents cannot

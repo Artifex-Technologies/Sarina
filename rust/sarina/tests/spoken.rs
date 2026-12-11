@@ -344,6 +344,54 @@ fn a_chosen_add_on_brings_its_voice_tools_rule_and_prefetch_to_a_spoken_turn() {
     assert!(env.lines().any(|l| l.starts_with("HOME=")) && !env.contains("SARINA_SAID") && !env.contains("SARINA_SECRET_TOKEN_X"), "{env}");
 }
 
+/// A program the prefetch starts that leaves its process group and its session (setsid) is gone when the turn is over,
+/// and the prefetch's answer is still used; a process the add-on's server started before the prefetches, orphaned to
+/// the core while they run, is left alone.
+#[test]
+fn a_prefetch_s_setsid_child_does_not_outlive_the_turn() {
+    if !namespaces() {
+        return;
+    }
+    let w = World::new("setsid");
+    w.write("addons/tarot.json", &w.tarot().to_string());
+    let (seen, escaped, early, go) = (w.path("seen"), w.path("escaped"), w.path("early"), w.path("go"));
+    // the server leaves a helper (sleep 31, a session of its own, so the server's group being ended at the end does
+    // not take it) under a parent that ends once the prefetch has begun, and starts a little later than it, so the
+    // helper is older than the prefetches by more than a clock tick
+    w.write(
+        "mcp-wrap",
+        &format!(
+            "tr '\\000' '\\n' < /proc/$$/environ > \"$2/environ\"\nsh -c 'setsid sleep 31 & echo $! > {early}; while [ ! -e {go} ]; do sleep 0.05; done' >/dev/null 2>&1 </dev/null &\nsleep 0.1\nf=\"$1\"; shift; . \"$f\"\n"
+        ),
+    );
+    let answer = json!({"ran": "mcp__tarot__echo", "result": RESULT}).to_string();
+    w.write(
+        "prefetch",
+        &format!(
+            "cat > {seen}/said\npwd > {seen}/pwd\ntouch {go}\nsleep 0.3\nsetsid sleep 30 >/dev/null 2>&1 </dev/null &\necho $! > {escaped}\nprintf '%s\\n' '{answer}'\n"
+        ),
+    );
+    w.ask(Some("a tarot reading please"), "a tarot reading please", &[("SARINA_TOOLSETS", "all")]);
+    w.assert_chosen("a tarot reading please");
+    let alive = |pid: i32| {
+        std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| s.rsplit(") ").next().is_some_and(|r| !r.starts_with('Z')))
+    };
+    // the test's own leftovers only (the two sleeps it started), checked by their command line, never another process
+    let end = |pid: i32, cmdline: &[u8]| {
+        if alive(pid) && std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| c == cmdline) {
+            // SAFETY: a signal to a sleep this test started.
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+        }
+    };
+    let pid: i32 = w.read("escaped").unwrap().trim().parse().unwrap();
+    let old: i32 = w.read("early").unwrap().trim().parse().unwrap();
+    let (escapee_alive, old_alive) = (alive(pid), alive(old));
+    end(pid, b"sleep\x0030\x00");
+    end(old, b"sleep\x0031\x00");
+    assert!(!escapee_alive, "the prefetch's setsid child {pid} outlived the turn");
+    assert!(old_alive, "the server's helper {old}, started before the prefetches, was ended");
+}
+
 /// The operator's `trusted=false` (no MCP server, so no voice tool is offered) and Heimdall's containment lock (Sarina
 /// does not start) leave an add-on's turn without its prefetch, its rule and its tools.
 #[test]
