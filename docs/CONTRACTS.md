@@ -59,7 +59,8 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
 - **The tool sets a conversation used (since 2026-12-10):** `resume` keeps a set on `auto` (`SARINA_CRYPTO`,
   `SARINA_MATH`) on for a follow-up when a run of this account called one of its tools in that session, as noted while
   it ran in `$XDG_RUNTIME_DIR/sarina-used-sets/` (private to the account, gone at logout or a restart); the calls a
-  session file shows open no set.
+  session file shows open no set. With `SARINA_TOOLSETS=auto` the same record also keeps the sets the conversation has
+  loaded ("Tool sets").
 - **A file names only itself (since 2026-12-09):** a session is stored under an id of 1 to 64 letters, digits, `_` or
   `-` (every id Sarina makes is 32 hexadecimal digits), in `<session folder>/<id>.json`, and the `session_id` inside is
   that same id. `sarina resume`, `sarina memory-review`, the service's `resume_session_id` and the console take no other
@@ -327,11 +328,53 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   this account called one of its tools in that session (since 2026-12-09; since 2026-12-10 as noted in the runtime
   folder, never from the calls the session file shows: "Session files"), so a follow-up that does not name its subject
   again keeps the set the conversation used; `on` and `off` are never decided. `SARINA_SAID` is not a
-  setting: the voice program sets it for each spoken question, over any line for it in this file.
+  setting: the voice program sets it for each spoken question, over any line for it in this file. With
+  `SARINA_TOOLSETS=auto` (since 2026-12-10) nothing is decided at the start: `auto` means the set exists, and it is
+  loaded per message ("Tool sets").
 - **Who uses it:** Labyrinth_OS writes the defaults (its ecosystem setup) and Settings > Assistant's switches
   (`labyrinth-sarina-setting`); the evals read it to mirror the owner's setup.
 - **Where:** `rust/sarina/src/cli/` (the environment the commands read), `rust/sarina/src/trachtenberg.rs`
   (`auto_decisions`), `packaging/voice/src/ask.rs`; `docs/ACCESS_LADDER.md`.
+
+## Tool sets (`SARINA_TOOLSETS`, `load_tools`)
+
+- **What (since 2026-12-10):** every tool belongs to one set. `core` (`read_file`, `list_dir`, `write_file`,
+  `edit_file`, `check_code`, `glob_search`, `grep_search`, `git_read`, `bash`, `TaskOutput`, `TaskStop`,
+  `enter_plan_mode`, `exit_plan_mode`, `load_tools`) is always offered, by permission as before. The others: `tasks`,
+  `memory`, `vault`, `system`, `limbo`, `doctor`, `council`, `forge`, `quantum`, `crypto`, `stego`, `math`, `reverse`,
+  `skills`, `agents`, and `mcp__<server>` for each MCP server (the server's name written as in its tool names); the
+  resource tools `mcp_list_resources` and `mcp_read_resource` come with any server's set. A set exists for a run only
+  where its tools would be registered at all (its switch, its program, its configuration, the policy, `--tools`, the
+  permissions); nothing here widens that.
+- **`SARINA_TOOLSETS`:** `all` (the default, also when unset or empty) offers every set on every request, as before.
+  `auto` offers, for each message of the person's, the core, the sets kept from earlier messages, the sets whose rule
+  matches what was said (the crypto pattern loads `crypto` and `stego`, the math pattern `math`; judged on
+  `SARINA_SAID` when it is set and not empty, else on the message, never on a flag's value), and what `load_tools`
+  loads during the turn. Any other value is refused before anything is sent: `sarina chat`, `resume` and `skill run`
+  answer with exit status 2 and `sarina: SARINA_TOOLSETS must be all or auto, not "VALUE"`; the service, the console and
+  the app host refuse the run with the same text. `SARINA_CRYPTO=auto` and `SARINA_MATH=auto` are not decided at the
+  start on `auto`: they make the set exist.
+- **`load_tools`:** offered while a set that exists is not loaded; its description lists those sets, one line each
+  (fixed text for the built-in sets; an MCP server's from its definition's `description`, cleaned, on one line, at most
+  100 characters). Argument `set`; the answer names the tools now offered, and they are in the next request of the same
+  turn. A set that does not exist, is loaded already or is denied: an error result, nothing loaded. It needs no
+  permission and asks for no approval, and the policy can deny it like any tool (then only the core is offered). A call
+  of a tool whose set is not loaded is not run; its result has `error_kind` `tool_not_loaded` and says to call
+  `load_tools` with that set. On `auto` an MCP server starts only when its set is loaded, and nothing else starts it.
+- **Kept:** a set loaded for a message stays for the next ones. It leaves after 4 messages of the person's in a row in
+  which none of its tools ran and its rule did not match, and every set leaves when the person's previous message is 30
+  minutes old or more; `load_tools` or a rule brings it back. The record is the one of "Session files" (used sets):
+  `$XDG_RUNTIME_DIR/sarina-used-sets/<SHA-256 of the session folder's real path and the id>`, mode 0600 in a 0700
+  folder, at most 4 KiB, written when a turn has saved its session: `at UNIX-SECONDS` (the time of that message) and one
+  `set NAME COUNT` line a set (messages since its last use). Only names the sets of the run hold are read, and nothing
+  of the conversation is written. No runtime folder, a record that is not this account's, not private, not a plain file
+  or of another session folder or id, and a session file of another account: nothing is kept. The calls a session file
+  shows load nothing.
+- **Who uses it:** Labyrinth_OS's `sarina.env` (the setting; not written yet), the voice program (`SARINA_SAID`, its
+  `--tools` list: the sets it names are the ones that exist for a spoken question).
+- **Where:** `rust/sarina/src/tools/sets.rs`, `tools/registry.rs` (`Builder::sets`, the refusal),
+  `session/usedsets.rs` (`read_kept`, `write_kept`), `agent/run.rs` (`begin_sets`), `cli/chat.rs` (`LazyMcp`),
+  `mcp/manager.rs` (`Manager::lazy`, `connect_named`).
 
 ## The decompile profile (`limbo-decompile`)
 

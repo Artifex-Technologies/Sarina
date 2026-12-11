@@ -14,6 +14,10 @@
 //! Not Go's, so that a conversation pays only for what its tool list can use: MCP servers the list cannot name are not
 //! started ([`crate::mcp::manager::reachable`]), skills are not read when it names no skill tool, and the `skill` tool
 //! lists a skill only when the tools it needs are registered (`Chat::agent`).
+//!
+//! With `SARINA_TOOLSETS=auto` ([`crate::tools::sets`]) the sets are loaded per message instead: the entry point decides
+//! nothing, an MCP server starts only when its set is loaded ([`LazyMcp`]), and what was said (SARINA_SAID, when the
+//! voice program sets it) is what the sets' rules judge.
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -328,6 +332,8 @@ pub struct Chat {
     router: Option<Arc<Router>>,
     client: Option<Arc<dyn Completer>>,
     mcp: Option<crate::mcp::manager::Manager>,
+    /// the MCP servers of a session on `SARINA_TOOLSETS=auto`, each started when its set is loaded
+    mcp_lazy: Option<Arc<LazyMcp>>,
     no_slash: bool,
     auto_review: bool,
     /// Ctrl-C, taken before any thread starts (MCP servers' readers, the model clients) so none of them gets it
@@ -353,12 +359,29 @@ impl Chat {
         let io = Io(Arc::new(Mutex::new(std::mem::take(env))));
         let ints = Interrupts::new();
         ints.install();
-        Chat { o, io, getenv, home, cat: None, lib: None, router: None, client: None, mcp: None, no_slash: false, auto_review: false, ints }
+        Chat {
+            o,
+            io,
+            getenv,
+            home,
+            cat: None,
+            lib: None,
+            router: None,
+            client: None,
+            mcp: None,
+            mcp_lazy: None,
+            no_slash: false,
+            auto_review: false,
+            ints,
+        }
     }
 
     /// Hands the output back to the caller's Env.
     fn finish(self, env: &mut Env, code: i32) -> i32 {
         if let Some(m) = &self.mcp {
+            m.close();
+        }
+        if let Some(m) = &self.mcp_lazy {
             m.close();
         }
         let mut e = self.io.0.lock().unwrap_or_else(|p| p.into_inner());
@@ -454,13 +477,15 @@ impl Chat {
     }
 
     /// Go's `startMCP`, but only the servers this session's tool list can name are started (`allow`: the allowlist; the
-    /// policy's deny rules count too): the others are left out of the manager, so nothing starts them later either.
+    /// policy's deny rules count too): the others are left out of the manager, so nothing starts them later either. With
+    /// `lazy` (`SARINA_TOOLSETS=auto`) none is started here: each starts when its set is loaded ([`LazyMcp`]).
     fn start_mcp(
         &mut self,
         pol: &crate::policy::Policy,
         allow: Option<&[String]>,
         rt: &crate::config::RuntimeConfig,
         session_env: &BTreeMap<String, String>,
+        lazy: bool,
     ) -> Vec<Tool> {
         if !pol.trusted {
             self.io.errln("[notice] MCP servers are disabled: the operator policy sets trusted=false");
@@ -491,16 +516,18 @@ impl Chat {
         }
         let tc = Context { session_env: session_env.clone(), ..Context::default() };
         let env: Vec<String> = crate::tools::exec::child_env(&tc).into_iter().map(|b| gotext::lossy(&b)).collect();
-        let mut mgr = crate::mcp::manager::Manager::new(
-            Some(&cfg),
-            crate::mcp::manager::Options {
-                env,
-                max_result_chars: rt.max_output_chars.max(0) as usize,
-                init_timeout: std::time::Duration::ZERO,
-                request_timeout: std::time::Duration::ZERO,
-                spawn: None,
-            },
-        );
+        let o = crate::mcp::manager::Options {
+            env,
+            max_result_chars: rt.max_output_chars.max(0) as usize,
+            init_timeout: std::time::Duration::ZERO,
+            request_timeout: std::time::Duration::ZERO,
+            spawn: None,
+        };
+        if lazy {
+            self.mcp_lazy = Some(Arc::new(LazyMcp::new(crate::mcp::manager::Manager::lazy(Some(&cfg), o))));
+            return Vec::new();
+        }
+        let mut mgr = crate::mcp::manager::Manager::new(Some(&cfg), o);
         mgr.connect(&Ctx::background());
         for p in &mgr.problems {
             self.io.errln(&format!("[mcp] {p}"));
@@ -556,6 +583,7 @@ impl Chat {
         }
         let pol = Arc::new(pol);
         let p2 = pol.clone();
+        let auto = crate::tools::sets::mode(&*g)? == crate::tools::sets::Mode::Auto;
         let mut builder = Builder {
             allowlist: allow.clone(),
             builtins: builtins(),
@@ -569,7 +597,8 @@ impl Chat {
         // no skill file is read for a session that cannot offer a skill tool (a spoken question's list names none); the
         // operator's /skill and `skill run` still read them when they are used
         let skills = SKILL_TOOLS.iter().any(|n| offered(n)).then(|| (self.catalog(), self.library()));
-        let mcp_tools = self.start_mcp(&pol, allow.as_deref(), &rt, &session_env);
+        let mcp_tools = self.start_mcp(&pol, allow.as_deref(), &rt, &session_env, auto);
+        let lazy = self.mcp_lazy.clone();
         if let Some((cat, lib)) = skills {
             // a skill is listed only when the tools it names as needed are registered here (the `agent` tool is added
             // by the agent, in every conversation)
@@ -581,6 +610,14 @@ impl Chat {
                 .map(|t| t.spec.name.as_str())
                 .chain(SKILL_TOOLS)
                 .chain([crate::agent::run::TOOL_AGENT])
+                // on `auto` a server's tools are not listed before its set is loaded: a tool a skill needs counts when
+                // it is named as a tool of a server this session may start
+                .chain(
+                    cat.skills
+                        .iter()
+                        .flat_map(|sk| sk.needs.iter().map(String::as_str))
+                        .filter(|n| lazy.as_ref().is_some_and(|l| l.names(n))),
+                )
                 .filter(|n| offered(n))
                 .map(str::to_owned)
                 .collect();
@@ -590,13 +627,15 @@ impl Chat {
             builder.extra.extend(crate::skills::tool::library_tools_for(cat, lib, Some(&registered)));
         }
         builder.extra.extend(mcp_tools);
+        builder.sets = crate::tools::sets::for_session(&*g, lazy.map(|l| l as Arc<dyn crate::tools::sets::Lazy>))?;
         let profiles =
             crate::agents::load(&crate::agents::Options { home: self.home_dir(), getenv: &*g, trusted: pol.trusted, trust: Some(&*trust) });
         for p in &profiles.problems {
             self.io.errln(&format!("[agents] {p}"));
         }
         let g3 = g.clone();
-        Agent::new(AgentOptions {
+        let said = g("SARINA_SAID");
+        let mut a = Agent::new(AgentOptions {
             model: m,
             runtime: rt,
             client,
@@ -620,7 +659,56 @@ impl Chat {
             confirm: None,
             subagents: Some(Arc::new(profiles)),
             procs: None,
-        })
+        })?;
+        // what was said, when the voice program names it, is what the first message's tool-set rules judge
+        a.set_said(Some(said));
+        Ok(a)
+    }
+}
+
+/// The MCP servers of a session on `SARINA_TOOLSETS=auto`: one tool set each (`mcp__<server>`), its line in
+/// `load_tools` from the definition's `description` (cleaned and cut), the server started only when the set is loaded.
+pub struct LazyMcp {
+    mgr: Mutex<crate::mcp::manager::Manager>,
+    /// set, line, start of the tools' names, server
+    sets: Vec<(String, String, String, String)>,
+}
+
+impl LazyMcp {
+    fn new(mgr: crate::mcp::manager::Manager) -> LazyMcp {
+        let mut sets: Vec<(String, String, String, String)> = Vec::new();
+        for (name, description) in mgr.servers() {
+            let set = crate::mcp::manager::set_name(&name);
+            // two servers whose names read the same in a tool name: the first keeps the set
+            if sets.iter().any(|(s, _, _, _)| *s == set) {
+                continue;
+            }
+            let line = crate::tools::sets::clean_line(&description, &format!("the tools of the MCP server {}", gotext::quote(&name)));
+            sets.push((set, line, crate::mcp::manager::exposed_start(&name), name));
+        }
+        LazyMcp { mgr: Mutex::new(mgr), sets }
+    }
+
+    /// Whether a tool name is one of a server's here.
+    fn names(&self, tool: &str) -> bool {
+        self.sets.iter().any(|(_, _, start, _)| tool.starts_with(start.as_str()))
+    }
+
+    fn close(&self) {
+        self.mgr.lock().unwrap_or_else(|p| p.into_inner()).close();
+    }
+}
+
+impl crate::tools::sets::Lazy for LazyMcp {
+    fn sets(&self) -> Vec<(String, String, String)> {
+        self.sets.iter().map(|(s, l, p, _)| (s.clone(), l.clone(), p.clone())).collect()
+    }
+
+    fn start(&self, set: &str) -> Result<Vec<Tool>, String> {
+        let Some((_, _, _, server)) = self.sets.iter().find(|(s, _, _, _)| s == set) else {
+            return Err(format!("no MCP server holds the set {}", gotext::quote(set)));
+        };
+        self.mgr.lock().unwrap_or_else(|p| p.into_inner()).connect_named(&Ctx::background(), server)
     }
 }
 
@@ -988,6 +1076,9 @@ impl Chat {
         if let Some(m) = self.mcp.take() {
             m.close();
         }
+        if let Some(m) = self.mcp_lazy.take() {
+            m.close();
+        }
         code
     }
 
@@ -1034,9 +1125,12 @@ impl Chat {
                         *current = Some(s);
                     }
                     let tools = std::mem::take(&mut *started.lock().unwrap_or_else(|p| p.into_inner()));
-                    let folder = gotext::lossy(&crate::gopath::dir(r.session_path.as_bytes()));
-                    let sets = crate::trachtenberg::sets_of(tools.iter().map(String::as_str));
-                    crate::session::usedsets::add(&*me.getenv, &folder, &r.session_id, &sets);
+                    // on `auto` the agent keeps the sets' record itself; these names are only `all`'s
+                    if crate::tools::sets::mode(&*me.getenv) == Ok(crate::tools::sets::Mode::All) {
+                        let folder = gotext::lossy(&crate::gopath::dir(r.session_path.as_bytes()));
+                        let sets = crate::trachtenberg::sets_of(tools.iter().map(String::as_str));
+                        crate::session::usedsets::add(&*me.getenv, &folder, &r.session_id, &sets);
+                    }
                     me.tell_session_id(&r.session_id);
                 }
             }

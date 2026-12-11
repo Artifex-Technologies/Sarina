@@ -8,8 +8,13 @@
 //! per session folder and id, named by a SHA-256 of the two, holding the names of the sets, one a line. No runtime
 //! folder, a record that is missing, not this account's, not private or not a plain file: no set was used.
 //!
+//! With `SARINA_TOOLSETS=auto` ([`crate::tools::sets`]) the same record keeps the sets the conversation has loaded:
+//! one `set NAME COUNT` line each (the person's messages since the set was last used), and one `at TIME` line (the Unix
+//! time of the person's previous message), written whole when a turn has saved its session ([`write_kept`]). Lines of
+//! the other kind are left as they are by each writer.
+//!
 //! It must never hold anything of the conversation (no tool name outside the sets, no text), and never be read as more
-//! than a list of names compared with the sets' own.
+//! than a list of names compared with the sets' own, counts and a time.
 
 use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
@@ -55,11 +60,55 @@ fn key(session_dir: &str, id: &str) -> Option<String> {
 /// The sets noted for the session `id` of the folder `session_dir` (names such as `SARINA_CRYPTO`); empty when nothing
 /// is noted or the record cannot be trusted.
 pub fn read(getenv: &dyn Fn(&str) -> String, session_dir: &str, id: &str) -> Vec<String> {
+    read_lines(getenv, session_dir, id).into_iter().filter(|l| !l.contains(' ')).collect()
+}
+
+/// Every line of the record, or none when it cannot be trusted.
+fn read_lines(getenv: &dyn Fn(&str) -> String, session_dir: &str, id: &str) -> Vec<String> {
     let (Some(dir), Some(key)) = (folder(getenv), key(session_dir, id)) else { return Vec::new() };
     if !private_folder(&dir) {
         return Vec::new();
     }
     read_record(&dir.join(key)).unwrap_or_default()
+}
+
+/// The sets a conversation has loaded on `auto`, as the record keeps them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Kept {
+    /// the time of the person's previous message (Unix seconds)
+    pub at: Option<i64>,
+    /// each set with the person's messages since it was last used
+    pub sets: Vec<(String, u32)>,
+}
+
+/// What the record of the session `id` of the folder `session_dir` keeps of the sets loaded: only the names `known`
+/// accepts (the sets' own), each once, with a count; nothing when the record cannot be trusted.
+pub fn read_kept(getenv: &dyn Fn(&str) -> String, session_dir: &str, id: &str, known: &dyn Fn(&str) -> bool) -> Kept {
+    let mut k = Kept::default();
+    for line in read_lines(getenv, session_dir, id) {
+        let parts: Vec<&str> = line.split(' ').collect();
+        let number = |t: &str| !t.is_empty() && t.len() <= 19 && t.bytes().all(|b| b.is_ascii_digit());
+        match parts[..] {
+            ["at", t] if number(t) && k.at.is_none() => k.at = t.parse().ok(),
+            ["set", name, n] if number(n) && known(name) && !k.sets.iter().any(|(s, _)| s == name) => {
+                if let Ok(n) = n.parse() {
+                    k.sets.push((name.to_owned(), n));
+                }
+            }
+            _ => {}
+        }
+    }
+    k
+}
+
+/// Writes what the record keeps of the sets loaded (replacing what it kept before; the names noted by [`add`] stay).
+/// Best effort and silent, as [`add`].
+pub fn write_kept(getenv: &dyn Fn(&str) -> String, session_dir: &str, id: &str, kept: &Kept) {
+    let mut lines: Vec<String> = kept.at.map(|t| format!("at {t}")).into_iter().collect();
+    lines.extend(kept.sets.iter().filter(|(s, _)| !s.is_empty() && !s.contains(char::is_whitespace)).map(|(s, n)| format!("set {s} {n}")));
+    let _ = rewrite(getenv, session_dir, id, &|old: Vec<String>| {
+        old.into_iter().filter(|l| !l.contains(' ')).chain(lines.iter().cloned()).collect()
+    });
 }
 
 fn read_record(p: &Path) -> Option<Vec<String>> {
@@ -83,6 +132,19 @@ fn try_add(getenv: &dyn Fn(&str) -> String, session_dir: &str, id: &str, sets: &
     if sets.is_empty() {
         return Some(());
     }
+    rewrite(getenv, session_dir, id, &|mut all: Vec<String>| {
+        for s in sets {
+            if !all.iter().any(|a| a == s) {
+                all.push((*s).to_owned());
+            }
+        }
+        all
+    })
+}
+
+/// The record written again as `change` makes it from its lines (none when it was missing or cannot be trusted): in
+/// the private folder only, never through a link, at most [`MAX_BYTES`].
+fn rewrite(getenv: &dyn Fn(&str) -> String, session_dir: &str, id: &str, change: &dyn Fn(Vec<String>) -> Vec<String>) -> Option<()> {
     let (dir, key) = (folder(getenv)?, key(session_dir, id)?);
     if std::fs::symlink_metadata(&dir).is_err() {
         std::fs::DirBuilder::new().mode(0o700).create(&dir).ok()?;
@@ -91,16 +153,14 @@ fn try_add(getenv: &dyn Fn(&str) -> String, session_dir: &str, id: &str, sets: &
         return None;
     }
     let path = dir.join(&key);
-    let mut all = read_record(&path).unwrap_or_default();
-    for s in sets {
-        if !all.iter().any(|a| a == s) {
-            all.push((*s).to_owned());
-        }
+    let all = change(read_record(&path).unwrap_or_default());
+    let body: String = all.iter().map(|s| format!("{s}\n")).collect();
+    if body.len() as u64 > MAX_BYTES {
+        return None;
     }
     let tmp = dir.join(format!("{key}.{}.tmp", std::process::id()));
     let _ = std::fs::remove_file(&tmp);
     let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&tmp).ok()?;
-    let body: String = all.iter().map(|s| format!("{s}\n")).collect();
     if f.write_all(body.as_bytes()).is_err() || std::fs::rename(&tmp, &path).is_err() {
         let _ = std::fs::remove_file(&tmp);
         return None;
@@ -196,6 +256,45 @@ mod tests {
         std::os::unix::fs::symlink(top.join("other-run"), &dir).unwrap();
         add(&g, &a, "talk", &["SARINA_MATH"]);
         assert_eq!(std::fs::read_dir(top.join("other-run")).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&top);
+    }
+
+    /// The sets loaded on `auto`: written whole, read back with only the names the sets hold, next to the names `add`
+    /// noted (which stay); a record past 4 KiB is not written.
+    #[test]
+    fn the_kept_sets_are_written_and_read_back() {
+        let top = made_up("kept");
+        let g = env(&top);
+        let a = top.join("a").to_string_lossy().into_owned();
+        let known = |n: &str| ["memory", "tasks", "mcp__one"].contains(&n);
+        assert_eq!(read_kept(&g, &a, "talk", &known), Kept::default());
+        add(&g, &a, "talk", &["SARINA_CRYPTO"]);
+        let kept = Kept { at: Some(1_791_115_200), sets: vec![("memory".into(), 0), ("mcp__one".into(), 3)] };
+        write_kept(&g, &a, "talk", &kept);
+        assert_eq!(read_kept(&g, &a, "talk", &known), kept);
+        assert_eq!(read(&g, &a, "talk"), ["SARINA_CRYPTO"], "the names add noted stay, and only they are names");
+        // written again: replaced, not added to
+        let fewer = Kept { at: Some(1_791_115_260), sets: vec![("tasks".into(), 1)] };
+        write_kept(&g, &a, "talk", &fewer);
+        assert_eq!(read_kept(&g, &a, "talk", &known), fewer);
+        // another session's record is not this one's
+        assert_eq!(read_kept(&g, &a, "other", &known), Kept::default());
+        let b = top.join("b").to_string_lossy().into_owned();
+        assert_eq!(read_kept(&g, &b, "talk", &known), Kept::default());
+        // what is not a set's line is not read: unknown names, numbers that are not, a second time, doubled names
+        let dir = top.join("run").join(FOLDER);
+        let record = std::fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
+        std::fs::write(
+            &record,
+            "at 5\nat 6\nset memory 1\nset memory 0\nset write_file 0\nset tasks x\nset tasks -1\nset tasks 99999999999999999999\nset  tasks 0\nsettasks 0\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&record, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(read_kept(&g, &a, "talk", &known), Kept { at: Some(5), sets: vec![("memory".into(), 1)] });
+        // too much to be a record: not written, the old one stays
+        let many = Kept { at: Some(1), sets: (0..400).map(|i| (format!("set-{i:04}"), 0)).collect() };
+        write_kept(&g, &a, "talk", &many);
+        assert_eq!(read_kept(&g, &a, "talk", &known), Kept { at: Some(5), sets: vec![("memory".into(), 1)] });
         let _ = std::fs::remove_dir_all(&top);
     }
 

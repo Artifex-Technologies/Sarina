@@ -812,3 +812,160 @@ fn the_watch_sees_an_open() {
     assert_eq!(watch.seen(), std::slice::from_ref(&top));
     let _ = std::fs::remove_dir_all(&top);
 }
+
+// ---- SARINA_TOOLSETS (tools::sets): the command's side; the loop's is tests/toolsets.rs
+
+/// The tools and the system message of each request a run made, as text.
+fn requests_shape(w: &World) -> Vec<(Value, Value)> {
+    w.model.asked().iter().map(|r| (r["tools"].clone(), r["messages"][0].clone())).collect()
+}
+
+#[test]
+fn toolsets_all_is_what_no_setting_is() {
+    let w = World::new("toolsets-all");
+    two_servers(&w);
+    let line = ["chat", "--allow-write", "decode this base64 aGVsbG8gdGhlcmU= and multiply 3 x 4"];
+    let env = [("SARINA_CRYPTO", "auto"), ("SARINA_MATH", "auto"), ("SARINA_SYSTEM", "on")];
+    let shape = |more: &[(&str, &str)]| {
+        reset_servers(&w);
+        w.model.script(vec![calls("load_tools", json!({"set": "memory"})), says("ok")]);
+        let all: Vec<(&str, &str)> = env.iter().chain(more).copied().collect();
+        let out = w.run(&line, &all);
+        assert_eq!(out.status.code(), Some(0), "{more:?}: {}", String::from_utf8_lossy(&out.stderr));
+        (requests_shape(&w), started(&w))
+    };
+    let unset = shape(&[]);
+    assert_eq!(shape(&[("SARINA_TOOLSETS", "all")]), unset);
+    assert_eq!(shape(&[("SARINA_TOOLSETS", "")]), unset);
+    // every set, both servers, no load_tools (a call of it is an unknown tool)
+    let names: Vec<String> = unset.0[0].0.as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap().to_owned()).collect();
+    for t in ["todo_write", "memory_add", "system_status", "crypto_identify", "trachtenberg", "mcp__one__echo", "mcp__two__echo"] {
+        assert!(names.contains(&t.to_owned()), "{t}: {names:?}");
+    }
+    assert!(!names.contains(&"load_tools".to_owned()), "{names:?}");
+    assert_eq!(unset.1, [true, true]);
+    assert!(last_result(&w.model.asked()[1])["content"].as_str().unwrap().starts_with("unknown tool"));
+}
+
+#[test]
+fn toolsets_takes_all_or_auto_only() {
+    let w = World::new("toolsets-usage");
+    for bad in ["AUTO", "on", "none", " auto", "all,auto"] {
+        for line in [&["chat", "hello"][..], &["resume", "0123456789abcdef0123456789abcdef", "hello"]] {
+            w.model.script(vec![says("ok")]);
+            let out = w.run(line, &[("SARINA_TOOLSETS", bad)]);
+            let err = String::from_utf8_lossy(&out.stderr);
+            if line[0] == "chat" {
+                assert_eq!(out.status.code(), Some(2), "{bad:?}: {err}");
+                assert!(err.contains("SARINA_TOOLSETS must be all or auto"), "{bad:?}: {err}");
+            }
+            assert!(w.model.asked().is_empty(), "{bad:?}: nothing is asked");
+        }
+    }
+}
+
+#[test]
+fn toolsets_auto_on_the_command_line() {
+    let w = World::new("toolsets-auto");
+    let auto = [("SARINA_TOOLSETS", "auto"), ("SARINA_CRYPTO", "auto"), ("SARINA_MATH", "auto")];
+    let run = |line: &[&str], more: &[(&str, &str)]| {
+        w.model.script(vec![says("ok")]);
+        let env: Vec<(&str, &str)> = auto.iter().chain(more).copied().collect();
+        let out = w.run(line, &env);
+        assert_eq!(out.status.code(), Some(0), "{line:?}: {}", String::from_utf8_lossy(&out.stderr));
+        w.model.offered()
+    };
+    // a plain question: the core and load_tools
+    assert_eq!(
+        run(&["chat", "hello there"], &[]),
+        ["read_file", "list_dir", "glob_search", "grep_search", "git_read", "TaskOutput", "enter_plan_mode", "load_tools"]
+    );
+    // a spoken question's tool list: what the list names and load_tools, which lists only the sets the list holds
+    let list = "read_file,list_dir,vault_search,crypto_identify,crypto_decode,stego_inspect,trachtenberg";
+    assert_eq!(run(&["chat", "--tools", list, "how is the weather"], &[]), ["read_file", "list_dir", "load_tools"]);
+    let d = w.model.description("load_tools");
+    assert!(d.contains("\n- crypto: ") && d.contains("\n- stego: ") && d.contains("\n- math: "), "{d}");
+    assert!(!d.contains("- memory") && !d.contains("- vault"), "{d}");
+    // the rules judge the question, not a flag's value, and what was said over the notes the voice program put first
+    assert_eq!(
+        run(&["chat", "--tools", list, "--append-system-prompt", "You decode hashes and multiply 12 x 4.", "how is the weather"], &[]),
+        ["read_file", "list_dir", "load_tools"]
+    );
+    let noted = "Status: build 0123456789abcdef0123456789abcdef, token refreshed.\n\nWhat they said: how is the weather";
+    assert_eq!(run(&["chat", "--tools", list, noted], &[("SARINA_SAID", "how is the weather")]), ["read_file", "list_dir", "load_tools"]);
+    assert_eq!(
+        run(&["chat", "--tools", list, "hello"], &[("SARINA_SAID", "decode this base64 please")]),
+        ["read_file", "list_dir", "crypto_identify", "crypto_decode", "stego_inspect", "load_tools"]
+    );
+    // an explicit off is no set at all
+    assert_eq!(run(&["chat", "--tools", list, "decode this base64"], &[("SARINA_CRYPTO", "off")]), ["read_file", "list_dir", "load_tools"]);
+    assert!(!w.model.description("load_tools").contains("- crypto"));
+}
+
+#[test]
+fn toolsets_auto_starts_an_mcp_server_only_when_its_set_is_loaded() {
+    let w = World::new("toolsets-mcp");
+    two_servers(&w);
+    // the operator's definition of "one" has a description: its line in load_tools, cleaned and cut
+    let server = |name: &str, description: &str| json!({"command": w.path("fake-mcp"), "args": [w.path(&format!("srv/{name}"))], "description": description});
+    let long = format!("Echoes\u{7} text\nback. {}", "x".repeat(200));
+    w.write("home/.sarina/mcp.json", &json!({"mcpServers": {"one": server("one", &long), "two": server("two", "")}}).to_string());
+    let auto = [("SARINA_TOOLSETS", "auto")];
+    // a plain question: neither server starts, both sets are listed
+    reset_servers(&w);
+    w.model.script(vec![says("ok")]);
+    w.chat(&[], &auto);
+    assert_eq!(started(&w), [false, false]);
+    assert!(w.model.offered().iter().all(|n| !n.starts_with("mcp")), "{:?}", w.model.offered());
+    let d = w.model.description("load_tools");
+    let line = d.lines().find(|l| l.starts_with("- mcp__one: ")).unwrap_or_else(|| panic!("{d}"));
+    assert!(line.starts_with("- mcp__one: Echoes text back. xxx") && line.ends_with("...") && line.len() < 130, "{line:?}");
+    assert!(d.contains("\n- mcp__two: the tools of the MCP server \"two\""), "{d}");
+    // a call of its tool before the set is loaded starts nothing and says how to load it
+    reset_servers(&w);
+    w.model.script(vec![
+        calls("mcp__one__echo", json!({})),
+        calls("mcp_read_resource", json!({"server": "two", "uri": "file:///x"})),
+        calls("load_tools", json!({"set": "mcp__one"})),
+        calls("mcp__one__echo", json!({})),
+        calls("mcp_list_resources", json!({})),
+        says("done"),
+    ]);
+    w.chat(&[], &auto);
+    let asked = w.model.asked();
+    assert_eq!(asked.len(), 6);
+    let r = last_result(&asked[1]);
+    assert!(r["content"].as_str().unwrap().contains("Call load_tools with set \"mcp__one\""), "{r}");
+    assert!(last_result(&asked[2])["content"].as_str().unwrap().starts_with("unknown tool"));
+    let r = last_result(&asked[3]);
+    assert_eq!(r["ok"], true, "{r}");
+    assert!(r["content"].as_str().unwrap().contains("mcp__one__echo"), "{r}");
+    let names = |n: usize| -> Vec<String> {
+        asked[n]["tools"].as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap().to_owned()).collect()
+    };
+    assert!(names(3).contains(&"mcp__one__echo".to_owned()) && names(3).contains(&"mcp_list_resources".to_owned()), "{:?}", names(3));
+    assert!(!names(3).iter().any(|n| n.starts_with("mcp__two")));
+    assert_eq!(last_result(&asked[4])["content"], "echoed");
+    // the resource tools reach only the server that was started
+    assert_eq!(started(&w), [true, false]);
+    assert!(!w.top.join("srv/two/requests").exists());
+    // a skill that needs a server's tool is listed on `auto` although the server is not started yet (its set exists)
+    w.write("home/.sarina/skills/echoer/SKILL.md", &skill("echoer", "needs: [mcp__one__echo]\n"));
+    w.write("home/.sarina/skills/ghost/SKILL.md", &skill("ghost", "needs: [mcp__three__echo]\n"));
+    reset_servers(&w);
+    w.model.script(vec![calls("load_tools", json!({"set": "skills"})), says("ok")]);
+    w.chat(&[], &auto);
+    let asked = w.model.asked();
+    let skill_tool = asked[1]["tools"].as_array().unwrap().iter().find(|t| t["function"]["name"] == "skill").cloned().unwrap();
+    let text = skill_tool["function"]["description"].as_str().unwrap();
+    assert!(text.contains("echoer") && !text.contains("ghost"), "{text}");
+    assert_eq!(started(&w), [false, false]);
+    // a set denied by the policy: no line, never started
+    w.write("home/.sarina/policy.json", r#"{"denyToolPrefixes":["mcp__one__"],"denyTools":["mcp_list_resources","mcp_read_resource"]}"#);
+    reset_servers(&w);
+    w.model.script(vec![calls("load_tools", json!({"set": "mcp__one"})), says("ok")]);
+    w.chat(&[], &auto);
+    assert!(!w.model.description("load_tools").contains("mcp__one"));
+    assert_eq!(last_result(&w.model.asked()[1])["ok"], false);
+    assert_eq!(started(&w), [false, false]);
+}

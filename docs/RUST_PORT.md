@@ -1563,6 +1563,19 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
     could be answered with "(no matches)". The answer now names the files it did not search or did not finish.
 
   Tests: `tests/tool_checks.rs`.
+- **Tool sets loaded on demand** (2026-12-10; docs/CONTRACTS.md "Tool sets"): Go offered every tool a session had on
+  every request. `SARINA_TOOLSETS=auto` gives each tool a set (`Tool::set`, `tools::sets`), offers the core, the sets the
+  conversation used lately, the sets whose rule matches the message and what `load_tools` loads, refuses a call of a
+  tool whose set is not loaded without running it, and starts an MCP server only when its set is loaded. The default,
+  `all`, sends what Go sent: the registry is built as before (`Builder::sets` is None), no differential case changed
+  and none was recorded again. With `auto`, `SARINA_CRYPTO=auto` and `SARINA_MATH=auto` are not decided in `main`
+  (`auto_decisions` is for `all`); the two patterns are the sets' rules. A plain question's tool definitions go from
+  10,784 to 2,916 bytes (16 tools to the 8 of the core and `load_tools`) in a default `sarina chat`, and from 17,776 to
+  3,242 with every switch on, and the size test
+  (`tools::sets::tests::the_sizes_stay_under_their_caps`) caps the core, the `load_tools` listing and the spoken system
+  prompt's own part. Tests: `tools::sets::tests`, `session::usedsets::tests`, `runkit::tests`, `tests/toolsets.rs` (the
+  loop, with its clock set by the test), `tests/lazy_start.rs` (the binary: the usage error, `all` against no setting,
+  the voice program's tool list, MCP).
 - **Paths**: `realRoot` follows links with a port of Go's `EvalSymlinks` (not `std::fs::canonicalize`, which differs for
   relative paths and missing parts).
 

@@ -401,6 +401,7 @@ fn a_tools_output_reaches_the_listener_while_the_tool_runs() {
             emit("stderr", "second\n");
             Output { content: "first\nsecond".into(), metadata: [("streamed".to_owned(), Any::Bool(true))].into(), error: None }
         })),
+        set: "core".into(),
     };
     let mut rt = b.runtime();
     rt.stream_model_responses = true;

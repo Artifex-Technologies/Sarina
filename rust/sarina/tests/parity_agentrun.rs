@@ -81,6 +81,7 @@ fn probe_tool(out: String, cancel: bool) -> Tool {
         requires: Permission::None,
         class: Class::Unset,
         stream: None,
+        set: "core".into(),
     }
 }
 

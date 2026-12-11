@@ -71,6 +71,8 @@ struct ServerState {
     /// tool name → why its schema was replaced
     withheld: HashMap<String, String>,
     err: String,
+    /// a connect has tried this server (only such a server is ever restarted in a lazy manager)
+    tried: bool,
 }
 
 struct Server {
@@ -87,6 +89,8 @@ impl Server {
 struct Inner {
     opts: Options,
     servers: Vec<Arc<Server>>,
+    /// [`Manager::lazy`]: a server is started only by [`Manager::connect_named`], never by a call that reaches it
+    lazy: bool,
 }
 
 /// Owns one process per server for the life of a session (Go's `Manager`).
@@ -96,6 +100,9 @@ pub struct Manager {
     order: Vec<String>,
     /// servers that failed to start or list; the rest still work
     pub problems: Vec<String>,
+    /// the exposed names given so far, and what is left of the room for all servers' tools
+    used: std::collections::HashSet<String>,
+    room: usize,
 }
 
 /// One server for display (Go's `Status`).
@@ -127,6 +134,9 @@ impl Inner {
             }
             c.close();
             st.c = None;
+        }
+        if self.lazy && !st.tried {
+            return Err(format!("MCP server {} is not started: its tool set is not loaded", gotext::quote(&s.def.name)));
         }
         let c = self.spawn(&s.def)?;
         if let Err(e) = c.initialize(ctx, self.opts.init_timeout) {
@@ -187,9 +197,15 @@ pub fn exposed_name(server: &str, tool: &str, used: &std::collections::HashSet<S
     name
 }
 
+/// Not Go's: the name of a server's tool set (`SARINA_TOOLSETS=auto`, [`crate::tools::sets`]): `mcp__<server>` in the
+/// characters [`exposed_name`] keeps.
+pub fn set_name(server: &str) -> String {
+    format!("{TOOL_PREFIX}{}", sanitize(server))
+}
+
 /// What every exposed name of a server's tools starts with: `mcp__<server>__` in the characters [`exposed_name`] keeps,
 /// cut where it cuts an over-long name (so two servers with one long start share it).
-fn exposed_start(server: &str) -> String {
+pub fn exposed_start(server: &str) -> String {
     let mut start = format!("{TOOL_PREFIX}{}__", sanitize(server));
     start.truncate(MAX_TOOL_NAME_LEN - 9);
     start
@@ -405,7 +421,18 @@ fn failed_with(md: BTreeMap<String, Any>, e: String) -> Output {
 
 impl Manager {
     /// Go's `NewManager`: nothing starts until connect.
-    pub fn new(cfg: Option<&Config>, mut o: Options) -> Manager {
+    pub fn new(cfg: Option<&Config>, o: Options) -> Manager {
+        Manager::with(cfg, o, false)
+    }
+
+    /// Not Go's: a manager whose servers start one at a time, each only when [`Manager::connect_named`] names it (the
+    /// session's tool set for that server was loaded). Nothing else starts one: not a call of its tools, not the
+    /// resource tools.
+    pub fn lazy(cfg: Option<&Config>, o: Options) -> Manager {
+        Manager::with(cfg, o, true)
+    }
+
+    fn with(cfg: Option<&Config>, mut o: Options, lazy: bool) -> Manager {
         if o.max_result_chars == 0 {
             o.max_result_chars = DEFAULT_MAX_RESULT_CHARS;
         }
@@ -417,35 +444,73 @@ impl Manager {
         }
         let servers =
             cfg.map(|c| c.servers.iter().map(|d| Arc::new(Server { def: d.clone(), st: Mutex::default() })).collect()).unwrap_or_default();
-        Manager { inner: Arc::new(Inner { opts: o, servers }), routes: HashMap::new(), order: Vec::new(), problems: Vec::new() }
+        Manager {
+            inner: Arc::new(Inner { opts: o, servers, lazy }),
+            routes: HashMap::new(),
+            order: Vec::new(),
+            problems: Vec::new(),
+            used: std::collections::HashSet::new(),
+            room: MAX_ALL_SPEC_BYTES,
+        }
     }
 
     /// Go's `Connect`: every server started, its handshake run and its tools listed; a server that fails is recorded.
     pub fn connect(&mut self, ctx: &Ctx) {
-        let mut used = std::collections::HashSet::new();
-        let mut room = MAX_ALL_SPEC_BYTES;
-        for (i, s) in self.inner.servers.iter().enumerate() {
-            if let Err(e) = self.start(ctx, s) {
-                s.lock().err = e.clone();
-                self.problems.push(format!("MCP server {} is unavailable: {e}", gotext::quote(&s.def.name)));
-                continue;
-            }
-            // not Go's: what the server listed is bounded and scanned before any of it is offered (a restart never
-            // lists again, so this is the one place a listing comes in)
-            {
-                let mut st = s.lock();
-                let b = bound_tools(&s.def.name, std::mem::take(&mut st.tools), &mut room);
-                st.tools = b.tools;
-                st.withheld = b.withheld;
-                self.problems.extend(b.problems);
-            }
-            for t in s.lock().tools.clone() {
-                let name = exposed_name(&s.def.name, &t.name, &used);
-                used.insert(name.clone());
-                self.routes.insert(name.clone(), (i, t.name.clone()));
-                self.order.push(name);
-            }
+        for i in 0..self.inner.servers.len() {
+            self.connect_one(ctx, i);
         }
+    }
+
+    /// One server started and its tools listed (once: a server already tried is left as it is): whether it is up.
+    fn connect_one(&mut self, ctx: &Ctx, i: usize) -> bool {
+        let s = self.inner.servers[i].clone();
+        if std::mem::replace(&mut s.lock().tried, true) {
+            return s.lock().c.is_some();
+        }
+        if let Err(e) = self.start(ctx, &s) {
+            s.lock().err = e.clone();
+            self.problems.push(format!("MCP server {} is unavailable: {e}", gotext::quote(&s.def.name)));
+            return false;
+        }
+        // not Go's: what the server listed is bounded and scanned before any of it is offered (a restart never
+        // lists again, so this is the one place a listing comes in)
+        {
+            let mut st = s.lock();
+            let b = bound_tools(&s.def.name, std::mem::take(&mut st.tools), &mut self.room);
+            st.tools = b.tools;
+            st.withheld = b.withheld;
+            self.problems.extend(b.problems);
+        }
+        for t in s.lock().tools.clone() {
+            let name = exposed_name(&s.def.name, &t.name, &self.used);
+            self.used.insert(name.clone());
+            self.routes.insert(name.clone(), (i, t.name.clone()));
+            self.order.push(name);
+        }
+        true
+    }
+
+    /// Not Go's: the server named started now (when no connect has tried it yet), for a lazy manager's session that
+    /// loaded its tool set: its tools and the two resource tools, or why it is not up.
+    pub fn connect_named(&mut self, ctx: &Ctx, name: &str) -> Result<Vec<Tool>, String> {
+        let Some(i) = self.inner.servers.iter().position(|s| s.def.name == name) else {
+            return Err(format!("no MCP server named {}", gotext::quote(name)));
+        };
+        if !self.connect_one(ctx, i) {
+            let err = self.inner.servers[i].lock().err.clone();
+            return Err(format!("MCP server {} is unavailable: {err}", gotext::quote(name)));
+        }
+        let names: Vec<&String> = self.order.iter().filter(|n| self.routes[*n].0 == i).collect();
+        let mut out: Vec<Tool> = names.into_iter().map(|n| self.tool_for(n, &self.routes[n])).collect();
+        let connected: Vec<&Arc<Server>> = self.inner.servers.iter().filter(|s| s.lock().c.is_some()).collect();
+        let class = if connected.iter().all(|s| s.def.read_only) { Class::ReadOnly } else { Class::Mutating };
+        out.extend(self.resource_tools(class));
+        Ok(out)
+    }
+
+    /// The servers this manager holds, by name, with their definitions' own description.
+    pub fn servers(&self) -> Vec<(String, String)> {
+        self.inner.servers.iter().map(|s| (s.def.name.clone(), s.def.description.clone())).collect()
     }
 
     fn start(&self, ctx: &Ctx, s: &Server) -> Result<(), String> {
@@ -528,6 +593,7 @@ impl Manager {
         if withheld.is_some() {
             desc.push_str(" [The server's input schema for this tool was withheld by a security or size check: the arguments are not described here.]");
         }
+        let set = set_name(&srv.def.name);
         let inner = self.inner.clone();
         let handler = move |args: &BTreeMap<String, Any>, tc: &Context| -> Output {
             let c = match inner.client(&tc.ctx, &srv) {
@@ -556,6 +622,7 @@ impl Manager {
             requires: Permission::None,
             class,
             stream: None,
+            set,
         }
     }
 
@@ -616,6 +683,7 @@ impl Manager {
             requires: Permission::None,
             class,
             stream: None,
+            set: crate::tools::sets::MCP_RESOURCES.into(),
         };
         let read = Tool {
             spec: ToolSpec {
@@ -660,6 +728,7 @@ impl Manager {
             requires: Permission::None,
             class,
             stream: None,
+            set: crate::tools::sets::MCP_RESOURCES.into(),
         };
         vec![list, read]
     }

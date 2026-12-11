@@ -55,7 +55,16 @@ const DEFAULT_CHILD_TOOL_CALLS: i64 = 40;
 fn child_denied(name: &str) -> bool {
     matches!(
         name,
-        TOOL_AGENT | "skill" | "TaskOutput" | "TaskStop" | "todo_write" | "update_plan" | "plan_get" | "enter_plan_mode" | "exit_plan_mode"
+        TOOL_AGENT
+            | "skill"
+            | "TaskOutput"
+            | "TaskStop"
+            | "todo_write"
+            | "update_plan"
+            | "plan_get"
+            | "enter_plan_mode"
+            | "exit_plan_mode"
+            | crate::tools::sets::LOAD_TOOLS
     ) || name.starts_with("task_")
 }
 
@@ -159,6 +168,9 @@ pub struct Agent {
     tier_events: Arc<Mutex<Vec<Event>>>,
     /// the registry's tools as each rebuild leaves them, for a reader outside the loop ([`Agent::watch_registry`])
     registry_watch: Option<RegistryWatch>,
+    /// Not in Go: what the person said, for the next message's tool-set rules when the prompt carries more than that
+    /// ([`Agent::set_said`])
+    said: Option<String>,
 }
 
 /// Go's `Registry()` read while the loop runs (the GUI names a starting tool's effect from the registry as it is then):
@@ -336,6 +348,7 @@ impl Agent {
             narrow: None,
             ctx_settings,
             registry_watch: None,
+            said: None,
             opts,
         };
         let cwd = a.opts.runtime.cwd.clone();
@@ -368,6 +381,36 @@ impl Agent {
 
     pub fn set_plan_decider(&mut self, d: Option<PlanDecider>) {
         self.decider = d;
+    }
+
+    /// Not in Go: what the person said for the next message, when the prompt holds more (a spoken question's notes):
+    /// the tool sets' rules judge this instead of the prompt (`SARINA_TOOLSETS=auto`). Used once.
+    pub fn set_said(&mut self, said: Option<String>) {
+        self.said = said;
+    }
+
+    /// Not in Go: the tool sets of the message that begins (`SARINA_TOOLSETS=auto`, [`crate::tools::sets`]): what the
+    /// session's record keeps (a resumed session's own; never what its file shows, and nothing for a file of another
+    /// account), the rules on what was said, then the registry built again.
+    fn begin_sets(&mut self, id: &str, prompt: &str, resumed: bool) {
+        let Some(c) = self.opts.tools.sets.clone() else { return };
+        let said = self.said.take().filter(|s| !s.is_empty()).unwrap_or_else(|| prompt.to_owned());
+        let exist = c.existing(&self.registry);
+        let dir = self.opts.runtime.session_directory.clone();
+        let foreign = || {
+            use std::os::unix::fs::MetadataExt;
+            // SAFETY: geteuid has no preconditions.
+            let me = unsafe { libc::geteuid() };
+            std::fs::metadata(crate::session::path(&dir, id)).is_ok_and(|m| m.uid() != me)
+        };
+        let kept = if resumed && !foreign() {
+            crate::session::usedsets::read_kept(&*self.opts.getenv, &dir, id, &|n: &str| exist.contains(n))
+        } else {
+            crate::session::usedsets::Kept::default()
+        };
+        c.begin(&said, &kept, (self.opts.now)().unix(), &exist);
+        c.take_changed();
+        self.refresh_registry();
     }
 
     pub fn tool_count(&self) -> usize {
@@ -998,6 +1041,8 @@ impl Agent {
             (r.child_model_calls, r.child_tool_calls) = (spent("child_model_calls"), spent("child_tool_calls"));
         }
         r.cost = cost(&self.opts.model.pricing, &r.usage);
+        let id = r.sess.id.clone();
+        self.begin_sets(&id, prompt, resumed);
         let (n, src) = self.resolve_window();
         if src.starts_with("backend:") {
             self.emit(&mut r, ev(vec![("type", s("context_window")), ("tokens", i(n)), ("source", s(&src))]));
@@ -1484,6 +1529,9 @@ impl Agent {
         match r.sess.save(&dir, &real_env) {
             Ok(p) => {
                 res.session_path = p;
+                if let Some(c) = &self.opts.tools.sets {
+                    crate::session::usedsets::write_kept(&*self.opts.getenv, &dir, &res.session_id, &c.end());
+                }
                 (Some(res), None)
             }
             Err(e) => (Some(res), Some(format!("saving session: {e}"))),
@@ -1805,6 +1853,10 @@ impl Agent {
                 ]),
             );
             let stream = self.opts.runtime.stream_model_responses;
+            // the set of a tool the model may call now, noted as used once it has run (`SARINA_TOOLSETS=auto`)
+            let set_used = (call.parse_error.is_empty() && self.registry.offers(&call.name))
+                .then(|| self.registry.get(&call.name).map(|t| t.set.clone()))
+                .flatten();
             // the requests to models the call may make for the session (council_ask's) are taken off what is left
             let calls_left = self.model_calls_left(r);
             self.tool_ctx.model_calls = Some(Arc::new(ModelCalls::new(calls_left)));
@@ -1876,7 +1928,20 @@ impl Agent {
                 if let Some(Any::Array(names)) = res.metadata.get("skill_allowed_tools") {
                     let names: Vec<String> =
                         names.iter().filter_map(|n| if let Any::String(s) = n { Some(s.clone()) } else { None }).collect();
+                    // a skill names tools, not sets: the sets of those it allows are loaded for it
+                    if let Some(c) = &self.opts.tools.sets {
+                        let sets = names.iter().filter_map(|n| self.registry.get(n)).map(|t| t.set.clone()).collect();
+                        c.load_sets(&sets, &c.existing(&self.registry));
+                    }
                     self.narrow_tools(Some(names));
+                }
+            }
+            if let Some(c) = self.opts.tools.sets.clone() {
+                if let Some(set) = &set_used {
+                    c.note_use(set);
+                }
+                if c.take_changed() {
+                    self.refresh_registry();
                 }
             }
             if res.metadata.get("error_kind") == Some(&s_any("permission_denied")) {
@@ -2351,6 +2416,7 @@ impl Agent {
             requires: Permission::None,
             class: Class::ReadOnly,
             stream: None,
+            set: "agents".into(),
         }
     }
 
@@ -2440,6 +2506,11 @@ impl Agent {
         let mut builder = self.opts.tools.clone();
         builder.narrow = Some(self.child_tools(&p));
         builder.plan_mode = self.plan.active();
+        // a helper gets the tools the parent offers now (`child_tools`), its started MCP tools among them, and loads
+        // no set of its own
+        if let Some(c) = builder.sets.take() {
+            builder.extra.extend(c.started_tools());
+        }
         let link: BTreeMap<String, Any> = [
             ("parent_session_id".to_owned(), s(&r.sess.id)),
             ("parent_tool_call_id".to_owned(), s(call_id)),
