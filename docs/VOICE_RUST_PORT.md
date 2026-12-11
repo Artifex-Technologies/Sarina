@@ -373,6 +373,14 @@ arguments to a file in the order given).
 
   The length of a spoken answer is left as it was: the cut at 75 words (above). The spoken brief asks for about 30
   words, but a cut nearer 30 would drop the steps of a list answer, which are spoken and not shown anywhere else.
+- **A Security that cannot be opened no longer stops the check-up.** A plain file under the name `Security` in the vault,
+  or a `Security` folder this account may not enter, was an error that ended the check-up (exit 1) before it wrote down
+  when it last ran and which findings it had seen, so every run ended the same way until the name was cleared. The name
+  is now left as it is, the review is kept where it goes without a vault, one line on the error output says why, and
+  the check-up finishes. `src/checkup.rs`, `tests/vault_links.rs`.
+- **The security review takes the folder's lock.** The Python took no lock; a vault write in `Security/` rewrites today's
+  note through a new copy, so a review added while it did was lost. The review now holds the folder's lock (the
+  core's, as the joke and laugh lines do) while it adds to today's note. `src/checkup.rs`, `tests/vault_links.rs`.
 
 ## Not ported, on purpose
 
