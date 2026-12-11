@@ -1,9 +1,10 @@
 {
  "case": "test_ask_companion.Companion.test_list_numbers_are_not_sentences",
- "from": "python",
+ "from": "sarina-voice",
+ "changed": "SAR-209: list markers are taken out before a reply is cut into sentences, so a marker is never spoken alone (the Python said \"1.\" and \"2.\" as sentences), and \" 1. \" at the end of what has arrived waits for the next word",
  "exchanges": [
   {
-   "from": "python",
+   "from": "sarina-voice",
    "result": [
     [
      [
@@ -282,9 +283,7 @@
        " "
       ],
       [],
-      [
-       "To check: 1."
-      ]
+      []
      ],
      [
       "Streamer.feed",
@@ -381,7 +380,7 @@
       ],
       [],
       [
-       "Rebuild it."
+       "To check: 1. Rebuild it."
       ]
      ],
      [
@@ -406,9 +405,7 @@
        " "
       ],
       [],
-      [
-       "2."
-      ]
+      []
      ],
      [
       "Streamer.feed",

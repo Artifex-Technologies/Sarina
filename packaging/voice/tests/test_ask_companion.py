@@ -252,10 +252,11 @@ class Companion(ParityCase):
             got += st.feed(ch)
         got += st.finish()
         # The Labyrinth test expected no sentence to be only a list number, but it never ran: the Python original says "To check:
-        # 1." and "2." here, because a streamed chunk that ends in " 1. " counts as finished (the end check knows no list numbers).
-        # The port keeps that behaviour; this pins it.
-        self.assertEqual(got, ["It crashed in 2026.", "To check: 1.", "Rebuild it.", "2.", "Run it again."])
-        self.assertTrue(any("Rebuild it" in g for g in got), got)
+        # 1." and "2." here, because a streamed chunk that ends in " 1. " counted as finished (the end check knew no list
+        # numbers). The port waits for the word after " 1. " as the cut of a whole answer does, and a marker with nothing after
+        # it is never spoken (SAR-209, a difference on purpose: the recording holds the port's answer).
+        self.assertEqual(got, ["It crashed in 2026.", "To check: 1. Rebuild it.", "Run it again."])
+        self.assertFalse(any(g.strip() in ("1.", "2.") for g in got), got)
 
     def check_a_word_or_two_is_routed_without_the_model(self):
         self.assertEqual(self.m.route("why?", {}), ["chat"])

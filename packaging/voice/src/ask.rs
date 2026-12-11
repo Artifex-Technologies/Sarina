@@ -363,14 +363,256 @@ pub fn prefetch(question: &str, topics: &[String], env: &Env) -> String {
 
 rx!(R_EMPH, r"\*\*|__|`");
 rx!(R_HEADING, concat!(r"^#{1,6}", S!(), "*"));
-rx!(R_ITEM, concat!(r"^(?:[-*•]|\d{1,2}[.)])", S!(), r"+(.*)$"));
+rx!(R_MARKER, r"^(?:[-*•]|\d{1,2}[.)])");
+rx!(R_RULE, r"^-{3,}$");
+// a link [text](target) or picture ![text](target), its target an address or a path: "[joking](it)" is no link
+rx!(R_LINK, r"!?\[([^\[\]\n]*)\]\((?:(?:https?|ftp|mailto|file):|/|#|www\.)[^()\s\x1c-\x1f]*\)");
 rx!(R_BLANKS, r"[ \t]+");
 rx!(R_NL_SPACES, r" *\n *");
 rx!(R_MANY_NL, r"\n{2,}");
 
+/// A text made from another, with where each part of it came from: `ends[k]` is the offset in the other just after what
+/// the first `k` bytes were made from (as rx::strip_tag_blocks_map's), so a place found in the text is a place there.
+struct Mapped {
+    out: String,
+    ends: Vec<usize>,
+}
+
+impl Mapped {
+    fn new() -> Mapped {
+        Mapped { out: String::new(), ends: vec![0] }
+    }
+
+    /// `part`, which stands at `at` in the other text, kept as it is.
+    fn keep(&mut self, part: &str, at: usize) {
+        for (i, c) in part.char_indices() {
+            self.out.push(c);
+            self.ends.extend(std::iter::repeat_n(at + i + c.len_utf8(), c.len_utf8()));
+        }
+    }
+
+    /// `part` put in at `at` of the other text, where nothing stood.
+    fn add(&mut self, part: &str, at: usize) {
+        self.out.push_str(part);
+        self.ends.extend(std::iter::repeat_n(at, part.len()));
+    }
+
+    /// `text` without the byte ranges `drop` (in order, not overlapping).
+    fn without(text: &str, drop: impl IntoIterator<Item = (usize, usize)>) -> Mapped {
+        let mut m = Mapped::new();
+        let mut at = 0;
+        for (a, b) in drop {
+            m.keep(&text[at..a], at);
+            at = b;
+        }
+        m.keep(&text[at..], at);
+        m
+    }
+
+    /// This text, made from `self.out` again: where each part came from in the text `self` was made from.
+    fn then(self, next: Mapped) -> Mapped {
+        let ends = next.ends.iter().map(|&k| self.ends[k]).collect();
+        Mapped { out: next.out, ends }
+    }
+}
+
+fn is_line_break(c: char) -> bool {
+    matches!(c, '\n' | '\r' | '\x0b' | '\x0c' | '\x1c' | '\x1d' | '\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}')
+}
+
+/// Where `*text*` or `_text_` marks a stress with `mark`: the byte ranges of the two marks. A mark opens after the line's
+/// start, a space or punctuation, before a character that is no space; it closes on the same line after one that is no
+/// space, before the line's end, a space or punctuation. So `snake_case`, `2*3*4` and `5 * 3` are left as they are.
+fn stress_marks(text: &str, mark: char) -> Vec<(usize, usize)> {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let outer = |k: Option<&(usize, char)>| k.is_none_or(|&(_, c)| c != mark && !rx::is_py_word(c));
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let (at, c) = chars[i];
+        let opens = c == mark
+            && outer(i.checked_sub(1).map(|p| &chars[p]))
+            && chars.get(i + 1).is_some_and(|&(_, n)| n != mark && !py::is_space(n));
+        if !opens {
+            i += 1;
+            continue;
+        }
+        let mut j = i + 2;
+        let mut close = None;
+        while j < chars.len() && !is_line_break(chars[j].1) {
+            let (_, p) = chars[j - 1];
+            if chars[j].1 == mark && !py::is_space(p) && p != mark && outer(chars.get(j + 1)) {
+                close = Some(j);
+                break;
+            }
+            j += 1;
+        }
+        match close {
+            Some(j) => {
+                out.push((at, at + 1));
+                out.push((chars[j].0, chars[j].0 + 1));
+                i = j + 1;
+            }
+            None => i += 1,
+        }
+    }
+    out
+}
+
+/// The marks within a line: `**`, `__` and backticks (as the Python's flatten), links and pictures (their text stays),
+/// and `*stress*` and `_stress_`.
+fn inline_marks(text: &str) -> Mapped {
+    let m = Mapped::without(text, R_EMPH.find_iter(text).map(|x| (x.start(), x.end())));
+    let links: Vec<(usize, usize)> = R_LINK
+        .captures_iter(&m.out)
+        .flat_map(|c| {
+            let (all, inner) = (c.get(0).unwrap(), c.get(1).unwrap());
+            [(all.start(), inner.start()), (inner.end(), all.end())]
+        })
+        .collect();
+    let next = Mapped::without(&m.out, links);
+    let m = m.then(next);
+    let next = Mapped::without(&m.out, stress_marks(&m.out, '*'));
+    let m = m.then(next);
+    let next = Mapped::without(&m.out, stress_marks(&m.out, '_'));
+    m.then(next)
+}
+
+/// A part of a line as it is spoken: a range of the line, or text put in at a place of it.
+enum Part {
+    Keep(usize, usize),
+    Add(&'static str, usize),
+}
+
+/// One line as it is spoken: a heading's marks dropped; a list item without its marker, a full stop after it when it ends
+/// without one; a table's row as its cells (", " between them), its line under the heading row dropped, and a rule (---)
+/// dropped. A marker with nothing after it is dropped with its line, so it is never a sentence of its own. `whole`: the
+/// line has ended (until it has, no full stop is put after it). A marker is the line's first thing, after spaces: a
+/// number of one or two digits and "." or ")", "-", "*" or "•", then a space or the line's end ("1.5 cups" and "-5
+/// degrees" have none).
+fn line_parts(line: &str, whole: bool) -> Vec<Part> {
+    let lead = line.len() - py::lstrip(line).len();
+    let start = lead + R_HEADING.find(&line[lead..]).map_or(0, |m| m.end());
+    let end = start.max(lead + py::rstrip(&line[lead..]).len());
+    let body = &line[start..end];
+    let full_stop = |parts: &mut Vec<Part>, last: &str, at: usize| {
+        if whole && last.chars().last().is_some_and(|c| !".!?:".contains(c)) {
+            parts.push(Part::Add(".", at));
+        }
+    };
+    if R_RULE.is_match(body) {
+        return Vec::new();
+    }
+    if let Some(cells) = body.strip_prefix('|') {
+        if body.contains('-') && body.chars().all(|c| "|:-".contains(c) || py::is_space(c)) {
+            return Vec::new();
+        }
+        let mut parts = Vec::new();
+        let mut last: Option<(&str, usize)> = None;
+        let mut at = start + 1;
+        for cell in cells.split('|') {
+            let lead = cell.len() - py::lstrip(cell).len();
+            let text = py::strip(cell);
+            if !text.is_empty() {
+                if last.is_some() {
+                    parts.push(Part::Add(", ", at + lead));
+                }
+                parts.push(Part::Keep(at + lead, at + lead + text.len()));
+                last = Some((text, at + lead + text.len()));
+            }
+            at += cell.len() + 1;
+        }
+        if let Some((text, end)) = last {
+            full_stop(&mut parts, text, end);
+        }
+        return parts;
+    }
+    if let Some(mut from) = after_marker(line, start) {
+        // a marker in front of another ("1. - Flour") goes too
+        while let Some(next) = after_marker(line, from) {
+            from = next;
+        }
+        if from >= end {
+            return Vec::new();
+        }
+        let mut parts = vec![Part::Keep(0, lead), Part::Keep(from, end)];
+        full_stop(&mut parts, &line[from..end], end);
+        parts.push(Part::Keep(end, line.len()));
+        return parts;
+    }
+    vec![Part::Keep(0, lead), Part::Keep(start, line.len())]
+}
+
+/// Where what follows the list marker at `at` of `line` starts (after the spaces behind it), if a marker stands there.
+fn after_marker(line: &str, at: usize) -> Option<usize> {
+    let m = R_MARKER.find(&line[at..])?;
+    let after = &line[at + m.end()..];
+    let gap = after.len() - py::lstrip(after).len();
+    (gap > 0 || after.is_empty()).then_some(at + m.end() + gap)
+}
+
+/// A reply's text as it is spoken, before it is cut into sentences: what `flatten` takes out of a whole answer, taken out
+/// as it arrives, so a list marker is never a sentence of its own ("1." before the item, or alone on its line) and no
+/// mark is said. The line breaks stay, so the sentences are cut where they were. `line_start`: the text starts a line
+/// (else its first line is the rest of one already spoken, and only its marks within the line go); `fin`: the reply is
+/// complete, so its last line has ended. With it, for each byte, where it came from in `text`.
+pub fn unmark(text: &str, line_start: bool, fin: bool) -> (String, Vec<usize>) {
+    let inline = inline_marks(text);
+    let src = &inline.out;
+    let mut m = Mapped::new();
+    let mut at = 0;
+    let mut first = true;
+    while at <= src.len() {
+        let rest = &src[at..];
+        let (end, brk) = match rest.char_indices().find(|&(_, c)| is_line_break(c)) {
+            Some((i, c)) => {
+                let mut n = c.len_utf8();
+                if c == '\r' && rest[i + 1..].starts_with('\n') {
+                    n += 1;
+                }
+                (at + i, n)
+            }
+            None => (src.len(), 0),
+        };
+        let line = &src[at..end];
+        if first && !line_start {
+            m.keep(line, at);
+        } else {
+            for p in line_parts(line, brk > 0 || fin) {
+                match p {
+                    Part::Keep(a, b) => m.keep(&line[a..b], at + a),
+                    Part::Add(s, i) => m.add(s, at + i),
+                }
+            }
+        }
+        first = false;
+        if brk == 0 {
+            break;
+        }
+        m.keep(&src[end..end + brk], end);
+        at = end + brk;
+    }
+    let m = inline.then(m);
+    (m.out, m.ends)
+}
+
+/// Whether `text` may hold something [`unmark`] takes out: a mark within a line, or a line (but a first one that does not
+/// start a line) that starts with a heading's, a table's or a list's mark. Most of a reply holds none, and the Streamer
+/// reads what has arrived again with every piece.
+fn has_marks(text: &str, line_start: bool) -> bool {
+    if text.contains(['*', '_', '`', '[']) {
+        return true;
+    }
+    let mut lines = text.split(is_line_break);
+    if !line_start {
+        lines.next();
+    }
+    lines.any(|l| py::lstrip(l).starts_with(|c: char| "#|-•".contains(c) || c.is_ascii_digit() || rx::is_unicode_decimal(c)))
+}
+
 /// A spoken answer is plain sentences: markdown marks, headings and list markers removed, list items made sentences on one line.
 pub fn flatten(text: &str) -> String {
-    let text = R_EMPH.replace_all(text, "");
+    let text = inline_marks(text).out;
     let mut out = String::new();
     for line in py::splitlines(&text) {
         let t = py::strip(line);
@@ -378,20 +620,12 @@ pub fn flatten(text: &str) -> String {
             out.push('\n');
             continue;
         }
-        let t = R_HEADING.replace(t, "").into_owned();
-        let t = match R_ITEM.captures(&t) {
-            Some(c) => {
-                let mut x = py::strip(c.get(1).unwrap().as_str()).to_string();
-                if let Some(last) = x.chars().last() {
-                    if !".!?:".contains(last) {
-                        x.push('.');
-                    }
-                }
-                x
+        for p in line_parts(t, true) {
+            match p {
+                Part::Keep(a, b) => out.push_str(&t[a..b]),
+                Part::Add(s, _) => out.push_str(s),
             }
-            None => t,
-        };
-        out.push_str(&t);
+        }
         out.push(' ');
     }
     let text = R_BLANKS.replace_all(&out, " ");
@@ -1225,6 +1459,19 @@ pub fn clean_sentence(t: &str) -> String {
 rx!(R_NONWORD, r"[^\p{L}\p{N}_]+");
 rx!(R_SENTENCE_END, concat!(r"[.!?]", S!(), "+$"));
 
+/// Whether `text` ends in " 2. " (a space, one or two digits, a full stop, spaces): the cut does not end a sentence there
+/// ("Version 2. Then ..."), so the sentence is not over until the next word comes.
+fn ends_in_a_number(text: &str) -> bool {
+    let body = py::rstrip(text);
+    if body.len() == text.len() {
+        return false;
+    }
+    let Some(body) = body.strip_suffix('.') else { return false };
+    let digit = |c: char| c.is_ascii_digit() || rx::is_unicode_decimal(c);
+    let digits = body.chars().rev().take_while(|&c| digit(c)).count();
+    (1..=2).contains(&digits) && body.chars().rev().nth(digits).is_some_and(py::is_space)
+}
+
 /// Turns the model's reply, as it arrives, into finished spoken sentences, so the first can be said while the rest is still
 /// being written (see the Python Streamer: think blocks dropped, the question said back dropped, offers and announcements not
 /// said, a withdrawn draft cut off and corrected, about 75 words at most).
@@ -1283,8 +1530,17 @@ impl Streamer {
             Some(i) => &text[..i],
             None => &text[..],
         };
+        // list markers and marks go before the cut, so "1." is never a sentence (the place reached is always just after
+        // a sentence, so the text starts a line only at the reply's start)
+        let unmarked;
+        let (text, marks) = if has_marks(text, self.pos == 0) {
+            unmarked = unmark(text, self.pos == 0, fin);
+            (unmarked.0.as_str(), Some(&unmarked.1))
+        } else {
+            (text, None)
+        };
         let mut parts: Vec<&str> = rx::split_sentences_not_numbers(text);
-        if !fin && !R_SENTENCE_END.is_match(text) && !parts.is_empty() {
+        if !fin && (!R_SENTENCE_END.is_match(text) || ends_in_a_number(text)) && !parts.is_empty() {
             parts.pop();
         }
         let mut out = Vec::new();
@@ -1293,7 +1549,8 @@ impl Streamer {
             if py::strip(p).is_empty() {
                 continue;
             }
-            used = ends[p.as_ptr() as usize - text.as_ptr() as usize + p.len()];
+            let k = p.as_ptr() as usize - text.as_ptr() as usize + p.len();
+            used = ends[marks.map_or(k, |m| m[k])];
             out.push(s(p));
         }
         // the tag's "<" is one byte: the reply's offset just after it, less one
