@@ -51,7 +51,7 @@ pub struct Store {
 
 /// A folder from an XDG variable: only an absolute path counts (the XDG rule), with the program's own folder under it.
 fn xdg(get: &dyn Fn(&str) -> String, var: &str) -> Option<PathBuf> {
-    let v = get(var);
+    let v = sarina::testguard::checked_dir(var, get(var));
     Path::new(&v).is_absolute().then(|| Path::new(&v).join("sarina-tarot"))
 }
 
@@ -67,7 +67,7 @@ impl Store {
 
     /// [`Store::from_env`] with the environment and the window program given.
     pub fn from_lookup(get: &dyn Fn(&str) -> String, program: Option<PathBuf>) -> Result<Store, String> {
-        let home = get("HOME");
+        let home = sarina::testguard::checked_home(get("HOME"));
         let folder = |own: &str, xdg_var: &str, under_home: &[&str]| -> Result<PathBuf, String> {
             let named = get(own);
             if !named.is_empty() {
