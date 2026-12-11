@@ -397,9 +397,9 @@ fn a_card_denied_and_a_card_left_unanswered() {
     assert_eq!(gs(result, &["ok"]), "false");
     assert!(gs(result, &["content"]).contains("not now"), "{result:?}");
     assert!(!w.top.join("ws/one.txt").exists());
-    // answering it again: it is gone
+    // answering it again: it was answered
     let late = c.ask("approve", &format!(r#""approval_id":"{id}","decision":"allow_once""#), &mut seen);
-    assert_eq!(gs(&late, &["error", "code"]), "not_found");
+    assert_eq!(gs(&late, &["error", "code"]), "conflict");
     // nobody answers: a deny when the timeout passes
     c.ask("start", r#""prompt":"SCRIPT-ONE""#, &mut seen);
     let evs = c.until("done", &mut seen);
@@ -811,4 +811,82 @@ fn the_socket_path() {
     std::os::unix::fs::symlink(&other, &linked).unwrap();
     assert!(socket::bind(&linked.join(socket::SOCKET)).unwrap_err().contains("not a folder of its own"));
     let _ = std::fs::remove_dir_all(&top);
+}
+
+/// Two clients answering the same card at the same moment: exactly one gets `ok`, the other `conflict`; answering it
+/// again after the run took it is `conflict` too, and an id the host never gave is `not_found`.
+#[test]
+fn two_clients_answer_one_card_at_once() {
+    let w = World::new("twice", |_| {});
+    let mut a = w.client();
+    let mut seen = Vec::new();
+    a.ask("events", "", &mut seen);
+    for round in 0..5 {
+        a.ask("start", r#""prompt":"SCRIPT-ONE","new":true"#, &mut seen);
+        let card = a.until("approval_request", &mut seen).pop().unwrap();
+        let id = gs(&card, &["approval", "approval_id"]);
+        let gate = Arc::new(std::sync::Barrier::new(2));
+        let both: Vec<_> = (0..2)
+            .map(|_| {
+                let (mut c, g, id) = (w.client(), gate.clone(), id.clone());
+                std::thread::spawn(move || {
+                    g.wait();
+                    c.ask("approve", &format!(r#""approval_id":"{id}","decision":"deny""#), &mut Vec::new())
+                })
+            })
+            .collect();
+        let got: Vec<Value> = both.into_iter().map(|h| h.join().unwrap()).collect();
+        assert_eq!(got.iter().filter(|v| gs(v, &["ok"]) == "true").count(), 1, "round {round}: {got:?}");
+        let lost = got.iter().find(|v| gs(v, &["ok"]) != "true").unwrap();
+        assert_eq!(gs(lost, &["error", "code"]), "conflict", "round {round}: {lost:?}");
+        a.until("done", &mut seen);
+        let late = a.ask("approve", &format!(r#""approval_id":"{id}","decision":"allow_once""#), &mut seen);
+        assert_eq!(gs(&late, &["error", "code"]), "conflict", "round {round}: {late:?}");
+    }
+    let never = a.ask("approve", r#""approval_id":"a999-00000000","decision":"deny""#, &mut seen);
+    assert_eq!(gs(&never, &["error", "code"]), "not_found");
+    drop(a);
+    w.end();
+}
+
+/// An answer longer than a host line may be is refused `too_large` with the request's own id, and the connection
+/// goes on.
+#[test]
+fn a_too_large_answer_keeps_its_id() {
+    let w = World::new("large", |c| c.limits.max_out_line = 256);
+    let mut c = w.client();
+    let mut seen = Vec::new();
+    let big = c.ask("state", "", &mut seen);
+    assert_eq!((gs(&big, &["id"]), gs(&big, &["error", "code"])), ("1".into(), "too_large".into()), "{big:?}");
+    let small = c.ask("cancel", "", &mut seen);
+    assert_eq!(gs(&small, &["ok"]), "true", "{small:?}");
+    w.end();
+}
+
+/// A slash command the host answers itself takes up the conversation its `run_start` names, as a run does: `state`
+/// then names the same one.
+#[test]
+fn after_help_the_state_names_the_conversation_run_start_named() {
+    let w = World::new("help", |_| {});
+    let mut c = w.client();
+    let mut seen = Vec::new();
+    c.ask("events", "", &mut seen);
+    c.ask("start", r#""prompt":"SCRIPT-PLAIN hello""#, &mut seen);
+    let sid = gs(c.until("done", &mut seen).last().unwrap(), &["session_id"]);
+    assert_eq!(sid.len(), 32);
+    // a host that has no conversation of its own yet (a new host): the newest saved one is the one /help names
+    w.host.lock().current = String::new();
+    let st = c.ask("start", r#""prompt":"/help""#, &mut seen);
+    assert_eq!(gs(&st, &["result", "session_id"]), sid, "{st:?}");
+    let evs = c.until("done", &mut seen);
+    let start = evs.iter().find(|e| gs(e, &["event"]) == "run_start").unwrap();
+    assert_eq!(gs(start, &["session_id"]), sid);
+    let state = c.ask("state", "", &mut seen);
+    assert_eq!(gs(&state, &["result", "session_id"]), sid, "{state:?}");
+    // /help in a new conversation names none and leaves the current one as it is
+    c.ask("start", r#""prompt":"/help","new":true"#, &mut seen);
+    let evs = c.until("done", &mut seen);
+    assert_eq!(gs(evs.iter().find(|e| gs(e, &["event"]) == "run_start").unwrap(), &["session_id"]), "");
+    assert_eq!(gs(&c.ask("state", "", &mut seen), &["result", "session_id"]), sid);
+    w.end();
 }

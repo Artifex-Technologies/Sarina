@@ -1,12 +1,12 @@
 //! Not in Go (SAR-138): `sarina app-host`, the interface behind Sarina's local app (docs/CONTRACTS.md "The app host").
 //! The socket handed over by the systemd user socket unit (`packaging/arch/sarina-app-host.socket`), or bound here at
 //! `$XDG_RUNTIME_DIR/labyrinth-sarina/app.sock`; the model from the environment (`OPENAI_*`, as the unit reads it from
-//! sarina.env); what a run may do from the access tier alone; ends after a few idle minutes, on SIGTERM or SIGINT.
+//! sarina.env); what a run may do from the access tier alone; ends after a few idle minutes, or on SIGTERM, SIGINT or SIGHUP, the same way.
 
+use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::servicecmd::signals;
 use super::{Env, Getenv, EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 use crate::app::host::{Config, Host, Limits};
 use crate::app::socket;
@@ -16,6 +16,48 @@ use crate::gotext;
 
 /// The voice path's session folder (packaging/voice: `SARINA_SESSION_DIR`, else this).
 pub const VOICE_SESSIONS: &str = "/var/lib/sarina/sessions";
+
+/// The signals that end the host as its idle end does.
+const STOP_SIGNALS: [libc::c_int; 3] = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP];
+
+fn stop_set() -> libc::sigset_t {
+    // SAFETY: a signal set built locally.
+    unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut set);
+        for sig in STOP_SIGNALS {
+            libc::sigaddset(&mut set, sig);
+        }
+        set
+    }
+}
+
+/// SIGINT, SIGTERM and SIGHUP blocked in this thread while it is still the process's only one, so every thread the
+/// host starts after it inherits the block, and taken by one thread of their own, which tells the serve loop to stop.
+/// A process-directed signal goes to any thread that does not block it, and its default action ends the whole
+/// process: a thread started before the block (the session folder's watch was) let SIGTERM kill the host, its socket
+/// left behind and nothing it started stopped. The block is inherited by the commands a run starts (std's spawn does
+/// not clear it), as with `sarina service` and `sarina gui`, which block SIGINT and SIGTERM the same way.
+fn take_stop_signals() -> Result<Receiver<()>, String> {
+    let set = stop_set();
+    // SAFETY: pthread_sigmask on the calling thread with a set built above.
+    let r = unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut()) };
+    if r != 0 {
+        return Err(format!("cannot block the stop signals: {}", std::io::Error::from_raw_os_error(r)));
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("signals".into())
+        .spawn(move || loop {
+            let mut sig: libc::c_int = 0;
+            // SAFETY: sigwait on a set built above; it fills `sig`.
+            if unsafe { libc::sigwait(&set, &mut sig) } == 0 {
+                let _ = tx.send(());
+            }
+        })
+        .map_err(|e| format!("cannot start the signal thread: {e}"))?;
+    Ok(rx)
+}
 
 /// `sarina app-host [flags]`.
 pub fn app_host(env: &mut Env, args: &[String]) -> i32 {
@@ -49,6 +91,14 @@ pub fn app_host(env: &mut Env, args: &[String]) -> i32 {
         env.eprintln("sarina app-host: --idle-exit must be 0 or more and --approval-timeout 1 or more");
         return EXIT_USAGE;
     }
+    // the stop signals first, before any thread is started (every one after this inherits the block)
+    let stop_rx = match take_stop_signals() {
+        Ok(rx) => rx,
+        Err(e) => {
+            env.eprintln(&format!("sarina app-host: {e}"));
+            return EXIT_FAILURE;
+        }
+    };
     // a subreaper before anything is started: whatever a run starts stays this process's descendant, and is refused
     // at the socket (socket::started_by)
     if let Err(e) = socket::become_subreaper() {
@@ -117,8 +167,6 @@ pub fn app_host(env: &mut Env, args: &[String]) -> i32 {
     if let Some(w) = crate::app::watch::Watch::start(host.clone(), &session_dir) {
         let _ = host.watch.set(w);
     }
-    let (stop_tx, stop_rx) = std::sync::mpsc::channel();
-    signals(stop_tx);
     let ended = socket::serve(host, listener, stop_rx);
     // the socket goes first, then the folder's lock (dropped with `bound`)
     if let Some((p, _lock)) = bound {

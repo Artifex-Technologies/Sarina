@@ -206,6 +206,16 @@ fn answer_line(id: Option<u64>, r: Result<String, ReqErr>) -> String {
     }
 }
 
+/// The answer to request `id`, or, when it is longer than `max` bytes, `too_large` with the same id (the request's
+/// line was read within its bound, so its id is known).
+fn bounded_answer(id: Option<u64>, r: Result<String, ReqErr>, max: usize) -> String {
+    let line = answer_line(id, r);
+    if line.len() > max {
+        return answer_line(id, Err(req_err("too_large", "the answer is larger than a line may be")));
+    }
+    line
+}
+
 fn closing_line(why: &str) -> String {
     format!("{{\"closing\":{}}}", json_str(why))
 }
@@ -238,10 +248,7 @@ fn check_hello(line: &[u8]) -> Result<(), String> {
 impl Host {
     /// A line queued for client `id` (waiting while its queue is full); with `cursor`, the client's events then follow
     /// after that sequence number (at most the newest). False when the client is gone.
-    fn push(&self, id: u64, mut line: String, cursor: Option<i64>) -> bool {
-        if line.len() > self.cfg.limits.max_out_line {
-            line = answer_line(None, Err(req_err("too_large", "the answer is larger than a line may be")));
-        }
+    fn push(&self, id: u64, line: String, cursor: Option<i64>) -> bool {
         let mut g = self.lock();
         loop {
             let Some(slot) = g.clients.get(&id) else { return false };
@@ -434,7 +441,7 @@ impl Host {
                 _ => String::new(),
             };
             let ok = match dispatch(self, &op, &v) {
-                Op::Answer(r) => self.push(id, answer_line(req, r), None),
+                Op::Answer(r) => self.push(id, bounded_answer(req, r, limits.max_out_line), None),
                 Op::Events(after) => {
                     let (line, from) = self.events_answer(req, after);
                     self.push(id, line, Some(from))
@@ -475,6 +482,11 @@ mod tests {
         }
         assert_eq!(whole(&Value::String("1".into())), None);
         assert_eq!(answer_line(Some(3), Ok("{}".into())), r#"{"id":3,"ok":true,"result":{}}"#);
+        assert_eq!(bounded_answer(Some(3), Ok("{}".into()), 64), r#"{"id":3,"ok":true,"result":{}}"#);
+        assert_eq!(
+            bounded_answer(Some(3), Ok(format!("{:?}", "x".repeat(64))), 64),
+            r#"{"id":3,"ok":false,"error":{"code":"too_large","message":"the answer is larger than a line may be"}}"#
+        );
         assert_eq!(
             answer_line(None, Err(req_err("busy", "a \"run\""))),
             r#"{"id":null,"ok":false,"error":{"code":"busy","message":"a \"run\""}}"#

@@ -159,13 +159,11 @@ fn a_link_at_the_socket_path_is_refused() {
     let _ = std::fs::remove_dir_all(&t);
 }
 
-/// Started by a socket unit: the socket handed over as descriptor 3 is used (nothing is bound), its variables do not
-/// reach the run's children, and it is left in place when the host ends (the unit owns it).
-#[test]
-fn a_socket_handed_over_is_used_and_left_to_the_unit() {
+/// A host started as a socket unit starts it: a listening socket in a folder of its own, handed over as descriptor 3
+/// with LISTEN_PID and LISTEN_FDS; the host, the socket's path and the listener (kept open by the caller).
+fn activated(t: &Path, idle: &str) -> (Child, PathBuf, std::os::unix::net::UnixListener) {
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::PermissionsExt;
-    let t = top("activated");
     let dir = t.join("unit");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -174,8 +172,9 @@ fn a_socket_handed_over_is_used_and_left_to_the_unit() {
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
     let fd = l.as_raw_fd();
     let mut cmd = Command::new("/bin/sh");
-    cmd.args(["-c", r#"LISTEN_PID=$$ LISTEN_FDS=1 exec "$0" app-host --idle-exit 1"#])
+    cmd.args(["-c", r#"LISTEN_PID=$$ LISTEN_FDS=1 exec "$0" app-host --idle-exit "$1""#])
         .arg(env!("CARGO_BIN_EXE_sarina-rs"))
+        .arg(idle)
         .env_clear()
         .env("HOME", t.join("home"))
         .env("XDG_RUNTIME_DIR", t.join("run"))
@@ -193,7 +192,15 @@ fn a_socket_handed_over_is_used_and_left_to_the_unit() {
             Ok(())
         });
     }
-    let child = cmd.spawn().unwrap();
+    (cmd.spawn().unwrap(), path, l)
+}
+
+/// Started by a socket unit: the socket handed over as descriptor 3 is used (nothing is bound), its variables do not
+/// reach the run's children, and it is left in place when the host ends (the unit owns it).
+#[test]
+fn a_socket_handed_over_is_used_and_left_to_the_unit() {
+    let t = top("activated");
+    let (child, path, l) = activated(&t, "1");
     let c = UnixStream::connect(&path).unwrap();
     c.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
     let mut r = BufReader::new(c.try_clone().unwrap());
@@ -549,5 +556,195 @@ fn a_councils_requests_are_the_sessions_model_calls() {
     assert!(saved.contains(r#""model_calls": 5"#) || saved.contains(r#""model_calls":5"#), "{saved}");
     drop(c);
     drop(host);
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+/// How long a host may take to end after a signal: the serve loop's quarter second, the run's cancel and the process
+/// manager's close (a foreground command is killed at once on the cancel; a background one has two seconds after
+/// SIGTERM), with room for a loaded machine.
+const SIGNAL_BOUND: Duration = Duration::from_secs(15);
+
+/// Waits for the host's socket (the host must not end first).
+fn wait_for_socket(child: &mut Child, s: &Path) {
+    let until = Instant::now() + Duration::from_secs(20);
+    while !s.exists() {
+        assert!(child.try_wait().unwrap().is_none(), "the host ended before it listened");
+        assert!(Instant::now() < until, "the host never listened on {}", s.display());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// `sig` sent to the host; its exit code (None: killed by a signal) and how long it took, or a failure past the bound.
+fn signal_and_wait(child: &mut Child, sig: i32) -> (Option<i32>, Duration, String) {
+    use std::io::Read;
+    let t = Instant::now();
+    // SAFETY: a signal to our own child.
+    unsafe { libc::kill(child.id() as i32, sig) };
+    let status = loop {
+        if let Some(st) = child.try_wait().unwrap() {
+            break st;
+        }
+        if t.elapsed() > SIGNAL_BOUND {
+            // SAFETY: as above.
+            unsafe { libc::kill(child.id() as i32, libc::SIGKILL) };
+            let _ = child.wait();
+            panic!("the host did not end within {SIGNAL_BOUND:?} of signal {sig}");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let took = t.elapsed();
+    let mut err = String::new();
+    if let Some(mut e) = child.stderr.take() {
+        let _ = e.read_to_string(&mut err);
+    }
+    eprintln!("signal {sig}: exit {:?} after {} ms", status.code(), took.as_millis());
+    (status.code(), took, err)
+}
+
+/// Whether a process is alive: it exists and is not a zombie (a killed child of the host may be one for a moment
+/// after the host ends, until init takes it).
+fn alive(pid: i32) -> bool {
+    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else { return false };
+    let state = stat.rsplit_once(')').and_then(|(_, rest)| rest.split_whitespace().next()).unwrap_or("");
+    state != "Z" && state != "X"
+}
+
+/// Whether `pid` is still alive two seconds from now at the latest (gone or a zombie by then: not alive).
+fn still_alive(pid: i32) -> bool {
+    let until = Instant::now() + Duration::from_secs(2);
+    while alive(pid) {
+        if Instant::now() > until {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    false
+}
+
+/// A host for the signal tests, with the stand-in model at `url` and the access tier `tier`.
+fn host_with_model(t: &Path, url: &str, tier: &str) -> Child {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_sarina-rs"));
+    cmd.args(["app-host", "--idle-exit", "0", "--cwd"])
+        .arg(t.join("ws"))
+        .arg("--session-dir")
+        .arg(t.join("sessions"))
+        .env_clear()
+        .env("HOME", t.join("home"))
+        .env("XDG_RUNTIME_DIR", t.join("run"))
+        .env("PATH", "/usr/bin:/bin")
+        .env("SARINA_CONTAINED_PATH", t.join("no-lock"))
+        .env("SARINA_ACCESS_TIER", tier)
+        .env("OPENAI_BASE_URL", url)
+        .env("OPENAI_API_KEY", "sk-made-up-key-for-the-test")
+        .env("OPENAI_MODEL", "made-up-model")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    cmd.spawn().unwrap()
+}
+
+/// SIGTERM, SIGINT and SIGHUP end an idle host as its idle end does: exit status 0, its own socket removed.
+#[test]
+fn a_signal_ends_an_idle_host_as_the_idle_end_does() {
+    for (name, sig) in [("term", libc::SIGTERM), ("int", libc::SIGINT), ("hup", libc::SIGHUP)] {
+        let t = top(&format!("sig-{name}"));
+        let mut host = Ends(start(&t, "0"));
+        let s = sock(&t);
+        wait_for_socket(&mut host.0, &s);
+        let (code, _, err) = signal_and_wait(&mut host.0, sig);
+        assert_eq!(code, Some(0), "signal {name}: {err}");
+        assert!(!s.exists(), "signal {name}: the socket was left behind");
+        let _ = std::fs::remove_dir_all(&t);
+    }
+}
+
+/// SIGTERM while a run waits on a card: the run is cancelled (the write it asked for never happens), the host ends
+/// with status 0 and takes its socket with it.
+#[test]
+fn sigterm_while_a_run_waits_on_a_card() {
+    if Path::new("/etc/heimdall/grants.json").exists() {
+        eprintln!("skipped: Heimdall's grant gate is on here, and this test needs writes (tier 1) in a made-up home");
+        return;
+    }
+    let t = top("sig-card");
+    let (url, _) = stand_in(|body| match results(body) {
+        0 => Say::Call("write_file", r#"{"path":"a.txt","content":"never"}"#.into()),
+        _ => Say::Text("Done."),
+    });
+    let mut host = Ends(host_with_model(&t, &url, "1"));
+    let s = sock(&t);
+    wait_for_socket(&mut host.0, &s);
+    let mut c = Conn::open(&s);
+    c.send(r#"{"id":1,"op":"events"}"#);
+    c.until(r#""id":1"#);
+    c.send(r#"{"id":2,"op":"start","prompt":"write it"}"#);
+    let card = c.until(r#""event":"approval_request""#);
+    assert!(card.contains(r#""tool_name":"write_file""#), "{card}");
+    let (code, _, err) = signal_and_wait(&mut host.0, libc::SIGTERM);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(!s.exists(), "the socket was left behind");
+    assert!(!t.join("ws/a.txt").exists(), "the write the card asked about happened");
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+/// SIGTERM while an approved command runs, one that ignores SIGTERM (and a child of it that does too): both are
+/// gone when the host has ended with status 0, and the socket with them.
+#[test]
+fn sigterm_while_an_approved_command_ignores_it() {
+    if Path::new("/etc/heimdall/grants.json").exists() {
+        eprintln!("skipped: Heimdall's grant gate is on here, and this test needs the shell (tier 3) in a made-up home");
+        return;
+    }
+    let t = top("sig-cmd");
+    let ws = t.join("ws");
+    let (shell_pid, sleep_pid) = (ws.join("shell.pid"), ws.join("sleep.pid"));
+    let command = format!("trap '' TERM; echo $$ > {}; sleep 300 & echo $! > {}; wait", shell_pid.display(), sleep_pid.display());
+    let (url, _) = stand_in(move |body| match results(body) {
+        0 => Say::Call("bash", format!(r#"{{"command":{},"timeout_seconds":600}}"#, json(&command))),
+        _ => Say::Text("Done."),
+    });
+    let mut host = Ends(host_with_model(&t, &url, "3"));
+    let s = sock(&t);
+    wait_for_socket(&mut host.0, &s);
+    let mut c = Conn::open(&s);
+    c.send(r#"{"id":1,"op":"events"}"#);
+    c.until(r#""id":1"#);
+    c.send(r#"{"id":2,"op":"start","prompt":"run it"}"#);
+    let card = c.until(r#""event":"approval_request""#);
+    assert!(card.contains(r#""tool_name":"bash""#), "{card}");
+    c.send(&format!(r#"{{"id":3,"op":"approve","approval_id":"{}","decision":"allow_once"}}"#, approval_id(&card)));
+    let pid = |p: &Path| -> i32 {
+        let until = Instant::now() + Duration::from_secs(20);
+        loop {
+            let got = std::fs::read_to_string(p).unwrap_or_default();
+            if got.ends_with('\n') {
+                return got.trim().parse().unwrap();
+            }
+            assert!(Instant::now() < until, "the command never wrote {}", p.display());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let (sh, sl) = (pid(&shell_pid), pid(&sleep_pid));
+    assert!(alive(sh) && alive(sl));
+    let (code, _, err) = signal_and_wait(&mut host.0, libc::SIGTERM);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(!s.exists(), "the socket was left behind");
+    assert!(!still_alive(sh), "the command's shell ({sh}) outlived the host");
+    assert!(!still_alive(sl), "the command's child ({sl}) outlived the host");
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+/// Started by a socket unit and stopped with SIGTERM: status 0, and the unit's socket left in place.
+#[test]
+fn sigterm_leaves_a_handed_over_socket_to_the_unit() {
+    let t = top("sig-activated");
+    let (child, path, l) = activated(&t, "0");
+    let mut host = Ends(child);
+    drop(Conn::open(&path));
+    let (code, _, err) = signal_and_wait(&mut host.0, libc::SIGTERM);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(path.exists(), "the unit's socket was removed");
+    assert!(!t.join("run/labyrinth-sarina").exists(), "a socket of its own was bound");
+    drop(l);
     let _ = std::fs::remove_dir_all(&t);
 }

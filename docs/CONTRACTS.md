@@ -102,8 +102,10 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     one), gets `{"closing": ...}` and is closed. A command Sarina runs therefore cannot answer its own cards or start
     runs. There is no token. The host never opens a listening TCP socket; it dials out only to the model and the tiers, as a chat does.
   - **The host's life.** One host per account. It ends by itself after five minutes with no client connected, no run,
-    no approval card and no background process (`--idle-exit SECONDS`, 0 never), and on SIGTERM or SIGINT; then the run
-    in flight is cancelled and nothing a run started is left running. The model comes from the environment (`OPENAI_*`;
+    no approval card and no background process (`--idle-exit SECONDS`, 0 never), and on SIGTERM, SIGINT or SIGHUP the
+    same way: the run in flight is cancelled, nothing a run started is left running (a command that ignores SIGTERM is
+    killed), the socket is removed when the host bound it itself (one the socket unit handed over stays: the unit owns
+    it), and the exit status is 0. The model comes from the environment (`OPENAI_*`;
     the unit reads `~/.config/labyrinth/sarina.env`, so a changed file applies from the host's next start); the workspace
     is the home folder (`--cwd`); conversations are kept where the voice path keeps them (`SARINA_SESSION_DIR`, else
     `/var/lib/sarina/sessions`; `--session-dir`).
@@ -118,30 +120,34 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     `memory`, `memory_review` and `tiers`; installed add-ons and deleting a conversation are not ops yet.
   - **Requests.** `{"id":N,"op":"<op>",...}`, `N` a whole number from 0 to 2^53. The answer is
     `{"id":N,"ok":true,"result":{...}}` or `{"id":N,"ok":false,"error":{"code":"<code>","message":"<text>"}}`; a line that
-    is not a JSON object, or has no usable `id`, is answered with `"id":null`. Answers come in the order the requests were
-    sent; events may come between them. Ops:
+    is not a JSON object, or has no usable `id`, is answered with `"id":null`. Every other answer carries its request's
+    `id`, `too_large` too. A line longer than the bound is not answered at all: the connection is closed (Bounds).
+    Answers come in the order the requests were sent; events may come between them. Ops:
 
     | op | fields | result |
     | --- | --- | --- |
-    | `state` | | `run` (null, or `run_id`, `state`: `running`, `waiting_approval` or `finished`, `started_at`, `session_id`), `session_id` (the current conversation, "" none yet), `pending_approvals` (cards, below), `model`, `base_url`, `access_tier` (0 to 3), `permissions` (`write`, `shell`), `workspace`, `session_directory`, `approval_timeout_seconds`, `first_seq`, `last_seq` |
+    | `state` | | `run` (null, or `run_id`, `state`: `running`, `waiting_approval` or `finished`, `started_at`, `session_id`), `session_id` (the current conversation, "" none yet; a run, or a slash command the host answers itself such as `/help`, makes the conversation its `run_start` names the current one), `pending_approvals` (cards, below), `model`, `base_url`, `access_tier` (0 to 3), `permissions` (`write`, `shell`), `workspace`, `session_directory`, `approval_timeout_seconds`, `first_seq`, `last_seq` |
     | `sessions` | `query` (optional: words in what was said, or in the id, without case) | `sessions`: newest first, at most 500, each `session_id`, `turns`, `tool_calls`, `preview`, `modified_at` (Unix seconds), `model`, `origin` (`voice` when the conversation's last turn was spoken, else `app`), `current` |
     | `session` | `session_id` | the transcript: `session_id`, `turns`, `tool_calls`, `messages` (role, content, and `name`, `tool_call_id`, `tool_calls`, `metadata`, `message_id` when set), `usage`, `total_cost_usd`, `model`, `file_history`, `plan` (`mode`, `pending`, `note`), `origin` |
     | `start` | `prompt` (required), `session_id` (continue that one) or `new: true` (begin one), `pasted` (optional: `{"1": "text"}` fills `[Pasted text #1 ...]` in the prompt) | `run_id`, `session_id` ("" for a new conversation), `resumed`. Without `session_id` and `new` the current conversation goes on; with none yet, the newest saved one; with none saved, a new one. One run at a time: a second is refused `busy` |
     | `cancel` | | `cancelled`, `run_id` |
     | `approve` | `approval_id`, `decision` (one of the card's `choices`), `reason` (optional; required to send a plan back) | `approval_id`, `decision` |
     | `events` | `after` (optional: the last `seq` the client saw; none: from now) | `first_seq`, `last_seq`, `missed` (events after `after` already left the ring); the events follow |
-    | `memory` | | `scopes` (`agent`, `user`: `entries`, `error`), `pending_review` (`entry_id`, `session_id`, `scope`, `action`, `old_text`, `content`, `rationale`, `created_at`), `limits`, `pending_review_error` when the queue cannot be read |
+    | `memory` | | `scopes` (`agent`, `user`: `entries`, `error`), `pending_review` (`entry_id`, `session_id`, `scope`, `action` (`add`, `replace` or `remove`), `old_text` (null when the action has none, as for `add`), `content` (null when it has none, as for `remove`), `rationale`, `created_at`), `limits`, `pending_review_error` when the queue cannot be read |
     | `memory_review` | `entry_id`, `decision` (`approve` or `reject`) | `entry_id`, `status`, and for an approval `scope`, `action` |
     | `tiers` | | `configured`, `config_path`, `tiers` (`name`, `kind`, `base_url`, `model`, `api_key_env`, `api_key_set`, `allow_data`, `max_context`, `enabled`, `auto`, `healthy`, `why`, `current`), `warnings`, `pressure`, `error`; probing may take up to 15 seconds |
 
-    Error codes: `bad_request`, `unknown_op`, `not_found`, `busy`, `conflict` (a card already answered, a memory decision
-    the queue refused), `failed` (the run could not be built), `too_large` (an answer longer than a host line may be).
+    Error codes: `bad_request`, `unknown_op`, `not_found`, `busy`, `conflict` (a card already answered, timed out or
+    cancelled, while the host remembers it: its last 256; a memory decision the queue refused), `failed` (the run could
+    not be built), `too_large` (an answer longer than a host line may be; it carries the request's `id`).
   - **Events.** `{"seq":S,"event":"<name>","run_id":"<id or empty>","at":"<RFC 3339>",...}`, numbered from 1 for the
     host's life; a new host starts again from 1 (its hello says so with `last_seq`). After `events` the client gets every
     event after `after` that the ring still holds, then each new one as it happens, in `seq` order. The ring holds the
     last 4,000. When events the client asked for already left it (`missed: true`, or a client too slow to follow) the
     host sends `{"event":"resync","first_seq":F,"last_seq":L}` (no `seq`) before the next one it has: the client reloads
-    `state` and the open `session`. Sending `events` again moves the client to the new `after`. The events of a run:
+    `state` and the open `session`. Sending `events` again moves the client to the new `after`. **Event lines have no
+    size bound**: the 16 MiB bound is for answers only, and an event (a long answer, a tool's output) is sent whole, so
+    a client reads a line of any length. The events of a run:
 
     | event | fields |
     | --- | --- |
@@ -149,7 +155,7 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     | `notice` | `text` (a notice from building the run: a tier warning, a policy note) |
     | `turn_start` | `turn` |
     | `text_delta` | `delta` (the answer as it streams, when the model streams) |
-    | `assistant_message` | `turn`, `content`, `tool_calls` |
+    | `assistant_message` | `turn`, `content`, `tool_calls` (a number: how many tools the message calls; each call comes as its own `tool_call` event) |
     | `answer_replaced`, `nudge_withdrawn` | `turn`, `answer`: the answer shown so far is replaced by this one (a check rewrote it) |
     | `claim_check`, `secret_hidden` | `turn` |
     | `exfil_removed` | `turn`, `blocks` |
@@ -165,7 +171,7 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     | `error` | `error`, `error_type` |
     | `done` | `result` (`final_output`, `session_id`, `stop_reason`, `turns`, `tool_calls`, `total_cost_usd`; null when the run failed), `session_id`, `ok`, `cancelled` |
 
-    And of the host: `sessions_changed` (no `run_id`): a conversation was saved, renamed or removed, by a run or by the
+    And of the host: `sessions_changed` (`run_id` empty): a conversation was saved, renamed or removed, by a run or by the
     voice path; the client asks `sessions` again. The names `ask` and every name beginning `voice_` are reserved.
     **A client ignores any event, any field and any `result` key it does not know**; new ones are added within a major
     version.
@@ -181,16 +187,16 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     A shell command, any other write, and any tool that changes state or reaches beyond the machine is asked every time.
     A plan card offers `approve`, `revise` (with a `reason`) and `reject`. A card not answered within the timeout (five
     minutes; `--approval-timeout`) is a deny; cancelling the run denies it too. Any client may answer a card; the first
-    answer counts.
+    answer counts, and every later one is `conflict`, even one that comes before the run has taken the first.
   - **What a run may do** comes from the access tier alone (`SARINA_ACCESS_TIER` under Heimdall's cap: write from 1, the
     shell from 3, `config::tier_access`, as for `sarina chat`), read for each run. **Nothing a client sends changes the
     workspace, the tier or how approvals work**; `session_id` in `start` only chooses which conversation goes on. A step that sends text off the machine
     through the per-call confirmation (the council's online members) is not taken in the host: no one can be asked
     there, so only local members answer and nothing is sent.
   - **Bounds.** A client line is at most 1 MiB and must end within 30 seconds of its first byte; past either the
-    connection is closed. An answer is at most 16 MiB. At most 8 clients at once (the ninth gets `closing`). At most 32
-    answers wait for a client; its reading pauses until it reads them. A client that does not take a line within 10
-    seconds is let go. The host's last line before it closes a connection is `{"closing":"<reason>"}` when it can
+    connection is closed. An answer is at most 16 MiB (an event line has no bound, above). At most 8 clients at once
+    (the ninth gets `closing`). At most 32 answers wait for a client; its reading pauses until it reads them. A client
+    that does not take a line within 10 seconds is let go. The host's last line before it closes a connection is `{"closing":"<reason>"}` when it can
     still be written. Every text that leaves the host goes through the run's scrubber (keys and tokens removed).
 - **Who uses it:** Yggdrasil's Sarina app (`yggdrasil-sarina`).
 - **Where:** `rust/sarina/src/app/` (`wire.rs` the protocol, `host.rs` the conversation and the cards, `cards.rs` what a

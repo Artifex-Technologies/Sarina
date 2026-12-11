@@ -28,6 +28,8 @@ use crate::tools::registry::ApprovalRequest;
 pub const APPROVAL_TIMEOUT: Duration = Duration::from_secs(300);
 /// How many saved sessions are looked at for the newest one to continue.
 const NEWEST_LOOK: usize = 20;
+/// How many answered cards are remembered, so a late answer is `conflict` rather than `not_found`.
+const ANSWERED_KEPT: usize = 256;
 
 /// The bounds a host keeps to (tests make some smaller).
 #[derive(Clone, Debug)]
@@ -123,6 +125,8 @@ pub(crate) struct Inner {
     pub seq: i64,
     pub ring: VecDeque<Ev>,
     pub approvals: BTreeMap<String, Arc<Approval>>,
+    /// the cards answered, timed out or cancelled (the newest [`ANSWERED_KEPT`]): a card is answered once
+    answered: VecDeque<String>,
     next_app: i64,
     pub clients: BTreeMap<u64, Slot>,
     pub next_client: u64,
@@ -311,6 +315,7 @@ impl Host {
                 seq: 0,
                 ring: VecDeque::new(),
                 approvals: BTreeMap::new(),
+                answered: VecDeque::new(),
                 next_app: 0,
                 clients: BTreeMap::new(),
                 next_client: 0,
@@ -558,7 +563,21 @@ impl Host {
                 Err(RecvTimeoutError::Disconnected) => break (("deny".to_owned(), "the run was cancelled".to_owned()), false),
             }
         };
-        self.lock().approvals.remove(&ap.id);
+        // put away under the lock, where `approve` decides: a card no client answered is closed here (a later answer is
+        // `conflict`); one a client answered while the timeout or the cancel was being taken keeps that answer, unless
+        // the run was cancelled
+        let (d, answered) = {
+            let mut g = self.lock();
+            g.approvals.remove(&ap.id);
+            if !g.answered.contains(&ap.id) {
+                Host::mark_answered(&mut g, &ap.id);
+                (d, answered)
+            } else if !answered && r.ctx.err().is_none() {
+                rx.try_recv().map_or((d, answered), |x| (x, true))
+            } else {
+                (d, answered)
+            }
+        };
         r.st().waiting -= 1;
         self.emit(
             &r.id,
@@ -568,10 +587,25 @@ impl Host {
         (d, answered)
     }
 
-    /// A card answered: the decision must be one the card offers; a plan sent back needs a reason.
+    /// A card recorded as answered (the oldest record dropped past [`ANSWERED_KEPT`]).
+    fn mark_answered(g: &mut Inner, id: &str) {
+        g.answered.push_back(id.to_owned());
+        while g.answered.len() > ANSWERED_KEPT {
+            g.answered.pop_front();
+        }
+    }
+
+    /// A card answered: the decision must be one the card offers; a plan sent back needs a reason. Decided under the
+    /// host's lock: the first answer marks the card answered and hands the decision over, so a second one is
+    /// `conflict` whether or not the run has taken the first yet (and after the card is put away, while it is
+    /// remembered).
     pub fn approve(&self, id: &str, decision: &str, reason: &str) -> Result<Any, ReqErr> {
-        let Some(ap) = self.lock().approvals.get(id).cloned() else {
-            return Err(req_err("not_found", "no pending approval with that id (it may have been answered or timed out)"));
+        let mut g = self.lock();
+        if g.answered.iter().any(|a| a == id) {
+            return Err(req_err("conflict", "that card was already answered (or it timed out, or its run was cancelled)"));
+        }
+        let Some(ap) = g.approvals.get(id).cloned() else {
+            return Err(req_err("not_found", "no pending approval with that id"));
         };
         if !ap.choices.contains(&decision) {
             return Err(req_err("bad_request", format!("decision must be one of: {}", ap.choices.join(", "))));
@@ -579,9 +613,12 @@ impl Host {
         if ap.kind == "plan" && decision == PLAN_REVISE && gotext::trim_space(reason).is_empty() {
             return Err(req_err("bad_request", "revising a plan needs feedback in reason"));
         }
+        // the channel holds one decision and only the first answer reaches it; the run's end of it lives while the
+        // card is listed
         if ap.decide.try_send((decision.to_owned(), reason.to_owned())).is_err() {
-            return Err(req_err("conflict", "already answered"));
+            return Err(req_err("conflict", "that card was already answered"));
         }
+        Host::mark_answered(&mut g, id);
         Ok(obj(vec![("approval_id", s(&ap.id)), ("decision", s(decision))]))
     }
 
@@ -659,14 +696,19 @@ impl Host {
             }
         }
         let sid = stored.as_ref().map(|s| s.id.clone()).unwrap_or_default();
-        if let Some(text) = crate::cli::chat::local_slash(&prompt) {
+        let local = crate::cli::chat::local_slash(&prompt);
+        // the conversation is taken up: by a run, and by a slash command the host answers itself when it names one (so
+        // `state` names what its `run_start` did); a slash command in a new conversation leaves the current one
+        if local.is_none() || !sid.is_empty() {
+            if !current.is_empty() && current != sid {
+                self.leave_conversation();
+            }
+            self.lock().current = sid.clone();
+        }
+        if let Some(text) = local {
             self.finish_local(&r, &prompt, &text, &sid);
             return Ok(Started { run: r, session_id: sid });
         }
-        if !current.is_empty() && current != sid {
-            self.leave_conversation();
-        }
-        self.lock().current = sid.clone();
         r.st().sess_id = sid.clone();
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
         let host = self.clone();
@@ -1004,4 +1046,47 @@ impl Host {
 /// What `start` answers: the run and the session it continues ("" for a new conversation).
 pub fn started_view(st: &Started) -> Any {
     obj(vec![("run_id", s(&st.run.id)), ("session_id", s(&st.session_id)), ("resumed", Any::Bool(!st.session_id.is_empty()))])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A card answered once is answered: a second answer is `conflict` also after the run has taken the first and
+    /// before the card is put away (the moment the channel is empty again).
+    #[test]
+    fn a_card_is_answered_once() {
+        let host = Host::new(Config {
+            initial: State::default(),
+            home: String::new(),
+            getenv: Arc::new(|_: &str| String::new()),
+            discover: false,
+            approval_timeout: Duration::ZERO,
+            tier: Some(0),
+            limits: Limits::default(),
+        });
+        let (tx, rx) = sync_channel::<(String, String)>(1);
+        let ap = Arc::new(Approval {
+            id: "a1-test".into(),
+            kind: "tool".into(),
+            run_id: "r".into(),
+            session_id: String::new(),
+            tool: "write_file".into(),
+            effect: "write".into(),
+            arguments: Any::Null,
+            plan: String::new(),
+            summary: String::new(),
+            risk: String::new(),
+            choices: cards::PLAN_CHOICES,
+            created: String::new(),
+            decide: tx,
+        });
+        host.lock().approvals.insert(ap.id.clone(), ap);
+        assert!(host.approve("a1-test", "approve", "").is_ok());
+        // the run takes the answer; the card is still listed until the run puts it away
+        assert_eq!(rx.try_recv().unwrap().0, "approve");
+        assert_eq!(host.approve("a1-test", "reject", "").unwrap_err().code, "conflict");
+        assert!(rx.try_recv().is_err(), "a second answer reached the run");
+        assert_eq!(host.approve("no-such-card", "approve", "").unwrap_err().code, "not_found");
+    }
 }
