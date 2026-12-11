@@ -155,8 +155,8 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     of the host's hello and goes on with any minor version.
   - **`ops`.** The hello lists every op this host answers, and a client shows only what is in it. An op a host cannot
     do is left out of `ops`; no op answers "not available" at run time. An op not in `ops` is answered `unknown_op`,
-    like any made-up name. This host lists `state`, `sessions`, `session`, `start`, `cancel`, `approve`, `events`,
-    `memory`, `memory_review` and `tiers`; installed add-ons and deleting a conversation are not ops yet.
+    like any made-up name. This host lists `state`, `sessions`, `session`, `session_delete`, `start`, `cancel`,
+    `approve`, `events`, `memory`, `memory_review` and `tiers`; installed add-ons are not an op yet.
   - **Requests.** `{"id":N,"op":"<op>",...}`, `N` a whole number from 0 to 2^53. The answer is
     `{"id":N,"ok":true,"result":{...}}` or `{"id":N,"ok":false,"error":{"code":"<code>","message":"<text>"}}`; a line that
     is not a JSON object, or has no usable `id`, is answered with `"id":null`. Every other answer carries its request's
@@ -168,7 +168,8 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     | `state` | | `run` (null, or `run_id`, `state`: `running`, `waiting_approval` or `finished`, `started_at`, `session_id`), `session_id` (the current conversation, "" none yet; a run, or a slash command the host answers itself such as `/help`, makes the conversation its `run_start` names the current one), `pending_approvals` (cards, below), `model`, `base_url`, `access_tier` (0 to 3), `permissions` (`write`, `shell`), `workspace`, `session_directory`, `approval_timeout_seconds`, `first_seq`, `last_seq` |
     | `sessions` | `query` (optional: words in what was said, or in the id, without case) | `sessions`: newest first, at most 500, each `session_id`, `turns`, `tool_calls`, `preview`, `modified_at` (Unix seconds), `model`, `origin` (`voice` when the conversation's last turn was spoken, else `app`), `current` |
     | `session` | `session_id` | the transcript: `session_id`, `turns`, `tool_calls`, `messages` (role, content, and `name`, `tool_call_id`, `tool_calls`, `metadata`, `message_id` when set), `usage`, `total_cost_usd`, `model`, `file_history`, `plan` (`mode`, `pending`, `note`), `origin` |
-    | `start` | `prompt` (required), `session_id` (continue that one) or `new: true` (begin one), `pasted` (optional: `{"1": "text"}` fills `[Pasted text #1 ...]` in the prompt) | `run_id`, `session_id` ("" for a new conversation), `resumed`. Without `session_id` and `new` the current conversation goes on; with none yet, the newest saved one; with none saved, a new one. One run at a time: a second is refused `busy` |
+    | `session_delete` | `session_id` | `deleted` (the id), `notes_deleted` (whether it had a notes file), `was_current`. Removes `<id>.json` and its notes `<id>.notes.md` from the session folder (a folder of this account; links to it followed as when the conversations are listed), the notes first, through the folder's descriptor; the id must be one a session is resumed under (1 to 64 letters, digits, `_` or `-`), else `not_found`, before any file is looked at. Each name must be this account's own regular file (the notes may be missing): a link (never followed), a folder or another account's file under either name is `conflict` and nothing is removed. `busy` while a run is in progress in that conversation, or in one whose id is not known yet (a new conversation, a run still starting), or a card of that conversation waits. Deleting the current conversation leaves it: `state`'s `session_id` becomes "", what it left running in the background is stopped, and the next `start` without `session_id` begins a new conversation |
+    | `start` | `prompt` (required), `session_id` (continue that one) or `new: true` (begin one), `pasted` (optional: `{"1": "text"}` fills `[Pasted text #1 ...]` in the prompt) | `run_id`, `session_id` ("" for a new conversation), `resumed`. Without `session_id` and `new` the current conversation goes on; with none yet, the newest saved one (a new one when the current one was deleted); with none saved, a new one. One run at a time: a second is refused `busy` |
     | `cancel` | | `cancelled`, `run_id` |
     | `approve` | `approval_id`, `decision` (one of the card's `choices`), `reason` (optional; required to send a plan back) | `approval_id`, `decision` |
     | `events` | `after` (optional: the last `seq` the client saw; none: from now) | `first_seq`, `last_seq`, `missed` (events after `after` already left the ring); the events follow |
@@ -177,8 +178,9 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     | `tiers` | | `configured`, `config_path`, `tiers` (`name`, `kind`, `base_url`, `model`, `api_key_env`, `api_key_set`, `allow_data`, `max_context`, `enabled`, `auto`, `healthy`, `why`, `current`), `warnings`, `pressure`, `error`; probing may take up to 15 seconds |
 
     Error codes: `bad_request`, `unknown_op`, `not_found`, `busy`, `conflict` (a card already answered, timed out or
-    cancelled, while the host remembers it: its last 256; a memory decision the queue refused), `failed` (the run could
-    not be built), `too_large` (an answer longer than a host line may be; it carries the request's `id`).
+    cancelled, while the host remembers it: its last 256; a memory decision the queue refused; a conversation's name
+    that is not this account's own file), `failed` (the run could not be built; a conversation's file could not be
+    removed), `too_large` (an answer longer than a host line may be; it carries the request's `id`).
   - **Events.** `{"seq":S,"event":"<name>","run_id":"<id or empty>","at":"<RFC 3339>",...}`, numbered from 1 for the
     host's life; a new host starts again from 1 (its hello says so with `last_seq`). After `events` the client gets every
     event after `after` that the ring still holds, then each new one as it happens, in `seq` order. The ring holds the

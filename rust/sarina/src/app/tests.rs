@@ -741,7 +741,7 @@ fn nothing_a_run_started_outlives_the_host() {
 }
 
 /// The hello's `ops` is what the host answers: each op it lists is answered (with harmless fields, so nothing runs),
-/// and the ones it leaves out, add-ons and deleting a conversation, are `unknown_op` like any made-up name.
+/// deleting a conversation among them, and the ones it leaves out, add-ons, are `unknown_op` like any made-up name.
 #[test]
 fn the_hello_lists_what_the_host_answers() {
     let w = World::new("ops", |_| {});
@@ -756,10 +756,11 @@ fn the_hello_lists_what_the_host_answers() {
         })
         .collect();
     assert_eq!(listed, super::wire::OPS);
+    assert!(listed.iter().any(|l| l == "session_delete"), "{listed:?}");
     c.send(r#"{"hello":"test-client","protocol":"1.0"}"#);
     let mut seen = Vec::new();
     for op in &listed {
-        // start, session and approve without their fields are refused before anything happens
+        // start, session, session_delete and approve without their fields are refused before anything happens
         let more = match op.as_str() {
             "memory_review" => r#""entry_id":"no-such-entry","decision":"approve""#,
             _ => "",
@@ -775,6 +776,203 @@ fn the_hello_lists_what_the_host_answers() {
     }
     assert_eq!(gs(&c.ask("state", "", &mut seen), &["result", "run"]), "null");
     drop(c);
+    w.end();
+}
+
+/// A new conversation run to its end; its session id.
+fn new_conversation(c: &mut Client, seen: &mut Vec<Value>, prompt: &str) -> String {
+    let st = c.ask("start", &format!(r#""prompt":"{prompt}","new":true"#), seen);
+    assert_eq!(gs(&st, &["ok"]), "true", "{st:?}");
+    let sid = gs(c.until("done", seen).last().unwrap(), &["session_id"]);
+    assert_eq!(sid.len(), 32, "{sid}");
+    sid
+}
+
+/// `session_delete` (SAR-169): the conversation's file and its notes are gone, every other conversation and its notes
+/// are untouched, the list no longer has it, and deleting it again is `not_found`.
+#[test]
+fn session_delete_removes_the_conversation_and_its_notes_only() {
+    let w = World::new("delete", |_| {});
+    let mut c = w.client();
+    let mut seen = Vec::new();
+    c.ask("events", "", &mut seen);
+    let one = new_conversation(&mut c, &mut seen, "SCRIPT-PLAIN one");
+    let two = new_conversation(&mut c, &mut seen, "SCRIPT-PLAIN two");
+    let three = new_conversation(&mut c, &mut seen, "SCRIPT-PLAIN three");
+    let dir = w.top.join("sessions");
+    for id in [&one, &two] {
+        std::fs::write(dir.join(format!("{id}.notes.md")), format!("## Notes\nof {id}\n")).unwrap();
+    }
+    let keep: Vec<(PathBuf, Vec<u8>)> = [format!("{two}.json"), format!("{two}.notes.md"), format!("{three}.json")]
+        .iter()
+        .map(|n| (dir.join(n), std::fs::read(dir.join(n)).unwrap()))
+        .collect();
+    let a = c.ask("session_delete", &format!(r#""session_id":"{one}""#), &mut seen);
+    assert_eq!(gs(&a, &["ok"]), "true", "{a:?}");
+    assert_eq!(
+        (gs(&a, &["result", "deleted"]), gs(&a, &["result", "notes_deleted"]), gs(&a, &["result", "was_current"])),
+        (one.clone(), "true".into(), "false".into())
+    );
+    assert!(!dir.join(format!("{one}.json")).exists(), "the conversation is still there");
+    assert!(!dir.join(format!("{one}.notes.md")).exists(), "its notes are still there");
+    for (p, b) in &keep {
+        assert_eq!(&std::fs::read(p).unwrap(), b, "{} changed", p.display());
+    }
+    let listed = format!("{:?}", c.ask("sessions", "", &mut seen));
+    assert!(!listed.contains(&one) && listed.contains(&two) && listed.contains(&three), "{listed}");
+    // the current conversation is still the current one
+    assert_eq!(gs(&c.ask("state", "", &mut seen), &["result", "session_id"]), three);
+    let again = c.ask("session_delete", &format!(r#""session_id":"{one}""#), &mut seen);
+    assert_eq!(gs(&again, &["error", "code"]), "not_found", "{again:?}");
+    // one without notes: deleted, and says it had none
+    let b = c.ask("session_delete", &format!(r#""session_id":"{three}""#), &mut seen);
+    assert_eq!((gs(&b, &["result", "notes_deleted"]), gs(&b, &["result", "was_current"])), ("false".into(), "true".into()));
+    assert!(!dir.join(format!("{three}.json")).exists());
+    w.end();
+}
+
+/// The conversation a run is using is not deleted, nor any while a new conversation runs (its id is not known yet);
+/// another one is. Both files of the running one stay; once the run has ended it can be deleted.
+#[test]
+fn session_delete_refuses_the_running_conversation() {
+    let w = World::new("delete-busy", |_| {});
+    let mut c = w.client();
+    let mut seen = Vec::new();
+    c.ask("events", "", &mut seen);
+    let busy = new_conversation(&mut c, &mut seen, "SCRIPT-PLAIN busy");
+    let other = new_conversation(&mut c, &mut seen, "SCRIPT-PLAIN other");
+    let dir = w.top.join("sessions");
+    let (file, notes) = (dir.join(format!("{busy}.json")), dir.join(format!("{busy}.notes.md")));
+    std::fs::write(&notes, "## Notes\nkeep\n").unwrap();
+    // the run continues `busy` and waits on its card
+    c.ask("start", &format!(r#""prompt":"SCRIPT-ONE","session_id":"{busy}""#), &mut seen);
+    let card = c.until("approval_request", &mut seen).pop().unwrap();
+    assert_eq!(gs(&card, &["approval", "session_id"]), busy);
+    let before = std::fs::read(&file).unwrap();
+    let r = c.ask("session_delete", &format!(r#""session_id":"{busy}""#), &mut seen);
+    assert_eq!(gs(&r, &["error", "code"]), "busy", "{r:?}");
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "## Notes\nkeep\n");
+    let o = c.ask("session_delete", &format!(r#""session_id":"{other}""#), &mut seen);
+    assert_eq!(gs(&o, &["ok"]), "true", "another conversation is refused: {o:?}");
+    c.ask("cancel", "", &mut seen);
+    c.until("done", &mut seen);
+    // a new conversation running: its id is not known, so nothing is deleted until it ends
+    c.ask("start", r#""prompt":"SCRIPT-ONE","new":true"#, &mut seen);
+    c.until("approval_request", &mut seen);
+    let r = c.ask("session_delete", &format!(r#""session_id":"{busy}""#), &mut seen);
+    assert_eq!(gs(&r, &["error", "code"]), "busy", "{r:?}");
+    assert!(file.exists() && notes.exists());
+    c.ask("cancel", "", &mut seen);
+    c.until("done", &mut seen);
+    let r = c.ask("session_delete", &format!(r#""session_id":"{busy}""#), &mut seen);
+    assert_eq!(gs(&r, &["ok"]), "true", "{r:?}");
+    assert!(!file.exists() && !notes.exists());
+    w.end();
+}
+
+/// An id that is a path, holds a NUL, is empty or a dot name, and an id no conversation has: `not_found`, and the files
+/// such a path would reach are untouched. A missing or non-string id is `bad_request`.
+#[test]
+fn session_delete_refuses_an_id_that_is_not_a_session_id() {
+    let w = World::new("delete-ids", |_| {});
+    let dir = w.top.join("sessions");
+    std::fs::create_dir_all(dir.join("a")).unwrap();
+    for p in [w.top.join("x.json"), dir.join("a/b.json"), dir.join("..json"), dir.join(".json")] {
+        std::fs::write(&p, "{}").unwrap();
+    }
+    let mut c = w.client();
+    let mut seen = Vec::new();
+    for id in ["../x", "/abs", "a/b", "a\\u0000b", "", ".", "..", "x.notes", "0123456789abcdef0123456789abcdef"] {
+        let r = c.ask("session_delete", &format!(r#""session_id":"{id}""#), &mut seen);
+        assert_eq!(gs(&r, &["error", "code"]), "not_found", "{id}: {r:?}");
+    }
+    for p in [w.top.join("x.json"), dir.join("a/b.json"), dir.join("..json"), dir.join(".json")] {
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "{}", "{}", p.display());
+    }
+    for more in ["", r#""session_id":5"#] {
+        let r = c.ask("session_delete", more, &mut seen);
+        assert_eq!(gs(&r, &["error", "code"]), "bad_request", "{more}: {r:?}");
+    }
+    w.end();
+}
+
+/// A link under the conversation's name is refused (`conflict`) and stays a link, its target untouched; so is a link
+/// under its notes' name, and then the conversation itself stays too; a folder under the name is refused the same way.
+#[test]
+fn session_delete_refuses_a_link_and_leaves_its_target() {
+    let w = World::new("delete-link", |_| {});
+    let mut c = w.client();
+    let mut seen = Vec::new();
+    c.ask("events", "", &mut seen);
+    let real = new_conversation(&mut c, &mut seen, "SCRIPT-PLAIN real");
+    let dir = w.top.join("sessions");
+    let target = w.top.join("outside/target.json");
+    std::fs::copy(dir.join(format!("{real}.json")), &target).unwrap();
+    let before = std::fs::read(&target).unwrap();
+    let linked = "aaaabbbbccccddddeeeeffff00001111";
+    std::os::unix::fs::symlink(&target, dir.join(format!("{linked}.json"))).unwrap();
+    let r = c.ask("session_delete", &format!(r#""session_id":"{linked}""#), &mut seen);
+    assert_eq!(gs(&r, &["error", "code"]), "conflict", "{r:?}");
+    assert!(std::fs::symlink_metadata(dir.join(format!("{linked}.json"))).unwrap().file_type().is_symlink());
+    assert_eq!(std::fs::read(&target).unwrap(), before);
+    // the notes' name a link: nothing is deleted, the conversation neither
+    let notes_target = w.top.join("outside/notes.md");
+    std::fs::write(&notes_target, "keep").unwrap();
+    std::os::unix::fs::symlink(&notes_target, dir.join(format!("{real}.notes.md"))).unwrap();
+    let r = c.ask("session_delete", &format!(r#""session_id":"{real}""#), &mut seen);
+    assert_eq!(gs(&r, &["error", "code"]), "conflict", "{r:?}");
+    assert!(dir.join(format!("{real}.json")).exists());
+    assert!(std::fs::symlink_metadata(dir.join(format!("{real}.notes.md"))).unwrap().file_type().is_symlink());
+    assert_eq!(std::fs::read_to_string(&notes_target).unwrap(), "keep");
+    // a folder under the name
+    let folder = "folder0000000000000000000000000f";
+    std::fs::create_dir(dir.join(format!("{folder}.json"))).unwrap();
+    let r = c.ask("session_delete", &format!(r#""session_id":"{folder}""#), &mut seen);
+    assert_eq!(gs(&r, &["error", "code"]), "conflict", "{r:?}");
+    assert!(dir.join(format!("{folder}.json")).is_dir());
+    w.end();
+}
+
+/// Deleting the current conversation (no run in it) leaves it: `state` names none, the list marks none, what it left
+/// running in the background is stopped, and the next `start` that names no conversation begins a new one rather than
+/// continuing the newest saved one.
+#[test]
+fn deleting_the_current_conversation_begins_a_new_one() {
+    let w = World::new("delete-current", |_| {});
+    let mut c = w.client();
+    let mut seen = Vec::new();
+    c.ask("events", "", &mut seen);
+    let older = new_conversation(&mut c, &mut seen, "SCRIPT-PLAIN older");
+    let current = new_conversation(&mut c, &mut seen, "SCRIPT-PLAIN current");
+    assert_eq!(gs(&c.ask("state", "", &mut seen), &["result", "session_id"]), current);
+    let path = format!("PATH={}", std::env::var("PATH").unwrap_or_default()).into_bytes();
+    let tc = crate::tools::registry::Context {
+        root: w.top.join("ws").to_string_lossy().into_owned(),
+        environ: Some(Arc::new(move || vec![path.clone()])),
+        ..Default::default()
+    };
+    let p = w.host.procs.start("exec sleep 300", &tc).unwrap();
+    let r = c.ask("session_delete", &format!(r#""session_id":"{current}""#), &mut seen);
+    assert_eq!(gs(&r, &["result", "was_current"]), "true", "{r:?}");
+    assert_eq!(gs(&c.ask("state", "", &mut seen), &["result", "session_id"]), "");
+    let list = c.ask("sessions", "", &mut seen);
+    let Some(Value::Array(rows)) = get(&list, &["result", "sessions"]) else { panic!("no list: {list:?}") };
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(gs(&rows[0], &["current"]), "false", "{rows:?}");
+    let until = Instant::now() + Duration::from_secs(10);
+    while p.snapshot().0 == "running" && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(p.snapshot().0, "killed");
+    let st = c.ask("start", r#""prompt":"SCRIPT-PLAIN next""#, &mut seen);
+    assert_eq!((gs(&st, &["result", "resumed"]), gs(&st, &["result", "session_id"])), ("false".into(), String::new()), "{st:?}");
+    let next = gs(c.until("done", &mut seen).last().unwrap(), &["session_id"]);
+    assert!(next.len() == 32 && next != older && next != current, "{next}");
+    // the one after that continues the new conversation, as before
+    let st = c.ask("start", r#""prompt":"SCRIPT-PLAIN and then""#, &mut seen);
+    assert_eq!(gs(&st, &["result", "session_id"]), next);
+    c.until("done", &mut seen);
     w.end();
 }
 

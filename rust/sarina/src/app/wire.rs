@@ -22,8 +22,9 @@ use crate::gojson::Value;
 pub const PROTOCOL: &str = "1.0";
 
 /// The ops this host answers, sent in its hello; a client offers only these. An op this host cannot do is left out
-/// here, never answered "unavailable" (add-ons, and deleting a conversation, are not ops yet).
-pub const OPS: [&str; 10] = ["state", "sessions", "session", "start", "cancel", "approve", "events", "memory", "memory_review", "tiers"];
+/// here, never answered "unavailable" (add-ons are not an op yet).
+pub const OPS: [&str; 11] =
+    ["state", "sessions", "session", "session_delete", "start", "cancel", "approve", "events", "memory", "memory_review", "tiers"];
 const MAJOR: &str = "1";
 /// The most events written to a client in one go.
 const EVENT_BATCH: usize = 256;
@@ -148,6 +149,7 @@ fn dispatch(host: &Arc<Host>, op: &str, v: &Value) -> Op {
             Err(e) => Op::Answer(Err(e)),
         },
         "session" => Op::Answer(need_str(v, "session_id").and_then(|id| host.session(&id))),
+        "session_delete" => res(need_str(v, "session_id").and_then(|id| host.session_delete(&id))),
         "start" => {
             let req = (|| {
                 let mut pasted = BTreeMap::new();

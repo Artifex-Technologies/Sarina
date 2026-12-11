@@ -788,8 +788,9 @@ I decided on 2026-12-09 that Sarina is local only and never reached through a br
 Unix socket of the account (`$XDG_RUNTIME_DIR/labyrinth-sarina/app.sock`, 0600, peer checked by account), started by a
 systemd user socket unit and ending when idle. No port, no token, no page. The window shows the run as it happens,
 answers approval cards (allow once, deny, and for a file write inside the workspace "for the rest of this task"),
-stops and resumes conversations (the voice path's folder, so spoken ones are listed too), reviews memory and shows the
-tiers; it cannot raise what Sarina may do, which comes from the access tier alone. Sarina works in
+stops, resumes and deletes conversations (the voice path's folder, so spoken ones are listed too; one the host's run
+is using is never deleted), reviews memory and shows the tiers; it cannot raise what Sarina may do, which comes from the
+access tier alone. Sarina works in
 `~/Documents/Sarina` (decided 2026-12-11; made when missing), where a write may be allowed for the rest of a task; a
 write outside it is asked every time.
 
