@@ -687,6 +687,9 @@ fn event_hook(io: &Io, streamed: &Arc<AtomicBool>, started: &Arc<Mutex<Vec<Strin
     let io = Arc::new(Mutex::new(io.clone()));
     let streamed = streamed.clone();
     let started = started.clone();
+    // whether the model call under way has streamed more than white space: a reply the loop finds empty can still have
+    // streamed reasoning (a think block, often left open), which the answer asked for next must not be read as part of
+    let drafted = AtomicBool::new(false);
     Arc::new(move |e: &Event| {
         let io = io.lock().unwrap_or_else(|p| p.into_inner()).clone();
         let s = |k: &str| e.get(k).map(crate::session::sprint).unwrap_or_else(|| "<nil>".into());
@@ -695,9 +698,21 @@ fn event_hook(io: &Io, streamed: &Arc<AtomicBool>, started: &Arc<Mutex<Vec<Strin
         let model = |k: &str| s(k).replace('\u{1e}', "");
         if let Some(Any::String(t)) = e.get("type") {
             match t.as_str() {
+                "turn_start" => drafted.store(false, Ordering::SeqCst),
                 "content_delta" => {
                     streamed.store(true, Ordering::SeqCst);
-                    io.out(&model("delta"));
+                    let delta = model("delta");
+                    if !gotext::trim_space(&delta).is_empty() {
+                        drafted.store(true, Ordering::SeqCst);
+                    }
+                    io.out(&delta);
+                }
+                // the model is asked again after a reply with no answer in it: what that reply streamed is withdrawn, so
+                // the next answer starts a draft of its own (white space alone needs no marker: nothing of it is read)
+                "empty_reply_retry" => {
+                    if drafted.load(Ordering::SeqCst) {
+                        io.out(&format!("\n[{DRAFT_WITHDRAWN}]\n"));
+                    }
                 }
                 "claim_check" => {
                     if streamed.load(Ordering::SeqCst) {

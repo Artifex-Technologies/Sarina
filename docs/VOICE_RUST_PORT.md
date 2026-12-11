@@ -36,8 +36,9 @@ Python's answers are recorded in `packaging/voice/testdata/recorded/` and the sa
   sat below `unittest.main()` and never ran), `_rules.py`, `_timing.py`, `test_sarina_checkup_daily.py`, `_security.py`. Each
   test body runs against both; the calls, answers and files left behind must be identical, with the clock fixed;
 - the whole programs with stand-ins for everything they start (`fakes.py`; PATH holds nothing else, so the real sarina, model,
-  whisper, coredumpctl or speaker can never be reached): 26 cases of `labyrinth-ask-sarina` (typed, spoken, chat with
-  embeddings from a stand-in server, jokes and their repeats, conversations over three turns, a withdrawn draft, split UTF-8,
+  whisper, coredumpctl or speaker can never be reached): 27 cases of `labyrinth-ask-sarina` (typed, spoken, chat with
+  embeddings from a stand-in server, jokes and their repeats, conversations over three turns, a withdrawn draft, an answer
+  asked again after a reply of reasoning alone, split UTF-8,
   bad bytes, add-ons, `sarina.env`, a damaged cache, every command-line error), 7 of the check-up (Heimdall's API stood in
   inside a network namespace of the test's own, `unshare -rn`, so the real one is never asked), 4 of the voice client (a
   stand-in voice service on a socket, wav files of each header form, every way the loop ends). The calls to the
@@ -140,7 +141,7 @@ in Labyrinth_OS's history.
 
 The tests in `packaging/voice/tests` no longer need the originals: `tests/run.py --record --originals DIR` ran every test
 against the Python of Labyrinth_OS `1c905fe` once and wrote what it answered (results, output, exit status, every call to a
-stand-in program, every file left behind) to `testdata/recorded/`, one file per test, 70 for the 83 tests (thirteen need
+stand-in program, every file left behind) to `testdata/recorded/`, one file per test, 71 for the 84 tests (thirteen need
 none: six check what only the port does, telling the core what was said and a check-up that meets a byte that is not
 UTF-8; two compare with Python's own library; five are the harness's own, of the names the clock is written by and of
 the calls that run at the same time).
@@ -155,18 +156,19 @@ spoken turns with a stand-in `sarina` written by the test (`tests/turns.rs`) and
 service and player (`tests/speak_stop.rs`). They hold what the port does on purpose where the Python did otherwise,
 which no recording of the Python can hold.
 
-One test runs the program against the real core instead of a stand-in (`tests/real_core.rs`): a spoken conversation of
-two turns through `sarina-rs` (built in `rust/` with `--features testhook` and named by `SARINA_VOICE_TEST_CORE`) and
-two stand-in model servers on free loopback ports, with the server's address in `sarina.env` changed between the
-turns. The follow-up is answered by the server configured now, with the conversation so far, and the first server is
-not dialled again. Without the variable the test does nothing and says so; CI builds the core and names it. The core is
+Two tests run the program against the real core instead of a stand-in (`tests/real_core.rs`), through `sarina-rs`
+(built in `rust/` with `--features testhook` and named by `SARINA_VOICE_TEST_CORE`) and stand-in model servers on free
+loopback ports. One is a spoken conversation of two turns, with the server's address in `sarina.env` changed between
+the turns: the follow-up is answered by the server configured now, with the conversation so far, and the first server
+is not dialled again. In the other the model's first reply is all reasoning, cut off at the output limit before its
+block closed: the core asks again, and the answer is spoken once and whole. Without the variable the tests do nothing and say so; CI builds the core and names it. The core is
 first asked whether it stops at a lock that `SARINA_CONTAINED_PATH` names (a command that does not exist, a made-up
 home, nothing on PATH): a build that does not is not run.
 
 Where the Rust now differs from the originals on purpose, the test's recording was written again from the Rust with the
-reason in it (`--regen TEST --why "..."`; `--list-changed` lists them): 25 tests, all for the two changes below (the
+reason in it (`--regen TEST --why "..."`; `--list-changed` lists them): 26 tests, all for the two changes below (the
 wording of the spoken-answer rule, and thinking off unless `LABYRINTH_VOICE_THINK` asks for it). With those two changes
-made to a copy of the originals every test agrees, so none of the 25 is a defect of the port. Four of the 25 also hold a
+made to a copy of the originals every test agrees, so none of the 26 is a defect of the port. Four of the 26 also hold a
 change of 2026-12-09 ("Differences on purpose, 2026-12-09" below).
 
 Found while measuring: on my PC `~/.local/bin` comes first in the desktop's PATH, and it still held a Python

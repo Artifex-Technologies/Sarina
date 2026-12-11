@@ -1,7 +1,9 @@
 //! labyrinth-ask-sarina with the real core behind it, not a stand-in `sarina`: a spoken conversation of two turns, with
 //! the model server's address in `sarina.env` changed between them. The follow-up is answered by the server configured
 //! now, and the one the conversation began on is not dialled again (docs/RUST_PORT.md, "A session whose file names
-//! another model server goes on with the configured one"; the core's own side is rust/sarina/tests/resume_now.rs).
+//! another model server goes on with the configured one"; the core's own side is rust/sarina/tests/resume_now.rs). And a
+//! question whose first reply is reasoning alone, cut off before its block closed: the core asks again and withdraws
+//! that reply, and the answer is spoken once and whole (the core's side is rust/sarina/tests/draft_marker.rs).
 //!
 //! The core is `sarina-rs` built with its `testhook` feature (so Heimdall's lock is a made-up path), named by
 //! SARINA_VOICE_TEST_CORE; the program is first asked whether it stops at a made-up lock, and one that does not is not
@@ -17,7 +19,8 @@ use std::sync::{Arc, Mutex};
 use support::World;
 
 /// A stand-in model server: every connection is counted, the body of every chat completion asked is kept, and each is
-/// answered with one text, as a stream when the request asks for one. Anything else is a 404.
+/// answered with the next of its replies (the last one again when they run out), as a stream when the request asks for
+/// one. Anything else is a 404.
 struct Model {
     url: String,
     connections: Arc<AtomicUsize>,
@@ -31,10 +34,16 @@ fn json_str(text: &str) -> String {
 
 impl Model {
     fn answering(text: &str) -> Model {
+        Model::replying(&[(text, "stop")])
+    }
+
+    /// Each reply's text with the finish reason it ends with ("length": cut off at the output limit).
+    fn replying(replies: &[(&str, &'static str)]) -> Model {
         let ln = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/v1", ln.local_addr().unwrap());
         let (connections, asked) = (Arc::new(AtomicUsize::new(0)), Arc::new(Mutex::new(Vec::new())));
-        let (counted, log, text) = (connections.clone(), asked.clone(), json_str(text));
+        let (counted, log) = (connections.clone(), asked.clone());
+        let replies: Vec<(String, &str)> = replies.iter().map(|(t, f)| (json_str(t), *f)).collect();
         std::thread::spawn(move || {
             for c in ln.incoming() {
                 let Ok(mut c) = c else { return };
@@ -61,17 +70,18 @@ impl Model {
                     let _ = c.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                     continue;
                 }
+                let (text, finish) = &replies[log.lock().unwrap().len().min(replies.len() - 1)];
                 let usage = r#""usage":{"prompt_tokens":12,"completion_tokens":5,"total_tokens":17}"#;
                 let answer = if body.contains(r#""stream":true"#) {
                     format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n\
                          data: {{\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"made-up-model\",\"choices\":[{{\"index\":0,\"delta\":{{\"role\":\"assistant\",\"content\":{text}}},\"finish_reason\":null}}]}}\n\n\
-                         data: {{\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"made-up-model\",\"choices\":[{{\"index\":0,\"delta\":{{}},\"finish_reason\":\"stop\"}}],{usage}}}\n\n\
+                         data: {{\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"made-up-model\",\"choices\":[{{\"index\":0,\"delta\":{{}},\"finish_reason\":\"{finish}\"}}],{usage}}}\n\n\
                          data: [DONE]\n\n"
                     )
                 } else {
                     let doc = format!(
-                        "{{\"id\":\"c1\",\"object\":\"chat.completion\",\"model\":\"made-up-model\",\"choices\":[{{\"index\":0,\"message\":{{\"role\":\"assistant\",\"content\":{text}}},\"finish_reason\":\"stop\"}}],{usage}}}"
+                        "{{\"id\":\"c1\",\"object\":\"chat.completion\",\"model\":\"made-up-model\",\"choices\":[{{\"index\":0,\"message\":{{\"role\":\"assistant\",\"content\":{text}}},\"finish_reason\":\"{finish}\"}}],{usage}}}"
                     );
                     format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{doc}",
@@ -213,4 +223,32 @@ fn the_follow_up_after_the_server_changed_is_answered_by_the_configured_one() {
     assert_eq!(w.read("run/labyrinth-sarina/conv-t1.session").unwrap(), id);
     let file = w.read(&format!("sessions/{id}.json")).unwrap();
     assert!(file.contains(&two.url) && !file.contains(&one.url), "the session file after the follow-up: {file}");
+}
+
+#[test]
+fn an_answer_asked_again_after_a_reply_of_reasoning_alone_is_spoken_once_whole() {
+    let Some(core) = core() else { return };
+    let w = World::new("real-core-empty-reply");
+    std::os::unix::fs::symlink(&core, w.root.join("bin/sarina")).unwrap();
+    // the first reply is all reasoning, cut off at the output limit before it closed: the core finds no answer in it and
+    // asks again; the second is the answer
+    let model = Model::replying(&[
+        ("<think>They ask about the rain. It rained", "length"),
+        ("It will rain until noon. Take a coat when you go out.", "stop"),
+    ]);
+    w.write(
+        "home/.config/labyrinth/sarina.env",
+        &format!("OPENAI_BASE_URL={}\nOPENAI_MODEL=made-up-model\nOPENAI_API_KEY=sk-made-up\n", model.url),
+    );
+    let env = [
+        ("SARINA_CONTAINED_PATH", "<D>/no-lock"),
+        ("SARINA_HELPERS_BIN", "<D>/bin/sarina-helpers"),
+        ("SARINA_ACCESS_TIER", "0"),
+        ("SARINA_SESSION_NOTES", "0"),
+        ("SARINA_CONTEXT_DISCOVERY", "0"),
+        ("LABYRINTH_TONE", "0"),
+    ];
+    let (code, out) = w.ask(&["--voice", "what do you think about the rain today"], &env);
+    assert_eq!(model.asked().len(), 2, "the core did not ask again after the empty reply: {out:?}");
+    assert_eq!((code, out.as_str()), (0, "It will rain until noon.\nTake a coat when you go out.\n"));
 }

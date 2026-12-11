@@ -47,7 +47,7 @@ with recorded answers of the Python originals (`testdata/recorded/` in each crat
 audio device is needed:
 
 ```bash
-(cd packaging/voice && $CAP nice -n 15 cargo test -j4 --locked --features testhook)   # 83 tests against 70 recordings
+(cd packaging/voice && $CAP nice -n 15 cargo test -j4 --locked --features testhook)   # 84 tests against 71 recordings
 (cd packaging/voiced && $CAP nice -n 15 cargo test -j4 --locked)                      # texts, numbers, WAV files
 (cd packaging/helpers && $CAP nice -n 15 cargo test -j4 --locked)                     # serve, memory-search, command line
 # in each: cargo fmt --check; cargo clippy --all-targets -- -D warnings (voice also with --features testhook)

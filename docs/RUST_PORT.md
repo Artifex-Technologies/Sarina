@@ -601,6 +601,14 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   the reasoning's text, which silenced a real correction there. The chat now drops U+001E from the model's text
   (`cli/chat.rs`, `event_hook`): every marker in standard output is one the core wrote. `tests/draft_marker.rs`.
 
+- **A reply with no answer in it is withdrawn before the model is asked again** (2026-12-10): when a reply has no text
+  and no tool call once its reasoning is set aside (a `<think>` block, often cut off at the output limit before it
+  closed), the loop asks the model again (event `empty_reply_retry`). Go's chat printed nothing there, so the answer
+  that came next streamed on inside the block the first reply left open, and the spoken-question program said nothing
+  at all. `sarina chat --stream` now writes the draft-withdrawn marker before the next reply when the empty one streamed
+  more than white space (`cli/chat.rs`, `event_hook`); a reply that streamed nothing, or white space alone, gets none,
+  as nothing of it is read. `tests/draft_marker.rs`; the voice side in `packaging/voice/tests/real_core.rs`.
+
 - **Sanitize reads the names and the JSON** (2026-12-09): Go's assignment rule wanted the keyword at a word's start with
   the separator right after it, so `DB_PASSWORD=...`, `client_secret: "..."`, `"access_token": "..."` and
   `AWS_SECRET_ACCESS_KEY=...` left for the next tier as they were; it knew no escaped quote, so neither
