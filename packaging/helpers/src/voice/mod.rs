@@ -1,12 +1,15 @@
 //! `sarina voice-chat` (the Python's `voice_bridge.py`): push-to-talk voice chat that drives the agent one turn at a time.
 //! The bridge owns only audio (record, transcribe, speak); each turn it runs Sarina as a subprocess and speaks its stdout:
 //!
-//! - first turn: `sarina chat --cwd C --session-dir S --no-auto-memory-review [--agent-arg ...] -- <text>`
-//! - later turns: `sarina resume --cwd C --session-dir S --no-auto-memory-review [...] <session_id> <text>`
+//! - first turn: `sarina chat --cwd C --session-dir S --no-auto-memory-review [--agent-arg ...] --session-id-file F -- <text>`
+//! - later turns: `sarina resume --cwd C --session-dir S --no-auto-memory-review [...] -- <session_id> <text>`
 //!
-//! `chat` does not print its session id, so the bridge takes it from the session file in S that appeared or changed during
-//! the first call. Unless `--no-auto-memory-review` was given, one `sarina memory-review` runs when the chat ends.
-//! The prompts, the lines printed, the subprocesses' command lines and the exit statuses are the Python's.
+//! The first turn's `chat` also gets `--session-id-file F` (F in a private temporary folder of the bridge's), and the
+//! bridge takes the session id from what Sarina wrote there. The Python took the session file in S that appeared or
+//! changed during the first call, so a newer file of another conversation in the same folder (the voice program's, a
+//! planted one) became the conversation it went on with. Unless `--no-auto-memory-review` was given, one
+//! `sarina memory-review` runs when the chat ends. The prompts, the lines printed, the subprocesses' command lines (but
+//! for that flag) and the exit statuses are the Python's.
 
 pub mod audio;
 pub mod espeak;
@@ -182,6 +185,18 @@ pub fn run(argv: &[String]) -> Result<Ran, String> {
     Ok(Ran { stdout: text(&out.stdout), stderr: text(&out.stderr), code })
 }
 
+/// The session id `chat --session-id-file` wrote: one line, a name a session is stored under (1 to 64 letters, digits,
+/// `_` or `-`, as the core's `session::check_stored_id`); None for no file (a turn that saved no session) and for
+/// anything else.
+pub fn told_id(file: &std::path::Path) -> Option<String> {
+    use std::io::Read;
+    let mut text = String::new();
+    std::fs::File::open(file).ok()?.take(128).read_to_string(&mut text).ok()?;
+    let id = text.strip_suffix('\n')?;
+    let ok = (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    ok.then(|| id.to_string())
+}
+
 pub struct AgentTurns {
     pub sarina_bin: String,
     pub cwd: String,
@@ -198,32 +213,10 @@ impl AgentTurns {
         f
     }
 
-    /// {stem: st_mtime_ns} of the session files, in the folder's order
-    fn snapshot(&self) -> Vec<(String, i128)> {
-        let Ok(rd) = std::fs::read_dir(&self.session_dir) else { return Vec::new() };
-        let mut v = Vec::new();
-        for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            if !name.ends_with(".json") {
-                continue;
-            }
-            if let Ok(md) = std::fs::metadata(e.path()) {
-                use std::os::unix::fs::MetadataExt;
-                let lead = name.len() - name.trim_start_matches('.').len();
-                let stem = match name[lead..].rfind('.') {
-                    Some(j) => name[..lead + j].to_string(),
-                    None => name.clone(),
-                };
-                v.push((stem, md.mtime() as i128 * 1_000_000_000 + md.mtime_nsec() as i128));
-            }
-        }
-        v
-    }
-
     /// One turn: (reply, exit code).
     pub fn send(&mut self, text: &str) -> Result<(String, i32), String> {
-        let before = self.snapshot();
         let mut argv = vec![self.sarina_bin.clone()];
+        let mut told = None;
         match &self.session_id {
             Some(sid) => {
                 argv.push("resume".into());
@@ -234,25 +227,20 @@ impl AgentTurns {
                 argv.push(text.into());
             }
             None => {
+                let dir = TempDir::new()?;
+                let file = dir.0.join("session-id");
                 argv.push("chat".into());
                 argv.extend(self.flags());
+                argv.push("--session-id-file".into());
+                argv.push(file.to_string_lossy().into_owned());
                 argv.push("--".into());
                 argv.push(text.into());
+                told = Some((dir, file));
             }
         }
         let proc = run(&argv)?;
-        if self.session_id.is_none() {
-            let after = self.snapshot();
-            let mut best: Option<(String, i128)> = None;
-            for (sid, mtime) in &after {
-                let was = before.iter().rev().find(|(s, _)| s == sid).map(|(_, m)| *m);
-                if was != Some(*mtime) && best.as_ref().is_none_or(|(_, m)| mtime > m) {
-                    best = Some((sid.clone(), *mtime));
-                }
-            }
-            if let Some((sid, _)) = best {
-                self.session_id = Some(sid);
-            }
+        if let Some((_dir, file)) = told {
+            self.session_id = told_id(&file);
         }
         let mut reply = py::strip(&proc.stdout).to_string();
         if proc.code != 0 && reply.is_empty() {
@@ -572,5 +560,60 @@ mod tests {
         assert_eq!(&later[later.len() - 3..], ["--", "abc123", "- hi"], "{later:?}");
         assert!(later[1..later.len() - 3].contains(&"--allow-write".to_string()), "the flags stay before the --: {later:?}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A stand-in `sarina` that saves its session `mine` in the session folder, says `told` in the file
+    /// `--session-id-file` names (nothing when `told` is empty), and then, a moment later, changes another conversation's
+    /// file in the same folder: the newest file changed during the turn is not this conversation's.
+    fn racing_stand_in(dir: &std::path::Path, told: &str) -> String {
+        let bin = dir.join("sarina");
+        let script = format!(
+            r#"#!/bin/sh
+prev=
+idfile=
+sdir=
+for a in "$@"; do
+  [ "$prev" = "--session-id-file" ] && idfile=$a
+  [ "$prev" = "--session-dir" ] && sdir=$a
+  prev=$a
+done
+printf '{{}}' > "$sdir/mine.json"
+[ -n "$idfile" ] && [ -n '{told}' ] && printf '%s\n' '{told}' > "$idfile"
+i=0
+while [ $i -lt 30000 ]; do i=$((i+1)); done
+printf '{{}}' > "$sdir/racing.json"
+printf 'ok\n'
+"#
+        );
+        std::fs::write(&bin, script).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        bin.to_str().unwrap().to_string()
+    }
+
+    #[test]
+    fn the_session_id_is_the_one_sarina_tells() {
+        for (name, told, want) in [
+            ("mine", "mine", Some("mine")),
+            // a turn that saved no session, or a file that names no session id: no id, the next turn starts a new chat
+            ("none", "", None),
+            ("escape", "../racing", None),
+            ("two", "mine\nracing", None),
+            ("long", &"x".repeat(65), None),
+        ] {
+            let dir = std::env::temp_dir().join(format!("sarina-voice-chat-told-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(dir.join("sessions")).unwrap();
+            let mut turns = AgentTurns {
+                sarina_bin: racing_stand_in(&dir, told),
+                cwd: dir.to_str().unwrap().to_string(),
+                session_dir: dir.join("sessions").to_str().unwrap().to_string(),
+                agent_args: Vec::new(),
+                session_id: None,
+            };
+            assert_eq!(turns.send("hello").unwrap(), ("ok".to_string(), 0));
+            assert_eq!(turns.session_id.as_deref(), want, "{name}");
+            assert!(dir.join("sessions/racing.json").exists(), "the stand-in ran");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 }

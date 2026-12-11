@@ -348,7 +348,8 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   extra folders and the server this run's API key went to. For a stored session `build` answers what it answers for a
   new chat on the same command line in everything that decides access or where the conversation goes (permissions,
   `cwd`, extra folders, the session and scratchpad folders, escalation, the server and the model), keeps the file's
-  preferences (temperature, pricing, streaming, compaction, budgets, the context switches, the schema), and
+  preferences (temperature, pricing, streaming, budgets, the context switches; since 2026-12-10 no longer the schema
+  and the compaction thresholds, below), and
   `ChatOpts::resumed` says on standard error what was not carried over. Until 2026-12-09 `build` itself still gave
   Go's wide answer and `resumed` narrowed it afterwards, so `chatopts.json` pinned the wide answer and any other caller
   of `build` would have got it; the narrowing is now `build`'s own, another account's file is no special case (Go's
@@ -417,10 +418,9 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
     system that ignores case) is in it, and a file elsewhere that is a hard link to a file in it is not written
     (`write_file` writes through the name). `stego_clean`, the one other tool that writes beside a file the model
     names, writes no cleaned copy there. A session folder that is the workspace itself, or holds it, cannot be closed
-    (every file of the workspace would be refused); there the file tools keep the session files alone: `<id>.json`
-    and `<id>.notes.md` directly in it, for an id Sarina makes (32 hexadecimal digits) or one a session is saved
-    under there. A new file under a name of the operator's own kind (`demo.json`) can still be written in such a
-    workspace, and the bash guard keeps nothing apart there.
+    (every file of the workspace would be refused): until 2026-12-10 the file tools kept the session files alone there,
+    and a new `demo.json` could still be written and the bash guard kept nothing apart; since then no conversation
+    starts in that layout (below).
 
   The CLI differential's refusals: "resume pipe-free bad id" (`resume ../escape`) and the three "resume id in the
   file ..." cases are written answers (`intended`); "resume file holds another session's id", "resume id leads out of
@@ -469,6 +469,36 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   server" is regenerated from sarina-rs (the Go build dialled the file's server): the answer on the harness's server,
   the notices, and the session saved in this run's workspace.
 
+- **What a session file still decided after 2026-12-09, and the layout that kept nothing apart** (2026-12-10):
+  - *The schema and the thresholds.* `ChatOpts::build` took a stored session's `output_schema`, its snip and compaction
+    thresholds, the messages a compaction keeps and the numbers of `context_management` (the notes' cadence, the
+    clearing's window) as preferences. They are not: the schema shapes every answer, and a planted threshold of one
+    token, or notes after every turn, adds a model call before each answer and cuts the history. They are this run's
+    (its flags, as for a new chat); the context switches, which only turn work off, are still the file's.
+    `cli::chatopts::resumed_tests::a_files_schema_and_thresholds_are_not_taken` and `tests/resume_now.rs` (the binary:
+    one request, no `response_format`, the history whole). `testdata/parity/chatopts.json`: six stored cases changed by
+    hand, each only in `compact_preserve_messages` (the file's 2, now this run's 4): "stored plain", "stored with env
+    key", "stored flags override", "stored new cwd", "stored new cwd keeps given dirs" and "stored tier".
+  - *The session folder that is the workspace or holds it.* The file tools kept only the session files there, so a new
+    `demo.json` written by `write_file` or the shell was a session `resume demo` read back. I chose to refuse the
+    layout rather than guard the files by their content: a content check sees only the file tools' writes, not the
+    shell's, a copy or a program the model starts, and every way of writing would need one; refused, nothing in the
+    workspace can be a saved session. `Agent::new` refuses it (`tools::fsutil::session_folder_holds_workspace`, by the
+    folder's path and with its links followed), so `chat`, `resume`, `skill run`, the service and the console start no
+    conversation in it, and the guards' special case for it is gone: handed such a layout all the same, they keep the
+    whole workspace. `agent::run::session_folder_tests`, `tests/session_store.rs` and `tests/resume_now.rs` (the binary:
+    exit status 2, the line, nothing sent or written).
+  - *A tier's redaction count.* `Router::record` added this turn's redactions to the count the file's
+    `plugin_state.compute_tiers.redactions` holds; a count near the largest number there is overflowed (a panic in a
+    debug build, a negative count in a release build). It is read as the file's other counters are (none below zero,
+    none past 2^53) and added to without overflowing: `tiers::router::tests`.
+  - *The id of a new session.* `voice-chat` (packaging/helpers) took the newest session file that changed during its
+    first turn as the conversation it went on with, so another conversation saved in the same folder at the same time,
+    or a planted file, became it. `sarina chat --session-id-file FILE` writes the id of the session a turn saved, and
+    `voice-chat` reads it from there (`voice::tests::the_session_id_is_the_one_sarina_tells`,
+    `tests/resume_now.rs`). Three CLI recordings show `chat`'s usage, which now lists the flag, and are written again
+    from sarina-rs with that reason: "chat -h", "chat bad flag" and "math auto 'tell me about cats' ['-x', '/23x45']".
+
 - **`auto` is judged on the question alone** (2026-12-08): Go's `cli.Main` decided `SARINA_CRYPTO=auto` and
   `SARINA_MATH=auto` from every argument after the command that starts with neither `-` nor `/`. That took in flag
   values and a session id, so the crypto set was on for every spoken question (its `--tools` value names
@@ -480,29 +510,33 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   on, never the other way. `trachtenberg::auto_decisions`; unit tests there and `tests/lazy_start.rs` (the binary). The
   CLI differential's cases with `auto` give the same answer under both rules and stay as they are.
 
-- **A resumed conversation keeps the tool set it already used** (2026-12-09): judged on the question alone, a follow-up
-  that does not name its subject again ("and the next one?") got neither set, in a conversation that had just used one.
-  Go never showed this for the crypto set, by the accident above: the session id switched it on for every `resume`. So
-  for `resume`, a set on `auto` that the question leaves off is on when the session's stored history holds a call of
-  one of the set's tools (`crypto_*` and `stego_*` for `SARINA_CRYPTO`, `trachtenberg` for `SARINA_MATH`). This only
-  adds: the question still switches a set on as before, what was said (`SARINA_SAID`) does not take a used set away,
-  and `on` and `off` are not decided at all. It is the one case where a set can be on where Go had it off (the math
-  set, or the crypto set under a session id that is not hexadecimal). The decision is still made once, in `main`,
-  before any thread starts. The session file is found as the command finds it (`cli::chat::resumed_session` reads the
-  line with `resume`'s own flags: `--session-dir`, else the default folder of the `--cwd` workspace) and read once by
-  the session loader, so never past its bound of 64 MiB, and only when the question left a set off. An id a session
-  is not stored under (`session::check_stored_id`), a file that holds another id, a file that is missing, too long,
-  not a regular file or not a session, and a file that belongs to another account are all "no history", never an
-  error: `resume` reports its own when it runs.
-  The tool names in the file are compared with the sets' own and nothing else is done with them. A call counts as the
-  model made it, also one of a tool that was not offered then and was answered "unknown tool": the model reached for
-  the set, so the follow-up has it. Which tools exist and what a run may do with them is untouched: `stego_clean` still
-  needs a run that may write. The command reads the file again when it runs; the decision's read took 5 ms for a
-  session of 1 MiB and 250 ms for one at the bound (the release build on my desktop, 2026-12-09), about what the
-  command's own read takes. Unit tests in `trachtenberg.rs` (the decision, the folder, the hostile files, another
-  account's file, the bound) and `tests/lazy_start.rs` (the binary against a stand-in model: the tool names in the
-  request).
-
+- **A resumed conversation keeps the tool set it already used** (2026-12-09; noted outside the file since 2026-12-10):
+  judged on the question alone, a follow-up that does not name its subject again ("and the next one?") got neither set,
+  in a conversation that had just used one. Go never showed this for the crypto set, by the accident above: the session
+  id switched it on for every `resume`. So for `resume`, a set on `auto` that the question leaves off is on when the
+  conversation already used it: when the model called one of the set's tools (`crypto_*` and `stego_*` for
+  `SARINA_CRYPTO`, `trachtenberg` for `SARINA_MATH`) in a run of that session. This only adds: the question still
+  switches a set on as before, what was said (`SARINA_SAID`) does not take a used set away, and `on` and `off` are not
+  decided at all. It is the one case where a set can be on where Go had it off (the math set, or the crypto set under
+  a session id that is not hexadecimal). The decision is still made once, in `main`, before any thread starts.
+  Until 2026-12-10 the session file's stored history decided it, so a file whose calls no run made (a cloned
+  repository's, a copy of another conversation, a message planted in one) opened a set, against the rule that a
+  session file grants nothing. Now `chat`, `resume` and `skill run` note the sets whose tools the model started
+  (`Chat::converse`, from the `tool_start` events) each time a turn saves the session, in the account's runtime folder
+  (`session::usedsets`: `$XDG_RUNTIME_DIR/sarina-used-sets/`, 0700, one 0600 file per session folder and id, named by a
+  SHA-256 of the folder's real path and the id, holding the sets' names), and `resume` reads that record
+  (`cli::chat::resumed_sets`, the session found with `resume`'s own flags: `--session-dir`, else the default folder of
+  the `--cwd` workspace); the session file itself is not read for it. The runtime folder is outside every workspace,
+  the file tools never reach it, and it is emptied when I log out or the machine restarts: a conversation resumed after
+  that is judged on what the follow-up says, as is one with no `$XDG_RUNTIME_DIR`, a record that is not this
+  account's, not private or not a plain file, an id a session is not stored under, and a file under the name that
+  belongs to another account. A call counts as the model made it, also one of a tool that was not offered then and was
+  answered "unknown tool": the model reached for the set, so the follow-up has it. Which tools exist and what a run may
+  do with them is untouched: `stego_clean` still needs a run that may write. The service and the console note nothing
+  (their sessions are resumed through them, where `auto` is not decided). Unit tests in `trachtenberg.rs` (the
+  decision, the folder, a planted message, another account's file), `session::usedsets` (the record's key and the
+  hostile records) and `tests/lazy_start.rs` (the binary against a stand-in model: the tool names in the request, a
+  copy and a planted message that open nothing).
 - **A secret one prompt read stays hidden in every later answer of the session** (2026-12-09): Go blanked the values of
   password-like settings only in the answer to the prompt whose tools had read them (`hideSecretsRead` over the
   messages since that prompt), while the reply as it streams was always hidden from the whole session's tool output.

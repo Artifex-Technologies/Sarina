@@ -62,11 +62,13 @@ pass them as `--agent-arg=--allow-write`, `--agent-arg=--model=...` and they rea
 The bridge owns audio only (push-to-talk = Enter to start, Enter to stop; arecord/aplay; whisper.cpp's whisper-cli;
 Piper, sentence-split). Per turn it runs, capturing stdout as the reply (printed, then spoken):
 
-- first turn: `sarina chat --cwd C --session-dir S --no-auto-memory-review [--agent-arg ...] -- <text>`
-- later turns: `sarina resume --cwd C --session-dir S --no-auto-memory-review [...] <session_id> <text>`
+- first turn: `sarina chat --cwd C --session-dir S --no-auto-memory-review [--agent-arg ...] --session-id-file F -- <text>`
+- later turns: `sarina resume --cwd C --session-dir S --no-auto-memory-review [...] -- <session_id> <text>`
 
-`chat` does not print its session id, so the bridge takes it from the session file in `S` that appeared or was
-modified during the first call. A non-zero exit with no stdout is shown as `(agent turn failed, exit N: <last
+The bridge takes the session id from what `chat` wrote to `F` (a file in a private temporary folder of the bridge's):
+one line, 1 to 64 letters, digits, `_` or `-`. No such line (a turn that saved no session) is no id, and the next
+turn starts a new chat. Until 2026-12-10 it took the session file in `S` that appeared or was modified during the
+first call, so a newer file of another conversation in the same folder became the one it went on with. A non-zero exit with no stdout is shown as `(agent turn failed, exit N: <last
 stderr line>)` and not spoken. At the end (`/exit`, `/quit`, a spoken-prompt quit word, EOF) it prints
 `chat_ended=user_exit|eof`, then unless `--no-auto-memory-review` runs `sarina memory-review --cwd C
 --session-dir S <id>` once. Ctrl-C at the prompt: `chat_ended=interrupt`, exit 130. Missing ALSA tools,

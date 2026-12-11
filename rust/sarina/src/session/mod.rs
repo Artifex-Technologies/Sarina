@@ -8,6 +8,7 @@ pub mod migrate;
 pub mod readfile;
 pub mod redact;
 pub mod save;
+pub mod usedsets;
 
 pub use message::Message;
 

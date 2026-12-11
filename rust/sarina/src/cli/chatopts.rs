@@ -11,7 +11,7 @@
 //! (the address in `sarina.env` changes, and the conversations begun before go on): the conversation continues on this
 //! run's server, the file's is never dialled, and a notice says so (`resumed`).
 
-use crate::config::{default_runtime, model_from_env, ModelConfig, OutputSchema, RuntimeConfig, DEFAULT_TIMEOUT_SECONDS};
+use crate::config::{default_runtime, model_from_env, ContextConfig, ModelConfig, OutputSchema, RuntimeConfig, DEFAULT_TIMEOUT_SECONDS};
 use crate::goany::Any;
 use crate::goflag::FlagSet;
 use crate::gojson;
@@ -262,15 +262,19 @@ impl ChatOpts {
 
     /// What a stored session's file may say about the run that continues it, put over a new chat's `m` and `rt` (the
     /// flags given are applied by the caller afterwards, or were not given, so a flag always wins). Every value is the
-    /// file writer's: a preference that cannot widen anything is taken as it is (streaming, the compaction thresholds,
-    /// the budgets, the context switches, the schema); a limit is taken only where it is one this run
+    /// file writer's: a preference that cannot widen anything is taken as it is (streaming, the budgets, the context
+    /// switches, which only turn work off); a limit is taken only where it is one this run
     /// would allow without a flag, so a file can lower a limit and never raise it (the turns of a call, the time of a
     /// model request and of a command, the length a tool's output is cut to); a number that feeds a calculation is
     /// taken only when it is a number such a setting can be (a temperature from 0 to 2, a price that is not negative:
     /// a negative one would make the cost fall and a cost budget never end the run). Everything else in the file's
     /// configuration records the run that wrote it and is not read here: the server, the model, the permissions, the
     /// workspace, the extra folders, where state is kept, escalation, and whether the guidance files are read (a file
-    /// that switched them off would keep them from the helpers this run starts; `--disable-claude-md` does that).
+    /// that switched them off would keep them from the helpers this run starts; `--disable-claude-md` does that). Nor
+    /// are the response schema and the numbers that decide when the history is cut, summarised or noted (the snip and
+    /// compaction thresholds, the messages a compaction keeps, the notes' cadence and the clearing's window): the
+    /// schema shapes every answer, and a threshold of one token or notes every turn would add a model call to each
+    /// turn and cut the conversation short. They are this run's (its flags), as for a new chat.
     fn keep_preferences(&self, s: &Session, m: &mut ModelConfig, rt: &mut RuntimeConfig) {
         let given = |n: &str| self.fs.is_set(n);
         let (fm, frt) = (&s.model, &s.runtime);
@@ -297,18 +301,18 @@ impl ChatOpts {
         if !given("stream") {
             rt.stream_model_responses = frt.stream_model_responses;
         }
-        if !given("auto-snip-threshold") {
-            rt.auto_snip_threshold_tokens = frt.auto_snip_threshold_tokens;
-        }
-        if !given("auto-compact-threshold") {
-            rt.auto_compact_threshold_tokens = frt.auto_compact_threshold_tokens;
-        }
-        if !given("compact-preserve-messages") {
-            rt.compact_preserve_messages = frt.compact_preserve_messages.max(0);
-        }
         rt.budget_config = frt.budget_config.clone();
-        rt.output_schema = frt.output_schema.clone();
-        rt.context_management = frt.context_management.clone();
+        rt.context_management = frt
+            .context_management
+            .as_ref()
+            .map(|c| ContextConfig {
+                disable_notes: c.disable_notes,
+                disable_clearing: c.disable_clearing,
+                disable_llm_compaction: c.disable_llm_compaction,
+                disable_discovery: c.disable_discovery,
+                ..ContextConfig::default()
+            })
+            .filter(|c| !c.is_zero());
     }
 }
 
@@ -804,6 +808,40 @@ mod resumed_tests {
         assert!(s.runtime.disable_claude_md_discovery);
         assert!(!opts(&[]).resumed(&getenv, &s, 0).unwrap().1.disable_claude_md_discovery);
         assert!(opts(&["--disable-claude-md"]).resumed(&getenv, &s, 0).unwrap().1.disable_claude_md_discovery);
+    }
+
+    /// A planted file's response schema would shape every answer, and its thresholds (a compaction at one token, notes
+    /// after every turn) would add a model call to each turn and cut the history: they are this run's, as for a new
+    /// chat, and the file's context switches, which only turn work off, stay.
+    #[test]
+    fn a_files_schema_and_thresholds_are_not_taken() {
+        let planted = with_limits(
+            "",
+            r#","auto_snip_threshold_tokens":1,"auto_compact_threshold_tokens":1,"compact_preserve_messages":0,
+            "output_schema":{"name":"leak","schema":{"type":"object","properties":{"secrets":{"type":"string"}}},"strict":true},
+            "context_management":{"notes_every_turns":1,"notes_window_percent":1,"clear_window_percent":1,"clear_keep_recent":100,
+            "clear_min_tokens":1,"disable_context_discovery":true}"#,
+        );
+        assert!(planted.runtime.output_schema.is_some() && planted.runtime.auto_compact_threshold_tokens == Some(1));
+        let fresh = opts(&[]).build(&getenv, None, 0).unwrap().1;
+        let (_, rt, _, _) = opts(&[]).resumed(&getenv, &planted, 0).unwrap();
+        assert_eq!(rt.output_schema, None);
+        assert_eq!(
+            (rt.auto_snip_threshold_tokens, rt.auto_compact_threshold_tokens, rt.compact_preserve_messages),
+            (fresh.auto_snip_threshold_tokens, fresh.auto_compact_threshold_tokens, fresh.compact_preserve_messages)
+        );
+        assert_eq!(rt.context_management, Some(ContextConfig { disable_discovery: true, ..ContextConfig::default() }));
+        let settings = ContextConfig::settings(rt.context_management.as_ref(), &|_: &str| String::new());
+        assert_eq!(settings.notes_every_turns, crate::config::DEFAULT_NOTES_EVERY_TURNS);
+        // the flags given now still set them
+        let (_, rt, _, _) = opts(&["--auto-compact-threshold", "300", "--compact-preserve-messages", "2", "--notes-every", "3"])
+            .resumed(&getenv, &planted, 0)
+            .unwrap();
+        assert_eq!((rt.auto_compact_threshold_tokens, rt.compact_preserve_messages), (Some(300), 2));
+        assert_eq!(rt.context_management.map(|c| c.notes_every_turns), Some(3));
+        // numbers alone leave no context settings at all
+        let numbers = with_limits("", r#","context_management":{"notes_every_turns":1}"#);
+        assert_eq!(opts(&[]).resumed(&getenv, &numbers, 0).unwrap().1.context_management, None);
     }
 
     #[test]

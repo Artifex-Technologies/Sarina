@@ -1,1 +1,6 @@
-{"case": "chat -h", "from": "go", "result": {"stdout": "", "stderr": {"@shared": "text:93cd65fada0e4a07"}, "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}}
+{
+ "case": "chat -h",
+ "from": "sarina-rs",
+ "changed": "SAR-161: chat has the flag --session-id-file (the voice helper reads the new session's id from it), so its usage lists it",
+ "result": {"stdout": "", "stderr": {"@shared": "text:cf2a403df6aafa0d"}, "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}
