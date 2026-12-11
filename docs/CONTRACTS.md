@@ -217,7 +217,11 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     **A client ignores any event, any field and any `result` key it does not know**; new ones are added within a major
     version.
   - **Cards.** `approval_id`, `kind` (`tool` or `plan`), `run_id`, `session_id`, `summary`, `risk`, `created_at`,
-    `choices`, `timeout_seconds`; a tool card adds `tool_name`, `effect` and `arguments`, a plan card `plan`. A tool
+    `choices`, `timeout_seconds`; a tool card adds `tool_name`, `tool_call_id`, `effect` and `arguments`, a plan card
+    `plan`. `tool_call_id` (since 2026-12-11; an older host sends none) is the id the `tool_call` event of the call the
+    card holds up carried, so a client finds that call by its id, never by the tool's name. A call of a helper (the
+    `agent` tool) has no `tool_call` event of its own, so its card names the `agent` call that started the helper. A
+    plan card has no `tool_call_id`, like the other tool fields: it asks about the plan, not about a call. A tool
     whose effect is read is never asked about (the secret guards stay in the tools). A tool card offers `allow_once` and
     `deny`, and `allow_task` only for `write_file` or `edit_file` on a path inside the workspace (links followed), and
     never when the workspace is the home folder, above it or `/`, or is itself a link (as when one was put in its place

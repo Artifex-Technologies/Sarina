@@ -241,6 +241,8 @@ pub struct Approval {
     pub run_id: String,
     pub session_id: String,
     pub tool: String,
+    /// the call a tool card is for, as its `tool_call` event names it
+    pub tool_call_id: String,
     pub effect: String,
     pub arguments: Any,
     pub plan: String,
@@ -519,6 +521,7 @@ impl Host {
         m.insert("timeout_seconds".into(), Any::Int(self.cfg.approval_timeout.as_secs() as i64));
         if ap.kind == "tool" {
             m.insert("tool_name".into(), s(&ap.tool));
+            m.insert("tool_call_id".into(), s(&ap.tool_call_id));
             m.insert("effect".into(), s(&ap.effect));
             m.insert("arguments".into(), runkit::scrub_any(&ap.arguments, scrub));
         } else {
@@ -535,6 +538,7 @@ impl Host {
         r: &Run,
         kind: &str,
         tool: &str,
+        tool_call_id: &str,
         effect: &str,
         arguments: Any,
         plan: &str,
@@ -553,6 +557,7 @@ impl Host {
                 run_id: r.id.clone(),
                 session_id: r.session(),
                 tool: tool.into(),
+                tool_call_id: tool_call_id.into(),
                 effect: effect.into(),
                 arguments,
                 plan: plan.into(),
@@ -782,7 +787,8 @@ impl Host {
             let args = Any::Object(req.arguments.clone());
             let effect = cards::effect(&req.tool, Some(req.needs));
             let summary = cards::summarize(&req.tool, &req.arguments);
-            let ((d, reason), _) = host.ask(&run, "tool", &req.tool, effect, args, "", summary, cards::risk(req, &scope), choices);
+            let ((d, reason), _) =
+                host.ask(&run, "tool", &req.tool, &req.tool_call_id, effect, args, "", summary, cards::risk(req, &scope), choices);
             match d.as_str() {
                 "allow_task" if choices.contains(&"allow_task") => {
                     run.st().task_writes = true;
@@ -824,7 +830,7 @@ impl Host {
         agent.set_plan_decider(Some(Arc::new(move |plan: &str| {
             let summary = "Sarina submitted a plan and is waiting for your decision.".to_owned();
             let none = "none: nothing changes until you approve".to_owned();
-            let ((d, reason), answered) = host.ask(&run, "plan", "", "read", Any::Null, plan, summary, none, cards::PLAN_CHOICES);
+            let ((d, reason), answered) = host.ask(&run, "plan", "", "", "read", Any::Null, plan, summary, none, cards::PLAN_CHOICES);
             if !answered {
                 return PlanDecision::default();
             }
@@ -1233,6 +1239,7 @@ mod tests {
             run_id: "r".into(),
             session_id: String::new(),
             tool: "write_file".into(),
+            tool_call_id: "call_0".into(),
             effect: "write".into(),
             arguments: Any::Null,
             plan: String::new(),

@@ -32,7 +32,9 @@ use crate::session::message::{
 use crate::session::redact::redact;
 use crate::session::{Message, OrderedMap, PlanState, Session, PLAN_ACTIVE, PLAN_NORMAL};
 use crate::tools::fsutil::state_dir;
-use crate::tools::registry::{Approver, Builder, Class, Confirm, Context, ModelCalls, Output, Permission, Registry, Tool, ToolResult};
+use crate::tools::registry::{
+    ApprovalRequest, Approver, Builder, Class, Confirm, Context, ModelCalls, Output, Permission, Registry, Tool, ToolResult,
+};
 
 /// Go's `maxNotesBytes`: a session's notes are read back up to 1 MiB.
 const MAX_NOTES_BYTES: u64 = 1 << 20;
@@ -1957,6 +1959,8 @@ impl Agent {
             // the requests to models the call may make for the session (council_ask's) are taken off what is left
             let calls_left = self.model_calls_left(r);
             self.tool_ctx.model_calls = Some(Arc::new(ModelCalls::new(calls_left)));
+            // the approver's card names the call it is for, as `tool_start` did
+            self.tool_ctx.tool_call_id.clone_from(&call.id);
             let mut res = if !call.parse_error.is_empty() {
                 let mut meta = BTreeMap::new();
                 meta.insert("error_kind".to_owned(), s_any("invalid_arguments"));
@@ -2629,11 +2633,18 @@ impl Agent {
         .into();
         let child_prompt =
             format!("{}\n\nWorking directory: {}\nYour final message is returned to the agent that started you.", p.prompt, rt.cwd);
+        // a helper's calls have no `tool_start` of their own (no event hook): a card one of them raises names the call
+        // that started the helper
+        let approver = self.opts.approver.clone().map(|a| -> Approver {
+            let parent = call_id.to_owned();
+            Arc::new(move |req: &ApprovalRequest| a(&ApprovalRequest { tool_call_id: parent.clone(), ..req.clone() }))
+        });
         let opts = Options {
             runtime: rt,
             tools: builder,
             prompt: PromptOptions { override_: child_prompt, ..PromptOptions::default() },
             on_event: None,
+            approver,
             tiers: None,
             parent_link: Some(link),
             subagents: None,
