@@ -164,10 +164,21 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   same). It ends the player, which runs in a process group of its own (what has not ended after two seconds is
   killed), removes the sentence files it was sent and `speech.env`, and exits with 128 + the signal (143); the Python
   died of the signal and left player and files.
+  The conversation marker (since 2026-12-10): `labyrinth-ask-sarina` keeps a conversation (`--conversation ID`; letters,
+  digits, `-` and `_`) in `$XDG_RUNTIME_DIR/labyrinth-sarina/conv-ID.session`, made empty before the first question is
+  passed on and holding the session's id once a turn has made one (empty means no session yet; its time is made now
+  before every later turn is passed on, so a follow-up after a long pause counts again), and in
+  `conv-ID.session.last` (the last question and answer), rewritten after every answer. A question without a conversation,
+  typed or spoken, has `conv-once-PID-N.session` there while it runs, removed when it ends (left behind only when the
+  program is killed). Typed and spoken questions are marked the same way. The program never removes a conversation's
+  marker (the panel does when the conversation ends) and does not make one again that was removed while it answered; a
+  marker that is a link, or not this account's own regular file, is neither followed nor written. Heimdall reads the
+  markers' names and times to hold its advisories while someone is talking to Sarina.
 - **Who uses it:** Labyrinth_OS's image (its `/usr/local/bin` names link to `/usr/bin/sarina-voice`), Yggdrasil's talk key
-  (through the panel and `labyrinth-sarina-ask`); the core (`SARINA_SAID`).
-- **Where:** `packaging/voice/src/` (`ask.rs`: `SAID`); `rust/sarina/src/trachtenberg.rs` (`auto_decisions`);
-  `docs/VOICE_RUST_PORT.md`.
+  (through the panel and `labyrinth-sarina-ask`); the core (`SARINA_SAID`); the conversation marker: Yggdrasil's panel
+  (removes it) and Heimdall (reads it).
+- **Where:** `packaging/voice/src/` (`ask.rs`: `SAID`; `convmark.rs`: the marker); `rust/sarina/src/trachtenberg.rs`
+  (`auto_decisions`); `docs/VOICE_RUST_PORT.md`.
 
 ## The settings file (`~/.config/labyrinth/sarina.env`)
 

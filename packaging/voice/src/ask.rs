@@ -7,6 +7,7 @@
 //! recorded answers. Where the port differs on purpose a comment says so ("not the Python's"), and
 //! docs/VOICE_RUST_PORT.md lists each difference.
 
+use crate::convmark;
 use crate::json::{self, Value};
 use crate::proc;
 use crate::py::{self, Crash, Env, LocalTime, PyResult};
@@ -1182,17 +1183,26 @@ pub fn new_session(ctx: &Ctx, before: &HashSet<String>, state: Option<&str>) -> 
     }
 }
 
-/// The question and answer of this conversation's turn before.
+/// The question and answer of this conversation's turn before (not the Python's: a link or a file that is not this
+/// account's own is not read).
 pub fn last_turn(state: &str) -> PyResult<Option<(String, String)>> {
-    let Some(t) = py::read_text_opt(&format!("{}.last", state))? else { return Ok(None) };
+    let convmark::Found::Mine(t) = convmark::read(&format!("{}.last", state)) else { return Ok(None) };
     let (q, ans) = t.split_once('\n').unwrap_or((&t, ""));
     Ok(if ans.is_empty() { None } else { Some((s(q), s(ans))) })
 }
 
+/// Keeps this turn for the next (`STATE.last`; not the Python's: never through a link, never waiting on a named pipe).
 pub fn save_turn(state: &str, question: &str, answer: &str) {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
-    if let Ok(mut f) = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(format!("{}.last", state)) {
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(format!("{}.last", state))
+    {
         let _ = f.write_all(format!("{}\n{}", question.replace('\n', " "), answer).as_bytes());
     }
 }
@@ -1640,21 +1650,35 @@ fn run(ctx: &Ctx, prog: &str, args: &[String], timing: &mut Timing) -> PyResult<
     let mut state: Option<String> = None;
     let mut resume: Option<String> = None;
     let mut before: HashSet<String> = HashSet::new();
+    let run_dir = py::join(&ctx.runtime_dir(), "labyrinth-sarina");
     if !a.conversation.is_empty() && a.conversation.chars().all(|c| py::is_alnum(c) || c == '-' || c == '_') {
-        let run = py::join(&ctx.runtime_dir(), "labyrinth-sarina");
-        py::makedirs(&run, 0o700).map_err(|e| Crash::new(format!("OSError: {}", e)))?;
-        let st = py::join(&run, &format!("conv-{}.session", a.conversation));
-        if let Some(t) = py::read_text_opt(&st)? {
-            let sid = py::strip(&t);
-            if !sid.is_empty() && sid.chars().all(py::is_alnum) {
-                resume = Some(s(sid));
+        py::makedirs(&run_dir, 0o700).map_err(|e| Crash::new(format!("OSError: {}", e)))?;
+        let st = py::join(&run_dir, &format!("conv-{}.session", a.conversation));
+        // not the Python's: the marker Heimdall waits on is there before the first question is passed on (empty until the
+        // first turn has made a session) and its time is made now at every later turn (Heimdall counts a marker for 10
+        // minutes after its last answer); one that is not this account's own regular file is neither followed nor
+        // written: the question is then asked as one without a conversation
+        let mine = match convmark::read_and_touch(&st) {
+            convmark::Found::Mine(t) => {
+                let sid = py::strip(&t);
+                if !sid.is_empty() && sid.chars().all(py::is_alnum) {
+                    resume = Some(s(sid));
+                }
+                true
             }
+            convmark::Found::Missing => convmark::create(&st),
+            convmark::Found::NotMine => false,
+        };
+        if mine {
+            if resume.is_none() {
+                before = py::listdir(&ctx.sessions()).map(|v| v.into_iter().collect()).unwrap_or_default();
+            }
+            state = Some(st);
         }
-        if resume.is_none() {
-            before = py::listdir(&ctx.sessions()).map(|v| v.into_iter().collect()).unwrap_or_default();
-        }
-        state = Some(st);
     }
+    // not the Python's: a question without a conversation (typed, or spoken by the crash watch or the evals) is marked too,
+    // for as long as it runs
+    let _once = if state.is_none() { convmark::Once::start(&run_dir) } else { None };
     let joined = a.question.join(" ");
     let mut question = joined.clone();
     let mut chat = false;
@@ -1731,7 +1755,7 @@ fn run(ctx: &Ctx, prog: &str, args: &[String], timing: &mut Timing) -> PyResult<
             }
             if let (Some(st), None) = (&state, &resume) {
                 if let Some(sid) = new_session(ctx, &before, state.as_deref()) {
-                    let _ = py::write_text(st, &sid);
+                    convmark::note_session(st, &sid);
                 }
             }
             return Ok(Some(if !answer.is_empty() || code != 0 { code } else { 4 }));
@@ -1789,7 +1813,7 @@ fn run(ctx: &Ctx, prog: &str, args: &[String], timing: &mut Timing) -> PyResult<
     }
     if let (Some(st), None) = (&state, &resume) {
         if let Some(sid) = new_session(ctx, &before, state.as_deref()) {
-            let _ = py::write_text(st, &sid);
+            convmark::note_session(st, &sid);
         }
     }
     Ok(Some(rc))
