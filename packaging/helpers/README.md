@@ -31,7 +31,7 @@ python3 -I packaging/helpers/tests/differential.py [--only serve|memory|tts|voic
 | `pyjson` | `json.loads` with CPython's exact error messages and positions, `json.dumps(separators=(',', ':'))`, `str()` of values |
 | `argparse` | Python 3.14's argparse for these three parsers: prefixes, `--opt=value`, `--`, negative numbers, `int`/`float` as Python reads them, the messages, `-h`, wrapping to the terminal, colours on a terminal |
 | `ortrt` | ONNX Runtime loaded at run time (`ort` 2.0.0-rc.15 `load-dynamic`, as packaging/voiced): `ORT_DYLIB_PATH`, else the system's `libonnxruntime.so.1` (Arch: onnxruntime-cpu); processor only, as the Python's `CPUExecutionProvider` |
-| `voice` | voice-chat's loop: the prompts, the agent turns (`chat`, then `resume` with the session id found from the session file that changed), the memory review, Ctrl-C (130) |
+| `voice` | voice-chat's loop: the prompts, the agent turns (`chat`, then `resume` with the session id `chat` wrote to `--session-id-file`), the memory review, Ctrl-C (130) |
 | `voice::audio` | `arecord` / `aplay` (alsa-utils), push-to-talk as two Enters, the stop timer |
 | `voice::stt` | speech to text: whisper.cpp's `whisper-cli` with a ggml model (below) |
 | `voice::piper`, `voice::espeak` | text to speech with a Piper voice: espeak-ng's library (dlopen, nothing linked) for the phonemes, the voice through ONNX Runtime, the helper's sentence splitting and 0.3 s pauses |
@@ -111,5 +111,7 @@ onnxruntime 1.29 with a tolerance of 1e-6 on vector components and scores (measu
   padding, as they always did. memory-search reads each session file once (it was read twice).
 - voice-chat ends the flags of a resumed turn with "--" before the session and the words, as the first turn always did:
   words that start with "-" are never read as a flag.
+- voice-chat's first turn passes `--session-id-file F` to `sarina chat` and takes the session id from what Sarina wrote
+  to F; the Python took the newest session file that changed during the call, which could be another conversation's.
 - voice-chat: speech to text and its model (above); the "missing" message names the Rust helper's pieces
   (`alsa-utils (arecord/aplay), whisper-cpp (whisper-cli), espeak-ng, onnxruntime`).

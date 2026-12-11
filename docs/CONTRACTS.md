@@ -48,8 +48,18 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   that wants more turns than 12 passes `--max-turns` on every turn, as it does the permissions (`--timeout-seconds`
   likewise); one `[notice]` line says when a file's turns were not carried over. A `temperature` outside 0 to 2 and a
   price below zero are not read back either, and a counter (`turns`, `tool_calls`, `usage`, `budget_state`) below zero
-  counts as none, one above 2^53 as 2^53. `scratchpad_directory` is written, and read back only when it is the folder of the session's id under
+  counts as none, one above 2^53 as 2^53 (since 2026-12-10 also each tier's count under `plugin_state.compute_tiers.redactions`). `scratchpad_directory` is written, and read back only when it is the folder of the session's id under
   this run's scratchpad root; otherwise the run makes and reports that folder.
+- **Schema and thresholds are this run's (since 2026-12-10):** `runtime_config`'s `output_schema`,
+  `auto_snip_threshold_tokens`, `auto_compact_threshold_tokens`, `compact_preserve_messages` and the numbers of
+  `context_management` (`notes_every_turns`, `notes_window_percent`, `clear_window_percent`, `clear_keep_recent`,
+  `clear_min_tokens`) are not read back: a caller that wants them passes `--response-schema-file`,
+  `--auto-snip-threshold`, `--auto-compact-threshold`, `--compact-preserve-messages` and `--notes-every` on every turn.
+  The switches of `context_management`, which only turn work off, still are.
+- **The tool sets a conversation used (since 2026-12-10):** `resume` keeps a set on `auto` (`SARINA_CRYPTO`,
+  `SARINA_MATH`) on for a follow-up when a run of this account called one of its tools in that session, as noted while
+  it ran in `$XDG_RUNTIME_DIR/sarina-used-sets/` (private to the account, gone at logout or a restart); the calls a
+  session file shows open no set.
 - **A file names only itself (since 2026-12-09):** a session is stored under an id of 1 to 64 letters, digits, `_` or
   `-` (every id Sarina makes is 32 hexadecimal digits), in `<session folder>/<id>.json`, and the `session_id` inside is
   that same id. `sarina resume`, `sarina memory-review`, the service's `resume_session_id` and the console take no other
@@ -61,19 +71,25 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
 - **Not the model's to write (since 2026-12-09):** `write_file` and `edit_file` refuse a path in the run's session
   folder (by its path, under another name of the folder, and a hard link elsewhere to a file in it), `stego_clean`
   writes no cleaned copy there, and the bash tool refuses a redirection or `tee` into it (unless `--unsafe` allows
-  destructive commands, as for its other checks); reading a saved session stays allowed. Where the session folder is
-  the workspace itself or a folder above it, the folder stays open and the file tools keep only the session files in
-  it: `<id>.json` and `<id>.notes.md` of an id Sarina makes (32 hexadecimal digits) or of a session saved there.
+  destructive commands, as for its other checks); reading a saved session stays allowed. Since 2026-12-10 a session
+  folder that is the workspace itself or a folder above it is refused before a conversation starts (`chat`, `resume`,
+  `skill run`, the service and the console): `sarina chat` and `sarina resume` answer with exit status 2 and the line
+  `sarina: the session folder "D" is the workspace "W" or a folder above it, where a file written in the workspace could
+  become a saved conversation; move the session folder (--session-dir) to a place outside the workspace`, and nothing is sent or written.
   Heimdall's reading of the file-writing calls' arguments is unchanged.
+- **The id of a new session (since 2026-12-10):** `sarina chat --session-id-file FILE` writes the id of the session a
+  turn saved to FILE (the id and a line end, mode 0600), so a caller that goes on with the conversation takes the id
+  from Sarina instead of from the session folder, where another conversation's file can be newer; `voice-chat` does.
 - **`file_history`:** one entry for each tool call whose result names a path, a command or a helper, told apart by
   `history_kind`: `file_change` (a file tool; `path`, `changed_paths`), `shell` (`command`), `delegation` (a helper;
   since 2026-12-09 with `child_model_calls` and `child_tool_calls`, what the helper spent, which a resumed session
   counts against its budgets) and, since 2026-12-09, `files_written` (a tool that wrote several files and names them
   in `changed_paths`: forge_write, whose result's metadata carries the same list). A reader must accept a kind or a
   key it does not know.
-- **Where:** `rust/sarina/src/session/` (`check_stored_id`, `readfile::load_by_id`), `rust/sarina/src/cli/chatopts.rs`
-  (`build`), `rust/sarina/src/tools/fsutil.rs` (`session_store`, `stored_session_guard`), `rust/sarina/src/agent/run.rs` (`own_system_message`,
-  `record_history`).
+- **Where:** `rust/sarina/src/session/` (`check_stored_id`, `readfile::load_by_id`, `usedsets`), `rust/sarina/src/cli/chatopts.rs`
+  (`build`), `rust/sarina/src/cli/chat.rs` (`resumed_sets`, `--session-id-file`), `rust/sarina/src/tools/fsutil.rs`
+  (`session_store`, `stored_session_guard`, `session_folder_holds_workspace`), `rust/sarina/src/agent/run.rs`
+  (`Agent::new`, `own_system_message`, `record_history`).
   ECOSYSTEM.md section 4a.
 
 ## The integration service (port 8899)
@@ -188,9 +204,10 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   `SARINA_CRYPTO` and `SARINA_MATH` take `on`, `off` or `auto`. `auto` is decided once per run of `sarina`, from the
   question alone (since 2026-12-08): `SARINA_SAID` when it is set and not empty; else, for `chat`, `resume`, `skill run`
   and `memory-review`, the words given as the question (a skill's name is one of them; a flag's value and a session id
-  are not); for any other command, its arguments. For `resume`, a set the question leaves off is also on when the
-  session's stored history already holds a call of one of its tools (since 2026-12-09), so a follow-up that does not
-  name its subject again keeps the set the conversation used; `on` and `off` are never decided. `SARINA_SAID` is not a
+  are not); for any other command, its arguments. For `resume`, a set the question leaves off is also on when a run of
+  this account called one of its tools in that session (since 2026-12-09; since 2026-12-10 as noted in the runtime
+  folder, never from the calls the session file shows: "Session files"), so a follow-up that does not name its subject
+  again keeps the set the conversation used; `on` and `off` are never decided. `SARINA_SAID` is not a
   setting: the voice program sets it for each spoken question, over any line for it in this file.
 - **Who uses it:** Labyrinth_OS writes the defaults (its ecosystem setup) and Settings > Assistant's switches
   (`labyrinth-sarina-setting`); the evals read it to mirror the owner's setup.

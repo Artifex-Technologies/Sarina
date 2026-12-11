@@ -1,5 +1,6 @@
 {
  "case": "chat bad flag",
- "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:7ea026867e37f929"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-161: chat has the flag --session-id-file (the voice helper reads the new session's id from it), so its usage lists it",
+ "result": {"stdout": "", "stderr": {"@shared": "text:298c2ee9a46a64b8"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

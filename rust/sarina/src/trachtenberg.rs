@@ -498,30 +498,35 @@ const MATH_TOOLS: [&str; 1] = ["trachtenberg"];
 /// command, so a `--tools` value naming crypto_identify or a 32-hex session id switched the crypto set on.
 ///
 /// Not Go's either: a follow-up seldom names the subject again ("and the next one?"), so for `resume` a set the question
-/// leaves off is on when the session's stored history holds a call of one of its tools
-/// ([`crate::cli::chat::resumed_session`]: one bounded read, and only when the question left a set off; a session that
-/// cannot be read is no history). This only ever switches a set on, whatever was said.
+/// leaves off is on when the conversation already used it: when a run of this account called one of the set's tools in
+/// that session, as noted while it ran ([`crate::cli::chat::resumed_sets`], [`crate::session::usedsets`]; looked up only
+/// when the question left a set off). The calls a session file shows decide nothing: the file is its writer's text, and a
+/// planted or copied one would open a set. This only ever switches a set on, whatever was said.
 pub fn auto_decisions(getenv: &dyn Fn(&str) -> String, args: &[String]) -> Vec<(&'static str, &'static str)> {
-    let sets: [(&'static str, &LazyLock<regex::Regex>, &[&str]); 2] =
-        [("SARINA_CRYPTO", &CRYPTO_ASK_RE, &CRYPTO_TOOLS), ("SARINA_MATH", &MATH_ASK_RE, &MATH_TOOLS)];
-    if !sets.iter().any(|(k, ..)| getenv(k) == "auto") {
+    let sets: [(&'static str, &LazyLock<regex::Regex>); 2] = [("SARINA_CRYPTO", &CRYPTO_ASK_RE), ("SARINA_MATH", &MATH_ASK_RE)];
+    if !sets.iter().any(|(k, _)| getenv(k) == "auto") {
         return Vec::new();
     }
     let prompt = question(getenv, args);
-    let mut decided: Vec<(&'static str, &[&str], bool)> =
-        sets.into_iter().filter(|(k, ..)| getenv(k) == "auto").map(|(k, re, tools)| (k, tools, re.is_match(&prompt))).collect();
-    if decided.iter().any(|(.., on)| !on) {
-        let stored = args.first().and_then(|command| crate::cli::chat::resumed_session(getenv, command, args.get(1..).unwrap_or_default()));
-        if let Some(stored) = stored {
-            // the names in the file are untrusted text: compared with the sets' own, nothing else
-            let called =
-                |tools: &[&str]| stored.messages.iter().flat_map(|m| &m.tool_calls).any(|c| tools.contains(&c.function.name.as_str()));
-            for (_, tools, on) in &mut decided {
-                *on = *on || called(tools);
-            }
+    let mut decided: Vec<(&'static str, bool)> =
+        sets.into_iter().filter(|(k, _)| getenv(k) == "auto").map(|(k, re)| (k, re.is_match(&prompt))).collect();
+    if decided.iter().any(|(_, on)| !on) {
+        let used = args.first().map(|command| crate::cli::chat::resumed_sets(getenv, command, args.get(1..).unwrap_or_default()));
+        for (k, on) in &mut decided {
+            *on = *on || used.as_ref().is_some_and(|u| u.iter().any(|n| n == k));
         }
     }
-    decided.into_iter().map(|(k, _, on)| (k, if on { "on" } else { "off" })).collect()
+    decided.into_iter().map(|(k, on)| (k, if on { "on" } else { "off" })).collect()
+}
+
+/// The sets (as their switches are named: `SARINA_CRYPTO`, `SARINA_MATH`) that the tools named belong to, in that order.
+pub fn sets_of<'a>(tools: impl IntoIterator<Item = &'a str>) -> Vec<&'static str> {
+    let tools: Vec<&str> = tools.into_iter().collect();
+    [("SARINA_CRYPTO", &CRYPTO_TOOLS[..]), ("SARINA_MATH", &MATH_TOOLS[..])]
+        .into_iter()
+        .filter(|(_, set)| tools.iter().any(|t| set.contains(t)))
+        .map(|(k, _)| k)
+        .collect()
 }
 
 /// The text `auto` is judged on (see [`auto_decisions`]).
@@ -622,27 +627,30 @@ mod tests {
         assert_eq!(auto(&[], &[]), BOTH_OFF);
     }
 
-    /// A made-up folder (emptied first) under the temporary folder, as text.
+    /// A made-up folder (emptied first) under the temporary folder, as text; its `run` is a made-up runtime folder.
     fn folder(name: &str) -> String {
         let dir = std::env::temp_dir().join(format!("sarina-auto-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(dir.join("run")).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir.join("run"), std::fs::Permissions::from_mode(0o700)).unwrap();
         dir.to_string_lossy().into_owned()
     }
 
-    /// A session with what a session file must hold (a model, a workspace) and no history.
-    fn blank(id: &str) -> crate::session::Session {
-        let mut s = crate::session::Session { id: id.into(), ..Default::default() };
-        s.model.model = "made-up-model".into();
-        s.runtime.cwd = "/made-up/workspace".into();
-        s
+    /// [`auto`] with the made-up runtime folder of `top`.
+    fn auto_in(top: &str, more: &[(&str, &str)], line: &[&str]) -> Vec<(&'static str, &'static str)> {
+        let run = format!("{top}/run");
+        let env: Vec<(&str, &str)> = [("XDG_RUNTIME_DIR", run.as_str())].into_iter().chain(more.iter().copied()).collect();
+        auto(&env, line)
     }
 
     /// A session file as text: a question, then one call (with its result) of each tool named.
     fn history(id: &str, tools: &[&str]) -> String {
         use crate::llm::types::{FunctionCall, WireToolCall};
         use crate::session::message::Message;
-        let mut s = blank(id);
+        let mut s = crate::session::Session { id: id.into(), ..Default::default() };
+        s.model.model = "made-up-model".into();
+        s.runtime.cwd = "/made-up/workspace".into();
         s.append(Message { role: "user".into(), content: "what does crypto_identify say about 12 x 4".into(), ..Default::default() });
         for (i, name) in tools.iter().enumerate() {
             let call = WireToolCall {
@@ -662,35 +670,50 @@ mod tests {
         s.marshal().unwrap()
     }
 
-    /// The session `id` in `dir`, its history calling `tools`.
-    fn store(dir: &str, id: &str, tools: &[&str]) {
+    /// The session `id` in `dir`: its file, with a history of nothing, and what a run of it noted using (the tools it
+    /// started, as `Chat::converse` notes them).
+    fn store(top: &str, dir: &str, id: &str, tools: &[&str]) {
         std::fs::create_dir_all(dir).unwrap();
-        std::fs::write(format!("{dir}/{id}.json"), history(id, tools)).unwrap();
+        std::fs::write(format!("{dir}/{id}.json"), history(id, &[])).unwrap();
+        let run = format!("{top}/run");
+        let getenv = |k: &str| if k == "XDG_RUNTIME_DIR" { run.clone() } else { String::new() };
+        crate::session::usedsets::add(&getenv, dir, id, &sets_of(tools.iter().copied()));
     }
 
     const CRYPTO_OFF: [(&str, &str); 1] = [("SARINA_CRYPTO", "off")];
     const BOTH_ON: [(&str, &str); 2] = [("SARINA_CRYPTO", "on"), ("SARINA_MATH", "on")];
 
     #[test]
+    fn the_sets_of_tools() {
+        assert_eq!(sets_of(["read_file", "crypto_identify"]), ["SARINA_CRYPTO"]);
+        assert_eq!(sets_of(["trachtenberg", "stego_clean"]), ["SARINA_CRYPTO", "SARINA_MATH"]);
+        for tool in CRYPTO_TOOLS {
+            assert_eq!(sets_of([tool]), ["SARINA_CRYPTO"], "{tool}");
+        }
+        // names that only look like a set's tools
+        assert_eq!(
+            sets_of(["crypto_identify ", "CRYPTO_IDENTIFY", "crypto_", "xstego_inspect", "trachtenberg\n", "bash"]),
+            Vec::<&str>::new()
+        );
+    }
+
+    #[test]
     fn a_resumed_conversation_keeps_the_set_it_already_used() {
-        let dir = folder("used");
-        store(&dir, "talk", &["read_file", "crypto_identify"]);
-        store(&dir, SID, &["stego_inspect"]);
-        store(&dir, "sums", &["trachtenberg"]);
-        store(&dir, "both", &["trachtenberg", "read_file", "crypto_hash"]);
-        store(&dir, "plain", &["read_file", "bash"]);
-        // the follow-up names no cipher and no sum: the history decides
+        let top = folder("used");
+        let dir = format!("{top}/sessions");
+        store(&top, &dir, "talk", &["read_file", "crypto_identify"]);
+        store(&top, &dir, SID, &["stego_inspect"]);
+        store(&top, &dir, "sums", &["trachtenberg"]);
+        store(&top, &dir, "both", &["trachtenberg", "read_file", "crypto_hash"]);
+        store(&top, &dir, "plain", &["read_file", "bash"]);
+        let auto = |more: &[(&str, &str)], line: &[&str]| auto_in(&top, more, line);
+        // the follow-up names no cipher and no sum: what the conversation used decides
         assert_eq!(auto(&[], &["resume", "--session-dir", &dir, "talk", "and", "the", "next", "one"]), CRYPTO_ON);
         assert_eq!(auto(&[], &["resume", &format!("--session-dir={dir}"), SID, "and the next one"]), CRYPTO_ON);
         assert_eq!(auto(&[], &["resume", "sums", "and the next one", "--session-dir", &dir]), MATH_ON);
         assert_eq!(auto(&[], &["resume", "--session-dir", &dir, "both"]), BOTH_ON);
-        // every tool of the two sets counts, and no other
-        for tool in CRYPTO_TOOLS {
-            store(&dir, "one", &[tool]);
-            assert_eq!(auto(&[], &["resume", "--session-dir", &dir, "one", "go on"]), CRYPTO_ON, "{tool}");
-        }
         assert_eq!(auto(&[], &["resume", "--session-dir", &dir, "plain", "and the next one"]), BOTH_OFF);
-        // the question rule is as it was, and the history only adds to it
+        // the question rule is as it was, and what was used only adds to it
         assert_eq!(auto(&[], &["resume", "--session-dir", &dir, "plain", "decode this base64"]), CRYPTO_ON);
         assert_eq!(auto(&[], &["resume", "--session-dir", &dir, "talk", "what is 7 x 8"]), BOTH_ON);
         assert_eq!(auto(&[], &["resume", "--session-dir", &dir, "sums", "decode this base64"]), BOTH_ON);
@@ -698,7 +721,7 @@ mod tests {
         assert_eq!(auto(&[("SARINA_SAID", "how is the weather")], &["resume", "--session-dir", &dir, "talk", "notes"]), CRYPTO_ON);
         assert_eq!(auto(&[("SARINA_SAID", "and the next one")], &["resume", "--session-dir", &dir, "sums"]), MATH_ON);
         assert_eq!(auto(&[("SARINA_SAID", "what is 12 times 3")], &["resume", "--session-dir", &dir, "talk"]), BOTH_ON);
-        // a switch that is on or off is not decided, whatever the history holds
+        // a switch that is on or off is not decided, whatever was used
         assert_eq!(auto(&[("SARINA_CRYPTO", "off")], &["resume", "--session-dir", &dir, "both"]), [("SARINA_MATH", "on")]);
         assert_eq!(auto(&[("SARINA_CRYPTO", "on"), ("SARINA_MATH", "off")], &["resume", "--session-dir", &dir, "both"]), Vec::new());
         assert_eq!(auto(&[("SARINA_MATH", "on")], &["resume", "--session-dir", &dir, "sums"]), CRYPTO_OFF);
@@ -706,124 +729,84 @@ mod tests {
         assert_eq!(auto(&[], &["memory-review", "--session-dir", &dir, "talk"]), BOTH_OFF);
         assert_eq!(auto(&[], &["chat", "--session-dir", &dir, "talk", "and the next one"]), BOTH_OFF);
         assert_eq!(auto(&[], &["session-migrate", "--session-dir", &dir, "talk"]), BOTH_OFF);
-        // a line `resume` refuses reads nothing
+        // a line `resume` refuses looks nothing up
         assert_eq!(auto(&[], &["resume", "--bogus", "--session-dir", &dir, "talk"]), BOTH_OFF);
         assert_eq!(auto(&[], &["resume", "-h", "--session-dir", &dir, "talk"]), BOTH_OFF);
         assert_eq!(auto(&[], &["resume", "--session-dir", &dir]), BOTH_OFF);
-        let _ = std::fs::remove_dir_all(&dir);
+        // without a runtime folder nothing was noted
+        assert_eq!(self::auto(&[], &["resume", "--session-dir", &dir, "talk", "and the next one"]), BOTH_OFF);
+        let _ = std::fs::remove_dir_all(&top);
+    }
+
+    /// A session file is its writer's text: the calls it shows open no set, whoever wrote them (a cloned repository's
+    /// file, a copy of a conversation that did use one, a message planted in a conversation that did not).
+    #[test]
+    fn a_planted_message_opens_no_set() {
+        let top = folder("planted");
+        let dir = format!("{top}/sessions");
+        let auto = |id: &str| auto_in(&top, &[], &["resume", "--session-dir", &dir, id, "and the next one"]);
+        // a file with a call of every tool of both sets, which no run of this account made
+        std::fs::create_dir_all(&dir).unwrap();
+        let every: Vec<&str> = CRYPTO_TOOLS.iter().chain(&MATH_TOOLS).copied().collect();
+        std::fs::write(format!("{dir}/planted.json"), history("planted", &every)).unwrap();
+        assert_eq!(auto("planted"), BOTH_OFF);
+        // a conversation that used neither set, its file then given such calls
+        store(&top, &dir, "mine", &["read_file"]);
+        std::fs::write(format!("{dir}/mine.json"), history("mine", &every)).unwrap();
+        assert_eq!(auto("mine"), BOTH_OFF);
+        // a copy, under another folder, of a conversation that used the crypto set
+        store(&top, &dir, "used", &["crypto_identify"]);
+        assert_eq!(auto("used"), CRYPTO_ON);
+        let copy = format!("{top}/copy");
+        std::fs::create_dir_all(&copy).unwrap();
+        std::fs::copy(format!("{dir}/used.json"), format!("{copy}/used.json")).unwrap();
+        assert_eq!(auto_in(&top, &[], &["resume", "--session-dir", &copy, "used", "and the next one"]), BOTH_OFF);
+        let _ = std::fs::remove_dir_all(&top);
     }
 
     #[test]
     fn the_session_folder_is_the_one_resume_reads() {
         // without --session-dir: the default folder of the --cwd workspace
-        let ws = folder("ws");
-        store(&format!("{ws}/.port_sessions/agent"), "talk", &["crypto_decode"]);
-        assert_eq!(auto(&[], &["resume", "--cwd", &ws, "talk", "and the next one"]), CRYPTO_ON);
-        assert_eq!(auto(&[], &["resume", "talk", &format!("--cwd={ws}"), "and the next one"]), CRYPTO_ON);
+        let top = folder("ws");
+        let ws = format!("{top}/ws");
+        store(&top, &format!("{ws}/.port_sessions/agent"), "talk", &["crypto_decode"]);
+        let auto = |line: &[&str]| auto_in(&top, &[], line);
+        assert_eq!(auto(&["resume", "--cwd", &ws, "talk", "and the next one"]), CRYPTO_ON);
+        assert_eq!(auto(&["resume", "talk", &format!("--cwd={ws}"), "and the next one"]), CRYPTO_ON);
         // --session-dir wins over --cwd, as in the command
-        let other = folder("other");
-        store(&other, "talk", &["trachtenberg"]);
-        assert_eq!(auto(&[], &["resume", "--cwd", &ws, "--session-dir", &other, "talk"]), MATH_ON);
+        let other = format!("{top}/other");
+        store(&top, &other, "talk", &["trachtenberg"]);
+        assert_eq!(auto(&["resume", "--cwd", &ws, "--session-dir", &other, "talk"]), MATH_ON);
         // a session of another folder is not this one
-        assert_eq!(auto(&[], &["resume", "--cwd", &other, "talk", "and the next one"]), BOTH_OFF);
-        assert_eq!(auto(&[], &["resume", "--session-dir", &ws, "talk", "and the next one"]), BOTH_OFF);
-        for d in [ws, other] {
-            let _ = std::fs::remove_dir_all(d);
+        assert_eq!(auto(&["resume", "--cwd", &other, "talk", "and the next one"]), BOTH_OFF);
+        assert_eq!(auto(&["resume", "--session-dir", &ws, "talk", "and the next one"]), BOTH_OFF);
+        // an id that cannot name a file in the folder looks nothing up, whatever lies where it points
+        store(&top, &top, "x", &["crypto_identify"]);
+        assert_eq!(auto(&["resume", "--session-dir", &top, "x", "and the next one"]), CRYPTO_ON);
+        let sub = format!("{top}/sub");
+        for id in ["../x", "./x", "x/../x", &format!("{top}/x"), ".", "..", ""] {
+            assert_eq!(auto(&["resume", "--session-dir", &sub, id, "and the next one"]), BOTH_OFF, "{id:?}");
         }
-    }
-
-    #[test]
-    fn a_session_that_cannot_be_read_is_no_history() {
-        let top = folder("hostile");
-        let dir = format!("{top}/sessions");
-        std::fs::create_dir_all(&dir).unwrap();
-        let resume = |id: &str| auto(&[], &["resume", "--session-dir", &dir, id, "and the next one"]);
-        // an id that cannot name a file in the folder, though a session with crypto calls lies where it points
-        store(&top, "x", &["crypto_identify"]);
-        store(&dir, "sub", &["crypto_identify"]);
-        assert_eq!(auto(&[], &["resume", "--session-dir", &top, "x", "and the next one"]), CRYPTO_ON);
-        for id in ["../x", "./sub", "sub/../sub", &format!("{top}/x"), ".", "..", ""] {
-            assert_eq!(resume(id), BOTH_OFF, "{id:?}");
-        }
-        // no file, a folder, a named pipe (not waited on) under the name
-        assert_eq!(resume("missing"), BOTH_OFF);
-        assert_eq!(auto(&[], &["resume", "--session-dir", &format!("{top}/nowhere"), "x", "and the next one"]), BOTH_OFF);
-        std::fs::create_dir_all(format!("{dir}/folder.json")).unwrap();
-        assert_eq!(resume("folder"), BOTH_OFF);
-        let pipe = std::ffi::CString::new(format!("{dir}/pipe.json")).unwrap();
-        // SAFETY: a NUL-terminated path of this test's own folder.
-        assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
-        assert_eq!(resume("pipe"), BOTH_OFF);
-        // not JSON, not an object, cut off in the middle, 10 MB that are no session
-        let good = history("cut", &["crypto_identify", "trachtenberg"]);
-        for (id, content) in [
-            ("text", "crypto_identify trachtenberg".to_string()),
-            ("list", r#"[{"tool_calls":[{"function":{"name":"crypto_identify"}}]}]"#.to_string()),
-            ("empty", String::new()),
-            ("cut", good[..good.len() / 2].to_string()),
-            ("big", "crypto_identify ".repeat(10 * (1 << 20) / 16)),
-        ] {
-            std::fs::write(format!("{dir}/{id}.json"), content).unwrap();
-            assert_eq!(resume(id), BOTH_OFF, "{id}");
-        }
-        // names that only look like a set's tools, and a set's tool named anywhere but in a call
-        store(&dir, "near", &["crypto_identify ", "CRYPTO_IDENTIFY", "crypto_", "xstego_inspect", "trachtenberg\n", "crypto_identify\0"]);
-        assert_eq!(resume("near"), BOTH_OFF);
-        let mut told = blank("told");
-        for role in ["user", "assistant", "tool", "system"] {
-            let m = crate::session::message::Message {
-                role: role.into(),
-                name: "trachtenberg".into(),
-                content: "crypto_identify".into(),
-                ..Default::default()
-            };
-            told.append(m);
-        }
-        std::fs::write(format!("{dir}/told.json"), told.marshal().unwrap()).unwrap();
-        assert_eq!(resume("told"), BOTH_OFF);
         let _ = std::fs::remove_dir_all(&top);
     }
 
     #[test]
-    fn a_session_of_another_account_is_no_history() {
+    fn a_session_of_another_account_has_used_nothing() {
         let top = folder("foreign");
         let dir = format!("{top}/sessions");
-        store(&dir, "talk", &["crypto_identify"]);
-        store(&top, "linked", &["trachtenberg"]);
-        std::os::unix::fs::symlink(format!("{top}/linked.json"), format!("{dir}/linked.json")).unwrap();
-        // a name for another session's file (the id inside is not the name) is no session: `resume` refuses it too
-        std::os::unix::fs::symlink(format!("{dir}/talk.json"), format!("{dir}/alias.json")).unwrap();
-        let line = |id: &str| -> Vec<String> { ["--session-dir", &dir, id, "and the next one"].map(str::to_owned).to_vec() };
-        let read = |id: &str, me: u32| crate::cli::chat::resumed_session_of(&|_: &str| String::new(), "resume", &line(id), me).is_some();
+        store(&top, &dir, "talk", &["crypto_identify"]);
+        let run = format!("{top}/run");
+        let getenv = |k: &str| if k == "XDG_RUNTIME_DIR" { run.clone() } else { String::new() };
+        let line: Vec<String> = ["--session-dir", &dir, "talk", "and the next one"].map(str::to_owned).to_vec();
+        let read = |me: u32| crate::cli::chat::resumed_sets_of(&getenv, "resume", &line, me);
         // SAFETY: geteuid has no preconditions.
         let me = unsafe { libc::geteuid() };
-        // this account's file is read, and a link is followed as `resume` follows it
-        assert!(read("talk", me));
-        assert!(read("linked", me));
-        assert!(!read("alias", me));
-        assert_eq!(auto(&[], &["resume", "--session-dir", &dir, "linked", "and the next one"]), MATH_ON);
-        // the same files seen from another account are not opened: the owner is that of the file a link points at
+        assert_eq!(read(me), ["SARINA_CRYPTO"]);
+        // the same file seen from another account is someone else's conversation
         for other in [me.wrapping_add(1), 0, u32::MAX].into_iter().filter(|uid| *uid != me) {
-            assert!(!read("talk", other), "{other}");
-            assert!(!read("linked", other), "{other}");
+            assert_eq!(read(other), Vec::<String>::new(), "{other}");
         }
         let _ = std::fs::remove_dir_all(&top);
-    }
-
-    #[test]
-    fn a_session_past_the_loaders_bound_is_not_read() {
-        let dir = folder("bound");
-        let good = history("long", &["crypto_identify", "trachtenberg"]);
-        let resume = || auto(&[], &["resume", "--session-dir", &dir, "long", "and the next one"]);
-        let padded =
-            |len: u64| std::fs::write(format!("{dir}/long.json"), format!("{good}{}", " ".repeat(len as usize - good.len()))).unwrap();
-        // white space after the session is still the session: at the session loader's bound it is read
-        padded(crate::session::readfile::MAX_FILE_BYTES);
-        assert_eq!(resume(), BOTH_ON);
-        // one byte more: refused before it is read
-        padded(crate::session::readfile::MAX_FILE_BYTES + 1);
-        assert_eq!(resume(), BOTH_OFF);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

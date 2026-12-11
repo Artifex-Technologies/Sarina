@@ -1,5 +1,6 @@
 {
  "case": "math auto 'tell me about cats' ['-x', '/23x45']",
- "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:62a5ab945da8cba7"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-161: chat has the flag --session-id-file (the voice helper reads the new session's id from it), so its usage lists it",
+ "result": {"stdout": "", "stderr": {"@shared": "text:6a82642218229738"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }
