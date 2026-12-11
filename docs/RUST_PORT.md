@@ -845,6 +845,14 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   (`setsid`, a daemon's double fork) is not reached and goes on, here as in Go. Each wait has a bound (2 s to SIGKILL,
   3 s for a killed background process to be gone, 5 s for the foreground commands), so the end never hangs on a
   process.
+- **Every program Sarina starts begins with no signal blocked (2026-12-10), as Go's os/exec starts its children.**
+  `sarina chat` and the council block SIGINT in every thread and take it in one; the service and the console block
+  SIGINT and SIGTERM, the app host SIGINT, SIGTERM and SIGHUP; and std's spawn keeps the blocked mask in the child.
+  Until this date every command, check, MCP server, helper and tier CLI started by the service, the console or the app
+  host had SIGTERM blocked: the SIGTERM of TaskStop and of a session's or the process's end did nothing, so each such
+  stop waited the 2 s grace and ended in SIGKILL with no chance to clean up, and a `kill PID` at a terminal was ignored
+  (a timeout and a cancelled turn send SIGKILL at once, as Go's do). `tools::exec::unblock_signals` clears the mask in
+  the child before it runs its program, at every place a program is started.
 - **The check after a change shows a named file's lines only where the file tools would read it (2026-12-08).** Go shows
   the lines "as it is now" of whatever file a failed check's output names: any absolute path, a path through `..`, a
   link out of the workspace, `.env`. The output is written by the project's code and by the file just changed (`bash -n`

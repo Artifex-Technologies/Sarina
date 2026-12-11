@@ -119,8 +119,9 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     runs. There is no token. The host never opens a listening TCP socket; it dials out only to the model and the tiers, as a chat does.
   - **The host's life.** One host per account. It ends by itself after five minutes with no client connected, no run,
     no approval card and no background process (`--idle-exit SECONDS`, 0 never), and on SIGTERM, SIGINT or SIGHUP the
-    same way: the run in flight is cancelled, nothing a run started is left running (a command that ignores SIGTERM is
-    killed), the socket is removed when the host bound it itself (one the socket unit handed over stays: the unit owns
+    same way: the run in flight is cancelled, nothing a run started is left running (a background command gets SIGTERM,
+    which reaches it since everything the host starts begins with no signal blocked, and SIGKILL 2 s later if it
+    ignores it), the socket is removed when the host bound it itself (one the socket unit handed over stays: the unit owns
     it), and the exit status is 0. The model comes from the environment (`OPENAI_*`;
     the unit reads `~/.config/labyrinth/sarina.env`, so a changed file applies from the host's next start); the workspace
     is the home folder (`--cwd`); conversations are kept where the voice path keeps them (`SARINA_SESSION_DIR`, else

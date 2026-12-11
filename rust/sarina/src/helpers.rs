@@ -37,10 +37,11 @@ pub fn program(getenv: &dyn Fn(&str) -> String) -> String {
     }
 }
 
-/// Go's `Command`: the helper with these arguments.
+/// Go's `Command`: the helper with these arguments, no signal blocked (`tools::exec::unblock_signals`).
 pub fn command(getenv: &dyn Fn(&str) -> String, args: &[String]) -> Command {
     let mut cmd = Command::new(program(getenv));
     cmd.args(args);
+    crate::tools::exec::unblock_signals(&mut cmd);
     cmd
 }
 

@@ -251,7 +251,10 @@ impl Vault {
 /// Go's `exec.Command(...).Run() == nil` with no output kept (standard streams on the null device).
 fn run_quiet(prog: &str, args: &[&str]) -> bool {
     use std::process::{Command, Stdio};
-    Command::new(prog).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+    let mut cmd = Command::new(prog);
+    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    crate::tools::exec::unblock_signals(&mut cmd);
+    cmd.status().is_ok_and(|s| s.success())
 }
 
 /// Go's `withFront`: the content with front matter (created, updated, source) unless it brings its own.

@@ -415,7 +415,10 @@ fn pgp_info(t: &str) -> Vec<u8> {
 fn run_with_stdin(path: &str, args: &[&str], input: &[u8]) -> (Vec<u8>, Vec<u8>) {
     use std::io::{Read, Write};
     use std::process::{Command, Stdio};
-    let Ok(mut child) = Command::new(path).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() else {
+    let mut cmd = Command::new(path);
+    cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    crate::tools::exec::unblock_signals(&mut cmd);
+    let Ok(mut child) = cmd.spawn() else {
         return (Vec::new(), Vec::new());
     };
     let mut stdin = child.stdin.take();

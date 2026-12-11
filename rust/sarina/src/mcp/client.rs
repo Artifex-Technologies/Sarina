@@ -563,6 +563,7 @@ impl Client {
         let path = look_path(&def.command).map_err(start_err)?;
         let mut cmd = Command::new(&path);
         cmd.args(&def.args).env_clear().stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
+        crate::tools::exec::unblock_signals(&mut cmd);
         for kv in overlay_env(env, &def.env) {
             if let Some((k, v)) = kv.split_once('=') {
                 if !k.is_empty() {
