@@ -3,6 +3,8 @@
 //! command table, and no tool definition may name a launcher. If one of these fails, do not weaken it: a prompt-injected
 //! session must never be able to start another agent.
 
+mod common;
+
 use std::path::Path;
 
 fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) {

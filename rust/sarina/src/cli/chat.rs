@@ -391,11 +391,7 @@ impl Chat {
     }
 
     fn home_dir(&self) -> String {
-        if self.home.is_empty() {
-            (self.getenv)("HOME")
-        } else {
-            self.home.clone()
-        }
+        crate::testguard::checked_home(if self.home.is_empty() { (self.getenv)("HOME") } else { self.home.clone() })
     }
 
     /// Go's `catalog`: skills discovered once; what the operator must know goes to stderr.

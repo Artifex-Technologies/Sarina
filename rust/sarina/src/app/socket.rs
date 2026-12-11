@@ -27,7 +27,7 @@ fn euid() -> u32 {
 
 /// The socket's path: `$XDG_RUNTIME_DIR/labyrinth-sarina/app.sock`; the variable must name an absolute folder.
 pub fn socket_path(getenv: &dyn Fn(&str) -> String) -> Result<PathBuf, String> {
-    let rt = getenv("XDG_RUNTIME_DIR");
+    let rt = crate::testguard::checked_dir("XDG_RUNTIME_DIR", getenv("XDG_RUNTIME_DIR"));
     if rt.is_empty() || !rt.starts_with('/') {
         return Err("XDG_RUNTIME_DIR is not set to an absolute folder (the app host runs in a user session)".into());
     }
@@ -308,7 +308,7 @@ mod tests {
         assert!(!peer_allowed(Some(1001), 1000) && !peer_allowed(Some(0), 1000) && !peer_allowed(None, 1000));
         assert!(socket_path(&|_: &str| String::new()).is_err());
         assert!(socket_path(&|_: &str| "relative".into()).is_err());
-        assert_eq!(socket_path(&|_: &str| "/run/user/1000".into()).unwrap(), Path::new("/run/user/1000/labyrinth-sarina/app.sock"));
+        assert_eq!(socket_path(&|_: &str| "/x/run".into()).unwrap(), Path::new("/x/run/labyrinth-sarina/app.sock"));
     }
 
     /// A child, and its child, are started by this process; this process, its parent and pid 1 are not; a pid that is

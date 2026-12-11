@@ -6,6 +6,8 @@
 //! model is a loopback stand-in on a free port that streams scripted answers in turn, each with its finish reason; home,
 //! workspace and environment are made up.
 
+mod common;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Output};

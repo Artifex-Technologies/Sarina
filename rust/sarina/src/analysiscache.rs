@@ -55,7 +55,7 @@ pub struct Cache {
 
 /// Go's `DefaultDir`: ~/.sarina/cache, or "" when the home folder is unknown (`os.UserHomeDir`: $HOME).
 pub fn default_dir(getenv: &dyn Fn(&str) -> String) -> String {
-    let home = getenv("HOME");
+    let home = crate::testguard::checked_home(getenv("HOME"));
     if home.is_empty() {
         return String::new();
     }

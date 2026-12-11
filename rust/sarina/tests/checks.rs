@@ -10,6 +10,8 @@
 //! PATH, HOME, TMPDIR, SARINA_PRIVATE_DIRS and SARINA_SANDBOX_TESTS belong to the whole process, so every test holds one
 //! lock while it runs.
 
+mod common;
+
 use std::os::unix::fs::PermissionsExt;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::Duration;

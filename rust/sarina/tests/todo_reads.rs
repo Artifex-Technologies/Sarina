@@ -2,6 +2,8 @@
 //! the to-do list's or the plan's file name is refused at once (not waited on) by every to-do and plan tool, and a file
 //! past the bound is not read (this test binary counts what it allocates).
 
+mod common;
+
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::ffi::CString;
 use std::sync::atomic::{AtomicU64, Ordering};

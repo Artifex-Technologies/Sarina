@@ -9,6 +9,8 @@
 //! model that is a loopback stand-in on a free port; the environment is emptied first, so no setting of this
 //! computer's reaches it.
 
+mod common;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

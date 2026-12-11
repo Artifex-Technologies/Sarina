@@ -17,9 +17,9 @@ pub fn semantic_enabled() -> bool {
 
 /// Go's `indexDir`.
 fn index_dir(v: &Vault) -> String {
-    let mut base = std::env::var("XDG_STATE_HOME").unwrap_or_default();
+    let mut base = crate::testguard::checked_dir("XDG_STATE_HOME", std::env::var("XDG_STATE_HOME").unwrap_or_default());
     if base.is_empty() {
-        let home = std::env::var("HOME").unwrap_or_default();
+        let home = crate::testguard::home();
         base = crate::gotext::lossy(&crate::gopath::join(&[home.as_bytes(), b".local", b"state"]));
     }
     let sum = sha_hex(v.root.as_bytes());

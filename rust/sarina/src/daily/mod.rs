@@ -172,7 +172,7 @@ pub struct Day {
 /// Go's `ReadDays`: each day's last numbers (with the day's highest crash count), oldest first, the last `days` of them
 /// (all for 0 or less); the notes read as bounded regular files.
 pub fn read_days(vault: &str, days: i64) -> Vec<Day> {
-    let dir = gopath::join(&[vault.as_bytes(), b"Daily"]);
+    let dir = gopath::join(&[crate::testguard::checked_dir("the vault", vault.as_bytes()), b"Daily"]);
     let mut names: Vec<Vec<u8>> = gopath::read_dir(&dir)
         .unwrap_or_default()
         .into_iter()
@@ -577,7 +577,7 @@ impl Note {
 
 /// Go's `Path`: Daily/YYYY-MM-DD.md in the vault.
 pub fn path(vault: &str, date: &str) -> Vec<u8> {
-    gopath::join(&[vault.as_bytes(), b"Daily", format!("{date}.md").as_bytes()])
+    gopath::join(&[crate::testguard::checked_dir("the vault", vault.as_bytes()), b"Daily", format!("{date}.md").as_bytes()])
 }
 
 /// Go's `Load`: the day's note (a bounded regular file; an empty one when there is none).
@@ -619,7 +619,7 @@ pub fn save(vault: &str, n: &Note) -> Result<(), String> {
 /// note there is, so the day's note is never put in a folder a link in the vault chose.
 fn folder(vault: &str) -> Result<Vec<u8>, String> {
     let out = || "Daily is a link that leads out of the vault: the day's note is not written".to_string();
-    let vault = gopath::abs(vault.as_bytes()).map_err(|e| crate::goerr::text(&e))?;
+    let vault = gopath::abs(crate::testguard::checked_dir("the vault", vault.as_bytes())).map_err(|e| crate::goerr::text(&e))?;
     let root = gopath::eval_existing(&vault)?;
     match gopath::eval_existing(&gopath::join(&[&vault, b"Daily"])) {
         Ok(dir) if matches!(gopath::rel(&root, &dir), Ok(rel) if !rel.starts_with(b"..")) => Ok(dir),

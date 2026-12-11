@@ -6,6 +6,8 @@
 //! made-up home and workspace, on a loopback port the kernel picks, with an environment made from nothing; no session
 //! is created, so nothing is ever sent to a model's server.
 
+mod common;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};

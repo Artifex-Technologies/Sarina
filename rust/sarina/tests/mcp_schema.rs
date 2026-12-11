@@ -2,6 +2,8 @@
 //! when it connects. A stand-in server (a thread on a socket pair, no program) lists hostile and oversized tools; what
 //! the model would get holds no instruction-like text, stays within the bounds, and every tool kept is still callable.
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;

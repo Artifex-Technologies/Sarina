@@ -60,7 +60,7 @@ impl Session {
     pub fn save(&self, dir: &str, getenv: &dyn Fn(&str) -> String) -> Result<String, String> {
         check_id(&self.id)?;
         let data = self.marshal().map_err(|e| e.0)?;
-        mkdir_all(dir.as_bytes())?;
+        mkdir_all(crate::testguard::checked_dir("the session folder", dir.as_bytes()))?;
         let dest = path(dir, &self.id);
         write_atomic(dest.as_bytes(), &self.id, data.as_bytes(), getenv)?;
         Ok(dest)

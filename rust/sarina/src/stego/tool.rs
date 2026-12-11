@@ -629,8 +629,9 @@ pub fn prefetch(task: &str) -> Vec<u8> {
         let m = m.as_str();
         let mut p = m.to_string();
         if let Some(rest) = p.strip_prefix("~/") {
-            if let Some(h) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
-                p = lossy(&gopath::join(&[std::os::unix::ffi::OsStrExt::as_bytes(h.as_os_str()), rest.as_bytes()]));
+            let h = crate::testguard::home_bytes();
+            if !h.is_empty() {
+                p = lossy(&gopath::join(&[&h, rest.as_bytes()]));
             }
         }
         if !gopath::is_abs(p.as_bytes()) {

@@ -57,6 +57,7 @@ fn trim_set<'a>(s: &'a str, set: &str) -> &'a str {
 impl Vault {
     /// Go's `Open`: the folder made absolute, its links resolved; refused when it is not a folder.
     pub fn open(root: &str) -> Result<Vault, String> {
+        crate::testguard::checked_dir("the vault", root);
         let mut abs = gopath::abs(root.as_bytes()).map_err(|e| crate::goerr::text(&e))?;
         if let Ok(r) = gopath::eval_symlinks(&abs) {
             abs = r;

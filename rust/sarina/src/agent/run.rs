@@ -330,6 +330,7 @@ impl Agent {
         if opts.home.is_empty() {
             opts.home = (opts.getenv)("HOME");
         }
+        opts.home = crate::testguard::checked_home(std::mem::take(&mut opts.home));
         let ctx_settings = ContextConfig::settings(opts.runtime.context_management.as_ref(), &*opts.getenv);
         let plan_on = Arc::new(AtomicBool::new(false));
         let subagent_call = Arc::new(Mutex::new(None));
@@ -2061,7 +2062,7 @@ impl Agent {
     /// Go's `notesPath`: "" when the session folder may not be used.
     pub fn notes_path(&self, id: &str) -> String {
         match state_dir(&self.opts.runtime.cwd, &self.opts.runtime.session_directory) {
-            Ok(dir) => join(&dir, &format!("{id}.notes.md")),
+            Ok(dir) => join(crate::testguard::checked_dir("the session folder", &dir), &format!("{id}.notes.md")),
             Err(_) => String::new(),
         }
     }

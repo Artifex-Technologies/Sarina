@@ -2,6 +2,8 @@
 //! labyrinth-rea the sandbox script and the Ghidra script (src/reverse/LabyrinthBSim.java), with the file named as the
 //! sandbox sees it. Its own test binary: it sets LABYRINTH_REA_SAMPLES.
 
+mod common;
+
 use sarina::reverse::{args, BSIM_SCRIPT, SIMILAR_SCRIPT};
 
 #[test]

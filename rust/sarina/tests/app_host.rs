@@ -11,6 +11,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+mod common;
 mod standin;
 use standin::{json, results, stand_in, Say};
 

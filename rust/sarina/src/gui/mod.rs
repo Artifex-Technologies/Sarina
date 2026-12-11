@@ -151,9 +151,9 @@ impl Server {
     /// Go's `homeDir`.
     pub fn home_dir(&self) -> String {
         if !self.cfg.home.is_empty() {
-            return self.cfg.home.clone();
+            return crate::testguard::checked_home(self.cfg.home.clone());
         }
-        std::env::var_os("HOME").map(|v| gotext::lossy(std::os::unix::ffi::OsStrExt::as_bytes(v.as_os_str()))).unwrap_or_default()
+        gotext::lossy(&crate::testguard::home_bytes())
     }
 
     /// The whole HTTP surface: Go's `guard` around the mux.

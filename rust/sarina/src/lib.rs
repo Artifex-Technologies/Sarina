@@ -70,3 +70,10 @@ pub mod tz;
 pub mod vault;
 pub mod vecindex;
 pub mod version;
+
+// The crate's own unit tests run under the same made-up home and XDG folders as the integration tests: made before
+// `main`, while the test binary has one thread (tests/common/home.rs says why).
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../tests/common/home.rs"]
+mod made_up_home;

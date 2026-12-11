@@ -51,7 +51,7 @@ pub const CREDENTIAL_STORES: &[&str] = &[
 
 /// Go's `os.UserHomeDir` on Linux: $HOME, or "" (Go's error) when it is empty.
 pub fn home_dir() -> String {
-    std::env::var("HOME").unwrap_or_default()
+    crate::testguard::home()
 }
 
 /// The stores found for a home folder, kept until the home folder changes (as Go's cache keeps them).

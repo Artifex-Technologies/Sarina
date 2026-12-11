@@ -87,7 +87,7 @@ pub fn run(ctx: &Ctx, mut o: Options) -> Vec<Check> {
         o.cwd = ".".into();
     }
     let env = o.getenv.clone().unwrap_or_else(process_env);
-    let home = if o.home.is_empty() { std::env::var("HOME").unwrap_or_default() } else { o.home.clone() };
+    let home = if o.home.is_empty() { crate::testguard::home() } else { crate::testguard::checked_home(o.home.clone()) };
     let mut r = Runner { o, home, env, out: Vec::new() };
     r.backend(ctx);
     r.sessions();

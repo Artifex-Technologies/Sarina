@@ -7,6 +7,8 @@
 //! (`agent::run::session_folder_tests`); handed to the tools all the same, it keeps the whole workspace. Made-up
 //! workspaces in the temporary folder; the handlers are called as the registry calls them.
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 

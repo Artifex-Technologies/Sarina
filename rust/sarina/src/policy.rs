@@ -224,7 +224,7 @@ pub fn load(o: &Options) -> Policy {
     let mut p = Policy::new();
     let mut files: Vec<Vec<u8>> = Vec::new();
     if !o.home.is_empty() {
-        files.push(gopath::join(&[o.home.as_bytes(), b".sarina", b"policy.json"]));
+        files.push(gopath::join(&[crate::testguard::checked_home(o.home.as_bytes()), b".sarina", b"policy.json"]));
     }
     let list = (o.getenv)(ENV_FILE);
     for f in split_list(&list) {

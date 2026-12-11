@@ -19,7 +19,7 @@ pub fn enabled() -> bool {
 
 /// Go's `DefaultStore`: SARINA_FORGE_DIR and SARINA_FORGE_STATE, or the folders under the home.
 pub fn default_store() -> Store {
-    let home = std::env::var("HOME").unwrap_or_default();
+    let home = crate::testguard::home();
     let mut dir = std::env::var("SARINA_FORGE_DIR").unwrap_or_default();
     let mut state = std::env::var("SARINA_FORGE_STATE").unwrap_or_default();
     if dir.is_empty() {

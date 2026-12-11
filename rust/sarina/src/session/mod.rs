@@ -305,7 +305,10 @@ impl PlanState {
 
 /// Go's `Path`: `<dir>/<id>.json`.
 pub fn path(dir: &str, id: &str) -> String {
-    gotext::lossy(&crate::gopath::join(&[dir.as_bytes(), format!("{id}.json").as_bytes()]))
+    gotext::lossy(&crate::gopath::join(&[
+        crate::testguard::checked_dir("the session folder", dir.as_bytes()),
+        format!("{id}.json").as_bytes(),
+    ]))
 }
 
 /// Go's `idRe` (`^[A-Za-z0-9_-]{1,64}$`, the service's and the console's rule for an id a caller names): the ids
