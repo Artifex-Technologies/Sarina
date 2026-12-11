@@ -313,7 +313,11 @@ One more came from a later look at how the programs write the vault:
   while the answer was written (the conversation ended) is not made again. Nothing under a marker's name, or under
   `conv-ID.session.last`, is followed when it is a link, waited on when it is a named pipe, or read or written when it
   is not this account's own regular file; a question whose marker is such a thing is asked as one without a
-  conversation. `src/convmark.rs`,
+  conversation. The marker of a question without a conversation follows the core's rule for the folders too: the
+  run-time folder and its `labyrinth-sarina` are opened without following a link and must be this account's (the
+  folder is made, 0700, when missing), and the marker is made and removed through the folder's descriptor; where
+  either folder is a link or another account's, no marker is written and the question is still answered, as with the
+  core's `sarina chat`. `src/convmark.rs`,
   `tests/conv_marker.rs`. One recording was written again from the port: `test_option_spellings_that_work` (its
   `--conversation=abc` run makes no session, so the empty marker stays).
 - **The joke log, the inside jokes and the security review stay in the vault too.** `Jokes`, `Entities` and
