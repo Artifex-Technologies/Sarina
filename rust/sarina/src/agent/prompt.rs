@@ -50,7 +50,7 @@ pub fn build_system_prompt_parts(opts: &PromptOptions, env: &EnvInfo, tool_names
     parts
 }
 
-fn default_parts(tool_names: &[String], perms: &Permissions) -> Vec<String> {
+pub(crate) fn default_parts(tool_names: &[String], perms: &Permissions) -> Vec<String> {
     let has = |n: &str| tool_names.iter().any(|t| t == n);
     let mut parts: Vec<String> = vec![
         "You are Sarina, a security-minded coding assistant that runs on a local language model and works for an operator on their own machine. Help with software engineering and security-engineering tasks inside the workspace you were started in.".into(),

@@ -68,5 +68,6 @@ pub fn definition(name: &str) -> Option<&'static ToolDef> {
 /// A tool with the Go build's definition of that name and the given handler.
 pub fn tool(name: &str, handler: super::registry::Handler) -> super::registry::Tool {
     let d = definition(name).unwrap_or_else(|| panic!("no definition named {name}"));
-    super::registry::Tool { spec: d.spec.clone(), handler, requires: d.requires, class: d.class, stream: None }
+    let set = super::sets::builtin_set(name).unwrap_or_else(|| panic!("no tool set holds {name}"));
+    super::registry::Tool { spec: d.spec.clone(), handler, requires: d.requires, class: d.class, stream: None, set: set.into() }
 }

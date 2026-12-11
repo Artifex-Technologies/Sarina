@@ -13,5 +13,6 @@ pub mod registry;
 pub mod schema;
 pub mod search;
 pub mod secret;
+pub mod sets;
 pub mod todo;
 pub mod verify;

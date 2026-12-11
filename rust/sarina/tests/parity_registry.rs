@@ -70,6 +70,7 @@ fn parity_tools() -> Vec<Tool> {
         requires,
         class,
         stream: None,
+        set: "core".into(),
     };
     vec![
         mk("r", Permission::None, Class::ReadOnly, true),

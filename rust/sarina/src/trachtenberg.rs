@@ -438,9 +438,10 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     0
 }
 
-/// Go's `Tools`: the trachtenberg tool when SARINA_MATH=on (read when the registry is built).
+/// Go's `Tools`: the trachtenberg tool when SARINA_MATH=on (read when the registry is built; also `auto` when the tool
+/// sets are loaded on demand: [`crate::tools::sets::switch_on`]).
 pub fn tools() -> Vec<Tool> {
-    if std::env::var("SARINA_MATH").unwrap_or_default() != "on" {
+    if !crate::tools::sets::switch_on("SARINA_MATH") {
         return Vec::new();
     }
     vec![crate::tools::defs::tool(
@@ -466,19 +467,6 @@ pub fn tools() -> Vec<Tool> {
     )]
 }
 
-static MATH_ASK_RE: LazyLock<regex::Regex> = LazyLock::new(|| {
-    crate::goregexp::compile(r"(?i)\btrachtenberg\b|\b(mental|speed) (math|arithmetic|multiplication)\b|\bmultipl(y|ying|ication)\b|\b\d[\d,]*\s*(x|×|\*|times)\s*\d").expect("mathAskRE")
-});
-
-static CRYPTO_ASK_RE: LazyLock<regex::Regex> = LazyLock::new(|| {
-    crate::goregexp::compile(concat!(
-        r"(?i)\b(base ?64|base ?32|hex(adecimal)?|hash(es|ed)?|sha-?\d+|md5|bcrypt|argon2|hmac|cipher(text)?|caesar|vigen[eè]re|rot ?13|xor|",
-        r"encrypt\w*|decrypt\w*|encod\w*|decod\w*|crypto\w*|jwt|tokens?|certificate|x\.?509|pem|pgp|gpg|ssh key|public key|private key|",
-        r"steg\w*|hidden (message|data|text|characters?)|lsb|exif|metadata|watermark\w*|invisible (characters?|text|marks?)|homoglyphs?|zero[- ]width|smuggl\w*)\b|[A-Za-z0-9+]{24,}={0,2}|\b[0-9a-fA-F]{32,}\b"
-    ))
-    .expect("cryptoAskRE")
-});
-
 /// The tools of the two sets, as the conversation registers them ([`crate::cli::chat::per_prompt`]: `cryptotools` and
 /// `stego` with SARINA_CRYPTO=on, [`tools`] with SARINA_MATH=on). `tests/lazy_start.rs` holds the lists against what a
 /// run offers.
@@ -503,6 +491,7 @@ const MATH_TOOLS: [&str; 1] = ["trachtenberg"];
 /// when the question left a set off). The calls a session file shows decide nothing: the file is its writer's text, and a
 /// planted or copied one would open a set. This only ever switches a set on, whatever was said.
 pub fn auto_decisions(getenv: &dyn Fn(&str) -> String, args: &[String]) -> Vec<(&'static str, &'static str)> {
+    use crate::tools::sets::{CRYPTO_ASK_RE, MATH_ASK_RE};
     let sets: [(&'static str, &LazyLock<regex::Regex>); 2] = [("SARINA_CRYPTO", &CRYPTO_ASK_RE), ("SARINA_MATH", &MATH_ASK_RE)];
     if !sets.iter().any(|(k, _)| getenv(k) == "auto") {
         return Vec::new();

@@ -164,9 +164,9 @@ fn action(name: &str) -> BTreeMap<String, Any> {
 }
 
 /// Go's `Tools`: crypto_identify, crypto_decode, crypto_classic, crypto_hash and crypto_modern when SARINA_CRYPTO=on
-/// (read when the registry is built).
+/// (read when the registry is built; also `auto` on `SARINA_TOOLSETS=auto`: [`crate::tools::sets::switch_on`]).
 pub fn tools() -> Vec<Tool> {
-    if std::env::var("SARINA_CRYPTO").unwrap_or_default() != "on" {
+    if !crate::tools::sets::switch_on("SARINA_CRYPTO") {
         return Vec::new();
     }
     vec![

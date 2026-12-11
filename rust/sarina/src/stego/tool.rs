@@ -606,9 +606,10 @@ fn clean_tool(a: &BTreeMap<String, Any>, tc: &Context) -> Output {
     }
 }
 
-/// Go's `Tools`: stego_clean and stego_inspect when SARINA_CRYPTO=on (read when the registry is built).
+/// Go's `Tools`: stego_clean and stego_inspect when SARINA_CRYPTO=on (read when the registry is built; also `auto` on
+/// `SARINA_TOOLSETS=auto`: [`crate::tools::sets::switch_on`]).
 pub fn tools() -> Vec<Tool> {
-    if std::env::var("SARINA_CRYPTO").unwrap_or_default() != "on" {
+    if !crate::tools::sets::switch_on("SARINA_CRYPTO") {
         return Vec::new();
     }
     vec![tool("stego_clean", Arc::new(clean_tool)), tool("stego_inspect", Arc::new(inspect_tool))]

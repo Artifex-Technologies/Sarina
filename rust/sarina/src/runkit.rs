@@ -288,6 +288,7 @@ pub fn build(s: Spec) -> Result<Built, String> {
             per_prompt: if s.builtins.is_none() { crate::cli::chat::per_prompt() } else { Vec::new() },
             builtins: s.builtins.unwrap_or_else(crate::cli::chat::builtins),
             deny: Some(Arc::new(move |t: &str| p2.denied(t))),
+            sets: crate::tools::sets::for_session(&*getenv, None)?,
             ..Builder::default()
         },
         prompt: s.prompt,
@@ -327,6 +328,55 @@ impl Completer for ArcCompleter {
 mod tests {
     use super::*;
     use crate::goany::tests::{depth, nested, on_a_small_stack};
+
+    /// The service, the GUI and the app host build their agents here: `SARINA_TOOLSETS` is read as `sarina chat`
+    /// reads it (`tools::sets::for_session`).
+    #[test]
+    fn the_tool_sets_are_chosen_as_for_a_chat() {
+        /// The test's folder, removed when the test ends, also when an assertion fails.
+        struct Gone(std::path::PathBuf);
+        impl Drop for Gone {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let top = std::env::temp_dir().join(format!("sarina-runkit-sets-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        let _gone = Gone(top.clone());
+        std::fs::create_dir_all(top.join("home")).unwrap();
+        let ws = top.to_string_lossy().into_owned();
+        let build_with = |value: &str| {
+            let value = value.to_owned();
+            build(Spec {
+                model: ModelConfig { model: "made-up-model".into(), base_url: "http://127.0.0.1:9/v1".into(), ..Default::default() },
+                runtime: crate::config::default_runtime(&ws),
+                allowlist: None,
+                prompt: Default::default(),
+                home: format!("{ws}/home"),
+                getenv: Some(Arc::new(move |k: &str| if k == crate::tools::sets::ENV { value.clone() } else { String::new() })),
+                client: None,
+                approver: None,
+                discover: false,
+                use_tiers: false,
+                escalation: None,
+                subagents: false,
+                builtins: None,
+                trust: Some(Arc::new(|_: &str| String::new())),
+                procs: None,
+            })
+        };
+        let names = |value: &str| build_with(value).map(|b| b.agent.registry().names()).unwrap_or_else(|e| panic!("{e}"));
+        let all = names("all");
+        assert_eq!(names(""), all);
+        assert!(all.contains(&"session_search".to_owned()) && !all.contains(&"load_tools".to_owned()), "{all:?}");
+        let auto = names("auto");
+        assert!(auto.contains(&"read_file".to_owned()) && auto.contains(&"load_tools".to_owned()), "{auto:?}");
+        assert!(!auto.contains(&"session_search".to_owned()) && !auto.contains(&"task_list".to_owned()), "{auto:?}");
+        match build_with("Auto") {
+            Err(e) => assert_eq!(e, "SARINA_TOOLSETS must be all or auto, not \"Auto\""),
+            Ok(_) => panic!("a value that is neither was taken"),
+        }
+    }
 
     #[test]
     fn scrub_any_reaches_every_string_at_any_depth() {

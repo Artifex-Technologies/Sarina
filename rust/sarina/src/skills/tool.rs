@@ -104,7 +104,7 @@ pub fn skill_tool_for(cat: Arc<Catalog>, lib: Option<Arc<Library>>, registered: 
         }
         Output { content: sk.expand_with(&arguments, lib.as_deref()), metadata: md, error: None }
     };
-    Some(Tool { spec, handler: Arc::new(handler), requires: Permission::None, class: Class::ReadOnly, stream: None })
+    Some(Tool { spec, handler: Arc::new(handler), requires: Permission::None, class: Class::ReadOnly, stream: None, set: "skills".into() })
 }
 
 /// Go's `LibraryTools`: skill_section and skill_search, offered when any skill is long (none otherwise).
@@ -162,6 +162,7 @@ pub fn library_tools_for(cat: Arc<Catalog>, lib: Arc<Library>, registered: Optio
         requires: Permission::None,
         class: Class::ReadOnly,
         stream: None,
+        set: "skills".into(),
     };
     let search = Tool {
         spec: ToolSpec {
@@ -208,6 +209,7 @@ pub fn library_tools_for(cat: Arc<Catalog>, lib: Arc<Library>, registered: Optio
         requires: Permission::None,
         class: Class::ReadOnly,
         stream: None,
+        set: "skills".into(),
     };
     vec![section, search]
 }

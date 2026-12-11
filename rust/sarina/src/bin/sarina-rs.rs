@@ -41,11 +41,16 @@ fn main() {
     let Some(run) = sarina::cli::ported(&command) else { unreachable!("not_a_command answers a command not in the table") };
     // Go's cli.Main: SARINA_CRYPTO=auto and SARINA_MATH=auto decided for every command, in the process's environment (the
     // commands' children see it); not Go's: from the question alone (what was said, or the command's positional words),
-    // and for a resumed session from the sets a run noted it using (`session::usedsets`, never the session file's calls)
+    // and for a resumed session from the sets a run noted it using (`session::usedsets`, never the session file's calls).
+    // With SARINA_TOOLSETS=auto nothing is decided here: the two sets are loaded per message like every other
+    // (`tools::sets`)
     let line: Vec<String> = std::iter::once(command).chain(words.iter().cloned()).collect();
-    for (k, v) in sarina::trachtenberg::auto_decisions(&|k: &str| sarina::gotext::lossy(&getenv(k)), &line) {
-        // at the start of main, before any thread is started
-        std::env::set_var(k, v);
+    let env = |k: &str| sarina::gotext::lossy(&getenv(k));
+    if sarina::tools::sets::mode(&env) != Ok(sarina::tools::sets::Mode::Auto) {
+        for (k, v) in sarina::trachtenberg::auto_decisions(&env, &line) {
+            // at the start of main, before any thread is started
+            std::env::set_var(k, v);
+        }
     }
     std::process::exit(run_here(run, &words));
 }

@@ -177,6 +177,9 @@ pub struct Tool {
     pub class: Class,
     /// used instead of the handler by execute_stream
     pub stream: Option<StreamHandler>,
+    /// Not in Go: the tool set it belongs to ([`crate::tools::sets`]; `core` is always offered). With
+    /// `SARINA_TOOLSETS=auto` a tool is offered only while its set is loaded.
+    pub set: String,
 }
 
 /// The result of one call.
@@ -219,6 +222,11 @@ pub struct Registry {
     deny: Option<Deny>,
     /// when set, tools whose permission is not granted are not offered
     perms: Option<Permissions>,
+    /// Not in Go: the tool sets loaded (`SARINA_TOOLSETS=auto`); None offers every set (`all`). A tool of a set that is
+    /// not loaded is not offered, and a call of it is refused with the way to load it.
+    loaded: Option<std::collections::BTreeSet<String>>,
+    /// the start of the names of a set whose tools come only once it is loaded (an MCP server's), and the set
+    pending: Vec<(String, String)>,
 }
 
 fn md(kind: &str) -> BTreeMap<String, Any> {
@@ -248,6 +256,11 @@ impl Registry {
     }
 
     fn hidden(&self, name: &str) -> bool {
+        self.withheld(name) || self.unloaded(name).is_some()
+    }
+
+    /// Not offered whatever sets are loaded: denied by the policy, or its permission not granted.
+    fn withheld(&self, name: &str) -> bool {
         if self.deny.as_ref().is_some_and(|d| !d(name).is_empty()) {
             return true;
         }
@@ -256,6 +269,38 @@ impl Registry {
             (Some(p), Some(Permission::Shell)) => !p.allow_shell_commands,
             _ => false,
         }
+    }
+
+    /// The set of the tool named when that set is not loaded.
+    fn unloaded(&self, name: &str) -> Option<&str> {
+        let loaded = self.loaded.as_ref()?;
+        let set = &self.tools.get(name)?.set;
+        (!crate::tools::sets::is_loaded(loaded, set)).then_some(set.as_str())
+    }
+
+    /// Not in Go: sets this registry would offer tools of, whatever is loaded (`core` and the resource tools' left out),
+    /// each with its tools' names in registration order.
+    pub fn sets_offered(&self) -> BTreeMap<String, Vec<String>> {
+        let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for n in self.order.iter().filter(|n| !self.withheld(n)) {
+            let set = &self.tools[n].set;
+            if crate::tools::sets::listed(set) {
+                out.entry(set.clone()).or_default().push(n.clone());
+            }
+        }
+        out
+    }
+
+    /// Not in Go: only the tools of these sets (and `core`) are offered from now on; `pending` names the sets whose tools
+    /// are not here yet by the start of their names.
+    pub fn set_loaded(&mut self, loaded: std::collections::BTreeSet<String>, pending: Vec<(String, String)>) {
+        self.loaded = Some(loaded);
+        self.pending = pending;
+    }
+
+    /// Whether a call of this name would reach an offered tool.
+    pub fn offers(&self, name: &str) -> bool {
+        self.tools.contains_key(name) && !self.hidden(name)
     }
 
     /// The offered tool names in registration order.
@@ -330,6 +375,9 @@ impl Registry {
 
     fn run(&self, name: &str, args: Option<BTreeMap<String, Any>>, tc: &Context, emit: Option<&Emit>) -> ToolResult {
         let Some(t) = self.get(name) else {
+            if let Some((_, set)) = self.pending.iter().find(|(start, _)| name.starts_with(start.as_str())) {
+                return not_loaded(name, set);
+            }
             return ToolResult { name: name.into(), content: format!("unknown tool {}", gotext::quote(name)), ..ToolResult::default() };
         };
         if let Some(deny) = &self.deny {
@@ -340,6 +388,9 @@ impl Registry {
         }
         if let Err(why) = check_permission(t, &tc.permissions) {
             return ToolResult { name: name.into(), content: why, metadata: md("permission_denied"), ..ToolResult::default() };
+        }
+        if let Some(set) = self.unloaded(name) {
+            return not_loaded(name, set);
         }
         let args = match validate_args(t.spec.parameters.as_ref(), args.unwrap_or_default()) {
             Ok(a) => a,
@@ -403,6 +454,22 @@ impl Registry {
     }
 }
 
+/// Not in Go: the answer to a call of a tool whose set is not loaded (`SARINA_TOOLSETS=auto`): it was not run, and how to
+/// load it.
+fn not_loaded(name: &str, set: &str) -> ToolResult {
+    ToolResult {
+        name: name.into(),
+        content: format!(
+            "{name} was not run: it belongs to the tool set {}, which is not loaded. Call {} with set {} first, then call {name} again.",
+            gotext::quote(set),
+            crate::tools::sets::LOAD_TOOLS,
+            gotext::quote(set)
+        ),
+        metadata: md(crate::tools::sets::NOT_LOADED),
+        ..ToolResult::default()
+    }
+}
+
 /// Assembles a registry and applies the allowlist on every build, so a rebuild cannot undo it (Go's `Builder`).
 #[derive(Clone, Default)]
 pub struct Builder {
@@ -420,11 +487,15 @@ pub struct Builder {
     pub deny: Option<Deny>,
     /// tools whose permission is not granted are not offered (a call that arrives anyway is still refused by the gate)
     pub perms: Option<Permissions>,
+    /// Not in Go: the session's tool sets with `SARINA_TOOLSETS=auto` ([`crate::tools::sets::Choice`]); None offers
+    /// every set, as Go did
+    pub sets: Option<Arc<crate::tools::sets::Choice>>,
 }
 
 impl Builder {
     pub fn build(&self) -> Registry {
-        let mut reg = Registry::new(self.builtins.iter().chain(&self.extra).chain(&self.per_prompt).cloned());
+        let started = self.sets.as_ref().map(|c| c.started_tools()).unwrap_or_default();
+        let mut reg = Registry::new(self.builtins.iter().chain(&self.extra).chain(&started).chain(&self.per_prompt).cloned());
         reg = reg.filter(self.allowlist.as_deref());
         if let Some(n) = &self.narrow {
             reg = reg.filter(Some(n));
@@ -432,6 +503,9 @@ impl Builder {
         reg = reg.for_mode(self.plan_mode);
         reg.perms = self.perms.clone();
         reg.deny = self.deny.clone();
+        if let Some(c) = &self.sets {
+            c.apply(&mut reg);
+        }
         reg
     }
 }

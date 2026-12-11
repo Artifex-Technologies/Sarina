@@ -246,7 +246,8 @@ docs/spec/           the clean-room behaviour specs the Go core was written from
 
 Adding a CLI command: a function in `rust/sarina/src/cli/` (or the module it belongs to) and a row in `cli::COMMANDS`
 (name, summary, function). Adding a tool: its definition in `tools/defs.json` and its handler in the module's `tools()` list; a
-tool must declare a `Class`, and the model sees its definition on every request, so keep it small. `defs.json` was written
+tool must declare a `Class` and belong to one tool set (`tools/sets.rs`; `defs::tool` refuses a tool in none), and the
+model sees its definition on every request its set is offered for, so keep it small. `defs.json` was written
 from the Go tools (go-final); a new tool's definition is added to it by hand.
 
 ### Names and gotchas
