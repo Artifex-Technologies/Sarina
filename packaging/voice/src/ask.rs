@@ -1107,27 +1107,28 @@ pub fn note_laugh(prev: Option<(String, String)>, env: &Env) -> PyResult<()> {
     if py::strip(&ans).is_empty() || hit(&R_SECRET, &ans) || hit(&R_SECRET, &q) {
         return Ok(());
     }
-    let path = py::join_all(&[vault, "Entities", "Inside jokes.md"]);
     let today = LocalTime::now().date_iso();
     let line = format!("- {}: they laughed when I said \"{}\" (to: {})\n", today, plain(&ans, 200), plain(&q, 120));
-    if py::makedirs(&py::dirname(&path), 0o777).is_err() {
-        return Ok(());
-    }
-    if !py::exists(&path) {
-        let head = format!(
-            "---\ncreated: {}\nsource: sarina\n---\n\n# Inside jokes\n\nThings that made the owner laugh, so she can call back to them. One line each, with the date.\n\n",
-            today
-        );
-        if py::write_text(&path, &head).is_err() {
-            return Ok(());
-        }
-    }
-    match py::read_text_opt(&path)? {
-        Some(t) if t.contains(plain(&ans, 200).as_str()) => return Ok(()),
-        Some(_) => {}
-        None => return Ok(()),
-    }
-    let _ = py::append_text(&path, &line);
+    // an Entities that is a link leading out of the vault gets nothing, as the core's own writers do it (vaultdir)
+    let Ok(Some(d)) = vaultdir::open(vault, "Entities") else { return Ok(()) };
+    const NAME: &str = "Inside jokes.md";
+    let head = format!(
+        "---\ncreated: {}\nsource: sarina\n---\n\n# Inside jokes\n\nThings that made the owner laugh, so she can call back to them. One line each, with the date.\n\n",
+        today
+    );
+    // a new note is its head, and the line is not added when the note (or a new one's head) already holds what she said;
+    // a note that is a link, or no regular file, is neither read nor added to
+    let (text, new) = match d.read_text(NAME) {
+        Ok(t) => (t, false),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (head.clone(), true),
+        Err(_) => return Ok(()),
+    };
+    let line = match (text.contains(plain(&ans, 200).as_str()), new) {
+        (false, _) => line,
+        (true, true) => String::new(),
+        (true, false) => return Ok(()),
+    };
+    let _ = d.append_text(NAME, &line, &head);
     Ok(())
 }
 
@@ -1154,20 +1155,14 @@ pub fn log_joke(question: &str, answer: &str, env: &Env) -> PyResult<()> {
     }
     let now = LocalTime::now();
     let joke = plain(&R_TAGS.replace_all(answer, ""), 300);
-    let d = py::join(vault, "Jokes");
-    if py::makedirs(&d, 0o777).is_err() {
-        return Ok(());
-    }
-    let path = py::join(&d, &format!("{}.md", now.year_month()));
-    let mut text = String::new();
-    if !py::exists(&path) {
-        text.push_str(&format!(
-            "# Jokes {}\n\nEach line: when, what the owner said, what I said. I chose a joke because of what was said just before it.\n\n",
-            now.year_month()
-        ));
-    }
-    text.push_str(&format!("- {} | they said: {} | I said: {}\n", now.ymd_hm(), plain(&question, 200), joke));
-    let _ = py::append_text(&path, &text);
+    // a Jokes that is a link leading out of the vault gets nothing, as the core's own writers do it (vaultdir)
+    let Ok(Some(d)) = vaultdir::open(vault, "Jokes") else { return Ok(()) };
+    let head = format!(
+        "# Jokes {}\n\nEach line: when, what the owner said, what I said. I chose a joke because of what was said just before it.\n\n",
+        now.year_month()
+    );
+    let line = format!("- {} | they said: {} | I said: {}\n", now.ymd_hm(), plain(&question, 200), joke);
+    let _ = d.append_text(&format!("{}.md", now.year_month()), &line, &head);
     Ok(())
 }
 

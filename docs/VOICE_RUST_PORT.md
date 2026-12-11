@@ -297,6 +297,19 @@ One more came from a later look at how the programs write the vault:
   conversation. `src/convmark.rs`,
   `tests/conv_marker.rs`. One recording was written again from the port: `test_option_spellings_that_work` (its
   `--conversation=abc` run makes no session, so the empty marker stays).
+- **The joke log, the inside jokes and the security review stay in the vault too.** `Jokes`, `Entities` and
+  `Security` were made and written wherever a link under that name led, as `Talks` and `Daily` were. They now go
+  through the same open folder: a link that leads out of the vault, or nowhere, gets no joke line and no laugh line,
+  and the security review is then kept where it goes without a vault (`$XDG_DATA_HOME/sarina/security-reviews`; the
+  check-up says so on its error output, and the notification names that note). A joke log, inside-jokes note or
+  security review that is itself a link, or anything but a regular file, is not added to, and one that leads nowhere
+  is not made. Outside the vault (the timing log, the review kept without a vault) a line is likewise added only to a
+  regular file, never through a link.
+- **A day's note that is not UTF-8 no longer ends the check-up.** The check-up's line was put into the day's note after
+  reading it as UTF-8; a byte that was not ended the check-up (exit 1) before it wrote down when it last ran, so every
+  run that day failed. The note is now read as the core reads it, a byte that is not UTF-8 as U+FFFD, and the line is
+  put in; as with `sarina daily-report`, which rewrites the note after every check-up, the rewritten note holds U+FFFD
+  in that byte's place. `src/vaultdir.rs`, `tests/vault_links.rs`.
 
 The recorded cases compare the calls to `sarina` in the Python's argument order: `tests/parity.py` (`python_order`,
 `without_declared_difference`) checks on every call of the port that the flags end with "--" before the question and
