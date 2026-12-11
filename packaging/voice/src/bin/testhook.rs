@@ -126,7 +126,7 @@ fn call(f: &str, a: &[Value], streamers: &mut HashMap<i64, Streamer>, next: &mut
         }
         // the check-up
         "checkup_note" => {
-            checkup::note(&arg_str(a, 0), &arg_str(a, 1))?;
+            checkup::note(&checkup::Checkup::new(Env::from_process()), &arg_str(a, 0), &arg_str(a, 1))?;
             Value::Null
         }
         "security_keys" => {

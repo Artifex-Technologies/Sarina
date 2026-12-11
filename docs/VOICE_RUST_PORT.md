@@ -402,6 +402,13 @@ arguments to a file in the order given).
   when it last ran and which findings it had seen, so every run ended the same way until the name was cleared. The name
   is now left as it is, the review is kept where it goes without a vault, one line on the error output says why, and
   the check-up finishes. `src/checkup.rs`, `tests/vault_links.rs`.
+- **A Daily that cannot be opened or written no longer stops the check-up.** A plain file under the name `Daily` in
+  the vault, a `Daily` folder this account may not enter, or one it may not write to (so today's note cannot be written
+  anew) was an error that ended the check-up (exit 1) before it wrote down when it last ran and which findings it had
+  seen, so every run ended the same way until the name was cleared. The name and the note are now left as they are,
+  the check-up's lines are kept where they go without a vault (`$XDG_DATA_HOME/sarina/daily`, next to the security
+  reviews kept there), one line on the error output says why (once a run, though a run with a finding writes two
+  lines), and the check-up finishes. `src/checkup.rs`, `tests/vault_links.rs`.
 - **The security review takes the folder's lock.** The Python took no lock; a vault write in `Security/` rewrites today's
   note through a new copy, so a review added while it did was lost. The review now holds the folder's lock (the
   core's, as the joke and laugh lines do) while it adds to today's note. `src/checkup.rs`, `tests/vault_links.rs`.
