@@ -739,8 +739,11 @@ impl Host {
         ready: std::sync::mpsc::Sender<Result<(), String>>,
     ) {
         let (m, rt) = st.model_runtime();
-        let own = cards::own_folders(&self.cfg.home, &*self.cfg.getenv, &[&st.session_dir, &rt.session_directory, &rt.scratchpad_root]);
-        let scope = cards::Scope::new(&rt.cwd, &self.cfg.home, &own);
+        // the home folder itself, never "": a scope without one would offer the grant in the home folder and leave
+        // ~/.sarina and ~/.config/labyrinth out of Sarina's own folders
+        let home = if self.cfg.home.is_empty() { crate::testguard::home() } else { self.cfg.home.clone() };
+        let own = cards::own_folders(&home, &*self.cfg.getenv, &[&st.session_dir, &rt.session_directory, &rt.scratchpad_root]);
+        let scope = cards::Scope::new(&rt.cwd, &home, &own);
         let host = self.clone();
         let run = r.clone();
         let approver: crate::tools::registry::Approver = Arc::new(move |req: &ApprovalRequest| {

@@ -23,8 +23,12 @@ Contents:
 - `sarina-app-host.socket` and `sarina-app-host.service` — systemd user units for
   `sarina app-host`, the interface behind Sarina's local app (docs/CONTRACTS.md
   "The app host"): the socket in the account's run-time folder starts the host
-  on the first connection, and the host ends after five idle minutes. This
-  PKGBUILD does not install them.
+  on the first connection, and the host ends after five idle minutes. The
+  service runs `sarina app-host --cwd %h/Documents/Sarina`: Sarina works in
+  `~/Documents/Sarina`, made 0700 when missing (docs/CONTRACTS.md "The
+  workspace"); another folder is set with `systemctl --user edit
+  sarina-app-host.service` (an empty `ExecStart=`, then one with its own
+  `--cwd`). This PKGBUILD does not install them.
 - `sarina.sysusers` — declares the unprivileged `sarina`
   system user the service runs as.
 - `service.env.example` — installed to `/etc/sarina/service.env.example`;

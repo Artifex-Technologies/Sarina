@@ -1,5 +1,8 @@
 # Started by sarina-app-host.socket; ends by itself after five idle minutes (no client, no run, no background process).
 # The model and the access tier come from sarina.env, as for the voice path; a changed file applies from the next start.
+# Sarina works in ~/Documents/Sarina (made 0700 when missing; a link there, or a folder of another account, and the host
+# works in the home folder instead, where every write is asked). Another folder: `systemctl --user edit
+# sarina-app-host.service` with an empty `ExecStart=` line, then this one with another `--cwd`.
 [Unit]
 Description=Sarina app host
 Requires=sarina-app-host.socket
@@ -7,7 +10,7 @@ Requires=sarina-app-host.socket
 [Service]
 Type=simple
 EnvironmentFile=-%h/.config/labyrinth/sarina.env
-ExecStart=/usr/bin/sarina app-host
+ExecStart=/usr/bin/sarina app-host --cwd %h/Documents/Sarina
 NoNewPrivileges=yes
 UMask=0077
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
