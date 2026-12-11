@@ -506,8 +506,9 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     secrets left out), the working folder `/`, standard error discarded, a process group of its own that is killed
     whole when it ends or at the deadline, and its output read up to 64 KiB (more, a failure or no exit in time: nothing
     used). The prefetches of all chosen add-ons run together and share one deadline, 5 seconds after they start; their
-    answers keep the add-ons' order. While they run the core is a child subreaper, and whatever a prefetch started that
-    left its group (`setsid`, a double fork) is killed and reaped when they end. It is
+    answers keep the add-ons' order. While they run the core is a child subreaper, and when they end it kills and reaps
+    every process that came to it meanwhile and was started while they ran: what a prefetch started that left its group
+    (`setsid`, a double fork). A process started before them is left alone. It is
     not run while the containment lock holds. Its output must be one line, a JSON object with exactly the texts
     `ran` (one of the add-on's `voice.tools` that is offered) and `result` (not blank, at most 12,000 characters, no
     hidden character, neither framing line, nothing the scan gate refuses); anything else adds nothing, and nothing is
