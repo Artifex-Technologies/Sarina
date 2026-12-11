@@ -39,6 +39,12 @@ fn main() {
         }
     };
     let Some(run) = sarina::cli::ported(&command) else { unreachable!("not_a_command answers a command not in the table") };
+    // the add-on files are the packages' folder unless the environment names another (or, empty, none): the library reads
+    // only the variable, so no test of it sees this machine's add-ons
+    if std::env::var_os(sarina::addons::ENV).is_none() {
+        // at the start of main, before any thread is started
+        std::env::set_var(sarina::addons::ENV, sarina::addons::DEFAULT_DIR);
+    }
     // Go's cli.Main: SARINA_CRYPTO=auto and SARINA_MATH=auto decided for every command, in the process's environment (the
     // commands' children see it); not Go's: from the question alone (what was said, or the command's positional words),
     // and for a resumed session from the sets a run noted it using (`session::usedsets`, never the session file's calls).

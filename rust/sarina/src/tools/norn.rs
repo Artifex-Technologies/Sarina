@@ -2,8 +2,9 @@
 //! Norn is the account's local service for fast decisions (its repository's docs/CONTRACTS.md): one JSON request a
 //! line on `$XDG_RUNTIME_DIR/norn/norn.sock`, one answer line. For each message of the person's, after the kept sets
 //! and the rules, the sets that exist and are not loaded are asked about in one request: the message as the text, and
-//! one fixed yes/no question per set ([`QUESTIONS`]). A set whose P(yes) is at or over its threshold is loaded for the
-//! message, as a rule's match would load it.
+//! one fixed yes/no question per set ([`QUESTIONS`]), then one per add-on with an `ask` ([`Question`]: its checked text,
+//! named `addon:<id>`; [`crate::addons`]). A set whose P(yes) is at or over its threshold is loaded for the message, as a
+//! rule's match would load it; an add-on's yes loads its sets.
 //!
 //! Norn gives a probability and this code decides, and it only narrows: a set Norn can load is one that already exists
 //! for the run (its switch, its program, its configuration, the policy, the tool list, the permissions), so the worst a
@@ -15,7 +16,8 @@
 //! no answer, nothing written anywhere, and the message goes on without Norn's sets. A connection is opened per
 //! message, sends one request, reads one answer and is closed.
 //!
-//! Nothing but the message and the questions is sent: no session id, no path, no earlier message.
+//! Nothing but the message and the questions is sent: no session id, no path, no earlier message, and of an add-on only
+//! the question its file passed the checks with.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -66,7 +68,16 @@ pub fn question(set: &str) -> Option<(&'static str, f64)> {
     QUESTIONS.iter().find(|(s, _, _)| *s == set).map(|(_, q, t)| (*q, *t))
 }
 
-/// What Norn answered for a message: each set asked with its P(yes), and the sets at or over their threshold.
+/// A question beyond the compiled-in sets' (an add-on's `ask`, [`crate::addons`]): its name in the request (never a set's
+/// name), its text (checked and capped by the add-on reader) and its threshold.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Question {
+    pub name: String,
+    pub text: String,
+    pub threshold: f64,
+}
+
+/// What Norn answered for a message: each question asked with its P(yes), and those at or over their threshold.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Decision {
     pub probabilities: BTreeMap<String, f64>,
@@ -95,20 +106,20 @@ pub fn socket(getenv: &dyn Fn(&str) -> String) -> Option<PathBuf> {
     (s.file_type().is_socket() && s.uid() == euid()).then_some(path)
 }
 
-/// The request line for `said` and the sets `asked` (each with a question), in Norn's format: the text and one yes/no
-/// question a set, named by the set, nothing else.
-pub fn request(said: &str, asked: &[&str]) -> String {
+/// The request line for `said`, the sets `asked` (each with a question) and the questions `extra` after them, in Norn's
+/// format: the text and one yes/no question each, named by the set or the question's name, nothing else.
+pub fn request(said: &str, asked: &[&str], extra: &[Question]) -> String {
     let mut out = String::from("{\"state\":");
     gojson::write_str(&mut out, said, false);
     out.push_str(",\"questions\":{");
     let mut first = true;
-    for set in asked {
-        let Some((q, _)) = question(set) else { continue };
+    let builtin = asked.iter().filter_map(|set| question(set).map(|(q, _)| (*set, q)));
+    for (name, q) in builtin.chain(extra.iter().map(|e| (e.name.as_str(), e.text.as_str()))) {
         if !first {
             out.push(',');
         }
         first = false;
-        gojson::write_str(&mut out, set, false);
+        gojson::write_str(&mut out, name, false);
         out.push_str(":{\"type\":\"noul\",\"instructions\":");
         gojson::write_str(&mut out, q, false);
         out.push('}');
@@ -151,18 +162,20 @@ pub fn read_answer(line: &[u8], asked: &[&str]) -> Option<BTreeMap<String, f64>>
     Some(out)
 }
 
-/// Asks Norn about the sets `candidates` (those without a question are left out) for what the person said: None when
-/// there is nothing to ask or no answer came.
-pub fn decide(getenv: &dyn Fn(&str) -> String, said: &str, candidates: &BTreeSet<String>) -> Option<Decision> {
+/// Asks Norn about the sets `candidates` (those without a question are left out) and the questions `extra` for what the
+/// person said: None when there is nothing to ask or no answer came.
+pub fn decide(getenv: &dyn Fn(&str) -> String, said: &str, candidates: &BTreeSet<String>, extra: &[Question]) -> Option<Decision> {
     let asked: Vec<&str> = candidates.iter().map(String::as_str).filter(|s| question(s).is_some()).collect();
-    if asked.is_empty() || said.trim().is_empty() || said.len() > MAX_STATE_BYTES {
+    if (asked.is_empty() && extra.is_empty()) || said.trim().is_empty() || said.len() > MAX_STATE_BYTES {
         return None;
     }
     let deadline = Instant::now() + WAIT;
     let path = socket(getenv)?;
-    let line = exchange(&path, request(said, &asked).as_bytes(), deadline)?;
-    let probabilities = read_answer(&line, &asked)?;
-    let load = probabilities.iter().filter(|(s, p)| question(s).is_some_and(|(_, t)| **p >= t)).map(|(s, _)| s.clone()).collect();
+    let line = exchange(&path, request(said, &asked, extra).as_bytes(), deadline)?;
+    let names: Vec<&str> = asked.iter().copied().chain(extra.iter().map(|e| e.name.as_str())).collect();
+    let probabilities = read_answer(&line, &names)?;
+    let threshold = |n: &str| question(n).map(|(_, t)| t).or_else(|| extra.iter().find(|e| e.name == n).map(|e| e.threshold));
+    let load = probabilities.iter().filter(|(n, p)| threshold(n).is_some_and(|t| **p >= t)).map(|(n, _)| n.clone()).collect();
     Some(Decision { probabilities, load })
 }
 
@@ -331,7 +344,7 @@ mod tests {
 
     #[test]
     fn the_request_is_the_text_and_the_questions() {
-        let line = request("say \"hi\"\nthen\u{2028}stop", &["memory", "math", "mcp__x"]);
+        let line = request("say \"hi\"\nthen\u{2028}stop", &["memory", "math", "mcp__x"], &[]);
         assert_eq!(
             line,
             "{\"state\":\"say \\\"hi\\\"\\nthen\\u2028stop\",\"questions\":{\
@@ -339,6 +352,29 @@ mod tests {
              \"math\":{\"type\":\"noul\",\"instructions\":\"Does this ask to multiply numbers or to show mental arithmetic step by step?\"}}}\n"
         );
         assert!(serde_json::from_str::<serde_json::Value>(line.trim_end()).is_ok());
+    }
+
+    #[test]
+    fn an_add_on_s_question_comes_after_the_sets_and_its_yes_counts_at_its_threshold() {
+        let q = |name: &str, text: &str| Question { name: name.into(), text: text.into(), threshold: 0.7 };
+        let extra = [q("addon:tarot", "Is this about tarot?"), q("addon:deck", "Is \"this\" a deck?")];
+        assert_eq!(
+            request("hi", &["math"], &extra),
+            "{\"state\":\"hi\",\"questions\":{\
+             \"math\":{\"type\":\"noul\",\"instructions\":\"Does this ask to multiply numbers or to show mental arithmetic step by step?\"},\
+             \"addon:tarot\":{\"type\":\"noul\",\"instructions\":\"Is this about tarot?\"},\
+             \"addon:deck\":{\"type\":\"noul\",\"instructions\":\"Is \\\"this\\\" a deck?\"}}}\n"
+        );
+        let r = Run::new("extra");
+        let t = serve_once(
+            &r.sock(),
+            Duration::ZERO,
+            "{\"answers\":{\"addon:tarot\":{\"type\":\"noul\",\"noul\":0.7},\"addon:deck\":{\"type\":\"noul\",\"noul\":0.69}}}\n",
+        );
+        // no set with a question: the add-ons' questions alone are asked
+        let d = decide(&r.env(), "a reading", &sets(&["mcp__tarot"]), &extra).unwrap();
+        assert_eq!(d.load, sets(&["addon:tarot"]));
+        assert!(t.join().unwrap().starts_with("{\"state\":\"a reading\",\"questions\":{\"addon:tarot\":"));
     }
 
     #[test]
@@ -417,21 +453,21 @@ mod tests {
         let r = Run::new("decide");
         // no socket: no answer, at once
         let start = Instant::now();
-        assert_eq!(decide(&r.env(), "remember that I like tea", &sets(&["memory"])), None);
+        assert_eq!(decide(&r.env(), "remember that I like tea", &sets(&["memory"]), &[]), None);
         assert!(start.elapsed() < Duration::from_millis(50));
         // a socket nobody serves: refused at once
         let ln = UnixListener::bind(r.sock()).unwrap();
         drop(ln);
         let start = Instant::now();
-        assert_eq!(decide(&r.env(), "remember that I like tea", &sets(&["memory"])), None);
+        assert_eq!(decide(&r.env(), "remember that I like tea", &sets(&["memory"]), &[]), None);
         assert!(start.elapsed() < Duration::from_millis(50));
         std::fs::remove_file(r.sock()).unwrap();
         // served: no request without a set that has a question, nor for an empty or oversized text
         let ln = UnixListener::bind(r.sock()).unwrap();
         ln.set_nonblocking(true).unwrap();
-        assert_eq!(decide(&r.env(), "hello", &sets(&["mcp__one", "core"])), None);
-        assert_eq!(decide(&r.env(), " \n ", &sets(&["memory"])), None);
-        assert_eq!(decide(&r.env(), &"a".repeat(MAX_STATE_BYTES + 1), &sets(&["memory"])), None);
+        assert_eq!(decide(&r.env(), "hello", &sets(&["mcp__one", "core"]), &[]), None);
+        assert_eq!(decide(&r.env(), " \n ", &sets(&["memory"]), &[]), None);
+        assert_eq!(decide(&r.env(), &"a".repeat(MAX_STATE_BYTES + 1), &sets(&["memory"]), &[]), None);
         assert!(ln.accept().is_err(), "no connection was made");
     }
 
@@ -443,7 +479,7 @@ mod tests {
             Duration::ZERO,
             "{\"answers\":{\"memory\":{\"type\":\"noul\",\"noul\":0.6},\"system\":{\"type\":\"noul\",\"noul\":0.69},\"math\":{\"type\":\"noul\",\"noul\":0.2}}}\n",
         );
-        let d = decide(&r.env(), "remember this", &sets(&["memory", "system", "math", "mcp__one"])).unwrap();
+        let d = decide(&r.env(), "remember this", &sets(&["memory", "system", "math", "mcp__one"]), &[]).unwrap();
         assert_eq!(d.load, sets(&["memory"]));
         assert_eq!(d.probabilities.len(), 3);
         let sent = t.join().unwrap();

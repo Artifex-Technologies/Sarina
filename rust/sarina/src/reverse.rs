@@ -201,9 +201,11 @@ fn rea_binary() -> Option<String> {
 }
 
 /// Go's `Tools`: stage_binary, draft_yara_rule and reverse_engineer when SARINA_REVERSE=on and labyrinth-rea is there
-/// (read when the registry is built).
-pub fn tools() -> Vec<Tool> {
-    if std::env::var("SARINA_REVERSE").unwrap_or_default() != "on" {
+/// (read when the registry is built). Not Go's: with `by_addon` (an add-on file's `enables`, [`crate::addons`]) the set
+/// is on while SARINA_REVERSE is unset or empty too; the operator's explicit value (`off`, or anything but `on`) wins.
+pub fn tools(by_addon: bool) -> Vec<Tool> {
+    let switch = std::env::var("SARINA_REVERSE").unwrap_or_default();
+    if switch != "on" && !(by_addon && switch.is_empty()) {
         return Vec::new();
     }
     let Some(bin) = rea_binary() else { return Vec::new() };

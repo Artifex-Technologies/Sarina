@@ -8,7 +8,9 @@
 //!   previous message is less than [`DROP_AFTER_SILENCE`] seconds old. What was used is noted outside the session file,
 //!   in the account's runtime folder ([`crate::session::usedsets`]): the file is its writer's text and grants nothing;
 //! - its rule matches what the person said (the crypto and math patterns; judged on the message alone, never a flag's
-//!   value or a session id);
+//!   value or a session id), or it is an add-on's ([`crate::addons`]) whose words are in what was said or whose live
+//!   marker holds;
+//! - Norn says yes to its question, or to its add-on's (`tools::norn`);
 //! - the model asks for it with `load_tools`, which is offered while a set that exists is not loaded and lists those
 //!   sets in a line each; the set's tools are in the next request of the same turn.
 //!
@@ -230,15 +232,26 @@ struct State {
 pub struct Choice {
     st: Mutex<State>,
     lazy: Option<Arc<dyn Lazy>>,
+    /// the add-ons read for the session ([`crate::addons`]): their words, live markers and questions load their sets
+    addons: Vec<crate::addons::Addon>,
 }
+
+/// The P(yes) at or over which Norn's yes to an add-on's question loads its sets: an add-on starts a program of its
+/// package's, so it is held as high as the compiled-in sets that reach outside the conversation.
+pub const ADDON_THRESHOLD: f64 = 0.7;
 
 /// The sets of a session (the one place a caller decides it): None for `all`, a [`Choice`] for `auto`, or the usage
 /// error. The app host, `sarina chat` (the voice path's command too), the service and the GUI all build their agent's
-/// tools through this.
-pub fn for_session(getenv: &dyn Fn(&str) -> String, lazy: Option<Arc<dyn Lazy>>) -> Result<Option<Arc<Choice>>, String> {
+/// tools through this. `addons`: the session's add-ons (on `all` their servers and switches are offered like the rest,
+/// so nothing of them is kept here).
+pub fn for_session(
+    getenv: &dyn Fn(&str) -> String,
+    lazy: Option<Arc<dyn Lazy>>,
+    addons: Vec<crate::addons::Addon>,
+) -> Result<Option<Arc<Choice>>, String> {
     Ok(match mode(getenv)? {
         Mode::All => None,
-        Mode::Auto => Some(Arc::new(Choice { st: Mutex::default(), lazy })),
+        Mode::Auto => Some(Arc::new(Choice { st: Mutex::default(), lazy, addons })),
     })
 }
 
@@ -328,6 +341,13 @@ impl Choice {
                 st.used.insert(set.to_owned());
             }
         }
+        // an add-on's rules: one of its words in what was said, or its live marker
+        for a in self.addons.iter().filter(|a| a.words_match(said) || a.marker_live(now)) {
+            for set in a.sets().into_iter().filter(|s| exist.contains(s)) {
+                st.loaded.insert(set.clone());
+                st.used.insert(set);
+            }
+        }
         let lazy: Vec<String> = self.pending(&st).into_iter().map(|(set, _, _)| set).filter(|s| st.loaded.contains(s)).collect();
         drop(st);
         for set in lazy {
@@ -369,15 +389,41 @@ impl Choice {
         Ok(names)
     }
 
-    /// Loads the sets of tools a skill run allows, among the sets that `exist` (a skill names tools, not sets).
+    /// Loads `sets` among those that `exist` (a skill run's allowed tools' sets, Norn's yes): a lazy one is started now,
+    /// and one that does not start is not loaded.
     pub fn load_sets(&self, sets: &BTreeSet<String>, exist: &BTreeSet<String>) {
-        let mut st = self.lock();
         for set in sets.iter().filter(|s| listed(s) && exist.contains(*s)) {
+            let lazy = self.pending(&self.lock()).iter().any(|(s, _, _)| s == set);
+            if lazy && self.start(set).is_err() {
+                continue;
+            }
+            let mut st = self.lock();
             if st.loaded.insert(set.clone()) {
                 st.used.insert(set.clone());
                 st.changed = true;
             }
         }
+    }
+
+    /// The add-ons' questions for Norn: one for each add-on with an `ask` that has a set that exists and is not loaded
+    /// (`addon:<id>`, its checked text, [`ADDON_THRESHOLD`]). An add-on the reader refused is not in the session at all.
+    pub fn addon_questions(&self, exist: &BTreeSet<String>) -> Vec<crate::tools::norn::Question> {
+        let loaded = self.loaded();
+        self.addons
+            .iter()
+            .filter(|a| !a.ask.is_empty() && a.sets().iter().any(|s| exist.contains(s) && !loaded.contains(s)))
+            .map(|a| crate::tools::norn::Question {
+                name: format!("{}{}", crate::addons::QUESTION_PREFIX, a.id),
+                text: a.ask.clone(),
+                threshold: ADDON_THRESHOLD,
+            })
+            .collect()
+    }
+
+    /// The sets of the add-on a question of [`Choice::addon_questions`] names (none for any other name).
+    pub fn addon_sets(&self, question: &str) -> Vec<String> {
+        let Some(id) = question.strip_prefix(crate::addons::QUESTION_PREFIX) else { return Vec::new() };
+        self.addons.iter().find(|a| a.id == id).map(|a| a.sets()).unwrap_or_default()
     }
 
     /// A tool of `set` ran.
@@ -507,9 +553,9 @@ mod tests {
         for bad in ["ALL", "Auto", "on", "off", " auto", "auto ", "all,auto", "1"] {
             assert_eq!(mode(&with(bad)), Err(format!("SARINA_TOOLSETS must be all or auto, not {}", gotext::quote(bad))), "{bad:?}");
         }
-        assert!(for_session(&with("all"), None).unwrap().is_none());
-        assert!(for_session(&with("auto"), None).unwrap().is_some());
-        assert!(for_session(&with("bogus"), None).is_err());
+        assert!(for_session(&with("all"), None, Vec::new()).unwrap().is_none());
+        assert!(for_session(&with("auto"), None, Vec::new()).unwrap().is_some());
+        assert!(for_session(&with("bogus"), None, Vec::new()).is_err());
     }
 
     #[test]
@@ -547,7 +593,7 @@ mod tests {
     }
 
     fn auto() -> Arc<Choice> {
-        for_session(&|k: &str| if k == ENV { "auto".into() } else { String::new() }, None).unwrap().unwrap()
+        for_session(&|k: &str| if k == ENV { "auto".into() } else { String::new() }, None, Vec::new()).unwrap().unwrap()
     }
 
     #[test]

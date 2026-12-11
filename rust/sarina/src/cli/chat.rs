@@ -474,7 +474,8 @@ impl Chat {
 
     /// Go's `startMCP`, but only the servers this session's tool list can name are started (`allow`: the allowlist; the
     /// policy's deny rules count too): the others are left out of the manager, so nothing starts them later either. With
-    /// `lazy` (`SARINA_TOOLSETS=auto`) none is started here: each starts when its set is loaded ([`LazyMcp`]).
+    /// `lazy` (`SARINA_TOOLSETS=auto`) none is started here: each starts when its set is loaded ([`LazyMcp`]). The add-ons'
+    /// servers come after the operator's files ([`crate::mcp::config::add_addons`]).
     fn start_mcp(
         &mut self,
         pol: &crate::policy::Policy,
@@ -482,6 +483,7 @@ impl Chat {
         rt: &crate::config::RuntimeConfig,
         session_env: &BTreeMap<String, String>,
         lazy: bool,
+        addons: &crate::addons::Catalog,
     ) -> Vec<Tool> {
         if !pol.trusted {
             self.io.errln("[notice] MCP servers are disabled: the operator policy sets trusted=false");
@@ -495,6 +497,7 @@ impl Chat {
             trust_workspace: self.o.fs.is_true("trust-workspace-mcp"),
             trust: Some(trust_fn()),
         });
+        crate::mcp::config::add_addons(&mut cfg, addons);
         for n in &cfg.notices {
             self.io.errln(&format!("[notice] {n}"));
         }
@@ -580,9 +583,11 @@ impl Chat {
         let pol = Arc::new(pol);
         let p2 = pol.clone();
         let auto = crate::tools::sets::mode(&*g)? == crate::tools::sets::Mode::Auto;
+        // the add-ons (`SARINA_ADDONS_DIR`): a refused file is left out here and named by `sarina doctor`
+        let addons = crate::addons::for_run(&*g, &self.home_dir(), &rt.cwd, &trust);
         let mut builder = Builder {
             allowlist: allow.clone(),
-            builtins: builtins(),
+            builtins: builtins_enabling(&addons.enables()),
             per_prompt: per_prompt(),
             deny: Some(Arc::new(move |t: &str| p2.denied(t))),
             ..Builder::default()
@@ -593,7 +598,7 @@ impl Chat {
         // no skill file is read for a session that cannot offer a skill tool (a spoken question's list names none); the
         // operator's /skill and `skill run` still read them when they are used
         let skills = SKILL_TOOLS.iter().any(|n| offered(n)).then(|| (self.catalog(), self.library()));
-        let mcp_tools = self.start_mcp(&pol, allow.as_deref(), &rt, &session_env, auto);
+        let mcp_tools = self.start_mcp(&pol, allow.as_deref(), &rt, &session_env, auto, &addons);
         let lazy = self.mcp_lazy.clone();
         if let Some((cat, lib)) = skills {
             // a skill is listed only when the tools it names as needed are registered here (the `agent` tool is added
@@ -623,7 +628,7 @@ impl Chat {
             builder.extra.extend(crate::skills::tool::library_tools_for(cat, lib, Some(&registered)));
         }
         builder.extra.extend(mcp_tools);
-        builder.sets = crate::tools::sets::for_session(&*g, lazy.map(|l| l as Arc<dyn crate::tools::sets::Lazy>))?;
+        builder.sets = crate::tools::sets::for_session(&*g, lazy.map(|l| l as Arc<dyn crate::tools::sets::Lazy>), addons.addons)?;
         let profiles =
             crate::agents::load(&crate::agents::Options { home: self.home_dir(), getenv: &*g, trusted: pol.trusted, trust: Some(&*trust) });
         for p in &profiles.problems {
@@ -714,6 +719,11 @@ impl crate::tools::sets::Lazy for LazyMcp {
 /// SARINA_FORGE=on, quantum_sim with SARINA_QUANTUM=on, the vault tools with
 /// SARINA_VAULT set, and the system set with SARINA_SYSTEM=on.
 pub fn builtins() -> Vec<Tool> {
+    builtins_enabling(&std::collections::BTreeSet::new())
+}
+
+/// [`builtins`] with the compiled-in sets the session's add-ons switch on (`enables`, [`crate::addons`]).
+pub fn builtins_enabling(enables: &std::collections::BTreeSet<String>) -> Vec<Tool> {
     let mut files = crate::tools::files::file_tools();
     let take = |v: &mut Vec<Tool>, n: &str| {
         let i = v.iter().position(|t| t.spec.name == n).expect("file tool");
@@ -729,7 +739,7 @@ pub fn builtins() -> Vec<Tool> {
     out.extend(crate::tools::todo::todo_tools());
     out.extend(crate::tools::plan::plan_tools());
     out.extend(crate::memory::tools());
-    out.extend(crate::reverse::tools());
+    out.extend(crate::reverse::tools(enables.contains("reverse")));
     out.extend(crate::council::tools());
     out.extend(crate::limbo::tools());
     out.push(doctor_tool());

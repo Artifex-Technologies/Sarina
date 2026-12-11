@@ -225,6 +225,9 @@ Rules that hold on every side:
 - The live marker (`active` in the state folder) is how words without "tarot" in them ("another one", "that's all")
   still reach tarot: it holds the Unix time until which they do.
 - The add-on file marks one tool read-only, `tarot_state`, because it is the only one that writes nothing.
+- The core reads the add-on file only when it and its folder are root's and no one else may write them, and skips the
+  whole file for one field out of shape (docs/CONTRACTS.md "Add-on files"): the package installs it mode 0644, owned by
+  root, and the server's `command` as the canonical `/usr/bin/sarina-tarot` (root's, mode 0755).
 
 ## 2. Sarina ↔ Argus_Firmware — **live (read-only)**
 
