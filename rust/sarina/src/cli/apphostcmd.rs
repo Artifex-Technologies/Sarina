@@ -40,7 +40,7 @@ fn stop_set() -> libc::sigset_t {
 /// A process-directed signal goes to any thread that does not block it, and its default action ends the whole
 /// process: a thread started before the block (the session folder's watch was) let SIGTERM kill the host, its socket
 /// left behind and nothing it started stopped. std's spawn keeps the block in a child, so every program a run starts
-/// clears it before it runs (`tools::exec::unblock_signals`), as under `sarina service` and `sarina gui`, which block
+/// clears it before it runs (`tools::exec::command`), as under `sarina service` and `sarina gui`, which block
 /// SIGINT and SIGTERM the same way.
 fn take_stop_signals() -> Result<Receiver<()>, String> {
     let set = stop_set();

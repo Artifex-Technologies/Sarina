@@ -866,8 +866,9 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   Until this date every command, check, MCP server, helper and tier CLI started by the service, the console or the app
   host had SIGTERM blocked: the SIGTERM of TaskStop and of a session's or the process's end did nothing, so each such
   stop waited the 2 s grace and ended in SIGKILL with no chance to clean up, and a `kill PID` at a terminal was ignored
-  (a timeout and a cancelled turn send SIGKILL at once, as Go's do). `tools::exec::unblock_signals` clears the mask in
-  the child before it runs its program, at every place a program is started.
+  (a timeout and a cancelled turn send SIGKILL at once, as Go's do). `tools::exec::command` makes every `Command`, and
+  clears the mask in the child before it runs its program; a source test (`tests/one_command_constructor.rs`) fails on
+  any other `Command::new` in the crate's non-test code, so a new call site cannot forget it (SAR-188).
 - **The check after a change shows a named file's lines only where the file tools would read it (2026-12-08).** Go shows
   the lines "as it is now" of whatever file a failed check's output names: any absolute path, a path through `..`, a
   link out of the workspace, `.env`. The output is written by the project's code and by the file just changed (`bash -n`

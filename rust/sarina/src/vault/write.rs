@@ -250,10 +250,9 @@ impl Vault {
 
 /// Go's `exec.Command(...).Run() == nil` with no output kept (standard streams on the null device).
 fn run_quiet(prog: &str, args: &[&str]) -> bool {
-    use std::process::{Command, Stdio};
-    let mut cmd = Command::new(prog);
+    use std::process::Stdio;
+    let mut cmd = crate::tools::exec::command(prog);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    crate::tools::exec::unblock_signals(&mut cmd);
     cmd.status().is_ok_and(|s| s.success())
 }
 

@@ -234,9 +234,8 @@ fn launch(p: &Proposal, prompt: &str, confirmed: bool, log: &[u8]) -> Result<i32
         return Err(crate::goerr::path("chdir", &p.cwd, &e));
     }
     use std::os::unix::process::CommandExt;
-    let mut cmd = std::process::Command::new(&path);
+    let mut cmd = crate::tools::exec::command(&path);
     cmd.arg0(&p.argv[0]).args(&p.argv[1..]).current_dir(crate::gopath::os_path(&p.cwd));
-    crate::tools::exec::unblock_signals(&mut cmd);
     let st = cmd.status().map_err(|e| crate::goerr::path("fork/exec", path.as_bytes(), &e))?;
     Ok(st.code().unwrap_or(-1))
 }

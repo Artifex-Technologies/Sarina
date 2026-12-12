@@ -734,14 +734,13 @@ fn pacman_owner(path: &str) -> Option<String> {
     owner_by("/usr/bin/pacman", path, Duration::from_secs(5))
 }
 
-/// `program -Qqo path` with an empty environment (but `LC_ALL=C`), no signal blocked (`tools::exec::unblock_signals`:
+/// `program -Qqo path` with an empty environment (but `LC_ALL=C`), no signal blocked (`tools::exec::command`:
 /// the service, console and app host block INT/TERM/HUP), its output read while it runs (a child that fills the pipe
 /// still ends), at most `bound`: the package name it prints, when it ends well and prints one.
 fn owner_by(program: &str, path: &str, bound: Duration) -> Option<String> {
-    use std::process::{Command, Stdio};
-    let mut cmd = Command::new(program);
+    use std::process::Stdio;
+    let mut cmd = crate::tools::exec::command(program);
     cmd.args(["-Qqo", path]).env_clear().env("LC_ALL", "C").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-    crate::tools::exec::unblock_signals(&mut cmd);
     let mut child = cmd.spawn().ok()?;
     let mut stdout = child.stdout.take()?;
     let (tx, rx) = std::sync::mpsc::channel();

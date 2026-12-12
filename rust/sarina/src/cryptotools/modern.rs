@@ -414,10 +414,9 @@ fn pgp_info(t: &str) -> Vec<u8> {
 /// Go's `exec.CommandContext(10 s)` with standard input from `input` and both outputs kept.
 fn run_with_stdin(path: &str, args: &[&str], input: &[u8]) -> (Vec<u8>, Vec<u8>) {
     use std::io::{Read, Write};
-    use std::process::{Command, Stdio};
-    let mut cmd = Command::new(path);
+    use std::process::Stdio;
+    let mut cmd = crate::tools::exec::command(path);
     cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    crate::tools::exec::unblock_signals(&mut cmd);
     let Ok(mut child) = cmd.spawn() else {
         return (Vec::new(), Vec::new());
     };

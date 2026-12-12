@@ -36,7 +36,7 @@
 
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -310,8 +310,7 @@ fn run(argv: &[String], input: &[u8], env: &[Vec<u8>], deadline: Instant) -> Opt
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::process::CommandExt;
     let (program, args) = argv.split_first()?;
-    let mut cmd = Command::new(program);
-    crate::tools::exec::unblock_signals(&mut cmd);
+    let mut cmd = crate::tools::exec::command(program);
     cmd.args(args).env_clear().current_dir("/").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).process_group(0);
     for kv in env {
         if let Some(i) = kv.iter().position(|&c| c == b'=').filter(|&i| i > 0) {

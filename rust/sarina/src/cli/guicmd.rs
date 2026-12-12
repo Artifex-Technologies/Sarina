@@ -19,9 +19,8 @@ use crate::service::is_loopback_host;
 /// Go's `openBrowser`: a convenience only (failure ignored); the child's output goes nowhere and it is not waited for.
 /// No signal blocked: the browser it may start would otherwise keep this process's blocked SIGINT and SIGTERM.
 fn open_browser(url: &str) {
-    let mut cmd = std::process::Command::new("xdg-open");
+    let mut cmd = crate::tools::exec::command("xdg-open");
     cmd.arg(url).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-    crate::tools::exec::unblock_signals(&mut cmd);
     let _ = cmd.spawn();
 }
 
