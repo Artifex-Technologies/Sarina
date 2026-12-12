@@ -239,7 +239,11 @@ pub const LOCK_REASON: &str = "the lock of the real-core test, made up";
 /// It is started with a command that does not exist, in a made-up home with nothing on PATH, so a build that does not
 /// stop runs nothing. Err: what it did instead.
 pub fn reads_a_made_up_lock(core: &std::path::Path) -> Result<(), String> {
-    let w = World::new(&format!("hook-check-{}", core.file_name().and_then(|n| n.to_str()).unwrap_or("core")));
+    // a folder of its own for each check: the tests of one binary run at once, and World::new empties a folder of the same
+    // name, which took the lock from under another test's check (its core then ran the unknown command instead)
+    static CHECKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = CHECKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let w = World::new(&format!("hook-check-{n}-{}", core.file_name().and_then(|n| n.to_str()).unwrap_or("core")));
     w.write("lock", &format!("{{\"reason\":\"{LOCK_REASON}\"}}"));
     let out = std::process::Command::new(core)
         .arg("no-such-command-the-hook-check")

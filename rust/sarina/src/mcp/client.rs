@@ -11,7 +11,7 @@ use crate::gojson;
 use crate::gostruct::{self, Field, Ty, Val};
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -561,9 +561,8 @@ impl Client {
         use std::os::unix::process::CommandExt;
         let start_err = |e: String| format!("cannot start MCP server {} ({}): {e}", crate::gotext::quote(&def.name), def.command);
         let path = look_path(&def.command).map_err(start_err)?;
-        let mut cmd = Command::new(&path);
+        let mut cmd = crate::tools::exec::command(&path);
         cmd.args(&def.args).env_clear().stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
-        crate::tools::exec::unblock_signals(&mut cmd);
         for kv in overlay_env(env, &def.env) {
             if let Some((k, v)) = kv.split_once('=') {
                 if !k.is_empty() {
