@@ -40,6 +40,30 @@ fn the_hook_check_asks_the_program_not_its_bytes() {
     assert_eq!(reads_a_made_up_lock(&hooked), Ok(()));
 }
 
+/// Checks made at once each keep their own lock: the tests of one binary ask about the same core together, and a check
+/// that shared another's folder lost its lock to that one's fresh start (SAR-188's packaging run, and main's of 2026-12-11).
+#[test]
+fn hook_checks_made_at_once_each_keep_their_lock() {
+    let w = World::new("hook-check-at-once");
+    w.write(
+        "cores/hooked",
+        // a core that stops at whatever lock the variable names, with its reason (as in the test above)
+        "#!/bin/sh\nif [ -f \"$SARINA_CONTAINED_PATH\" ]; then read -r lock < \"$SARINA_CONTAINED_PATH\"; why=${lock#*:\\\"}\n\
+         echo \"sarina: Heimdall has contained me (${why%\\\"*}). The owner releases me\" >&2; exit 3; fi\nexit 2\n",
+    );
+    let hooked = w.root.join("cores/hooked");
+    std::fs::set_permissions(&hooked, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let threads: Vec<_> = (0..8)
+        .map(|_| {
+            let hooked = hooked.clone();
+            std::thread::spawn(move || (0..10).map(|_| reads_a_made_up_lock(&hooked)).find(Result::is_err))
+        })
+        .collect();
+    for t in threads {
+        assert_eq!(t.join().unwrap(), None, "a check lost its lock to another made at the same time");
+    }
+}
+
 #[test]
 fn the_follow_up_after_the_server_changed_is_answered_by_the_configured_one() {
     let Some(core) = core() else { return };
