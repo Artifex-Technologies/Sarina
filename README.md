@@ -312,7 +312,7 @@ packaging/voiced/ sarina-voiced (Rust): the voice service
 
 ## Version
 
-`VERSION` is Sarina's own version (1.0.0 since 2026-11-11, her first numbered release); her package is `sarina-git` `VERSION-<build number>`. How the numbers work and how to make a release: [Labyrinth_OS docs/VERSIONING.md](https://github.com/Artifex-Technologies/Labyrinth_OS/blob/main/docs/VERSIONING.md).
+`VERSION` is Sarina's own version (1.1.0 since 2026-12-16; 1.0.0, her first numbered release, came on 2026-11-11); her package is `sarina-git` `VERSION-<build number>`. How the numbers work and how to make a release: [Labyrinth_OS docs/VERSIONING.md](https://github.com/Artifex-Technologies/Labyrinth_OS/blob/main/docs/VERSIONING.md).
 
 ## Notices
 
