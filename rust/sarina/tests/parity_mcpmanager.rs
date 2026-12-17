@@ -226,7 +226,7 @@ fn mcp_manager_matches_go() {
                     .iter()
                     .map(|(_, dir, _, _)| {
                         let b = std::fs::read(format!("{top}/srv/{dir}/requests")).unwrap_or_default();
-                        json!([dir, hide(&String::from_utf8_lossy(&b))])
+                        json!([dir, hide(&common::as_recorded(&String::from_utf8_lossy(&b)))])
                     })
                     .collect();
                 let want = &c["out"];

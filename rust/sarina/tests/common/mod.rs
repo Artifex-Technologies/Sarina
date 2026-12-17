@@ -15,6 +15,19 @@ pub fn cases(name: &str) -> Vec<Value> {
     v["cases"].as_array().expect("cases").clone()
 }
 
+/// The version Sarina had when the Go side recorded the fixtures. The MCP client names itself in its handshake with the
+/// build's own version (`sarina::version::VERSION`, the VERSION file), which moves with each release.
+pub const RECORDED_VERSION: &str = "1.0.0";
+
+/// `s` with the MCP client's name and version in a handshake put back to the version the fixtures were recorded at
+/// (`RECORDED_VERSION`), so a release does not make the requests the client wrote differ from Go's.
+pub fn as_recorded(s: &str) -> String {
+    s.replace(
+        &format!(r#""clientInfo":{{"name":"sarina","version":"{}"}}"#, sarina::version::VERSION),
+        &format!(r#""clientInfo":{{"name":"sarina","version":"{RECORDED_VERSION}"}}"#),
+    )
+}
+
 /// A text as the fixture holds it: a string, or {"hex": ...} for bytes that are not UTF-8.
 pub fn bytes(v: &Value) -> Vec<u8> {
     match v {
