@@ -187,7 +187,7 @@ fn mcp_client_matches_go() {
                     json!(notes)
                 };
                 json!({"results": results, "alive": alive, "prompt": prompt, "tail": common::text(cl.stderr_tail().as_bytes()),
-                    "requests": short(read("requests").as_bytes()), "notes": notes_v, "env": read("env"), "dropped": cl.dropped() > 0})
+                    "requests": short(common::as_recorded(&read("requests")).as_bytes()), "notes": notes_v, "env": read("env"), "dropped": cl.dropped() > 0})
             }
             other => panic!("unknown fn {other}"),
         };
