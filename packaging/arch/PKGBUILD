@@ -16,7 +16,7 @@
 # still SKIP: fill it in from the release's tarball before publishing to the AUR.
 
 pkgname=sarina
-pkgver=1.0.0
+pkgver=1.1.0
 pkgrel=1
 pkgdesc="Local-model agent for Labyrinth OS and LykanOS (Rust core, optional ML/voice helper)"
 arch=('x86_64' 'aarch64')
