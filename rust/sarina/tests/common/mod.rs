@@ -324,6 +324,33 @@ pub fn raw_seq(script: Vec<Vec<Step>>, tls: Option<std::sync::Arc<rustls::Server
     SeqServer { addr, seen, stop }
 }
 
+/// A loopback address nothing listens on, and nothing will while this test binary runs: a socket bound to it and never put
+/// to listening, held until the process ends. A connection to it is refused at once, and no server of another test running
+/// beside is given its port, as one could be when a listener was bound and let go (SAR-177).
+pub fn dead_address() -> String {
+    static DEAD: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DEAD.get_or_init(|| {
+        let err = || std::io::Error::last_os_error();
+        // SAFETY: socket() makes a new descriptor; it is kept open on purpose (never closed) to hold the port
+        let fd = unsafe { libc::socket(libc::AF_INET, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0) };
+        assert!(fd >= 0, "socket: {}", err());
+        let len = std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t;
+        let mut a = libc::sockaddr_in {
+            sin_family: libc::AF_INET as libc::sa_family_t,
+            sin_port: 0,
+            sin_addr: libc::in_addr { s_addr: u32::from_ne_bytes([127, 0, 0, 1]) },
+            sin_zero: [0; 8],
+        };
+        // SAFETY: `a` is a sockaddr_in of `len` bytes, alive for each call
+        assert_eq!(unsafe { libc::bind(fd, (&raw const a).cast(), len) }, 0, "bind: {}", err());
+        let mut l = len;
+        // SAFETY: as above, and `l` holds its size
+        assert_eq!(unsafe { libc::getsockname(fd, (&raw mut a).cast(), &mut l) }, 0, "getsockname: {}", err());
+        format!("127.0.0.1:{}", u16::from_be(a.sin_port))
+    })
+    .clone()
+}
+
 /// The Go test's parity.Settle: waits until the requests seen stop changing (four looks 50 ms apart, at most 5 s).
 pub fn settle(seen: &std::sync::Mutex<Vec<Value>>) -> Vec<Value> {
     let (mut last, mut stable) = (usize::MAX, 0);

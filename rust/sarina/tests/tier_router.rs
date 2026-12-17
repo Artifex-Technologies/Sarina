@@ -30,10 +30,20 @@ fn scratch(name: &str) -> String {
     dir
 }
 
-/// A loopback address nothing listens on.
+/// A loopback address nothing listens on (held for the whole run: `common::dead_address`).
 fn dead() -> String {
-    let ln = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    ln.local_addr().unwrap().to_string()
+    common::dead_address()
+}
+
+/// The dead address stays dead: a connection to it is refused, and its port cannot be bound by anything else.
+#[test]
+fn the_dead_address_is_refused_and_held() {
+    let a = dead();
+    assert_eq!(dead(), a, "one address for the whole run");
+    let e = std::net::TcpStream::connect(&a).unwrap_err();
+    assert_eq!(e.kind(), std::io::ErrorKind::ConnectionRefused, "{e}");
+    let e = std::net::TcpListener::bind(&a).unwrap_err();
+    assert_eq!(e.kind(), std::io::ErrorKind::AddrInUse, "{e}");
 }
 
 fn answer(status: &str, body: &str) -> Vec<Step> {
@@ -586,12 +596,25 @@ fn an_approval_for_one_session_counts_in_that_session_only() {
             o.getenv = Box::new(|k| if k == "FAR_KEY" { "sk-ant-made-up-far-key-0123456789".into() } else { String::new() });
         })
     };
-    let sent = |srv: &common::SeqServer| common::settle(&srv.seen).iter().filter(|r| r["method"] == "POST").count();
+    // only what this test is about is counted: another test's request may reach a stand-in's port (SAR-177)
+    let to = |r: &Value, method: &str, uri: &str| r["method"] == method && r["uri"] == uri;
+    let sent = |srv: &common::SeqServer| common::settle(&srv.seen).iter().filter(|r| to(r, "POST", "/v1/messages")).count();
     let requests = || -> Vec<Value> {
-        common::settle(&heimdall.seen).iter().map(|r| serde_json::from_str(r["body"].as_str().unwrap()).unwrap()).collect()
+        common::settle(&heimdall.seen)
+            .iter()
+            .filter(|r| to(r, "POST", "/v1/requests"))
+            .map(|r| serde_json::from_str(r["body"].as_str().unwrap()).unwrap())
+            .collect()
     };
     let later = "2033-01-01T00:00:00Z";
     let for_a = grants(&format!("{dir}/a"), &format!(r#"{{"tier":"far","session_id":"session-a","until":"{later}"}}"#));
+    // a stray connection, as another test's request to an address its port had before (SAR-177): not a grant request
+    {
+        use std::io::{Read, Write};
+        let mut c = std::net::TcpStream::connect(&heimdall.addr).unwrap();
+        c.write_all(b"GET /v1/models HTTP/1.1\r\nHost: stray\r\n\r\n").unwrap();
+        let _ = c.read_to_end(&mut Vec::new());
+    }
 
     // the session the owner approved: the far tier is used (before, an approval that named a session matched none)
     let srv = far();

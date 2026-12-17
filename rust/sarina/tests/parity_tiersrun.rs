@@ -64,11 +64,6 @@ fn http_ans(status: &str, body: &str) -> Vec<common::Step> {
     )]
 }
 
-fn dead_address() -> String {
-    let ln = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    ln.local_addr().unwrap().to_string()
-}
-
 fn marshal(m: &std::collections::BTreeMap<String, Any>) -> String {
     gojson::marshal_any(&Any::Object(m.clone())).unwrap()
 }
@@ -129,7 +124,7 @@ fn tiers_run_matches_go() {
         msg("tool", "secret local-key-0123456789 in output"),
     ];
     let wake_srv = common::raw_seq(vec![http_ans("200 OK", ""), http_ans("404 Not Found", ""), vec![]], None);
-    let wake_dead = dead_address();
+    let wake_dead = common::dead_address();
     let mut cli_n = 0;
     for c in &cases {
         let (fname, input, want) = (c["fn"].as_str().unwrap(), &c["in"], &c["out"]);
@@ -259,7 +254,7 @@ fn run_router(sc: &Value, top: &str, cli: &str, bash: &str) -> Value {
     let servers: Vec<common::SeqServer> =
         sc["servers"].as_array().map(|a| a.iter().map(|s| common::raw_seq(common::steps(s), None)).collect()).unwrap_or_default();
     let addrs: Vec<String> = servers.iter().map(|s| s.addr.clone()).collect();
-    let dead = dead_address();
+    let dead = common::dead_address();
     let hsrv = common::raw_seq(common::steps(&sc["heimdall"]), None);
     std::env::set_var("HEIMDALL_REVIEW_URL", format!("http://{}/v1/review", hsrv.addr));
     let mut reps: Vec<(String, String)> = addrs.iter().enumerate().map(|(i, a)| (a.clone(), format!("$A{i}"))).collect();
