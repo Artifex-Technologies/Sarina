@@ -1,5 +1,5 @@
-//! The file tools' guards where they differ from Go on purpose (docs/RUST_PORT.md): a read that failed lets no
-//! `write_file` replace the file, the edit-loop guard counts failures in a row and not changes that worked, and
+//! The file tools' guards where they differ from Go on purpose (docs/RUST_PORT.md): a read that failed, or one that showed
+//! only part of the file, lets no `write_file` replace it, the edit-loop guard counts failures in a row and not changes that worked, and
 //! `grep_search` says which files it did not search to their end. And `grep_search` with the patterns Go's regexp
 //! accepted (POSIX classes, `\x1b`, a brace that opens no repetition, named groups, `\Q...\E`, Unicode classes), which the
 //! port refused until 2026-12-09.
@@ -83,6 +83,44 @@ fn a_failed_read_does_not_unlock_an_overwrite() {
 
 /// A write or an edit that could not be put on disk makes the file no more Sarina's own than it was: what it holds
 /// later still has to be read before it is replaced.
+#[test]
+fn a_read_of_part_of_a_file_does_not_unlock_an_overwrite() {
+    // SAR-148: lines 1 to 10 are not the file; the reads together must have shown every line before write_file replaces it
+    let ws = workspace("part-read");
+    let reg = Registry::new(file_tools());
+    let mut tc = context(&ws);
+    let text: String = (1..=30).map(|i| format!("line {i}\n")).collect();
+    std::fs::write(format!("{ws}/notes.txt"), &text).unwrap();
+    let write = |tc: &Context| call(&reg, tc, "write_file", r#"{"path":"notes.txt","content":"all new\n"}"#);
+
+    tc.step = 1;
+    assert!(call(&reg, &tc, "read_file", r#"{"path":"notes.txt","start_line":1,"end_line":10}"#).0);
+    tc.step = 2;
+    let (ok, said) = write(&tc);
+    assert!(!ok && said.contains("lines 11 to 30 of 30 were never shown"), "{said}");
+    tc.step = 3;
+    assert!(call(&reg, &tc, "read_file", r#"{"path":"notes.txt","start_line":21,"end_line":25}"#).0);
+    tc.step = 4;
+    let (ok, said) = write(&tc);
+    assert!(!ok && said.contains("lines 11 to 20, 26 to 30 of 30 were never shown"), "{said}");
+    assert_eq!(std::fs::read_to_string(format!("{ws}/notes.txt")).unwrap(), text, "nothing was written");
+
+    tc.step = 5;
+    assert!(call(&reg, &tc, "read_file", r#"{"path":"notes.txt","start_line":11,"end_line":20}"#).0);
+    assert!(call(&reg, &tc, "read_file", r#"{"path":"notes.txt","start_line":26}"#).0);
+    tc.step = 6;
+    let (ok, said) = write(&tc);
+    assert!(ok, "every line was shown: {said}");
+    assert_eq!(std::fs::read_to_string(format!("{ws}/notes.txt")).unwrap(), "all new\n");
+
+    // a whole read is the file
+    std::fs::write(format!("{ws}/whole.txt"), &text).unwrap();
+    tc.step = 7;
+    assert!(call(&reg, &tc, "read_file", r#"{"path":"whole.txt"}"#).0);
+    tc.step = 8;
+    assert!(call(&reg, &tc, "write_file", r#"{"path":"whole.txt","content":"new\n"}"#).0);
+}
+
 #[test]
 fn a_write_that_failed_does_not_unlock_an_overwrite() {
     use std::os::unix::fs::PermissionsExt;
