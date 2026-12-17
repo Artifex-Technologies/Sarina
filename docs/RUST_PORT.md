@@ -804,6 +804,11 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   them, and every whole read (`read_file`, the file `write_file` replaces, `edit_file`, the read-back) stops at 32 MiB
   (`TestReadFileRangeIsBounded`). `write_file` onto a named pipe and `grep_search` given one waited for a writer forever;
   both refuse anything but a regular file now (`TestFifoIsNotOpenedByTheFileTools`).
+- **`write_file` over a file read only in part (SAR-148, 2026-12-16).** Any `read_file` of a file let `write_file` replace
+  all of it, in Go and in the port until then, so after a read of lines 1 to 10 the lines never shown were lost. The file
+  state keeps the line ranges each read showed; replacing a file needs every line shown (one whole read, or ranges that
+  together cover it), unless the file is hers or the new text keeps the old. The refusal names the lines not read
+  (`tests/tool_checks.rs`, `a_read_of_part_of_a_file_does_not_unlock_an_overwrite`).
 - **bash's timeout message names the time used, in Go and Rust (2026-11-12).** Without a configured timeout a command was
   killed after the default 30 s and reported as "timed out after 0s"; the default is applied before the call now
   (`bashTimeout`, `TestBashTimeoutIsTheOneNamed`).

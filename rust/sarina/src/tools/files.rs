@@ -63,6 +63,8 @@ struct StateInner {
     authored: HashSet<Vec<u8>>,
     /// files read whole or in part, and the step of the last read
     read: HashMap<Vec<u8>, i64>,
+    /// per file read: the line ranges read_file showed (from 1, both ends in; a whole read is 1 to i64::MAX), sorted and merged
+    seen: HashMap<Vec<u8>, Vec<(i64, i64)>>,
     /// per Go package checked: the test that failed in the last check, run first next time
     failed_test: HashMap<String, String>,
 }
@@ -80,8 +82,39 @@ impl FileState {
         self.lock().read.insert(path.to_vec(), step);
     }
 
-    pub fn was_read(&self, path: &[u8]) -> bool {
-        self.lock().read.contains_key(path)
+    /// read_file showed path's lines start to end (SAR-148): writing over the file needs every line shown.
+    pub fn mark_seen(&self, path: &[u8], start: i64, end: i64) {
+        let mut g = self.lock();
+        let r = g.seen.entry(path.to_vec()).or_default();
+        r.push((start.max(1), end));
+        r.sort_unstable();
+        let mut merged: Vec<(i64, i64)> = Vec::with_capacity(r.len());
+        for &(a, b) in r.iter() {
+            match merged.last_mut() {
+                Some(last) if a <= last.1.saturating_add(1) => last.1 = last.1.max(b),
+                _ => merged.push((a, b)),
+            }
+        }
+        *r = merged;
+    }
+
+    /// The lines of path, a file of `total` lines, that read_file never showed, as ranges: all of them when it was not read.
+    pub fn unseen(&self, path: &[u8], total: i64) -> Vec<(i64, i64)> {
+        let g = self.lock();
+        let (mut out, mut next) = (Vec::new(), 1i64);
+        for &(a, b) in g.seen.get(path).map(Vec::as_slice).unwrap_or_default() {
+            if next > total {
+                break;
+            }
+            if a > next {
+                out.push((next, (a - 1).min(total)));
+            }
+            next = next.max(b.saturating_add(1));
+        }
+        if next <= total {
+            out.push((next, total));
+        }
+        out
     }
 
     /// Whether the last read of path was in this very step (so its result was not yet in the model's hands).
@@ -238,6 +271,7 @@ pub fn read_file(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
     }
     let whole = !args.contains_key("start_line") && !args.contains_key("end_line");
     let mut out;
+    let mut shown = (1, i64::MAX);
     if whole {
         if st.len() > MAX_WHOLE_FILE_READ {
             return fail(format!("{given} is {} bytes, too large to read whole; use start_line and end_line", st.len()));
@@ -248,6 +282,7 @@ pub fn read_file(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
         }
     } else {
         let (start, end) = (arg_int(args, "start_line", 1), arg_int(args, "end_line", i64::MAX));
+        shown = (start, end);
         out = match read_lines(&path, start, end) {
             Ok(o) => o,
             Err(e) => return fail(format!("cannot read {given}: {e}")),
@@ -265,6 +300,7 @@ pub fn read_file(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
     }
     // read only now that there is text to give: a read that failed must not let write_file replace the file unseen
     tc.state.mark_read(&path, tc.step);
+    tc.state.mark_seen(&path, shown.0, shown.1);
     if tc.state.is_authored(&path) {
         out = format!("{AUTHORED_BANNER}{out}");
     }
@@ -631,7 +667,6 @@ pub fn write_file(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
     if refused {
         return fail(edit_loop_error(&given, n));
     }
-    let known = st.is_authored(&path) || st.was_read(&path);
     if st.read_in_step(&path, tc.step) && !st.is_authored(&path) {
         return fail(format!(
             "refused: you asked to read {given} and to write it in the same step, so this content was written before you saw the file. \
@@ -670,11 +705,27 @@ pub fn write_file(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
                 ));
             }
             let before_trim = trim_space_bytes(&data);
-            if !before_trim.is_empty() && !known && !bcontains(content.as_bytes(), before_trim) {
-                return fail(format!(
-                    "refused: {given} already has content you have not read in this task, and writing replaces all of it. Read it first, \
-                     then write the whole new content; or change part of it with edit_file"
-                ));
+            // replacing what was never shown loses it: every line must have been read (a read of lines 1 to 10 is not the file;
+            // SAR-148), unless the file is Sarina's own or the new text keeps the old
+            if !before_trim.is_empty() && !st.is_authored(&path) && !bcontains(content.as_bytes(), before_trim) {
+                let total = count_lines(&path);
+                let unseen = st.unseen(&path, total);
+                if unseen == [(1, total)] {
+                    return fail(format!(
+                        "refused: {given} already has content you have not read in this task, and writing replaces all of it. Read it first, \
+                         then write the whole new content; or change part of it with edit_file"
+                    ));
+                }
+                if !unseen.is_empty() {
+                    let lines: Vec<String> =
+                        unseen.iter().map(|&(a, b)| if a == b { format!("{a}") } else { format!("{a} to {b}") }).collect();
+                    return fail(format!(
+                        "refused: you have not read all of {given}: lines {} of {total} were never shown, and writing replaces all of it. \
+                         Read those lines first (read_file with start_line and end_line), then write the whole new content; or change part \
+                         of it with edit_file",
+                        lines.join(", ")
+                    ));
+                }
             }
             if !before_trim.is_empty() && trim_space(&content).is_empty() {
                 return fail(format!(
