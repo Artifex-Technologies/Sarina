@@ -11,10 +11,12 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   `README.md` and `LICENSE` stay where they are.
   The binary answers to `sarina`, `sarina-gui` and `sarina-service`; the package also installs `sarina-tone`, `sarina-voice`,
   `sarina-voiced` and `/usr/lib/sarina/sarina-helpers`. A new run-time dependency must exist in Arch's repositories.
-  The recipe builds and checks without any cargo feature (since 2026-12-09): the feature `testhook` of `rust/sarina`
-  makes `SARINA_CONTAINED_PATH` and `SARINA_TRUST_DIR` name another Heimdall lock and signed list, for the tests and
-  the differentials only, and must never be in a build that is installed. The recipe's check, `cargo test --release
-  --test sarina_rs`, passes without it (its cases with a made-up lock are left out there).
+  Everything the recipe installs is built without any cargo feature (since 2026-12-09): the feature `testhook` of
+  `rust/sarina` makes `SARINA_CONTAINED_PATH` and `SARINA_TRUST_DIR` name another Heimdall lock and signed list, for the
+  tests and the differentials only, and must never be in a build that is installed. The recipe's check runs
+  `cargo test --release --test sarina_rs` without it (its cases with a made-up lock are left out there) and, since
+  2026-12-22, the recorded cases of `packaging/voice` with that crate's own `testhook`, in a target folder of their own.
+  Last it runs `rust/parity/shipped-build.py` on the `sarina-rs` it installs, which fails if either variable's name is in it.
 - **Who uses it:** Labyrinth_OS (`packages/pkgbuilds/sarina-git`, both copies), LykanOS (installs the package from
   Labyrinth's repository).
 - **Where:** `packaging/arch/PKGBUILD` (the reference recipe), `rust/sarina/src/bin/sarina-rs.rs` (the names it answers to).
