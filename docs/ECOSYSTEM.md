@@ -49,14 +49,14 @@ graphics card's memory (the council runs local members one at a time by default 
 ### The packaging contract (owned by Labyrinth_OS)
 
 `Labyrinth_OS/packages/pkgbuilds/sarina-git/PKGBUILD` builds this repo directly and **breaks if any of these move**.
-Checked against that recipe on 2026-11-26:
+Checked against that recipe on 2026-11-26, the checks it runs on 2026-12-22:
 
 | Path here | Used for |
 | --- | --- |
-| `rust/` | `cargo build --release --locked --bin sarina-rs --bin sarina-tone` → `/usr/bin/sarina`, `/usr/bin/sarina-tone`; `check()` runs `--test sarina_rs` and `--test parity_tone`; no cargo feature, ever: `testhook` (the tests' own Heimdall lock and signed list) must not be in a build that is installed |
-| `packaging/helpers/` | `sarina-helpers` → `/usr/lib/sarina/sarina-helpers` (the ML/voice helper) |
-| `packaging/voice/` | `sarina-voice` → `/usr/bin/sarina-voice` (the spoken-question programs; the image's `labyrinth-ask-sarina` and friends link to it) |
-| `packaging/voiced/` | `sarina-voiced` → `/usr/bin/sarina-voiced` (the voice service) |
+| `rust/` | `cargo build --release --locked --bin sarina-rs --bin sarina-tone` → `/usr/bin/sarina`, `/usr/bin/sarina-tone`; `check()` runs `--test sarina_rs`, `--test parity_tone` and last `rust/parity/shipped-build.py` on the built `sarina-rs`; no cargo feature, ever: `testhook` (the tests' own Heimdall lock and signed list) must not be in a build that is installed |
+| `packaging/helpers/` | `sarina-helpers` → `/usr/lib/sarina/sarina-helpers` (the ML/voice helper); `check()` runs its tests |
+| `packaging/voice/` | `sarina-voice` → `/usr/bin/sarina-voice` (the spoken-question programs; the image's `labyrinth-ask-sarina` and friends link to it); `check()` runs its recorded cases with `--features testhook`, in a target folder of their own |
+| `packaging/voiced/` | `sarina-voiced` → `/usr/bin/sarina-voiced` (the voice service); `check()` runs its tests |
 | `packaging/skills/*/` | → `/usr/share/sarina/skills/` (with their `sections/`) |
 | `packaging/arch/sarina-service.service` | → `/usr/lib/systemd/system/` |
 | `packaging/arch/sarina.sysusers` | → `/usr/lib/sysusers.d/sarina.conf` |
