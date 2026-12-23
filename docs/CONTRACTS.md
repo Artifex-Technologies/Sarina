@@ -585,7 +585,7 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
 | --- | --- | --- |
 | The console API (NDJSON over loopback TCP, port 44700) | Argus_App | its `docs/SARINA_API.md`; Sarina's client: `rust/sarina/src/chymaera/console.rs` |
 | Firmware version strings and advisories | Argus_Firmware | ECOSYSTEM.md section 2; `rust/sarina/src/chymaera/firmware.rs` |
-| The agent socket (`SARINA_LIMBO_SOCKET`), profiles, validation runs | Limbo | its `docs/QUARANTINE.md`; `rust/sarina/src/limbo.rs` |
+| The agent socket (`SARINA_LIMBO_SOCKET`), profiles, validation runs, `POST /v1/runs/{id}/stop` for a run that is not waited for any longer (best effort: a Limbo without the route ends it at its time limit) | Limbo | its `docs/QUARANTINE.md`; `rust/sarina/src/limbo.rs` |
 | `POST /v1/review` (`HEIMDALL_REVIEW_URL`), the grant gate, `POST /v1/rules/drafts`, the containment lock, the signed list of behaviour files | Heimdall | its docs; `rust/sarina/src/heimdall.rs`, `guard.rs`, `tiers/`, `reverse.rs`, `trust.rs` |
 | The decision socket (`$XDG_RUNTIME_DIR/norn/norn.sock`): one request line, one answer line | Norn | its `docs/CONTRACTS.md`; `rust/sarina/src/tools/norn.rs` |
 | The `sarina-git` recipe and the voice unit | Labyrinth_OS | `packages/pkgbuilds/sarina-git`, `labyrinth-voiced.service` |

@@ -105,8 +105,8 @@ The old Python (`sarina/`, its tests and the top-level
 `pyproject.toml`) was deleted on 2026-11-11: nothing installed it, and dead code is
 a security risk (`docs/PROVENANCE.md`). The ML and voice helper speaks a JSON-lines protocol
 (`packaging/helpers/PROTOCOL.md`; the core's side is `rust/sarina/src/helpers.rs`). `tests/` holds only the tests of the voice-training tools in
-`tools/voice_clone/` and of `blackarch_compat/` (`python3 -m unittest discover -s tests` from the repository root); the
-evals are Python too (`evals/run_evals.py`).
+`tools/voice_clone/`, of `blackarch_compat/` and of `evals/ladder.py` (`python3 -m unittest discover -s tests` from the
+repository root); the evals are Python too (`evals/run_evals.py`).
 
 Entry points: `sarina <command>`; the binary also answers to `sarina-gui` and
 `sarina-service` (the Arch package installs those as links).
