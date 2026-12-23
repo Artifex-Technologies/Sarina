@@ -349,6 +349,13 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   same). It ends the player, which runs in a process group of its own (what has not ended after two seconds is
   killed), removes the sentence files it was sent and `speech.env`, and exits with 128 + the signal (143); the Python
   died of the signal and left player and files.
+  What is kept for the session (since 2026-12-22): `speech.env` (while a sentence plays: its start in milliseconds, then
+  its loudness, 0 to 100 for every 50 ms, which the panel draws), `route-cache.json`, `embed-cache.json` and
+  `timing.log` (with `LABYRINTH_VOICE_TIMING=1`) are written in `$XDG_RUNTIME_DIR/labyrinth-sarina` only while both
+  folders are this account's own and no links, as the app host's conversation marker is. `speech.env` and the caches
+  are replaced whole, by a new file renamed over the name. Where the folder is not this account's, a question is answered
+  as usual and `labyrinth-sarina-speak-voiced` exits 1 without speaking, as when the voice service is not there: its
+  caller then speaks with the other voice.
   The conversation marker (since 2026-12-10): `labyrinth-ask-sarina` keeps a conversation (`--conversation ID`; letters,
   digits, `-` and `_`) in `$XDG_RUNTIME_DIR/labyrinth-sarina/conv-ID.session`, made empty before the first question is
   passed on and holding the session's id once a turn has made one (empty means no session yet; its time is made now

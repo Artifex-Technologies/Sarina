@@ -18,7 +18,7 @@ pub mod stt;
 
 use crate::argparse::{Opt, Outcome, Parser, Ty};
 use crate::embed::pathlib_str;
-use sarina_voice::py;
+use sarina_voice::{py, screen};
 use std::io::Write;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -148,11 +148,9 @@ impl Stdin {
     }
 }
 
+/// A line on standard output. A heard text, a reply and an error are shown on a terminal, not obeyed ([`screen`]).
 fn echo(s: &str) {
-    let mut o = std::io::stdout().lock();
-    let _ = o.write_all(s.as_bytes());
-    let _ = o.write_all(b"\n");
-    let _ = o.flush();
+    let _ = screen::say(&mut std::io::stdout().lock(), s);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -327,7 +325,7 @@ impl Voice {
     }
 
     fn speak(&mut self, reply: &str) -> Result<(), String> {
-        let wav = piper::synthesize(&mut self.tts, reply, &mut |w| eprintln!("{w}"))?;
+        let wav = piper::synthesize(&mut self.tts, reply, &mut |w| py::eprint_line(w))?;
         audio::play(&self.alsa, &wav, self.output_device.as_deref())
     }
 }
@@ -377,7 +375,7 @@ pub fn run_loop(turns: &mut AgentTurns, voice: &mut Voice, stdin: &mut Stdin, au
             }
             // the Python's uncaught exception: a traceback and status 1
             Err(e) => {
-                eprintln!("{e}");
+                py::eprint_line(&e);
                 return 1;
             }
         };
@@ -391,7 +389,7 @@ pub fn run_loop(turns: &mut AgentTurns, voice: &mut Voice, stdin: &mut Stdin, au
         let (reply, rc) = match turns.send(&text) {
             Ok(r) => r,
             Err(e) => {
-                eprintln!("{e}");
+                py::eprint_line(&e);
                 return 1;
             }
         };

@@ -260,16 +260,23 @@ fn write_out(s: &str, one_line: bool) -> String {
     }
     let mut out = String::with_capacity(s.len() + 16);
     for c in s.chars() {
-        match c as u32 {
-            _ if c == '\\' => out.push_str("\\\\"),
-            _ if c == '\n' && one_line => out.push_str("\\n"),
-            _ if c == '\t' && one_line => out.push_str("\\t"),
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\n' if one_line => out.push_str("\\n"),
+            '\t' if one_line => out.push_str("\\t"),
             _ if !is_hidden(c) => out.push(c),
-            u if u < 0x100 => out.push_str(&format!("\\x{u:02x}")),
-            u => out.push_str(&format!("\\u{{{u:04x}}}")),
+            _ => out.push_str(&written_out(c)),
         }
     }
     out
+}
+
+/// A character that does not show, as text (`\x1b`, `\u{202e}`).
+pub(crate) fn written_out(c: char) -> String {
+    match c as u32 {
+        u if u < 0x100 => format!("\\x{u:02x}"),
+        u => format!("\\u{{{u:04x}}}"),
+    }
 }
 
 /// [`lossy`] with where each part came from: the string, and for every byte offset of it that starts a character (and its

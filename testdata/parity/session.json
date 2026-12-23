@@ -3374,7 +3374,7 @@
 {"fn":"Redact","in":"[REDACTED:google]","out":"[REDACTED:google]"},
 {"fn":"Redact","in":"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcDEF123_-xyz","out":"[REDACTED:jwt]"},
 {"fn":"Redact","in":"[REDACTED:jwt]","out":"[REDACTED:jwt]"},
-{"fn":"Redact","in":"-----BEGIN OPENSSH PRIVATE KEY-----\nabc","out":"[REDACTED:pem]\nabc"},
+{"fn":"Redact","in":"-----BEGIN OPENSSH PRIVATE KEY-----\nabc","out":"[REDACTED:pem]"},
 {"fn":"Redact","in":"[REDACTED:pem]\nabc","out":"[REDACTED:pem]\nabc"},
 {"fn":"Redact","in":"-----BEGIN PRIVATE KEY-----","out":"[REDACTED:pem]"},
 {"fn":"Redact","in":"[REDACTED:pem]","out":"[REDACTED:pem]"},

@@ -56,6 +56,16 @@ impl Ctx {
         }
     }
 
+    /// The programs' own folder in it, open; None: nothing is kept for the session. A run-time folder that is missing is
+    /// made, as the Python did.
+    fn run_folder(&self) -> Option<vaultdir::Folder> {
+        let runtime = self.runtime_dir();
+        if runtime.starts_with('/') {
+            let _ = py::makedirs(&runtime, 0o700);
+        }
+        vaultdir::in_runtime(&runtime)
+    }
+
     pub fn sessions(&self) -> String {
         self.environ.get_or("SARINA_SESSION_DIR", "/var/lib/sarina/sessions").to_string()
     }
@@ -112,7 +122,6 @@ impl Timing {
             return;
         }
         self.mark("done");
-        let run = py::join(&ctx.runtime_dir(), "labyrinth-sarina");
         let mut marks: Vec<(String, f64)> = Vec::new();
         if let Some(w) = self.whisper {
             marks.push(("whisper".into(), w));
@@ -123,8 +132,8 @@ impl Timing {
             LocalTime::now().iso_t(),
             marks.iter().map(|(k, v)| format!("{}={}", k, py::fmt2(*v))).collect::<Vec<_>>().join(" ")
         );
-        if py::makedirs(&run, 0o700).is_ok() {
-            let _ = py::append_text(&py::join(&run, "timing.log"), &(line + "\n"));
+        if let Some(d) = ctx.run_folder() {
+            let _ = d.append_text("timing.log", &(line + "\n"), "");
         }
     }
 }
@@ -217,8 +226,20 @@ pub fn keyword_topics(question: &str) -> Vec<String> {
     topics
 }
 
-pub fn route_cache_path(ctx: &Ctx) -> String {
-    py::join_all(&[&ctx.runtime_dir(), "labyrinth-sarina", "route-cache.json"])
+/// A cache kept for the session, a JSON object: {} when there is none or it is damaged (one that is not JSON, as in the
+/// Python, and one that is JSON but no object: the Python ended every turn on that one until the next log-in, since
+/// nothing wrote the file again).
+fn read_cache(dir: &Option<vaultdir::Folder>, name: &str) -> Value {
+    match dir.as_ref().and_then(|d| d.read(name).ok()).and_then(|b| json::loads_bytes(&b).ok()) {
+        Some(v @ Value::Obj(_)) => v,
+        _ => Value::Obj(vec![]),
+    }
+}
+
+fn write_cache(dir: &Option<vaultdir::Folder>, name: &str, cache: &Value) {
+    if let Some(d) = dir {
+        let _ = d.replace_text(name, &format!(".{name}.{}.tmp", std::process::id()), &json::dumps(cache));
+    }
 }
 
 rx!(R_NOT_KEY, r"[^a-z0-9 ]");
@@ -233,13 +254,8 @@ pub fn route(ctx: &Ctx, question: &str, env: &Env) -> PyResult<Option<Vec<String
         let t = keyword_topics(question);
         return Ok(Some(if t.is_empty() { vec![s("chat")] } else { t }));
     }
-    let cache_path = route_cache_path(ctx);
-    // a damaged cache is {}: one that is not JSON (as in the Python), and one that is JSON but no object (the Python
-    // ended every turn on that one until the next log-in, since nothing wrote the file again)
-    let mut cache = match py::read_text(&cache_path).ok().and_then(|t| json::loads(&t).ok()) {
-        Some(v @ Value::Obj(_)) => v,
-        _ => Value::Obj(vec![]),
-    };
+    let dir = ctx.run_folder();
+    let mut cache = read_cache(&dir, "route-cache.json");
     if let Some(topics) = cache.get(&key).and_then(cached_topics) {
         return Ok(Some(topics));
     }
@@ -251,16 +267,11 @@ pub fn route(ctx: &Ctx, question: &str, env: &Env) -> PyResult<Option<Vec<String
         return Ok(None);
     }
     let topics: Vec<String> = py::strip(&r.1).split(',').filter(|t| !t.is_empty()).map(s).collect();
-    let dir = py::dirname(&cache_path);
-    if py::makedirs(&dir, 0o700).is_ok() {
-        if let Value::Obj(m) = &cache {
-            if m.len() > 300 {
-                cache = Value::Obj(vec![]);
-            }
-        }
-        cache.set(&key, Value::Arr(topics.iter().map(|t| json::s(t)).collect()));
-        let _ = py::write_text(&cache_path, &json::dumps(&cache));
+    if matches!(&cache, Value::Obj(m) if m.len() > 300) {
+        cache = Value::Obj(vec![]);
     }
+    cache.set(&key, Value::Arr(topics.iter().map(|t| json::s(t)).collect()));
+    write_cache(&dir, "route-cache.json", &cache);
     Ok(Some(topics))
 }
 
@@ -453,7 +464,8 @@ fn stress_marks(text: &str, mark: char) -> Vec<(usize, usize)> {
                 out.push((chars[j].0, chars[j].0 + 1));
                 i = j + 1;
             }
-            None => i += 1,
+            // nothing closes on the rest of the line: no mark that opens there is closed either
+            None => i = j,
         }
     }
     out
@@ -597,8 +609,7 @@ pub fn unmark(text: &str, line_start: bool, fin: bool) -> (String, Vec<usize>) {
 }
 
 /// Whether `text` may hold something [`unmark`] takes out: a mark within a line, or a line (but a first one that does not
-/// start a line) that starts with a heading's, a table's or a list's mark. Most of a reply holds none, and the Streamer
-/// reads what has arrived again with every piece.
+/// start a line) that starts with a heading's, a table's or a list's mark. Most of a reply holds none.
 fn has_marks(text: &str, line_start: bool) -> bool {
     if text.contains(['*', '_', '`', '[']) {
         return true;
@@ -607,7 +618,12 @@ fn has_marks(text: &str, line_start: bool) -> bool {
     if !line_start {
         lines.next();
     }
-    lines.any(|l| py::lstrip(l).starts_with(|c: char| "#|-•".contains(c) || c.is_ascii_digit() || rx::is_unicode_decimal(c)))
+    lines.any(|l| py::lstrip(l).starts_with(line_mark))
+}
+
+/// Whether a heading, a table's row, a rule or a list item may start with `c`.
+fn line_mark(c: char) -> bool {
+    "#|-•*".contains(c) || c.is_ascii_digit() || rx::is_unicode_decimal(c)
 }
 
 /// A spoken answer is plain sentences: markdown marks, headings and list markers removed, list items made sentences on one line.
@@ -1186,12 +1202,8 @@ pub fn relevant(ctx: &Ctx, question: &str, observations: &[String], env: &Env) -
 /// in embed-cache.json). Err: an embedding that is not a list of numbers, or numbers the arithmetic cannot take.
 fn close_in_meaning(ctx: &Ctx, question: &str, observations: &[String], env: &Env) -> PyResult<Vec<String>> {
     let mut out = Vec::new();
-    let cache_path = py::join_all(&[&ctx.runtime_dir(), "labyrinth-sarina", "embed-cache.json"]);
-    // a cache that is not a JSON object is {} (damaged, as one that is not JSON)
-    let mut cache = match py::read_text(&cache_path).ok().and_then(|t| json::loads(&t).ok()) {
-        Some(v @ Value::Obj(_)) => v,
-        _ => Value::Obj(vec![]),
-    };
+    let dir = ctx.run_folder();
+    let mut cache = read_cache(&dir, "embed-cache.json");
     let docs = embed(&observations.iter().map(|o| format!("search_document: {}", o)).collect::<Vec<_>>(), env, &mut cache);
     let mut qtexts: Vec<String> = NEUTRAL.iter().map(|q| format!("search_query: {}", q)).collect();
     qtexts.push(format!("search_query: {}", question));
@@ -1210,15 +1222,10 @@ fn close_in_meaning(ctx: &Ctx, question: &str, observations: &[String], env: &En
                     out.push(o.clone());
                 }
             }
-            let dir = py::dirname(&cache_path);
-            if py::makedirs(&dir, 0o700).is_ok() {
-                if let Value::Obj(m) = &cache {
-                    if m.len() > 500 {
-                        cache = Value::Obj(vec![]);
-                    }
-                }
-                let _ = py::write_text(&cache_path, &json::dumps(&cache));
+            if matches!(&cache, Value::Obj(m) if m.len() > 500) {
+                cache = Value::Obj(vec![]);
             }
+            write_cache(&dir, "embed-cache.json", &cache);
         }
     }
     Ok(out)
@@ -1538,19 +1545,29 @@ pub fn clean_sentence(t: &str) -> String {
 }
 
 rx!(R_NONWORD, r"[^\p{L}\p{N}_]+");
-rx!(R_SENTENCE_END, concat!(r"[.!?]", S!(), "+$"));
+// where a sentence may end: ".", "!" or "?", marks that may be taken out, and white space
+rx!(R_MAY_END, concat!(r"[.!?](?:[*_`\[]|\]\([^()\s\x1c-\x1f]*\))*", S!()));
+rx!(R_NUMBER, r"^\d{1,2}\.$");
+// a mark that may pair with one still to come: a link that is being written, a "*" or "_" that may open
+rx!(R_OPEN, r"\[[^\[\]]*(?:\][^\s\x1c-\x1f]*)?$|[*_](?:[^\s\x1c-\x1f]|$)");
 
-/// Whether `text` ends in " 2. " (a space, one or two digits, a full stop, spaces): the cut does not end a sentence there
-/// ("Version 2. Then ..."), so the sentence is not over until the next word comes.
-fn ends_in_a_number(text: &str) -> bool {
-    let body = py::rstrip(text);
-    if body.len() == text.len() {
-        return false;
+/// The sentences of `text` that are over, and where in it each ends. `line_start` and `fin` are [`unmark`]'s.
+fn finished(text: &str, line_start: bool, fin: bool) -> Vec<(String, usize)> {
+    // list markers and marks go before the cut, so "1." is never a sentence
+    let unmarked;
+    let (text, marks) = if has_marks(text, line_start) {
+        unmarked = unmark(text, line_start, fin);
+        (unmarked.0.as_str(), Some(&unmarked.1))
+    } else {
+        (text, None)
+    };
+    let mut parts: Vec<&str> = rx::split_sentences_not_numbers(text);
+    if !fin {
+        // still being written, or nothing
+        parts.pop();
     }
-    let Some(body) = body.strip_suffix('.') else { return false };
-    let digit = |c: char| c.is_ascii_digit() || rx::is_unicode_decimal(c);
-    let digits = body.chars().rev().take_while(|&c| digit(c)).count();
-    (1..=2).contains(&digits) && body.chars().rev().nth(digits).is_some_and(py::is_space)
+    let end = |p: &str| p.as_ptr() as usize - text.as_ptr() as usize + p.len();
+    parts.into_iter().filter(|p| !py::strip(p).is_empty()).map(|p| (s(p), marks.map_or(end(p), |m| m[end(p)]))).collect()
 }
 
 /// Turns the model's reply, as it arrives, into finished spoken sentences, so the first can be said while the rest is still
@@ -1566,12 +1583,17 @@ pub struct Streamer {
     chat: bool,
     limit: usize,
     raw: String,
+    /// the place reached: just after the last finished sentence
     pos: usize,
     /// how far the reply has been looked through for a draft-withdrawn marker
     looked: usize,
-    /// the block whose open tag ends what [`Streamer::ready`] found nothing finished before, at the place reached: until
-    /// it closes, nothing before it changes, and the reply is not read again from the place on every piece
-    open: Option<rx::OpenBlock>,
+    /// what stands outside every block, from the place reached up to a tag that is still open
+    seen: rx::Outside,
+    /// how much of `seen` is settled: no sentence ends there, whatever comes, so it is not looked through again until one
+    /// ends after it
+    settled: usize,
+    /// after that, something that is no sentence's end yet may become one, once a mark is paired: every piece is looked at
+    held: bool,
     pub out: Vec<String>,
     words: usize,
     /// a sentence did not fit the limit: the answer is over, until a withdrawn draft starts it again
@@ -1590,7 +1612,9 @@ impl Streamer {
             raw: String::new(),
             pos: 0,
             looked: 0,
-            open: None,
+            seen: rx::Outside::from(0),
+            settled: 0,
+            held: false,
             out: Vec::new(),
             words: 0,
             full: false,
@@ -1600,42 +1624,87 @@ impl Streamer {
         }
     }
 
-    /// The finished sentences from the place reached, how far into the reply (from that place) the last of them ends, and
-    /// where in the reply (from that place) the tag still open stands that cuts the text short, if one does. Only what
-    /// stands outside every block and before a tag that is still open is a sentence, so the place never lands inside a
-    /// block.
-    fn ready(&self, fin: bool) -> (Vec<String>, usize, Option<usize>) {
-        let (text, ends) = rx::strip_tag_blocks_map(&self.raw[self.pos..]);
-        let open = rx::open_tag(&text);
-        let text = match open {
-            Some(i) => &text[..i],
-            None => &text[..],
-        };
-        // list markers and marks go before the cut, so "1." is never a sentence (the place reached is always just after
-        // a sentence, so the text starts a line only at the reply's start)
-        let unmarked;
-        let (text, marks) = if has_marks(text, self.pos == 0) {
-            unmarked = unmark(text, self.pos == 0, fin);
-            (unmarked.0.as_str(), Some(&unmarked.1))
-        } else {
-            (text, None)
-        };
-        let mut parts: Vec<&str> = rx::split_sentences_not_numbers(text);
-        if !fin && (!R_SENTENCE_END.is_match(text) || ends_in_a_number(text)) && !parts.is_empty() {
-            parts.pop();
+    /// Goes on from `pos`, a place outside every block: what follows it is read with the next piece.
+    fn go_on(&mut self, pos: usize) {
+        self.pos = pos;
+        self.seen = rx::Outside::from(pos);
+        self.settled = 0;
+        self.held = false;
+    }
+
+    /// What was seen and is not settled, and whether it starts a line. The place reached is always just after a sentence,
+    /// so only the reply's start does.
+    fn live(&self) -> (&str, bool) {
+        (&self.seen.text[self.settled..], self.pos == 0 && self.settled == 0)
+    }
+
+    /// The line being written, as far as it is not settled, and whether that is from its start on.
+    fn line(&self) -> (&str, bool) {
+        let (live, line_start) = self.live();
+        live.strip_prefix('\n').map_or((live, line_start), |line| (line, true))
+    }
+
+    /// Whether a sentence may be over now that `seen` is new from `from` on. Only a yes may be wrong: a sentence ends
+    /// where a line does, where white space follows its last character and the marks behind it, or where such a mark is
+    /// taken out later (`held`).
+    fn may_end(&self, from: usize) -> bool {
+        let live = self.live().0;
+        let (before, new) = live.split_at(from - self.settled);
+        if new.is_empty() {
+            return false;
         }
-        let mut out = Vec::new();
-        let mut used = 0;
-        for p in parts {
-            if py::strip(p).is_empty() {
-                continue;
+        if self.held || new.contains(is_line_break) {
+            return true;
+        }
+        // more of a word, or of the space after one, ends nothing
+        let mut spaces = before.chars().next_back().into_iter().chain(new.chars()).map(py::is_space);
+        let first = spaces.next();
+        if spaces.all(|x| Some(x) == first) {
+            return false;
+        }
+        // from the last word that was there on, without the marks that are always taken out
+        let word = before.trim_end_matches(|c| py::is_space(c) || "*_`".contains(c)).rfind(py::is_space).unwrap_or(0);
+        let text = R_EMPH.replace_all(&live[word..], "");
+        let (line, line_start) = self.line();
+        let row = line_start && py::lstrip(line).starts_with('|');
+        R_MAY_END.find_iter(&text).any(|m| {
+            // the space at the end of a table's cell is not said: there it takes another word to end a sentence
+            let next = py::lstrip(&text[m.end()..]).chars().next();
+            if row && next.map_or(!live.ends_with(['*', '_', '`']), |c| c == '|') {
+                return false;
             }
-            let k = p.as_ptr() as usize - text.as_ptr() as usize + p.len();
-            used = ends[marks.map_or(k, |m| m[k])];
-            out.push(s(p));
+            // a number or a list's marker ends none ("version 2. ", "2. "), but where a cell starts with it
+            let start = text[..m.start()].rfind(py::is_space).unwrap_or(0);
+            !R_NUMBER.is_match(py::strip(&text[start..m.end()])) || live.contains('|')
+        })
+    }
+
+    /// No sentence is over: settles what no mark that comes can change.
+    fn settle(&mut self) {
+        // no mark pairs with one before the line
+        if let Some(i) = self.live().0.rfind('\n') {
+            self.settled += i;
         }
-        // the tag's "<" is one byte: the reply's offset just after it, less one
-        (out, used, open.map(|i| ends[i + 1] - 1))
+        // nor with one before the first that is open. A line that starts with a mark is said as a whole (a list's item, a
+        // table's row), a "<" may become a tag and go, and other line breaks than "\n" may stand inside a link: there it
+        // all stays
+        let (line, line_start) = self.line();
+        let broken = line.contains(is_line_break);
+        let first = py::lstrip(line).chars().next();
+        if !broken && (!line_start || first.is_some_and(|c| !line_mark(c) && !"_`[!<".contains(c))) {
+            let live = self.live().0;
+            let mut open = R_OPEN.find(live).map_or(live.len(), |m| m.start());
+            self.settled += loop {
+                let place = live[..open].rfind(py::is_space).unwrap_or(0);
+                // where the next bracket closes, the place is inside a link's text: a link stays whole
+                let inside = live[place..].find(['[', ']']).is_some_and(|i| live[place + i..].starts_with(']'));
+                match live[..place].rfind('[') {
+                    Some(link) if inside => open = link,
+                    _ => break place,
+                }
+            };
+        }
+        self.held = broken || R_MAY_END.is_match(&R_EMPH.replace_all(self.live().0, ""));
     }
 
     fn take(&mut self, sentence: &str, fin: bool) -> Option<String> {
@@ -1705,34 +1774,35 @@ impl Streamer {
         if let Some(i) = self.raw[from..].find(&marker).map(|i| i + from) {
             let rest = s(py::lstrip_chars(&self.raw[i + marker.len()..], "\n "));
             self.raw = rest;
-            self.pos = 0;
             self.looked = 0;
-            self.open = None;
+            self.go_on(0);
             self.said_before = self.out.clone();
             self.words = 0;
             self.full = false;
             return self.feed("", fin);
         }
         self.looked = self.raw.len();
+        let from = self.seen.read(&self.raw);
         if !fin {
-            if let Some(b) = &mut self.open {
-                if !b.closed(&self.raw) {
-                    return Vec::new();
-                }
+            if !self.may_end(from) {
+                return Vec::new();
+            }
+            let (live, line_start) = self.live();
+            if finished(live, line_start, false).is_empty() {
+                self.settle();
+                return Vec::new();
             }
         }
-        let (ready, used, open) = self.ready(fin);
-        self.open = None;
-        if fin {
-            self.pos = self.raw.len();
-        } else {
-            self.pos += used;
-            if used == 0 {
-                self.open = open.and_then(|o| rx::OpenBlock::at(&self.raw, self.pos + o));
-            }
+        // only what stands outside every block and before a tag that is still open is a sentence, so the place reached
+        // never lands inside a block
+        let ready = finished(&self.seen.text, self.pos == 0, fin);
+        match ready.last() {
+            _ if fin => self.go_on(self.raw.len()),
+            Some(&(_, end)) => self.go_on(self.seen.ends[end]),
+            None => {}
         }
         let mut emitted = Vec::new();
-        for p in &ready {
+        for (p, _) in &ready {
             if let Some(t) = self.take(p, fin) {
                 if self.pending_apology {
                     self.pending_apology = false;
@@ -1972,7 +2042,7 @@ pub fn main(prog: &str, args: &[String]) -> i32 {
         }
         Ok(None) => 0,
         Err(Crash(what)) => {
-            eprintln!("Traceback: {}", what);
+            py::eprint_line(&format!("Traceback: {}", what));
             1
         }
     }

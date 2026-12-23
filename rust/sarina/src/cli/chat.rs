@@ -77,6 +77,10 @@ impl Io {
     fn errln(&self, s: &str) {
         self.err(&format!("{s}\n"));
     }
+    /// Whether standard output (1) or error (2) is a terminal.
+    fn on_terminal(&self, fd: usize) -> bool {
+        self.0.lock().unwrap_or_else(|p| p.into_inner()).screens[fd - 1].is_some()
+    }
 }
 
 // ---- Ctrl-C ---------------------------------------------------------------------------------------------------------
@@ -789,6 +793,10 @@ pub fn doctor_tool() -> Tool {
 
 /// Go's `chatIO.onEvent`: streamed text, withdrawn drafts, tool starts and tier lines as they happen.
 fn event_hook(io: &Io, streamed: &Arc<AtomicBool>, started: &Arc<Mutex<Vec<String>>>) -> crate::agent::run::EventHook {
+    // on a terminal the marker needs no character of its own, and a tool's name, which can be any text the model writes, no
+    // second line
+    let withdrawn = format!("\n[{}]\n", if io.on_terminal(1) { "draft withdrawn" } else { DRAFT_WITHDRAWN });
+    let one_line = io.on_terminal(2);
     let io = Arc::new(Mutex::new(io.clone()));
     let streamed = streamed.clone();
     let started = started.clone();
@@ -816,19 +824,19 @@ fn event_hook(io: &Io, streamed: &Arc<AtomicBool>, started: &Arc<Mutex<Vec<Strin
                 // the next answer starts a draft of its own (white space alone needs no marker: nothing of it is read)
                 "empty_reply_retry" => {
                     if drafted.load(Ordering::SeqCst) {
-                        io.out(&format!("\n[{DRAFT_WITHDRAWN}]\n"));
+                        io.out(&withdrawn);
                     }
                 }
                 "claim_check" => {
                     if streamed.load(Ordering::SeqCst) {
-                        io.out(&format!("\n[{DRAFT_WITHDRAWN}]\n"));
+                        io.out(&withdrawn);
                     }
                 }
                 // `answer_replaced`: the draft that streamed is not the answer, a script was cut out of it or a
                 // caution added
                 "nudge_withdrawn" | "answer_replaced" => {
                     if streamed.load(Ordering::SeqCst) {
-                        io.out(&format!("\n[{DRAFT_WITHDRAWN}]\n{}", model("answer")));
+                        io.out(&format!("{withdrawn}{}", model("answer")));
                     }
                 }
                 // not in Go: `answer_added`, what a spoken answer gets after it (`crate::spoken::note_addition`)
@@ -841,7 +849,8 @@ fn event_hook(io: &Io, streamed: &Arc<AtomicBool>, started: &Arc<Mutex<Vec<Strin
                     if let Some(Any::String(name)) = e.get("tool_name") {
                         started.lock().unwrap_or_else(|p| p.into_inner()).push(name.clone());
                     }
-                    io.err(&format!("[tool] {}\n", s("tool_name")))
+                    let name = s("tool_name");
+                    io.errln(&format!("[tool] {}", if one_line { name.replace('\n', "\\n") } else { name }));
                 }
                 "tier_escalation" | "tier_refused" | "tier_redaction" | "tier_wake" | "tier_notice" => io.errln(&s("line")),
                 _ => {}

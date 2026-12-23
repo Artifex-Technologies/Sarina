@@ -16,6 +16,7 @@ pub mod json;
 pub mod proc;
 pub mod py;
 pub mod rx;
+pub mod screen;
 pub mod sha1;
 pub mod speak_voiced;
 pub mod vaultdir;

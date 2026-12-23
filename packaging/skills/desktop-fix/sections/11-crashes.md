@@ -7,6 +7,7 @@ Checks, in order:
 2. A core dump: crash_detail shows where it stopped. The same program crashing at the same place every time is a bug: the operator can report it to its maker with that output (no personal files attached).
 3. Crashes started after an update: the updates section, step 6 (what changed then).
 4. Only one game crashes: the games section.
-5. Many unrelated programs crash: memory errors are possible: the operator can test the memory with memtest86+ from the GRUB menu (when installed). Say this calmly; it is a check, not a diagnosis.
+5. Many unrelated programs crash: memory errors are possible: the operator can test the memory with memtest86+ from the boot menu (when listed there; the boot section, step 3). Say this calmly; it is a check, not a diagnosis.
+6. A notice at each crash, off until switched on: `systemctl --user enable --now yggdrasil-crashwatch` (`disable --now` undoes it).
 
 Proof: the program runs through what crashed it before.

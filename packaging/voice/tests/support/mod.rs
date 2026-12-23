@@ -4,6 +4,8 @@
 //! points at a port nothing listens on unless a test gives its own stand-in.
 #![allow(dead_code)] // each test file uses its own part of this
 
+pub mod terminal;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
