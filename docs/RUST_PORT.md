@@ -1472,8 +1472,8 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
 - **A run in a Limbo guest can be interrupted (2026-12-09).** Go's `Validate` took no context and slept between its
   status checks: Ctrl-C during `limbo_validate` or `forge_run` did nothing until Limbo answered, up to the run's time
   limit and five minutes more. The wait now runs under the turn's context (`limbo.rs`, `gohttp::request_ctx`): a
-  cancel ends it at once, between two checks and in the middle of a request, and the tool's answer says the wait was
-  interrupted and that the guest goes on until Limbo ends it at the run's time limit. `sarina limbo-validate` is as
+  cancel ends it at once, between two checks and in the middle of a request, and since 2026-12-22 Limbo is asked to stop
+  the run, also when a status check fails; the tool's answer says what became of the guest. `sarina limbo-validate` is as
   before (its Ctrl-C ends the process). `tests/limbo_interrupt.rs`.
 - **No agent of the forge runs unrecorded (2026-12-09).** Go wrote a run's line into the audit log after the run and
   dropped every failure to write it, so with a log that could be read but not added to (one `chmod 400`, a full disk)

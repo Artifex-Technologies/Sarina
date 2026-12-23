@@ -7,8 +7,8 @@
 //! Not Go's: a run is waited for under the caller's context (the turn's, for the tools). Go's `Validate` slept between
 //! its status checks whatever happened, so Ctrl-C during limbo_validate or forge_run did nothing until Limbo answered,
 //! up to the run's time limit and five minutes more. Here a cancel ends the wait at once, in the middle of a request
-//! too, and the error says what became of the run: the agent socket has no call that stops one, so the guest ends at
-//! the run's own time limit, by Limbo's hand.
+//! too, and asks Limbo to stop the run (`POST /v1/runs/{id}/stop`, its LIM-42); so does a wait that fails otherwise. The error
+//! says what became of the run: a Limbo that cannot stop it ends the guest at the run's own time limit.
 
 use crate::goany::Any;
 use crate::goctx::Ctx;
@@ -24,6 +24,8 @@ pub const ENV_VAR: &str = "SARINA_LIMBO_SOCKET";
 const REQUIRED_NAME: &str = "agent.sock";
 const MAX_TEXT: usize = 16 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long asking Limbo to stop a run may hold up a caller who has already broken off.
+const STOP_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_BODY: usize = 1 << 20;
 
 fn control_chars() -> &'static Regex {
@@ -475,11 +477,16 @@ impl Client {
         let deadline = if nanos < 0 { Some(now) } else { now.checked_add(Duration::from_nanos(nanos as u64)) };
         loop {
             if let Some(why) = ctx.err() {
-                return Err(interrupted(why, &id, timeout_seconds));
+                return Err(self.interrupted(why, &p, &id, timeout_seconds));
             }
             let data = match self.request(ctx, &p, "GET", &format!("/v1/runs/{id}"), None) {
                 Ok(d) => d,
-                Err(e) => return Err(ctx.err().map_or(e, |why| interrupted(why, &id, timeout_seconds))),
+                Err(e) => {
+                    return Err(match ctx.err() {
+                        Some(why) => self.interrupted(why, &p, &id, timeout_seconds),
+                        None => self.given_up(e.0, &p, &id),
+                    })
+                }
             };
             if let Any::Object(m) = &data {
                 if !matches!(m.get("status"), Some(Any::String(s)) if s == "running") {
@@ -487,22 +494,44 @@ impl Client {
                 }
             }
             if deadline.is_some_and(|d| Instant::now() > d) {
-                return Err(Error(format!("run {id} did not finish in time")));
+                return Err(self.given_up(format!("run {id} did not finish in time"), &p, &id));
             }
             // the wait wakes when the context ends
             if !ctx.sleep(poll) {
-                return Err(interrupted(ctx.err().unwrap_or(crate::goctx::CANCELED), &id, timeout_seconds));
+                return Err(self.interrupted(ctx.err().unwrap_or(crate::goctx::CANCELED), &p, &id, timeout_seconds));
             }
         }
     }
-}
 
-/// The error of a run whose wait was ended by its context (Ctrl-C, the turn's end): what stopped, and what did not.
-/// Limbo's agent socket has no call that stops a run, so the guest is not said to be gone.
-fn interrupted(why: &str, id: &str, timeout_seconds: i64) -> Error {
-    Error(format!(
-        "interrupted ({why}): stopped waiting for run {id}. This client cannot stop a run: the guest goes on until Limbo ends it at the run's time limit ({timeout_seconds}s), and its result was not read"
-    ))
+    /// Asks Limbo to end a run now; whether it was still running. Not under the caller's context, which may be what ended.
+    fn stop(&self, path: &str, id: &str) -> Result<bool, Error> {
+        let quick = Client { timeout: STOP_TIMEOUT, ..Client::default() };
+        let answer = quick.request(&Ctx::background(), path, "POST", &format!("/v1/runs/{id}/stop"), None)?;
+        if let Any::Object(m) = &answer {
+            if let Some(Any::Bool(stopped)) = m.get("stopped") {
+                return Ok(*stopped);
+            }
+        }
+        Err(Error("Limbo did not say whether it stopped the run".into()))
+    }
+
+    /// The error of a run whose wait was ended by its context (Ctrl-C, the turn's end), which is stopped with it.
+    fn interrupted(&self, why: &str, path: &str, id: &str, timeout_seconds: i64) -> Error {
+        let run = match self.stop(path, id) {
+            Ok(true) => format!("run {id} is stopped, and Limbo takes its guest down"),
+            Ok(false) => format!("run {id} was over already"),
+            Err(e) => format!(
+                "stopped waiting for run {id}, but could not stop it ({}): its guest goes on until Limbo ends it at the run's time limit ({timeout_seconds}s)",
+                e.0
+            ),
+        };
+        Error(format!("interrupted ({why}): {run}. Its result was not read"))
+    }
+
+    /// The error WHY of a run that is not waited for any longer, and is stopped if Limbo still can.
+    fn given_up(&self, why: String, path: &str, id: &str) -> Error {
+        Error(if self.stop(path, id).unwrap_or(false) { format!("{why}; the run is stopped") } else { why })
+    }
 }
 
 /// The fuzz target's body: any bytes as a Limbo answer, read as a run, a profile listing and a skipped list. What comes
