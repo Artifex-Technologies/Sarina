@@ -39,7 +39,8 @@ python3 -I packaging/helpers/tests/differential.py [--only serve|memory|tts|voic
 Nothing is downloaded and nothing of ONNX Runtime, espeak-ng or whisper.cpp is linked at build time, so it builds the same
 on x86_64 and aarch64 (the Raspberry Pi; CI builds and tests both). Dependencies: `ort` and `tokenizers` at the versions
 packaging/voiced already uses (its lock file was the start of this one), `sha2`, `unicode-normalization`, `libc`, and
-`packaging/voice` for Python's `str.isspace`, `repr(float)` and `repr(str)`.
+`packaging/voice` for Python's `str.isspace`, `repr(float)` and `repr(str)`, and for what a terminal is given: the control
+characters in a session, an answer or an error are shown as text there (`screen.rs`).
 
 ## Speech to text: whisper.cpp instead of faster-whisper
 

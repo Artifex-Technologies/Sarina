@@ -349,6 +349,13 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   same). It ends the player, which runs in a process group of its own (what has not ended after two seconds is
   killed), removes the sentence files it was sent and `speech.env`, and exits with 128 + the signal (143); the Python
   died of the signal and left player and files.
+  What is kept for the session (since 2026-12-22): `speech.env` (while a sentence plays: its start in milliseconds, then
+  its loudness, 0 to 100 for every 50 ms, which the panel draws), `route-cache.json`, `embed-cache.json` and
+  `timing.log` (with `LABYRINTH_VOICE_TIMING=1`) are written in `$XDG_RUNTIME_DIR/labyrinth-sarina` only while both
+  folders are this account's own and no links, as the app host's conversation marker is. `speech.env` and the caches
+  are replaced whole, by a new file renamed over the name. Where the folder is not this account's, a question is answered
+  as usual and `labyrinth-sarina-speak-voiced` exits 1 without speaking, as when the voice service is not there: its
+  caller then speaks with the other voice.
   The conversation marker (since 2026-12-10): `labyrinth-ask-sarina` keeps a conversation (`--conversation ID`; letters,
   digits, `-` and `_`) in `$XDG_RUNTIME_DIR/labyrinth-sarina/conv-ID.session`, made empty before the first question is
   passed on and holding the session's id once a turn has made one (empty means no session yet; its time is made now
@@ -578,7 +585,7 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
 | --- | --- | --- |
 | The console API (NDJSON over loopback TCP, port 44700) | Argus_App | its `docs/SARINA_API.md`; Sarina's client: `rust/sarina/src/chymaera/console.rs` |
 | Firmware version strings and advisories | Argus_Firmware | ECOSYSTEM.md section 2; `rust/sarina/src/chymaera/firmware.rs` |
-| The agent socket (`SARINA_LIMBO_SOCKET`), profiles, validation runs | Limbo | its `docs/QUARANTINE.md`; `rust/sarina/src/limbo.rs` |
+| The agent socket (`SARINA_LIMBO_SOCKET`), profiles, validation runs, `POST /v1/runs/{id}/stop` for a run that is not waited for any longer (best effort: a Limbo without the route ends it at its time limit) | Limbo | its `docs/QUARANTINE.md`; `rust/sarina/src/limbo.rs` |
 | `POST /v1/review` (`HEIMDALL_REVIEW_URL`), the grant gate, `POST /v1/rules/drafts`, the containment lock, the signed list of behaviour files | Heimdall | its docs; `rust/sarina/src/heimdall.rs`, `guard.rs`, `tiers/`, `reverse.rs`, `trust.rs` |
 | The decision socket (`$XDG_RUNTIME_DIR/norn/norn.sock`): one request line, one answer line | Norn | its `docs/CONTRACTS.md`; `rust/sarina/src/tools/norn.rs` |
 | The `sarina-git` recipe and the voice unit | Labyrinth_OS | `packages/pkgbuilds/sarina-git`, `labyrinth-voiced.service` |

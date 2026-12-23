@@ -632,6 +632,45 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   `{"password": null}}`. `tests/hiding.rs`; six lines of `tiers.json` changed by hand (`my_token=...` is redacted, and
   the two names keep their `s`).
 
+- **A private key goes whole, in the first filter (SAR-251, 2026-12-22).** Two filters stand between a file Sarina reads
+  and an online model: the redactor over every tool's result (`session/redact.rs`) and the one in front of a tier
+  (`tiers/guard.rs`). Go's redactor replaced a key's `-----BEGIN ... PRIVATE KEY-----` line and left the rest, and Go's
+  second filter knew the block by that line, so the two cancelled each other out: the key in a VPN profile, in a cloud
+  account's JSON, in a YAML block or in a file with Windows line ends went to the model's provider. Now the redactor
+  takes the key out whole, and the second filter uses the same function (`hide_private_keys`):
+  - *A key is its block*, from the first line to the last, however it is written: with an encrypted key's headers, with
+    `\n` for its line breaks as JSON has them, indented, with the file's name and line numbers a search puts in front, or
+    as a whole PEM file in base64 once more, as a kubeconfig has it. OpenSSH's, PGP's and Nebula's private keys and
+    OpenVPN's shared keys count; a certificate, a public key and a signature are no secret and stay.
+  - *Where only one of the two lines is there* (the text was cut, or is a part of a file) the lines of random letters
+    beside it go: capitals, small letters and digits together, at least 16 of them alone on a line or right behind the
+    key's last line, at least 40 elsewhere, and a shorter line where the key ends or was cut. Up to the last line
+    everything goes that is less than 400 bytes from the key's lines before it, a PGP block's check sum among them. So a
+    text that ends inside a key holds nothing of it, and one that only names a key's first line (a manual, source code,
+    a search for the pattern) keeps everything else. The mark an older build left in a saved conversation counts as a
+    first line.
+  - *Not recognised* is the middle of a key with neither line in view: it could be any base64. Where one of the two is
+    missing and other words stand before each line (a log's time, a page's tags), the rest of a line that was cut, less
+    than 40 letters, may stay. PuTTY's files, SSH2's keys with four dashes, a label in small letters and a PEM file in
+    base64 with other text in the same run are not known either.
+
+  The other rules had the same gap, and are closed the same way: the second filter reads what the first leaves of a
+  secret. A token's rule takes what follows without a gap (`ghp_...ghp_...`, a signed token's further parts) and sees a
+  token after a line break written as `\n`, which made one word of the two; the secret beside an AWS key's id goes with
+  it (the console's CSV line and s3fs's password file name it nowhere); a password a token's rule cut in two goes as a
+  setting's value. A credential's name at a line's end takes a value that stands alone on the indented line below, and
+  neither the next setting nor code (`token:` over `required: true`). The second filter reads a tool's result as JSON,
+  as it reads a call's arguments, and the `no_captures` class sees a capture dump that a tool read (inside JSON, or with
+  line numbers), not only one in a message. The loop hides a result's secrets before the result is written as JSON, and
+  in its metadata too, so a saved conversation and its previews hold none of them (`agent/run.rs`).
+
+  Changed by hand, for these reasons: one line of `session.json` (the line `abc` under a key's first line goes with it),
+  five of `runkit.json` (a whole block is one mark), and in `tiers.json` two of `password: [REDACTED:pem]xx` (the rest of
+  a password goes) and two of a pair of tokens written together (one mark). `tests/key_blocks.rs`: made-up keys in every
+  shape through the loop, the router for each online kind, the claude CLI's digest and the council, and into the saved
+  conversation; each shape cut at random places; texts that name a key's lines and keep the rest; hostile texts, which are
+  read in time that grows with their length.
+
 - **An MCP server is started only when the tool list can name it** (2026-12-08): Go's `Connect` started every configured
   server before the allowlist was applied. sarina-rs picks the servers first (`mcp::manager::reachable`): all of them with
   no `--tools`; with a list, those it names a tool of (`mcp__<server>__...`), or all when it names a resource tool; names
@@ -1467,13 +1506,25 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   An agent's purpose and command have a line each: a line break in a purpose is written out (`\n`), in forge-approve
   and in `forge-list`, so it cannot write a second "Starts with" line. The same holds for the two other places that
   show a model's text before a decision: the plan a chat asks me to approve, and the talk-log lines `vault-tidy` would
-  remove. Text without such characters is shown byte for byte as before. What a chat prints of the model's answer
-  while it comes is not changed by this. `tests/confirm_text.rs`.
+  remove. Text without such characters is shown byte for byte as before. `tests/confirm_text.rs`. What a command prints
+  besides goes by the next point.
+- **A terminal gets no control characters (SAR-150, 2026-12-22).** Go printed the model's text, a tool's name, an error a
+  server sent, a line of a file or a saved conversation as it came, and a terminal obeys the control characters in it:
+  a page Sarina read could make the model hide the text in front of a real question for approval (`ESC[8m`), write over
+  that question, fill the clipboard (OSC 52) or rename the window. When standard output or standard error is a terminal,
+  everything a command writes there goes through `cli/screen.rs` (in `Env::flush`, the one way out, which a source test
+  holds): each control character but a line break and a tab (DEL, the C1 range and a carriage return that ends no line
+  included), the direction overrides and isolates, and a byte that is no UTF-8 are written out (`\x1b`, `\u{202e}`). A
+  backslash of the text's own is not doubled as it is in a question for approval, so code reads as it was written. The
+  withdrawn draft's marker is `[draft withdrawn]` there, and a line break in a tool's name is `\n` on its `[tool]` line.
+  Into a pipe or a file everything goes byte for byte as before: no recorded case changed. `cli::screen::tests`,
+  `tests/terminal_text.rs` (at a pseudo-terminal: a forged question before the real one, a tool's name, the listings, a
+  server's error, `sarina council`; and the same conversation into a pipe).
 - **A run in a Limbo guest can be interrupted (2026-12-09).** Go's `Validate` took no context and slept between its
   status checks: Ctrl-C during `limbo_validate` or `forge_run` did nothing until Limbo answered, up to the run's time
   limit and five minutes more. The wait now runs under the turn's context (`limbo.rs`, `gohttp::request_ctx`): a
-  cancel ends it at once, between two checks and in the middle of a request, and the tool's answer says the wait was
-  interrupted and that the guest goes on until Limbo ends it at the run's time limit. `sarina limbo-validate` is as
+  cancel ends it at once, between two checks and in the middle of a request, and since 2026-12-22 Limbo is asked to stop
+  the run, also when a status check fails; the tool's answer says what became of the guest. `sarina limbo-validate` is as
   before (its Ctrl-C ends the process). `tests/limbo_interrupt.rs`.
 - **No agent of the forge runs unrecorded (2026-12-09).** Go wrote a run's line into the audit log after the run and
   dropped every failure to write it, so with a log that could be read but not added to (one `chmod 400`, a full disk)

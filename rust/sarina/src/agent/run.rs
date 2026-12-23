@@ -25,6 +25,7 @@ use crate::llm::client::Error as LlmError;
 use crate::llm::openai::{Request, StreamEvent};
 use crate::llm::types::{self as llm, ToolCall, ToolSpec, Turn, Usage};
 use crate::llm::Completer;
+use crate::runkit::scrub_any;
 use crate::session::message::{
     not_run_message, tool_result_body, KIND_COMPACTION_REPLAY, KIND_COMPACT_BOUNDARY, KIND_CONTINUATION, KIND_FILE_HISTORY_REPLAY,
     KIND_SNIPPED, REMINDER_CLOSE, REMINDER_OPEN, STATE_FINAL, STATE_STREAMING,
@@ -1996,6 +1997,9 @@ impl Agent {
                 res = self.run_subagent(&ctx, r, &args, &call.id);
             }
             let helper_spent = (r.child_model_calls - helpers_before.0, r.child_tool_calls - helpers_before.1);
+            // the secrets go here, where a line of the text is a line still, and out of the previews in the metadata too
+            res.content = redact(&res.content);
+            res.metadata = scrub_any(&Any::Object(res.metadata), &redact).into_object().unwrap_or_default();
             if stream && res.metadata.get("streamed") != Some(&Any::Bool(true)) {
                 for chunk in chunks(&res.content, 400) {
                     self.emit(

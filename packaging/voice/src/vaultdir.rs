@@ -1,22 +1,23 @@
-//! A folder of the vault that these programs write into (Talks, Daily, Jokes, Entities, Security), opened once and held:
-//! every file in it is then reached through the open folder, never through its name again, so what was checked is what
-//! is written to.
+//! A folder that these programs write into, opened once and held: every file in it is then reached through the open
+//! folder, never through its name again, so what was checked is what is written to. It is a folder of the vault (Talks,
+//! Daily, Jokes, Entities, Security: [`open`]) or the programs' own in the run-time folder ([`in_runtime`]).
 //!
-//! The rule is the core's (rust/sarina/src/daily `folder`, vault `note_dir`): a folder of the vault's own is used, and so
-//! is a link that stays inside the vault; a link that leads out of the vault, or nowhere, is refused, and nothing is made
-//! or written where it points. Not in the Python scripts, which made and wrote the folder wherever a link led.
+//! For the vault the rule is the core's (rust/sarina/src/daily `folder`, vault `note_dir`): a folder of the vault's own is
+//! used, and so is a link that stays inside the vault; a link that leads out of the vault, or nowhere, is refused, and
+//! nothing is made or written where it points. Not in the Python scripts, which made and wrote the folder wherever a link
+//! led.
 //!
 //! Nothing here follows a link under the name of a file it writes: a line is added to a regular file only, and a note is
 //! replaced through a new file renamed over its name.
 
-use crate::py;
+use crate::{convmark, py};
 use std::ffi::CString;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 
-/// A folder inside the vault, open.
+/// A folder, open.
 pub struct Folder {
     dir: fs::File,
 }
@@ -104,6 +105,12 @@ pub fn open(vault: &str, name: &str) -> io::Result<Option<Folder>> {
     }
 }
 
+/// `labyrinth-sarina` in the run-time folder `runtime`, where the programs keep what lasts a session, opened by the rule of
+/// a question's marker ([`convmark::folder`]). None: nothing is kept.
+pub fn in_runtime(runtime: &str) -> Option<Folder> {
+    convmark::folder(runtime).map(|fd| Folder { dir: fs::File::from(fd) })
+}
+
 impl Folder {
     /// The one-writer lock of the folder, which several programs rewrite files in: an exclusive flock on the folder
     /// itself, the lock the core takes around its own writes there (rust/sarina/src/dirlock.rs, docs/VAULT.md). Held
@@ -138,13 +145,25 @@ impl Folder {
     /// name is not followed (what it points at would be copied into the vault with the next write) and a named pipe is
     /// not waited on: an error, as a missing file is (NotFound).
     pub fn read_text(&self, name: &str) -> io::Result<String> {
+        Ok(py::universal_newlines(py::decode_replace(&self.read(name)?)))
+    }
+
+    /// The bytes of a file in the folder, by the same rule.
+    pub fn read(&self, name: &str) -> io::Result<Vec<u8>> {
         let mut b = Vec::new();
         let mut f = open_at(&self.dir, name, libc::O_RDONLY | NOT_A_FILE_SAFE, 0)?;
         if !f.metadata()?.is_file() {
             return Err(io::Error::from(io::ErrorKind::InvalidInput));
         }
         f.read_to_end(&mut b)?;
-        Ok(py::universal_newlines(py::decode_replace(&b)))
+        Ok(b)
+    }
+
+    /// Removes a name from the folder: a link itself, never what it leads to.
+    pub fn remove(&self, name: &str) -> io::Result<()> {
+        let c = name_c(name)?;
+        // SAFETY: a NUL-ended name and the folder's own descriptor
+        done(unsafe { libc::unlinkat(self.dir.as_raw_fd(), c.as_ptr(), 0) })
     }
 
     /// open(name, "a").write(text) on a file in the folder, `head` first when the file is new. Only a regular file is
@@ -192,9 +211,8 @@ impl Folder {
     pub fn replace_text(&self, name: &str, tmp: &str, text: &str) -> io::Result<()> {
         let (name_c, tmp_c) = (name_c(name)?, name_c(tmp)?);
         let fd = self.dir.as_raw_fd();
-        // SAFETY (here and below): NUL-ended names and the folder's own descriptor
-        let remove = || unsafe { libc::unlinkat(fd, tmp_c.as_ptr(), 0) };
-        remove();
+        let _ = self.remove(tmp);
+        // SAFETY (below): NUL-ended names and the folder's own descriptor
         let written = (|| {
             let mut f = open_at(&self.dir, tmp, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW, 0o666)?;
             f.write_all(text.as_bytes())?;
@@ -208,7 +226,7 @@ impl Folder {
             done(unsafe { libc::renameat(fd, tmp_c.as_ptr(), fd, name_c.as_ptr()) })
         })();
         if written.is_err() {
-            remove();
+            let _ = self.remove(tmp);
         }
         written
     }

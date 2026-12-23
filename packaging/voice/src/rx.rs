@@ -137,50 +137,34 @@ pub fn unicode_digit_value(c: char) -> u32 {
     (c as u32 - start) % 10
 }
 
-/// A reply without its <tag>...</tag> blocks (a think block): the Python's re.sub(r"<(\w+)>.*?</\1>", "", text, flags=re.S),
-/// with two differences on purpose, so that hidden reasoning stays hidden: a block that opens its own tag again inside
-/// itself ends at the close that matches the outer one (the Python ended it at the first close, and what followed was
-/// treated as the answer), and a close in another casing (`<Think>` ... `</think>`) ends its block.
+/// A complete reply without its <tag>...</tag> blocks (a think block): the Python's
+/// re.sub(r"<(\w+)>.*?</\1>", "", text, flags=re.S), with two differences on purpose, so that hidden reasoning stays
+/// hidden: a block that opens its own tag again inside itself ends at the close that matches the outer one (the Python
+/// ended it at the first close, and what followed was treated as the answer), and a close in another casing (`<Think>` ...
+/// `</think>`) ends its block.
 ///
-/// With it, where each part of the result comes from: `ends[k]` is the offset in `text` just after the first `k`
-/// bytes of the result (`k` at a character boundary), before any block that follows them. The streamer moves through the
-/// reply by these offsets, never by searching the reply for a sentence again: the same words can stand inside a block.
-pub fn strip_tag_blocks_map(text: &str) -> (String, Vec<usize>) {
-    strip(text, false)
-}
-
-/// The reply without its blocks, for a reply that is complete. A `</think>` (in any casing) outside every block, with no tag left
-/// open before it, closes a block that was never opened: a model whose chat template opens the think block itself sends
-/// its reasoning without the opening tag. What stands before that close is reasoning and is not in the result (the core
-/// reads a whole reply the same way, llm/normalize.rs). After a tag that is still open the close is left alone: the
-/// callers drop what follows an open tag.
+/// A `</think>` (in any casing) outside every block, with no tag left open before it, closes a block that was never
+/// opened: a model whose chat template opens the think block itself sends its reasoning without the opening tag. What
+/// stands before that close is reasoning and is not in the result (the core reads a whole reply the same way,
+/// llm/normalize.rs). After a tag that is still open the close is left alone: the callers drop what follows an open tag.
 pub fn strip_tag_blocks_whole(text: &str) -> String {
-    strip(text, true).0
-}
-
-fn strip(text: &str, unopened_close: bool) -> (String, Vec<usize>) {
     let mut out = String::with_capacity(text.len());
-    let mut ends = Vec::with_capacity(text.len() + 1);
-    ends.push(0);
     let mut i = 0;
     while i < text.len() {
         if let Some(end) = tag_block_at(text, i) {
             i = end;
             continue;
         }
-        if unopened_close && closes(&text[i..], REASONING) && open_tag(&out).is_none() {
+        if closes(&text[i..], REASONING) && open_tag(&out).is_none() {
             i += REASONING.len() + 3;
             out.clear();
-            ends.clear();
-            ends.push(i);
             continue;
         }
         let c = text[i..].chars().next().unwrap();
         out.push(c);
         i += c.len_utf8();
-        ends.extend(std::iter::repeat_n(i, c.len_utf8()));
     }
-    (out, ends)
+    out
 }
 
 /// The tag a model's hidden reasoning stands in.
@@ -237,33 +221,70 @@ fn scan_block(text: &str, name: &str, mut depth: usize, mut j: usize, partial: b
     Err((depth, text.len()))
 }
 
-/// A block that is open in a reply still arriving, read as far as the reply goes, so that each new piece is read once: by
-/// [`OpenBlock::closed`], which tells what [`strip_tag_blocks_map`] would of the whole reply so far.
-pub struct OpenBlock {
-    name: String,
-    depth: usize,
-    next: usize,
+/// What stands outside the blocks (as in [`strip_tag_blocks_whole`]) of a reply that is still arriving, up to a tag that is
+/// still open. Each piece is read once.
+pub struct Outside {
+    pub text: String,
+    /// where each part of `text` comes from: `ends[k]` is the offset in the reply just after the first `k` bytes of it
+    /// (`k` at a character boundary), before any block that follows them. The streamer moves through the reply by these
+    /// offsets, never by searching the reply for a sentence again: the same words can stand inside a block
+    pub ends: Vec<usize>,
+    /// how far the reply has been read
+    at: usize,
+    after: After,
 }
 
-impl OpenBlock {
-    /// The block whose tag opens at `i` of `text`, when it is not closed in `text`; None when no tag opens there, or it is
-    /// closed.
-    pub fn at(text: &str, i: usize) -> Option<OpenBlock> {
-        let name = open_name(&text[i..])?;
-        match scan_block(text, name, 1, i + name.len() + 2, true) {
-            Ok(_) => None,
-            Err((depth, next)) => Some(OpenBlock { name: name.to_string(), depth, next }),
-        }
+/// What follows the text that is outside every block so far.
+enum After {
+    /// more of it
+    Text,
+    /// the block of this tag, with so many of its tags open
+    Block(String, usize),
+    /// nothing: a block taken out joined what was around it to a tag, which no close ends
+    Nothing,
+}
+
+impl Outside {
+    /// The reply read from `at` on, a place outside every block.
+    pub fn from(at: usize) -> Outside {
+        Outside { text: String::new(), ends: vec![at], at, after: After::Text }
     }
 
-    /// Whether the block is closed in `text`: the text it was found in, with more appended since.
-    pub fn closed(&mut self, text: &str) -> bool {
-        match scan_block(text, &self.name, self.depth, self.next, true) {
-            Ok(_) => true,
-            Err((depth, next)) => {
-                (self.depth, self.next) = (depth, next);
-                false
+    /// Reads on to the end of `reply` (the reply read so far, with more appended). How much of `text` is as it was before:
+    /// what follows that place is new.
+    pub fn read(&mut self, reply: &str) -> usize {
+        let mut same = self.text.len();
+        loop {
+            match &mut self.after {
+                After::Text => {}
+                After::Block(name, depth) => match scan_block(reply, name, *depth, self.at, true) {
+                    Ok(end) => (self.at, self.after) = (end, After::Text),
+                    Err((open, next)) => {
+                        (*depth, self.at) = (open, next);
+                        return same;
+                    }
+                },
+                After::Nothing => return same,
             }
+            let Some(c) = reply[self.at..].chars().next() else { return same };
+            self.at += c.len_utf8();
+            self.text.push(c);
+            self.ends.resize(self.text.len() + 1, self.at);
+            if c != '>' {
+                continue;
+            }
+            // the tag that ends here, if one does: its "<" is one byte, and so is its ">"
+            let name = &self.text[..self.text.len() - 1];
+            let name = &name[name.trim_end_matches(is_py_word).len()..];
+            let open = self.text.len() - 1 - name.len();
+            if name.is_empty() || !self.text[..open].ends_with('<') {
+                continue;
+            }
+            let whole = self.at - self.ends[open] == name.len() + 1;
+            self.after = if whole { After::Block(name.to_string(), 1) } else { After::Nothing };
+            self.text.truncate(open - 1);
+            self.ends.truncate(open);
+            same = same.min(open - 1);
         }
     }
 }

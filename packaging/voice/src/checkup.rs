@@ -481,7 +481,7 @@ pub fn main(args: &[String]) -> i32 {
     match run_main(&c, args) {
         Ok(code) => code,
         Err(Crash(what)) => {
-            eprintln!("Traceback: {}", what);
+            py::eprint_line(&format!("Traceback: {}", what));
             1
         }
     }

@@ -12,6 +12,7 @@ pub mod extcmd;
 pub mod guicmd;
 pub mod limbocmd;
 pub mod memorycmd;
+pub mod screen;
 pub mod servicecmd;
 pub mod sessionmigrate;
 pub mod tiercmd;
@@ -38,6 +39,8 @@ pub struct Env {
     /// Go's `Getenv`; None: the process's environment
     pub getenv: Option<Getenv>,
     pub sink: Option<Sink>,
+    /// standard output and standard error, each where the sink writes it to a terminal ([`screen`])
+    pub screens: [Option<screen::Screen>; 2],
 }
 
 impl Env {
@@ -81,14 +84,15 @@ impl Env {
 
     /// What was written so far, handed to the sink (Go writes as it goes).
     pub fn flush(&mut self) {
-        if let Some(sink) = self.sink.as_mut() {
-            if !self.stdout.is_empty() {
-                sink(1, &self.stdout);
-                self.stdout.clear();
-            }
-            if !self.stderr.is_empty() {
-                sink(2, &self.stderr);
-                self.stderr.clear();
+        let Some(sink) = self.sink.as_mut() else { return };
+        let [out, err] = &mut self.screens;
+        for (fd, written, screen) in [(1, &mut self.stdout, out), (2, &mut self.stderr, err)] {
+            if !written.is_empty() {
+                match screen {
+                    Some(s) => sink(fd, &s.show(written)),
+                    None => sink(fd, written),
+                }
+                written.clear();
             }
         }
     }

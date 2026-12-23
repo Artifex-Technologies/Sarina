@@ -217,7 +217,7 @@ port; the Python originals are history and stay as they were. Each has tests of 
   for the last finished sentence. The search started before the think block, so a sentence of the answer that also stood
   in the block was found there: the place moved into the block, the block was no block any more, and the rest of the
   reasoning was spoken, shown, and kept in the talk log. The port counts what it used in the reply itself (`rx.rs`,
-  `strip_tag_blocks_map`: for every part of the visible text, where it ends in the reply), so the place never lands in a
+  `Outside`: for every part of the visible text, where it ends in the reply), so the place never lands in a
   block. Three more things about blocks differ: a block that opens its own tag again inside itself ends at the close of
   the outer one (the Python ended it at the first close and spoke what followed; a tag opened again and never closed
   keeps the block open, so that answer is not spoken at all: silence is the safe side); a close in another casing ends
@@ -421,6 +421,30 @@ arguments to a file in the order given).
   `LABYRINTH_HEIMDALL_REQUESTS` is gone with the folder. Three recordings hold the change and two are new, written from the
   port (`--list-changed`); the other recordings of the whole check-up were written again from the Python, without that
   variable in the environment the tests give. `src/checkup.rs`, `tests/test_checkup.py`.
+
+### Differences on purpose, 2026-12-22
+
+- **What is kept for the session stays in this account's own folder (SAR-239).** `route-cache.json`,
+  `embed-cache.json`, `timing.log` and `speech.env` were written by their path in `$XDG_RUNTIME_DIR/labyrinth-sarina`, so
+  a link put in place of that folder, or of one of the files, chose where they went. They now go by the rule of a
+  question's marker (2026-12-10): the run-time folder and its `labyrinth-sarina` are opened without following a link and
+  must be this account's, and each file is reached through the open folder. A cache and `speech.env` are written as a new
+  file that takes the name's place, so a link under the name is replaced and what it points at left alone; a cache that
+  is a link is not read; a line of `timing.log` goes only into a regular file. Where the folder is a link or another
+  account's, a question is answered with nothing kept, and `labyrinth-sarina-speak-voiced` says nothing and exits 1, so
+  the caller speaks with its other voice. `src/vaultdir.rs` (`in_runtime`), `tests/run_files.rs` (a test for each file).
+- **A piece of the reply is read once (SAR-223).** The Streamer looked through everything after the last finished
+  sentence again at every piece, so 40 KB without a sentence's end took 51 s in a release build. What stands outside the
+  blocks is now kept as it arrives (`rx::Outside`), a piece that cannot end a sentence is not looked at further
+  (`Streamer::may_end`), and text in which no sentence can end any more, whatever comes, is not looked at again
+  (`settle`). The sentences are the same, and each is ready at the same piece. `tests/stream_once.rs`: 40 KB of each of
+  19 texts in under a second in a release build (15 to 180 ms measured), and made-up replies cut at random places against
+  a plain Streamer that reads all of it again each time, as the old one did.
+- **A terminal gets no control characters (SAR-150).** What these programs and the helpers (`memory-search`,
+  `voice-chat`) print of a model's answer, a saved conversation or an error is shown as text when standard output or
+  standard error is a terminal (`\x1b` for the character that starts a terminal's commands), by the core's rule
+  (docs/RUST_PORT.md, "A terminal gets no control characters"). A pipe gets every byte as before. `src/screen.rs`,
+  `tests/terminal_text.rs`, `packaging/helpers/tests/terminal_text.rs`.
 
 ## Not ported, on purpose
 

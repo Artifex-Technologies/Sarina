@@ -5,6 +5,7 @@
 //! Nothing here may differ from CPython 3.14 for text the programs meet in practice; where it can (rare Unicode corners),
 //! docs/VOICE_RUST_PORT.md says so.
 
+use crate::screen;
 use std::ffi::CString;
 use std::fs;
 use std::io;
@@ -874,11 +875,14 @@ pub fn exit_status(code: i32) -> i32 {
     code & 0xff
 }
 
-/// Write to stdout and flush; a closed pipe ends the program like Python's BrokenPipeError does (status 1).
+/// Write to stdout and flush ([`screen::say`]); a closed pipe ends the program like Python's BrokenPipeError does (status 1).
 pub fn print_flush(s: &str) {
-    use std::io::Write;
-    let mut o = io::stdout().lock();
-    if o.write_all(s.as_bytes()).and_then(|_| o.write_all(b"\n")).and_then(|_| o.flush()).is_err() {
+    if screen::say(&mut io::stdout().lock(), s).is_err() {
         std::process::exit(1);
     }
+}
+
+/// A line on stderr that may hold somebody else's words.
+pub fn eprint_line(s: &str) {
+    let _ = screen::say(&mut io::stderr().lock(), s);
 }
