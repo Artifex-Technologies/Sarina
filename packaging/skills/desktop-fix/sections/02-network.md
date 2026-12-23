@@ -9,7 +9,7 @@ Checks, in order:
 4. Address but no default route (`ip route` has no `default via`): same reconnect; a VPN that went down can also leave the route broken: check whether a VPN (Proton VPN, WireGuard) is meant to be on.
 5. Route but the name lookup fails, while `ping -c 2 1.1.1.1` works: DNS. `resolvectl status` shows the servers. Heimdall's DNS blocklist may block a site on purpose: check Heimdall's alerts before calling it a fault, and never switch Heimdall off to "fix" it.
 6. Wi-Fi drops now and then: `journalctl -b -u NetworkManager -n 50` for `disconnected` reasons. Weak signal (`nmcli -f IN-USE,SSID,SIGNAL device wifi`) under 40 is the usual cause. Power saving on some cards: the operator can set `wifi.powersave = 2` in a file in `/etc/NetworkManager/conf.d/` (sudo) and restart NetworkManager.
-7. A changed MAC address (Settings > Network, the per-network privacy setting) can make a network that filters by MAC refuse the computer: try the network with the real address.
+7. A changed MAC address (Settings > Wi-Fi & Network, the per-network privacy setting) can make a network that filters by MAC refuse the computer: try the network with the real address.
 8. The firewall (ufw) blocks incoming connections only; it does not cause "no internet". Do not turn it off for an outgoing problem.
 
 Proof: connectivity `full`, and the name lookup in topic network answers.
