@@ -137,9 +137,9 @@ fn own_folder(at: Option<&OwnedFd>, name: &str) -> Option<OwnedFd> {
     (st.st_mode & libc::S_IFMT == libc::S_IFDIR && st.st_uid == euid()).then_some(fd)
 }
 
-/// The markers' folder, `RUNTIME/labyrinth-sarina` (made 0700 when missing), opened: None when `runtime` is not an
+/// The programs' own folder, `RUNTIME/labyrinth-sarina` (made 0700 when missing), opened: None when `runtime` is not an
 /// absolute path, or it is missing, or it or the folder is a link, not a folder, or not this account's.
-fn folder(runtime: &str) -> Option<OwnedFd> {
+pub(crate) fn folder(runtime: &str) -> Option<OwnedFd> {
     if !runtime.starts_with('/') {
         return None;
     }

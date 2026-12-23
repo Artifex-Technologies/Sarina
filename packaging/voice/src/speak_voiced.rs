@@ -2,8 +2,9 @@
 //!
 //! Each sentence arrives as a wav file while the next is still being made: this plays it, writes the loudness of the speech for
 //! the panel's voice island (speech.env: when playing starts, then one number 0 to 100 per 50 ms), and deletes it. Exit 0 if
-//! something was said; 1 if the service could not be reached or sent nothing (the caller then falls back to the Piper voice);
-//! 2 without TEXT. A port of the Python script of the same name in Labyrinth_OS.
+//! something was said; 1 if the service could not be reached or sent nothing, or the run folder is not this account's own (a
+//! link there is not followed): the caller then falls back to the Piper voice; 2 without TEXT. A port of the Python script
+//! of the same name in Labyrinth_OS.
 //!
 //! Stopping (not in the Python, which left the player playing and its files behind): on SIGTERM, SIGINT or SIGHUP the player
 //! and everything it started end (it runs in a process group of its own; what has not ended two seconds after being asked
@@ -14,6 +15,7 @@
 use crate::json::{self, Value};
 use crate::proc;
 use crate::py::{self, Crash, Env, PyResult};
+use crate::vaultdir;
 use std::io::{BufRead, BufReader, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
@@ -28,6 +30,9 @@ static PLAYER: AtomicI32 = AtomicI32::new(0);
 /// The connection to the service (-1: none): a stop closes its reading side, so a read that waits ends and the service's
 /// next sentence is refused (the service then removes that file itself).
 static SOCK: AtomicI32 = AtomicI32::new(-1);
+
+/// The loudness of the sentence being played, for the panel.
+const LOUDNESS: &str = "speech.env";
 
 /// How long a player that was asked to end may take, in seconds: after that its process group is killed.
 const PLAYER_GRACE: libc::c_uint = 2;
@@ -326,25 +331,26 @@ pub fn main(args: &[std::ffi::OsString]) -> i32 {
     }
     let text: Vec<u8> = args.iter().map(|a| a.as_bytes().to_vec()).collect::<Vec<_>>().join(&b' ');
     let environ = Env::from_process();
-    let run = py::join(
-        &match environ.truthy("XDG_RUNTIME_DIR") {
-            Some(d) => d.to_string(),
-            None => format!("/run/user/{}", py::getuid()),
-        },
-        "labyrinth-sarina",
-    );
+    let runtime = match environ.truthy("XDG_RUNTIME_DIR") {
+        Some(d) => d.to_string(),
+        None => format!("/run/user/{}", py::getuid()),
+    };
+    let run = py::join(&runtime, "labyrinth-sarina");
     let sock = environ.get("LABYRINTH_VOICED_SOCKET").map(|s| s.to_string()).unwrap_or_else(|| py::join(&run, "voiced.sock"));
     let player = environ.get_or("LABYRINTH_PLAYER", "pw-play").to_string();
-    match speak(&text, &run, &sock, &player) {
+    // the loudness goes into this account's own folder or nowhere: without it the caller's other voice speaks
+    let Some(dir) = vaultdir::in_runtime(&runtime) else { return 1 };
+    match speak(&text, &run, &dir, &sock, &player) {
         Ok(code) => code,
         Err(Crash(what)) => {
-            eprintln!("Traceback: {}", what);
+            py::eprint_line(&format!("Traceback: {}", what));
             1
         }
     }
 }
 
-fn speak(text: &[u8], run: &str, sock: &str, player: &str) -> PyResult<i32> {
+/// `run` is the programs' own folder, `dir` the same one open.
+fn speak(text: &[u8], run: &str, dir: &vaultdir::Folder, sock: &str, player: &str) -> PyResult<i32> {
     let timeout = Some(Duration::from_secs(60)); // the first sentence may wait for the models to load
     let stream = match UnixStream::connect(sock) {
         Ok(s) => s,
@@ -361,7 +367,6 @@ fn speak(text: &[u8], run: &str, sock: &str, player: &str) -> PyResult<i32> {
         return Ok(1);
     }
     let mut said = false;
-    let env = py::join(run, "speech.env");
     SOCK.store(stream.as_raw_fd(), Ordering::SeqCst);
     watch_for_stop();
     let mut r = BufReader::new(stream);
@@ -385,7 +390,7 @@ fn speak(text: &[u8], run: &str, sock: &str, player: &str) -> PyResult<i32> {
             let error = msg.get("error").filter(|v| v.truthy());
             if done || error.is_some() {
                 if let Some(e) = error {
-                    eprintln!("voiced: {}", e.py_str());
+                    py::eprint_line(&format!("voiced: {}", e.py_str()));
                 }
                 break;
             }
@@ -402,7 +407,7 @@ fn speak(text: &[u8], run: &str, sock: &str, player: &str) -> PyResult<i32> {
                     (py::time_now() * 1000.0) as i64 + 120,
                     levels.iter().map(|l| l.to_string()).collect::<Vec<_>>().join(" ")
                 );
-                py::write_text(&env, &body).map_err(|_| Stop::Caught)?;
+                dir.replace_text(LOUDNESS, &format!(".{LOUDNESS}.{}.tmp", std::process::id()), &body).map_err(|_| Stop::Caught)?;
                 play(player, &path)?;
                 if stopped() {
                     return Ok(());
@@ -432,11 +437,11 @@ fn speak(text: &[u8], run: &str, sock: &str, player: &str) -> PyResult<i32> {
                 line.clear();
             }
         }
-        let _ = std::fs::remove_file(&env);
+        let _ = dir.remove(LOUDNESS);
         return Ok(128 + sig);
     }
     SOCK.store(-1, Ordering::SeqCst);
-    let _ = std::fs::remove_file(&env);
+    let _ = dir.remove(LOUDNESS);
     match result {
         Ok(()) | Err(Stop::Caught) => Ok(if said { 0 } else { 1 }),
         Err(Stop::Crash(c)) => Err(c),
