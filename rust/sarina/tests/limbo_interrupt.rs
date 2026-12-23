@@ -1,6 +1,6 @@
 //! A run in a Limbo guest is waited for under the caller's context: Ctrl-C (the turn's cancel) during limbo_validate
-//! or forge_run ends the wait at once, between two status checks and in the middle of one, and the answer says what
-//! became of the run. The agent socket is a stand-in in a made-up folder (a thread on a Unix socket); nothing here
+//! or forge_run ends the wait at once, between two status checks and in the middle of one, asks Limbo to stop the run, and
+//! the answer says what became of it. The agent socket is a stand-in in a made-up folder (a thread on a Unix socket); nothing here
 //! reaches Limbo.
 //!
 //! One test function for the tools: they read SARINA_LIMBO_SOCKET, which the whole process shares. The last test is the
@@ -28,7 +28,17 @@ enum Guest {
     Running,
     /// takes the request and never answers
     Silent,
+    /// answers with an error
+    Broken,
 }
+
+/// What the stand-in answers when it is asked to stop the run (status line, body); an empty status: never.
+type Stop = (&'static str, &'static str);
+const STOPS: Stop = ("200 OK", r#"{"stopped":true}"#);
+const OVER: Stop = ("200 OK", r#"{"stopped":false}"#);
+/// Limbo before it had the route
+const NO_ROUTE: Stop = ("404 Not Found", "404 page not found\n");
+const NO_ANSWER: Stop = ("", "");
 
 /// A stand-in agent socket: POST /v1/runs starts "a guest" (an id), GET /v1/runs/ID is answered as `guest` says. It
 /// keeps the request lines it got and counts the status checks. `give_up`: from then on a running guest is reported as
@@ -39,7 +49,7 @@ struct StandIn {
     give_up: Arc<AtomicBool>,
 }
 
-fn stand_in(sock: &std::path::Path, guest: Guest) -> StandIn {
+fn stand_in(sock: &std::path::Path, guest: Guest, stop: Stop) -> StandIn {
     let ln = UnixListener::bind(sock).unwrap();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let polls = Arc::new(AtomicUsize::new(0));
@@ -65,15 +75,26 @@ fn stand_in(sock: &std::path::Path, guest: Guest) -> StandIn {
             let mut body = vec![0u8; n];
             let _ = r.read_exact(&mut body);
             s2.lock().unwrap().push(line.trim_end().to_owned());
+            let mut status = "200 OK";
             let answer = if line.starts_with("POST /v1/runs ") {
                 r#"{"id":"r0123abcd","status":"running"}"#
+            } else if line.starts_with("POST /v1/runs/r0123abcd/stop ") {
+                if stop == NO_ANSWER {
+                    held.push(c);
+                    continue;
+                }
+                status = stop.0;
+                stop.1
             } else {
                 p2.fetch_add(1, Ordering::SeqCst);
                 if guest == Guest::Silent {
                     held.push(c); // open, and never answered
                     continue;
                 }
-                if g2.load(Ordering::SeqCst) {
+                if guest == Guest::Broken {
+                    status = "500 Internal Server Error";
+                    r#"{"error":"the run's record cannot be read"}"#
+                } else if g2.load(Ordering::SeqCst) {
                     r#"{"id":"r0123abcd","profile":"p","status":"finished","exit_code":0}"#
                 } else {
                     r#"{"id":"r0123abcd","profile":"p","status":"running"}"#
@@ -81,7 +102,7 @@ fn stand_in(sock: &std::path::Path, guest: Guest) -> StandIn {
             };
             let _ = write!(
                 c,
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{answer}",
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{answer}",
                 answer.len()
             );
         }
@@ -114,20 +135,73 @@ fn cancelled_mid_run<T>(s: &StandIn, f: impl FnOnce(&Ctx) -> T) -> (T, Duration)
     (out, took)
 }
 
-const INTERRUPTED: &str = "interrupted (context canceled): stopped waiting for run r0123abcd. This client cannot stop a run: the guest goes on until Limbo ends it at the run's time limit (900s), and its result was not read";
+const STOP: &str = "POST /v1/runs/r0123abcd/stop HTTP/1.1";
+const INTERRUPTED: &str =
+    "interrupted (context canceled): run r0123abcd is stopped, and Limbo takes its guest down. Its result was not read";
+
+/// The stops the stand-in was asked for so far.
+fn stops(s: &StandIn) -> usize {
+    s.seen.lock().unwrap().iter().filter(|l| *l == STOP).count()
+}
+
+#[test]
+fn what_became_of_the_run_is_said() {
+    let goes_on = |why: &str| {
+        format!("interrupted (context canceled): stopped waiting for run r0123abcd, but could not stop it ({why}): its guest goes on until Limbo ends it at the run's time limit (900s). Its result was not read")
+    };
+    for (stop, want) in [
+        (OVER, "interrupted (context canceled): run r0123abcd was over already. Its result was not read".to_owned()),
+        (NO_ROUTE, goes_on("Limbo returned something that is not JSON")),
+        (
+            ("404 Not Found", r#"{"error":"run_unknown: there is no run with that id"}"#),
+            goes_on("run_unknown: there is no run with that id"),
+        ),
+        (("200 OK", "{}"), goes_on("Limbo did not say whether it stopped the run")),
+    ] {
+        let top = Top::new("limbo-interrupt-stop");
+        let sock = top.0.join("agent.sock");
+        let s = stand_in(&sock, Guest::Running, stop);
+        let client = Client { path: sock.to_str().unwrap().into(), ..Client::default() };
+        let (got, took) = cancelled_mid_run(&s, |ctx| client.validate(ctx, "p", "sleep 100000", 900, &no_env));
+        assert_eq!((got.unwrap_err().0, stops(&s)), (want, 1));
+        assert!(took < Duration::from_secs(1), "{stop:?}: {took:?}");
+    }
+    // a Limbo that does not answer holds nobody up for long
+    let top = Top::new("limbo-interrupt-stop-silent");
+    let sock = top.0.join("agent.sock");
+    let s = stand_in(&sock, Guest::Running, NO_ANSWER);
+    let client = Client { path: sock.to_str().unwrap().into(), ..Client::default() };
+    let (got, took) = cancelled_mid_run(&s, |ctx| client.validate(ctx, "p", "sleep 100000", 900, &no_env));
+    assert!(got.unwrap_err().0.contains("could not stop it (could not reach Limbo at "), "{:?}", s.seen.lock().unwrap());
+    assert!(took < Duration::from_secs(4), "{took:?}");
+}
+
+#[test]
+fn a_run_whose_status_cannot_be_read_is_stopped() {
+    for (stop, want) in [(STOPS, "the run's record cannot be read; the run is stopped"), (NO_ROUTE, "the run's record cannot be read")] {
+        let top = Top::new("limbo-interrupt-broken");
+        let sock = top.0.join("agent.sock");
+        let s = stand_in(&sock, Guest::Broken, stop);
+        let client = Client { path: sock.to_str().unwrap().into(), ..Client::default() };
+        let e = client.validate(&Ctx::background(), "p", "true", 900, &no_env).unwrap_err().0;
+        assert_eq!((e.as_str(), stops(&s)), (want, 1));
+    }
+}
 
 #[test]
 fn a_cancel_ends_the_wait_for_a_run() {
     for (guest, name) in [(Guest::Running, "running"), (Guest::Silent, "silent")] {
         let top = Top::new(&format!("limbo-interrupt-{name}"));
         let sock = top.0.join("agent.sock");
-        let s = stand_in(&sock, guest);
+        let s = stand_in(&sock, guest, STOPS);
         // Limbo's own pace: three seconds between checks, thirty for one answer; none of it is waited out
         let client = Client { path: sock.to_str().unwrap().into(), ..Client::default() };
         let (got, took) = cancelled_mid_run(&s, |ctx| client.validate(ctx, "p", "sleep 100000", 900, &no_env));
         assert_eq!(got.unwrap_err().0, INTERRUPTED, "{name}");
         assert!(took < Duration::from_secs(1), "{name}: the wait went on for {took:?} after the cancel");
-        // and nothing more is asked of Limbo afterwards
+        // the run is stopped, once, and nothing more is asked of Limbo afterwards
+        let last = s.seen.lock().unwrap().last().cloned();
+        assert_eq!((last.as_deref(), stops(&s)), (Some(STOP), 1), "{name}");
         let asked = s.seen.lock().unwrap().len();
         std::thread::sleep(Duration::from_millis(300));
         assert_eq!(s.seen.lock().unwrap().len(), asked, "{name}");
@@ -136,7 +210,7 @@ fn a_cancel_ends_the_wait_for_a_run() {
     // a context that has already ended: nothing is sent, no guest is started
     let top = Top::new("limbo-interrupt-before");
     let sock = top.0.join("agent.sock");
-    let s = stand_in(&sock, Guest::Running);
+    let s = stand_in(&sock, Guest::Running, STOPS);
     let ctx = Ctx::background();
     ctx.cancel();
     let client = Client { path: sock.to_str().unwrap().into(), ..Client::default() };
@@ -152,7 +226,7 @@ fn a_cancel_ends_the_wait_for_a_run() {
 fn the_tools_hand_the_turns_context_on() {
     let top = Top::new("limbo-interrupt-tools");
     let sock = top.0.join("agent.sock");
-    let s = stand_in(&sock, Guest::Running);
+    let s = stand_in(&sock, Guest::Running, STOPS);
     std::env::set_var("SARINA_LIMBO_SOCKET", &sock);
 
     // limbo_validate
@@ -258,7 +332,7 @@ fn model_that_validates() -> String {
 fn ctrl_c_in_a_chat_ends_a_validation_run() {
     let top = Top::new("limbo-interrupt-chat");
     let sock = top.0.join("agent.sock");
-    let s = stand_in(&sock, Guest::Running);
+    let s = stand_in(&sock, Guest::Running, STOPS);
     let model = format!("http://{}/v1", model_that_validates());
     let mut child = common::sarina(
         &top,
@@ -297,7 +371,8 @@ fn ctrl_c_in_a_chat_ends_a_validation_run() {
     assert!(took < Duration::from_secs(3), "the chat went on for {took:?} after Ctrl-C\n{err}");
     assert!(err.contains("[interrupted]"), "{err}");
     assert_eq!(status.code(), Some(sarina::cli::chat::EXIT_INTERRUPTED), "{err}");
-    // the process is gone (no such pid any more), and nothing asks Limbo afterwards
+    // the guest was asked to stop; the process is gone (no such pid any more), and nothing asks Limbo afterwards
+    assert_eq!(stops(&s), 1, "{:?}", s.seen.lock().unwrap());
     // SAFETY: signal 0 only asks whether the pid exists.
     assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
     let asked = s.seen.lock().unwrap().len();
