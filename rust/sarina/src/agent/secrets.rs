@@ -265,7 +265,7 @@ fn is_scheme(v: &str) -> bool {
 }
 
 /// How many ordinary names in front of a setting are read through (`author: note: password=...`).
-pub const NESTED: usize = 4;
+const NESTED: usize = 4;
 
 /// Whether a name is that of a request's sign-in header or setting (`Authorization`, `Proxy-Authorization`, `auth`),
 /// whose value may start with the scheme's word (`Bearer ...`, `Basic ...`).

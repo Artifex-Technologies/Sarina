@@ -3,36 +3,31 @@
 //! the tier, because it cannot be reliably cut out of free text. The caller's request is never changed.
 
 use super::config::{AllowData, CLASS_NO_CAPTURES, CLASS_NO_SECRETS};
-use crate::agent::secrets::{auth_name, secret_name, NESTED};
+use crate::agent::secrets::{auth_name, secret_name, tool_texts};
 use crate::goany::Any;
 use crate::gojson;
 use crate::goregexp;
 use crate::llm::openai::Request;
 use crate::llm::types::Message;
+use crate::session::redact::{redact_counted, REST, START};
 use regex::Regex;
 use std::sync::OnceLock;
-
-fn pem_block() -> &'static Regex {
-    static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| {
-        goregexp::compile(r"(?s)-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----.*?(?:-----END (?:[A-Z]+ )*PRIVATE KEY-----|$)").expect("pem")
-    })
-}
 
 /// Key and token shapes the session redactor does not know, in Go's order. The assignment rule ([`assignment`]) is
 /// applied after the first of them, where Go's list had it.
 const EXTRA_RULES: &[(&str, &str)] = &[
-    (r"(?i)\bBearer\s+[A-Za-z0-9._~+/=\-]{16,}", "Bearer [REDACTED:token]"),
-    (r"\bgh[opsur]_[A-Za-z0-9]{30,}", "[REDACTED:github]"),
-    (r"\bglpat-[A-Za-z0-9_\-]{16,}", "[REDACTED:gitlab]"),
-    (r"\bsk-[A-Za-z0-9_\-]{20,}", "[REDACTED:key]"),
-    (r"\bhf_[A-Za-z0-9]{30,}", "[REDACTED:huggingface]"),
-    (r"\bASIA[A-Z0-9]{16}\b", "[REDACTED:aws]"),
+    (r"(?i:Bearer)\s+[A-Za-z0-9._~+/=\-]{16,}", "Bearer [REDACTED:token]"),
+    (r"gh[opsur]_[A-Za-z0-9]{30,}", "[REDACTED:github]"),
+    (r"glpat-[A-Za-z0-9_\-]{16,}", "[REDACTED:gitlab]"),
+    (r"sk-[A-Za-z0-9_\-]{20,}", "[REDACTED:key]"),
+    (r"hf_[A-Za-z0-9]{30,}", "[REDACTED:huggingface]"),
 ];
 
-fn extra_rules() -> &'static [(Regex, &'static str)] {
-    static R: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
-    R.get_or_init(|| EXTRA_RULES.iter().map(|(p, r)| (goregexp::compile(p).expect("secret rule"), *r)).collect())
+fn extra_rules() -> &'static [(Regex, String)] {
+    static R: OnceLock<Vec<(Regex, String)>> = OnceLock::new();
+    let compile =
+        |(p, mark): &(&str, &str)| (goregexp::compile(&format!("{START}{p}{REST}")).expect("secret rule"), format!("${{1}}{mark}"));
+    R.get_or_init(|| EXTRA_RULES.iter().map(compile).collect())
 }
 
 /// The names the assignment rule knows: a credential keyword with whatever a name puts around it (`DB_PASSWORD`,
@@ -46,16 +41,29 @@ const NAME: &str =
 const ASSIGNED: &str = "[REDACTED:assignment]";
 
 /// A credential's name (1), the separator with its quotes (2), a scheme's word before the value where there is one
-/// (3, `Authorization: Basic ...`) and the value (4). A quote may be an escaped one, as in text that is JSON inside a
-/// JSON string (`{\"password\": \"...\"}`, `--password=\"...\"`).
+/// (3, `Authorization: Basic ...`) and the first letters of the value (4), which goes on to the next [`ends_value`]. A
+/// quote may be an escaped one, as in text that is JSON inside a JSON string (`{\"password\": \"...\"}`,
+/// `--password=\"...\"`), and so may a line break before the name.
 fn assignment() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     R.get_or_init(|| {
         goregexp::compile(&format!(
-            r#"(?i)\b({NAME})(\\?["']?\s*[:=]\s*\\?["']?)((?:bearer|basic|digest|negotiate|ntlm|token)\s+)?([^\s"',;]{{6,}})"#
+            r#"(?i)(?:\\[nrt]|\b)({NAME})(\\*["']?\s*[:=]\s*\\*["']?)((?:bearer|basic|digest|negotiate|ntlm|token)\s+)?([^\s"',;]{{6}})"#
         ))
         .expect("assignment rule")
     })
+}
+
+fn ends_value(c: char) -> bool {
+    matches!(c, '\t' | '\n' | '\x0c' | '\r' | ' ' | '"' | '\'' | ',' | ';')
+}
+
+/// Whether nothing is left of a value but what stands for a secret (up to a line break written as an escape). A value
+/// that only holds such a mark was cut in two by a token's rule, and its rest is a piece of the password.
+fn is_taken(value: &str) -> bool {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| goregexp::compile(r"^(?:[^A-Za-z0-9\\]*\[REDACTED:[a-z]+\])+[^A-Za-z0-9\\]*(?:$|\\)").expect("mark pattern"))
+        .is_match(value)
 }
 
 fn credential_key() -> &'static Regex {
@@ -81,48 +89,46 @@ fn redact_assignments(text: &str) -> (String, usize) {
     let mut n = 0;
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
-    // the end of the value that was read on into, and how many times it was: a value is one run without white space,
-    // however long, and each reading of it costs its length
-    let (mut read_to, mut readings) = (0, 0);
+    // where the value ends: looked for once, however many settings stand in it
+    let mut end = 0;
     while let Some(c) = assignment().captures_at(text, at) {
-        let (Some(whole), Some(found)) = (c.get(0), c.get(4)) else { break };
+        let Some(found) = c.get(4) else { break };
         let (name, sep) = (&c[1], &c[2]);
+        if found.start() >= end {
+            end = text[found.start()..].find(ends_value).map_or(text.len(), |n| found.start() + n);
+        }
         // a sign-in header's value is what follows the scheme's word; under any other name the word is part of the
         // value, as it was for Go, and goes with it
         let first = c.get(3).filter(|_| !auth_name(name));
         let from = first.map_or(found.start(), |scheme| scheme.start());
         out.push_str(&text[at..from]);
-        // the closing escaped quote's backslash is no part of the value: taking it would leave the quote bare
+        // the closing escaped quote's backslashes are no part of the value: taking them would leave the quote bare
         let escaped = sep.trim_end_matches(['"', '\'']).ends_with('\\');
-        let (value, tail) = match found.as_str().strip_suffix('\\') {
-            Some(v) if escaped => (v, "\\"),
-            _ => (found.as_str(), ""),
-        };
+        let value = &text[found.start()..end];
+        let value = if escaped { value.trim_end_matches('\\') } else { value };
+        // on an indented line behind the name stands its value alone, or the next setting (`token:\n  required: true`) or
+        // a line of code (`if password:\n    ...`)
+        let below = sep.trim_end_matches(['"', '\'', '\\']);
+        let rest = text[end..].trim_start_matches(['"', '\'', ' ', '\t']);
+        let goes_on = below.contains('\n')
+            && below.ends_with([' ', '\t'])
+            && (value.ends_with(':') || !(rest.is_empty() || rest.starts_with(['\n', '\r', '#'])));
         // a test's result line (`PASS: tests/parser`, `--- PASS: TestParser`) is no setting
         let result_line = name == "PASS" && sep == ": " && c.get(3).is_none();
-        if value.contains("[REDACTED:")
+        if is_taken(value)
             || is_literal(value)
             || result_line
+            || goes_on
             || !secret_name(name, first.map_or(value, |scheme| scheme.as_str().trim_end()).trim_end_matches(['}', ']', ')']))
         {
             // already redacted (not counted twice), or no credential: the value is read on, it may hold a setting
             // of its own (`token_type: password=...`)
-            if from >= read_to {
-                readings = 0;
-            }
-            readings += 1;
-            read_to = read_to.max(found.end());
             at = from;
-            if readings > NESTED {
-                out.push_str(&text[from..read_to]);
-                at = read_to;
-            }
             continue;
         }
         n += 1;
         out.push_str(ASSIGNED);
-        out.push_str(tail);
-        at = whole.end();
+        at = found.start() + value.len();
     }
     out.push_str(&text[at..]);
     (out, n)
@@ -139,30 +145,12 @@ pub fn redact_secrets(text: &str, known: &[String]) -> (String, usize) {
             text = text.replace(k.as_str(), "[REDACTED:key]");
         }
     }
-    let mut pems = 0;
-    text = pem_block()
-        .replace_all(&text, |_: &regex::Captures| {
-            pems += 1;
-            "[REDACTED:pem]"
-        })
-        .into_owned();
-    count += pems;
-    let before = text.matches("[REDACTED:").count();
-    text = crate::session::redact::redact(&text);
-    count += text.matches("[REDACTED:").count() - before;
-    for (at, (re, repl)) in extra_rules().iter().enumerate() {
-        let mut n = 0;
-        text = re
-            .replace_all(&text, |c: &regex::Captures| {
-                let m = &c[0];
-                if m.contains("[REDACTED:") {
-                    return m.to_string(); // already redacted; not counted twice
-                }
-                n += 1;
-                re.replace_all(m, *repl).into_owned()
-            })
-            .into_owned();
-        count += n;
+    let (t, n) = redact_counted(&text);
+    text = t;
+    count += n;
+    for (at, (re, mark)) in extra_rules().iter().enumerate() {
+        count += re.find_iter(&text).count();
+        text = re.replace_all(&text, mark).into_owned();
         if at == 0 {
             let (t, n) = redact_assignments(&text);
             text = t;
@@ -172,15 +160,15 @@ pub fn redact_secrets(text: &str, known: &[String]) -> (String, usize) {
     (text, count)
 }
 
-/// A tool call's arguments with their secrets taken out, and how many were. The arguments are JSON, so the text
-/// rules alone miss a value behind an escaped quote (`"mysql --password=\"...\""`) and can cut the JSON open
-/// (`{"secret": false}` lost its closing brace, and the next tier got arguments that do not read). So the document is
-/// read: every string in it goes through [`redact_secrets`], a member named like a credential has its string or
-/// number replaced (a list's strings and numbers too, and those of an object under that name), and the document is
-/// written again. Untouched arguments stay as they were, byte for byte, and what is written always reads as JSON.
-/// Arguments that are not JSON get the text rules.
-fn redact_arguments(arguments: &str, known: &[String]) -> (String, usize) {
-    let Ok(doc) = gojson::parse(arguments.as_bytes()) else { return redact_secrets(arguments, known) };
+/// A tool call's arguments, or a tool's result, with their secrets taken out, and how many were. Both are JSON, so the
+/// text rules alone miss a value behind an escaped quote (`"mysql --password=\"...\""`) and everything they look for at
+/// the start of a line, and can cut the JSON open (`{"secret": false}` lost its closing brace, and the next tier got
+/// arguments that do not read). So the document is read: every string in it goes through [`redact_secrets`], a member
+/// named like a credential has its string or number replaced (a list's strings and numbers too, and those of an object
+/// under that name), and the document is written again. An untouched one stays as it was, byte for byte, and what is
+/// written always reads as JSON. What is not JSON gets the text rules.
+fn redact_json(text: &str, known: &[String]) -> (String, usize) {
+    let Ok(doc) = gojson::parse(text.as_bytes()) else { return redact_secrets(text, known) };
     let twice = repeats_a_key(&doc);
     let mut doc = gojson::to_any_use_number(&doc);
     let mut count = 0;
@@ -213,17 +201,17 @@ fn redact_arguments(arguments: &str, known: &[String]) -> (String, usize) {
         }
     }
     if count == 0 && !twice {
-        return (arguments.to_owned(), 0);
+        return (text.to_owned(), 0);
     }
     let mut out = String::new();
     match gojson::write_any(&mut out, &doc, false) {
         Ok(()) => (out, count),
-        Err(_) => redact_secrets(arguments, known),
+        Err(_) => redact_secrets(text, known),
     }
 }
 
 /// Whether an object of the document names a member twice. Reading keeps the last one only, so the earlier one's
-/// value would pass unseen if the arguments were sent on as they came; written again they hold what was read.
+/// value would pass unseen if the text were sent on as it came; written again it holds what was read.
 fn repeats_a_key(doc: &gojson::Value) -> bool {
     let mut todo = vec![doc];
     while let Some(v) = todo.pop() {
@@ -242,22 +230,26 @@ fn repeats_a_key(doc: &gojson::Value) -> bool {
     false
 }
 
+/// How a line of a capture begins.
 const CAPTURE_RULES: &[&str] = &[
-    r"(?m)^Filetype:\s*Flipper\b",
-    r"(?mi)^RAW_Data:\s*-?\d",
-    r"(?m)^(?:ATQA|SAK):\s*[0-9A-Fa-f]{2}",
-    r"(?m)^UID:\s*(?:[0-9A-Fa-f]{2}\s){3,}",
-    r"(?m)^Block\s+\d+:\s*(?:[0-9A-Fa-f]{2}\s){8,}",
+    r"Filetype:\s*Flipper\b",
+    r"(?i:RAW_Data):\s*-?\d",
+    r"(?:ATQA|SAK):\s*[0-9A-Fa-f]{2}",
+    r"UID:\s*(?:[0-9A-Fa-f]{2}\s){3,}",
+    r"Block\s+\d+:\s*(?:[0-9A-Fa-f]{2}\s){8,}",
 ];
 
 fn capture_rules() -> &'static [Regex] {
     static R: OnceLock<Vec<Regex>> = OnceLock::new();
-    R.get_or_init(|| CAPTURE_RULES.iter().map(|p| goregexp::compile(p).expect("capture rule")).collect())
+    // the tools write a line's number before it (`12: `, `file:12:`, `cat -n`)
+    let compile = |p: &&str| goregexp::compile(&format!(r"(?m)(?:^|\d[:\-\t] ?){p}")).expect("capture rule");
+    R.get_or_init(|| CAPTURE_RULES.iter().map(compile).collect())
 }
 
-/// Go's `LooksLikeCapture`: the text holds an RF/NFC capture dump.
+/// Go's `LooksLikeCapture`: the text holds an RF/NFC capture dump. Not in Go: so does one inside JSON, as a tool's result
+/// and a call's arguments are, where no line begins after a line break.
 pub fn looks_like_capture(text: &str) -> bool {
-    capture_rules().iter().any(|re| re.is_match(text))
+    tool_texts(text).iter().any(|t| capture_rules().iter().any(|re| re.is_match(t)))
 }
 
 /// The refusal when allow_data forbids the request (Go's `RefusedError`); nothing was sent.
@@ -285,12 +277,12 @@ pub fn sanitize(req: &Request, allow: &AllowData, known: &[String]) -> Result<(R
         .messages
         .iter()
         .map(|m| {
-            let (c, n) = redact_secrets(&m.content, known);
+            let (c, n) = if m.role == "tool" { redact_json(&m.content, known) } else { redact_secrets(&m.content, known) };
             reds += n;
             let mut m: Message = m.clone();
             m.content = c;
             for tc in &mut m.tool_calls {
-                let (a, n) = redact_arguments(&tc.function.arguments, known);
+                let (a, n) = redact_json(&tc.function.arguments, known);
                 reds += n;
                 tc.function.arguments = a;
             }
