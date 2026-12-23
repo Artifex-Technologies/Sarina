@@ -1506,8 +1506,20 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   An agent's purpose and command have a line each: a line break in a purpose is written out (`\n`), in forge-approve
   and in `forge-list`, so it cannot write a second "Starts with" line. The same holds for the two other places that
   show a model's text before a decision: the plan a chat asks me to approve, and the talk-log lines `vault-tidy` would
-  remove. Text without such characters is shown byte for byte as before. What a chat prints of the model's answer
-  while it comes is not changed by this. `tests/confirm_text.rs`.
+  remove. Text without such characters is shown byte for byte as before. `tests/confirm_text.rs`. What a command prints
+  besides goes by the next point.
+- **A terminal gets no control characters (SAR-150, 2026-12-22).** Go printed the model's text, a tool's name, an error a
+  server sent, a line of a file or a saved conversation as it came, and a terminal obeys the control characters in it:
+  a page Sarina read could make the model hide the text in front of a real question for approval (`ESC[8m`), write over
+  that question, fill the clipboard (OSC 52) or rename the window. When standard output or standard error is a terminal,
+  everything a command writes there goes through `cli/screen.rs` (in `Env::flush`, the one way out, which a source test
+  holds): each control character but a line break and a tab (DEL, the C1 range and a carriage return that ends no line
+  included), the direction overrides and isolates, and a byte that is no UTF-8 are written out (`\x1b`, `\u{202e}`). A
+  backslash of the text's own is not doubled as it is in a question for approval, so code reads as it was written. The
+  withdrawn draft's marker is `[draft withdrawn]` there, and a line break in a tool's name is `\n` on its `[tool]` line.
+  Into a pipe or a file everything goes byte for byte as before: no recorded case changed. `cli::screen::tests`,
+  `tests/terminal_text.rs` (at a pseudo-terminal: a forged question before the real one, a tool's name, the listings, a
+  server's error, `sarina council`; and the same conversation into a pipe).
 - **A run in a Limbo guest can be interrupted (2026-12-09).** Go's `Validate` took no context and slept between its
   status checks: Ctrl-C during `limbo_validate` or `forge_run` did nothing until Limbo answered, up to the run's time
   limit and five minutes more. The wait now runs under the turn's context (`limbo.rs`, `gohttp::request_ctx`): a
