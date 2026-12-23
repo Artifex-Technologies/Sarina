@@ -1,0 +1,113 @@
+{
+ "case": "test_checkup.Held.test_what_heimdall_does_not_take_is_not_said_to_be_asked",
+ "from": "sarina-voice",
+ "changed": "SAR-256: a held file is asked back through Heimdall's API (POST /v1/quarantine/requests), no longer as a file in a folder any account can write to",
+ "exchanges": [
+  {
+   "from": "sarina-voice",
+   "result": [
+    [
+     [
+      "held_check",
+      [
+       [
+        [
+         [
+          "sha256",
+          "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"
+         ],
+         [
+          "original",
+          "/opt/tool"
+         ],
+         [
+          "status",
+          "held"
+         ]
+        ]
+       ],
+       [
+        [
+         "/opt/tool",
+         "tool crashed"
+        ]
+       ]
+      ],
+      [],
+      []
+     ],
+     [
+      "held_check",
+      [
+       [
+        [
+         [
+          "sha256",
+          "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"
+         ],
+         [
+          "original",
+          "/opt/tool"
+         ],
+         [
+          "status",
+          "held"
+         ]
+        ]
+       ],
+       [
+        [
+         "/opt/tool",
+         "tool crashed"
+        ]
+       ]
+      ],
+      [],
+      []
+     ],
+     [
+      "held_check",
+      [
+       [
+        [
+         [
+          "sha256",
+          "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"
+         ],
+         [
+          "original",
+          "/opt/tool"
+         ],
+         [
+          "status",
+          "held"
+         ]
+        ]
+       ],
+       [
+        [
+         "/opt/tool",
+         "tool crashed"
+        ]
+       ]
+      ],
+      [],
+      []
+     ]
+    ],
+    [
+     [
+      "t1/heimdall.log",
+      "0o644",
+      "POST /v1/quarantine/requests {\"release_if_proven\": \"efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef\", \"why\": \"tool crashed, and it runs /opt/tool, which Heimdall holds\"}\n"
+     ],
+     [
+      "t2/heimdall.log",
+      "0o644",
+      "POST /v1/quarantine/requests {\"release_if_proven\": \"efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef\", \"why\": \"tool crashed, and it runs /opt/tool, which Heimdall holds\"}\n"
+     ]
+    ]
+   ]
+  }
+ ]
+}

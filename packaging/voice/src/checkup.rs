@@ -15,7 +15,6 @@ use crate::vaultdir;
 pub struct Checkup {
     pub environ: Env,
     pub state: String,
-    pub requests: String,
     /// The check-up's line has been kept outside the vault once in this run, and the error output has said why.
     line_kept: std::cell::Cell<bool>,
 }
@@ -27,8 +26,7 @@ impl Checkup {
             None => py::expanduser("~/.local/state", &environ),
         };
         let state = py::join_all(&[&base, "sarina", "checkup.json"]);
-        let requests = environ.get_or("LABYRINTH_HEIMDALL_REQUESTS", "/var/lib/heimdall-requests").to_string();
-        Checkup { environ, state, requests, line_kept: std::cell::Cell::new(false) }
+        Checkup { environ, state, line_kept: std::cell::Cell::new(false) }
     }
 }
 
@@ -198,8 +196,19 @@ fn get_or(e: &Value, k: &str, default: Value) -> Value {
     e.get(k).cloned().unwrap_or(default)
 }
 
+/// Ask Heimdall to release a held file if it can prove that the file was there before; whether it took the request (one that
+/// does not, or does not answer, is no error: the next check-up asks again). Not the Python's: that left a file in a folder any
+/// account could write to, which Heimdall no longer reads (SAR-256; docs/CONTRACTS.md there).
+fn ask_release(sha: &Value, why: &str) -> bool {
+    // one line of at most 1000 bytes, Heimdall's rule
+    let why: String = why.chars().take(250).map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let req = json::dumps(&json::obj(vec![("release_if_proven", sha.clone()), ("why", json::s(&why))]));
+    let body = (req.as_bytes(), "application/json");
+    crate::http::request("http://127.0.0.1:8930/v1/quarantine/requests", Some(body), 15.0, 64 << 10).is_ok()
+}
+
 /// Ask Heimdall to release held files that a program which was there before needs. Returns what was asked.
-pub fn held_check(c: &Checkup, held: Option<Vec<Value>>, broken: Option<Vec<(String, String)>>) -> PyResult<Vec<String>> {
+pub fn held_check(held: Option<Vec<Value>>, broken: Option<Vec<(String, String)>>) -> PyResult<Vec<String>> {
     let held = match held {
         Some(h) => h,
         None => heimdall_held()?,
@@ -233,22 +242,8 @@ pub fn held_check(c: &Checkup, held: Option<Vec<Value>>, broken: Option<Vec<(Str
             }
             let Some(hit) = hit else { continue };
             let sha = e.get("sha256").ok_or_else(|| Crash::new("KeyError: 'sha256'"))?;
-            let req = json::obj(vec![
-                ("release_if_proven", sha.clone()),
-                ("why", json::s(&format!("{}, and it runs {}, which Heimdall holds", what, hit))),
-            ]);
-            let short = match sha {
-                Value::Str(s) => py::take(s, 12).to_string(),
-                Value::Arr(a) => Value::Arr(a.iter().take(12).cloned().collect()).py_str(),
-                _ => return Err(Crash::new("TypeError: object is not subscriptable")),
-            };
-            let name = py::join(&c.requests, &format!("sarina-{}-{}.json", short, py::getpid()));
-            use std::io::Write;
-            use std::os::unix::fs::OpenOptionsExt;
-            if let Ok(mut f) = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o666).open(&name) {
-                if f.write_all(json::dumps(&req).as_bytes()).is_ok() {
-                    asked.push(format!("{}: {}", hit, what));
-                }
+            if ask_release(sha, &format!("{}, and it runs {}, which Heimdall holds", what, hit)) {
+                asked.push(format!("{}: {}", hit, what));
             }
             break;
         }
@@ -494,7 +489,7 @@ pub fn main(args: &[String]) -> i32 {
 
 fn run_main(c: &Checkup, args: &[String]) -> PyResult<i32> {
     if args.iter().any(|a| a == "--held") {
-        for a in held_check(c, None, None)? {
+        for a in held_check(None, None)? {
             py::print_flush(&format!("asked Heimdall to release (if it can prove it was there before): {}", a));
         }
         return Ok(0);

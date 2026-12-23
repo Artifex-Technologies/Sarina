@@ -239,6 +239,14 @@ class Heimdall(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_POST(self):  # a held file asked back
+        self.rfile.read(int(self.headers["Content-Length"]))
+        body = b'{"status":"pending"}'
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def log_message(self, *a):
         pass
 
@@ -299,6 +307,7 @@ def setup_home(root):
             "XDG_CONFIG_HOME": os.path.join(root, ".config"), "XDG_RUNTIME_DIR": os.path.join(root, "run"), "XDG_STATE_HOME": os.path.join(root, "state"),
             "SARINA_SESSION_DIR": os.path.join(root, "sessions"), "SARINA_VAULT": v, "SARINA_OWNER_NAME": "Sam",
             "SARINA_EMBED_URL": "http://127.0.0.1:1/api/embed", "LABYRINTH_TALK_LOG": "0", "LABYRINTH_VOICE_RULES": "Rules.",
+            # where the Python original leaves its requests; the port asks Heimdall's API
             "LABYRINTH_HEIMDALL_REQUESTS": os.path.join(root, "requests"), "LABYRINTH_PLAYER": os.path.join(os.path.dirname(root), "bin", "player")}
 
 

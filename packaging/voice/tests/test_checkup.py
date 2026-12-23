@@ -7,6 +7,7 @@ import stat
 import tempfile
 import unittest
 
+import heimdall_ns
 from parity import ParityCase, RustCheckup
 
 AUDIT = {
@@ -105,31 +106,48 @@ class Security(Base):
 
 @side_by_side
 class Held(Base):
+    """Asked through Heimdall's API since SAR-256, where the Python left a file in a folder: its stand-in is on the fixed address, in
+    the network namespace of the whole run (run.py)."""
+
+    def asked(self, held, broken, taken=200):
+        """(what the check-up says it asked for, what Heimdall was asked)"""
+        log = os.path.join(tempfile.mkdtemp(), "heimdall.log")
+        heimdall = heimdall_ns.stand_in(log, taken=taken)
+        try:
+            said = self.load().held_check(held, broken)
+        finally:
+            heimdall.shutdown()
+            heimdall.server_close()
+        return said, open(log).read()
+
     def check_a_broken_program_whose_file_is_held_asks_heimdall(self):
-        mod = self.load()
-        spool = tempfile.mkdtemp()
-        mod.REQUESTS = spool
         held = [{"sha256": "ab" * 32, "original": "/home/u/.local/bin/mytool", "status": "held"},
                 {"sha256": "cd" * 32, "original": "/home/u/.sarina/skills/evil.md", "status": "held"}]
         broken = [("{ path=/home/u/.local/bin/mytool ; argv[]=/home/u/.local/bin/mytool --serve ; }", "the service mytool.service failed (your session)"),
                   ("/usr/bin/spotify", "spotify crashed")]
-        asked = mod.held_check(held, broken)
-        self.assertEqual(asked, ["/home/u/.local/bin/mytool: the service mytool.service failed (your session)"])
-        reqs = os.listdir(spool)
-        self.assertEqual(len(reqs), 1)
-        body = open(os.path.join(spool, reqs[0])).read()
-        self.assertIn('"release_if_proven": "' + "ab" * 32, body)
-        # the request's name carries the asking process's id: made the same for the comparison
-        os.rename(os.path.join(spool, reqs[0]), os.path.join(spool, "request.json"))
+        said, requests = self.asked(held, broken)
+        self.assertEqual(said, ["/home/u/.local/bin/mytool: the service mytool.service failed (your session)"])
+        self.assertEqual(requests.count("POST /v1/quarantine/requests "), 1)
+        self.assertIn('"release_if_proven": "' + "ab" * 32, requests)
 
     def check_copies_and_an_exact_command_line(self):
-        mod = self.load()
-        spool = tempfile.mkdtemp()
-        mod.REQUESTS = spool
         held = [{"sha256": "ef" * 32, "original": "/gone", "copies": ["/opt/tool"], "status": "held"}]
-        self.assertEqual(mod.held_check(held, [("/opt/tool", "tool crashed")]), ["/opt/tool: tool crashed"])
-        for n in os.listdir(spool):
-            os.rename(os.path.join(spool, n), os.path.join(spool, "request.json"))
+        self.assertEqual(self.asked(held, [("/opt/tool", "tool crashed")])[0], ["/opt/tool: tool crashed"])
+
+    def check_a_long_reason_is_cut_to_what_heimdall_takes(self):
+        path = "/opt/" + "\u017c" * 1200
+        held = [{"sha256": "ef" * 32, "original": path, "status": "held"}]
+        self.assertEqual(self.asked(held, [(path, "a tool with \x01 in its name crashed")])[0], [path + ": a tool with \x01 in its name crashed"])
+
+    def check_what_heimdall_does_not_take_is_not_said_to_be_asked(self):
+        held = [{"sha256": "ef" * 32, "original": "/opt/tool", "status": "held"}]
+        broken = [("/opt/tool", "tool crashed")]
+        # too much waits already, a Heimdall from before the endpoint, none at all
+        for taken in (429, 404):
+            said, requests = self.asked(held, broken, taken)
+            self.assertEqual(said, [])
+            self.assertIn("POST /v1/quarantine/requests ", requests)
+        self.assertEqual(self.load().held_check(held, broken), [])
 
     def check_nothing_held_nothing_asked(self):
         self.assertEqual(self.load().held_check([], [("x", "y")]), [])

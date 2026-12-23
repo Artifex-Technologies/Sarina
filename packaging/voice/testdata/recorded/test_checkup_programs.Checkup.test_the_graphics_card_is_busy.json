@@ -26,7 +26,6 @@
            "FAKE_LOG": "<D>/bin/calls.log",
            "FAKE_SCENARIO": "<D>/bin/scenario.json",
            "HOME": "<D>/home",
-           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
            "LC_CTYPE": "C.UTF-8",
            "PATH": "<D>/bin",
            "SARINA_VAULT": "<D>/vault",

@@ -47,7 +47,6 @@ class Checkup(unittest.TestCase):
         def setup(d):
             add = fakes.install(os.path.join(d, "bin"), scenario)
             os.makedirs(os.path.join(d, "home"))
-            os.makedirs(os.path.join(d, "requests"))
             if vault:
                 os.makedirs(os.path.join(d, "vault"))
             if audit is not None:
@@ -62,16 +61,15 @@ class Checkup(unittest.TestCase):
                     f.write(state if isinstance(state, str) else json.dumps(state))
             return add
         env = {"PATH": "<D>/bin", "HOME": "<D>/home", "XDG_CONFIG_HOME": "<D>/home/.config", "XDG_STATE_HOME": "<D>/state",
-               "XDG_DATA_HOME": "<D>/data", "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests"}
+               "XDG_DATA_HOME": "<D>/data"}
         if vault:
             env["SARINA_VAULT"] = "<D>/vault"
         env.update(extra_env or {})
         inside = [shutil.which("unshare"), "-rn", sys.executable, "-I", os.path.join(parity.LIB, "heimdall_ns.py"), "<D>/audit.json",
                   "<D>/quarantine.json", "<D>/heimdall.log", "--"]
-        # the programs read the real clock: the time of day in the day's note is blanked (the dates are written by name), and
-        # the process id in a request's file name
+        # the programs read the real clock: the time of day in the day's note is blanked (the dates are written by name)
         when = lambda t: re.sub(r"(?m)^- \d\d:\d\d check-up", "- <hm> check-up", t)
-        norm = lambda files: [[re.sub(r"-\d+\.json$", "-<pid>.json", f[0]), f[1], when(f[2])] for f in files]
+        norm = lambda files: [[f[0], f[1], when(f[2])] for f in files]
         out = run_both(CHECKUP, args, env, setup, inside=inside, blank=norm)
         py, rs = out["python"], out["rust"]
         self.assertEqual(py[0], rs[0], "exit status")
