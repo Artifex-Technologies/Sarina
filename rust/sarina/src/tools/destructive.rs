@@ -1,6 +1,6 @@
 //! Go: `go/tools/destructive.go` (with `realRoot` and `within` from `fsutil.go`). The bash guards: what the bash tool
 //! refuses when destructive commands are not allowed ([`check_destructive`]) and what it refuses at every tier
-//! ([`check_privileged`]).
+//! ([`check_privileged`], and [`check_access`] in its own module).
 //!
 //! They read the command with the shell parser ([`crate::shellparse`]): every simple command is found whatever separates it,
 //! nested in a subshell, a substitution or a `-c` string, and the program is identified by name after removing env
@@ -25,6 +25,10 @@ use regex::Regex;
 use crate::gopath;
 use crate::gotext::{lossy, quote, to_lower_bytes, trim_space};
 use crate::shellparse::{self, After, Command, Word, DYN};
+
+mod access;
+use access::Access;
+pub use access::{check_access, Owner};
 
 /// The outcome of a check.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -115,6 +119,8 @@ struct Checker {
     links: RefCell<HashMap<Vec<u8>, Vec<u8>>>,
     /// folders inside the workspace that a redirection or `tee` may not write into (`check_destructive_keeping`)
     kept: Rc<[Vec<u8>]>,
+    /// look only for what changes Sarina's own access; the destructive checks are skipped (`check_access`)
+    access: Option<Rc<Access>>,
 }
 
 /// The texts a command may read on standard input. Shared, not copied: every command inside `echo TEXT | { ...; }`
@@ -493,7 +499,7 @@ impl Checker {
 
     fn script(&self, src: &[u8]) -> Vec<u8> {
         if self.depth > 6 {
-            return s("commands are nested too deeply to check");
+            return self.unread("commands are nested too deeply to check");
         }
         if !self.spend(src.len()) {
             self.left.set(0);
@@ -501,8 +507,11 @@ impl Checker {
         }
         let cmds = match shellparse::parse(src) {
             Ok(c) => c,
-            Err(e) => return s(&format!("the command could not be parsed safely ({e})")),
+            Err(e) => return self.unread(&format!("the command could not be parsed safely ({e})")),
         };
+        if let Some(access) = &self.access {
+            access.learn(src, &cmds);
+        }
         let funcs: HashSet<&[u8]> = cmds.iter().filter(|c| !c.func_name.is_empty()).map(|c| c.func_name.as_slice()).collect();
         // Go keeps the pipelines in a map and reads it in its random order; the port reads them in source order (when two
         // pipelines are refused for different reasons, Go names either one)
@@ -547,7 +556,16 @@ impl Checker {
                     }
                 },
             };
-            let (why, m) = self.command(cmd, &piped);
+            let (why, m, prints) = match &self.access {
+                Some(access) => {
+                    let (why, prints) = self.access_command(access, cmd, &piped);
+                    (why, Member::default(), Some(prints))
+                }
+                None => {
+                    let (why, m) = self.command(cmd, &piped);
+                    (why, m, None)
+                }
+            };
             if !why.is_empty() {
                 return why;
             }
@@ -559,8 +577,12 @@ impl Checker {
                     to.filter(|_| cmd.pipe_id == 0 && cmd.words.first().is_some_and(|w| w.text == b"cd"))
                 }
             };
-            printed.push(if cmd.data { no_text() } else { printed_text(cmd, &piped) });
-            if self.privileged {
+            printed.push(match prints {
+                Some(texts) => texts,
+                None if cmd.data => no_text(),
+                None => printed_text(cmd, &piped),
+            });
+            if self.privileged || self.access.is_some() {
                 continue;
             }
             if cmd.pipe_id != 0 {
@@ -632,7 +654,10 @@ impl Checker {
             return (Vec::new(), Member::default());
         }
         if depth > 8 {
-            return (s("commands are wrapped too deeply to check"), Member::default());
+            return (self.unread("commands are wrapped too deeply to check"), Member::default());
+        }
+        if let Some(access) = &self.access {
+            return (self.access_words(access, ws, stdin, depth), Member::default());
         }
         let base = base_name(&ws[0].text);
         if base.iter().any(|c| [DYN, b'*', b'?', b'[', b'{'].contains(c)) {
@@ -750,25 +775,10 @@ impl Checker {
     /// starts where its command is and takes nothing back. `stdin`: what its commands read on standard input, where the
     /// command that runs it is fed a text.
     fn nested(&self, src: &[u8], same_shell: bool, stdin: &Texts) -> Vec<u8> {
-        let (here, until, start) = {
-            let place = self.place.borrow();
-            let here = place.judged().into_iter().map(|dir| Folder { dir, until: usize::MAX }).collect();
-            (here, place.subshell_end, place.sure.clone())
-        };
-        let sub = Checker {
-            root: self.root.clone(),
-            depth: self.depth + 1,
-            privileged: self.privileged,
-            place: RefCell::new(Place { folders: here, at: 0, subshell_end: usize::MAX, sure: None, changed: None }),
-            cdpath: self.cdpath,
-            stdin: Rc::clone(stdin),
-            start,
-            left: Rc::clone(&self.left),
-            links: RefCell::default(),
-            kept: Rc::clone(&self.kept),
-        };
+        let sub = self.inner(stdin);
         let why = sub.script(src);
         if same_shell {
+            let until = self.place.borrow().subshell_end;
             let mut place = self.place.borrow_mut();
             // where the text left the shell is one of these: no longer one folder for certain
             place.changed.get_or_insert(None);
@@ -777,6 +787,33 @@ impl Checker {
             }
         }
         why
+    }
+
+    /// The checker of a text that a command of this one runs: it starts where that command is.
+    fn inner(&self, stdin: &Texts) -> Checker {
+        let place = self.place.borrow();
+        let here = place.judged().into_iter().map(|dir| Folder { dir, until: usize::MAX }).collect();
+        Checker {
+            root: self.root.clone(),
+            depth: self.depth + 1,
+            privileged: self.privileged,
+            place: RefCell::new(Place { folders: here, at: 0, subshell_end: usize::MAX, sure: None, changed: None }),
+            cdpath: self.cdpath,
+            stdin: Rc::clone(stdin),
+            start: place.sure.clone(),
+            left: Rc::clone(&self.left),
+            links: RefCell::default(),
+            kept: Rc::clone(&self.kept),
+            access: self.access.clone(),
+        }
+    }
+
+    /// The refusal of a text that cannot be read, `why`: none inside a script file, which is looked into as far as it goes.
+    fn unread(&self, why: &str) -> Vec<u8> {
+        if self.access.as_ref().is_some_and(|a| a.in_file()) {
+            return Vec::new();
+        }
+        s(why)
     }
 
     /// A wrapper's own command strings (env -S) and the command it runs, checked; the member is the wrapped command's,
@@ -955,11 +992,12 @@ impl Checker {
 
     /// `source` and `.` given standard input as the file: the text is run in this shell.
     fn sourced(&self, args: &[Word], stdin: Stdin) -> Vec<u8> {
-        if !args.first().is_some_and(|a| is_stdin_path(&a.text)) {
-            return Vec::new();
+        let Some(file) = args.first() else { return Vec::new() };
+        if !is_stdin_path(&file.text) {
+            return self.script_file(&file.text, true);
         }
         if stdin.proc_sub {
-            return s("it sources a process substitution, which cannot be checked");
+            return self.unread("it sources a process substitution, which cannot be checked");
         }
         for text in stdin.texts() {
             let why = self.nested(text, true, &no_text());
@@ -1026,20 +1064,7 @@ impl Checker {
             || matches!(prog, "perl" | "ruby" | "php" | "lua" | "luajit" | "pwsh" | "powershell")
             || prog.ends_with("awk")
         {
-            let mut code = joined(args, b" ");
-            code.push(b'\n');
-            code.extend_from_slice(&stdin.heredocs.join(&b'\n'));
-            // a here-string or a pipe's text is its program only when it reads one from standard input; else it is data
-            if !self.spend(stdin.texts().map(Vec::len).sum()) {
-                self.left.set(0);
-                return s(TOO_MUCH);
-            }
-            if self.interpreter(prog, args, Stdin::none(&no_text())).is_some_and(|(_, reads_stdin)| reads_stdin) {
-                for text in stdin.fed.iter() {
-                    code.push(b'\n');
-                    code.extend_from_slice(text);
-                }
-            }
+            let Some(code) = self.inline_code(prog, args, stdin) else { return s(TOO_MUCH) };
             let lower = to_lower_bytes(&code);
             if let Some(c) = PRIVILEGED_WORD.captures(&lower) {
                 return s(&format!(
@@ -1051,9 +1076,29 @@ impl Checker {
         Vec::new()
     }
 
+    /// The code an interpreter is given on the command line: its words, its here-documents, and the text it reads where
+    /// that is its program. `None`: more text than can be checked.
+    fn inline_code(&self, prog: &str, args: &[Word], stdin: Stdin) -> Option<Vec<u8>> {
+        let mut code = joined(args, b" ");
+        code.push(b'\n');
+        code.extend_from_slice(&stdin.heredocs.join(&b'\n'));
+        // a here-string or a pipe's text is its program only when it reads one from standard input; else it is data
+        if !self.spend(stdin.texts().map(Vec::len).sum()) {
+            self.left.set(0);
+            return None;
+        }
+        if self.interpreter(prog, args, Stdin::none(&no_text())).is_some_and(|(_, reads_stdin)| reads_stdin) {
+            for text in stdin.fed.iter() {
+                code.push(b'\n');
+                code.extend_from_slice(text);
+            }
+        }
+        Some(code)
+    }
+
     fn shell(&self, args: &[Word], stdin: Stdin, mut m: Member) -> (Vec<u8>, Member) {
         if args.iter().any(|a| a.proc_sub) {
-            return (s("a shell is run on a process substitution, which cannot be checked"), m);
+            return (self.unread("a shell is run on a process substitution, which cannot be checked"), m);
         }
         if let Some(script) = find_dash_c(args, false) {
             // the script's commands read what the shell reads
@@ -1079,11 +1124,11 @@ impl Checker {
             break;
         }
         if file_arg {
-            return (Vec::new(), m);
+            return (self.script_file(&args[i].text, false), m);
         }
         m.shell_stdin = true;
         if stdin.proc_sub {
-            return (s("a shell reads its commands from a process substitution, which cannot be checked"), m);
+            return (self.unread("a shell reads its commands from a process substitution, which cannot be checked"), m);
         }
         for text in stdin.texts() {
             let why = self.nested(text, false, &no_text());
@@ -1335,6 +1380,7 @@ impl Checker {
             left: Rc::new(Cell::new(MAX_CHECKED)),
             links: RefCell::default(),
             kept: Rc::from([]),
+            access: None,
         }
     }
 }

@@ -23,6 +23,9 @@ pub struct Word {
     pub quoted: bool,
     /// contains a `<(...)` or `>(...)` process substitution
     pub proc_sub: bool,
+    /// Not in Go. The run-time parts that are a parameter: where the [`DYN`] is in `text`, and the expansion as it is
+    /// written, without the `$` and the braces (`HOME`, `x:-y`). A guard that knows a value can put it there.
+    pub vars: Vec<(usize, Vec<u8>)>,
 }
 
 impl Word {
@@ -71,6 +74,8 @@ pub struct Command {
     pub func_name: Vec<u8>,
     /// a for/case word list: the words are data, not a command
     pub data: bool,
+    /// Not in Go. The variable a `for` or `select` sets to each of the words.
+    pub loop_var: Vec<u8>,
     /// Not in Go. Non-zero for a command inside a subshell or a substitution (`( ... )`, `$( ... )`, backticks, a process
     /// substitution): the index in the list just past the innermost one's last command. Those commands run in a shell of
     /// their own, so what one of them changes (the folder) holds for the commands after it up to this index, and for none
@@ -125,6 +130,7 @@ pub fn parse(src: &[u8]) -> Result<Vec<Command>, String> {
         link: None,
         here: Vec::new(),
         stash: Vec::new(),
+        vars: Vec::new(),
     };
     p.parse_seq(0)?;
     if shared.brace_command {
@@ -192,6 +198,8 @@ struct Parser<'a, 'o> {
     here: Vec<Pending>,
     /// bodies read for a command not finished yet (an outer frame's), by its serial, in reading order
     stash: Vec<(u64, Vec<u8>)>,
+    /// the parameters of the word being read ([`Word::vars`])
+    vars: Vec<(usize, Vec<u8>)>,
 }
 
 fn reserved(t: &[u8]) -> bool {
@@ -556,6 +564,7 @@ impl Parser<'_, '_> {
                     let w = self.read_word()?;
                     if skip_next > 0 {
                         skip_next -= 1;
+                        cur.cmd.loop_var = w.text;
                         continue;
                     }
                     if coproc == Coproc::Named {
@@ -665,6 +674,8 @@ impl Parser<'_, '_> {
 
     /// read_word reads one word starting at the current position.
     fn read_word(&mut self) -> Result<Word, String> {
+        // a word inside a substitution of this one keeps its own list
+        let outer = std::mem::take(&mut self.vars);
         let mut b: Vec<u8> = Vec::new();
         let mut w = Word::default();
         while !self.eof() {
@@ -721,6 +732,7 @@ impl Parser<'_, '_> {
             }
         }
         w.text = b;
+        w.vars = std::mem::replace(&mut self.vars, outer);
         Ok(w)
     }
 
@@ -765,12 +777,15 @@ impl Parser<'_, '_> {
             b'{' => {
                 self.pos += 2;
                 self.brace_command();
+                let start = self.pos;
                 self.skip_brace_param(in_double)?;
+                self.vars.push((b.len(), self.src[start..self.pos - 1].to_vec()));
                 b.push(DYN);
                 return Ok(());
             }
             c if c == b'_' || c.is_ascii_alphabetic() => {
                 self.pos += 1;
+                let start = self.pos;
                 while !self.eof() {
                     let c = self.peek();
                     if c == b'_' || c.is_ascii_alphanumeric() {
@@ -779,6 +794,7 @@ impl Parser<'_, '_> {
                         break;
                     }
                 }
+                self.vars.push((b.len(), self.src[start..self.pos].to_vec()));
                 b.push(DYN);
                 return Ok(());
             }
@@ -909,7 +925,10 @@ impl Parser<'_, '_> {
             return Err("command nesting is too deep".into());
         }
         self.braces += 1;
+        let known = self.vars.len();
         let r = self.skip_brace_param_inner(in_double);
+        // what a quoted string inside it holds is no part of the word
+        self.vars.truncate(known);
         self.braces -= 1;
         r
     }
@@ -1048,6 +1067,7 @@ impl Parser<'_, '_> {
             link: None,
             here: Vec::new(),
             stash: Vec::new(),
+            vars: Vec::new(),
         };
         // Go's sub-parser collects into its own list and appends it only on success; an error discards the whole parse, so
         // appending as it goes is the same
@@ -1168,6 +1188,7 @@ impl Parser<'_, '_> {
             link: None,
             here: Vec::new(),
             stash: Vec::new(),
+            vars: Vec::new(),
         };
         let mut sink = Vec::new();
         while !q.eof() {
@@ -1404,5 +1425,26 @@ mod tests {
         // closing words with nothing open, and words that only look like them
         assert_eq!(reads("a | b }; c | d fi; e"), [0, 1, 0, 3, 0]);
         assert_eq!(reads("}; a | { b; }; }; c"), [0, 1, 0]);
+    }
+
+    /// A run-time part that is a parameter keeps how it is written, at its place in the word it is in; a loop keeps the
+    /// variable it sets.
+    #[test]
+    fn the_variables_of_a_word() {
+        let vars = |src: &str| -> Vec<Vec<(usize, String)>> {
+            let list = parse(src.as_bytes()).unwrap();
+            list.iter()
+                .flat_map(|c| &c.words)
+                .map(|w| w.vars.iter().map(|(i, v)| (*i, String::from_utf8_lossy(v).into_owned())).collect())
+                .collect()
+        };
+        let v = |i: usize, name: &str| (i, name.to_owned());
+        assert_eq!(vars("cat a$x/\"${HOME}\"b '$y'"), [vec![], vec![v(1, "x"), v(3, "HOME")], vec![]]);
+        assert_eq!(vars("cat ${x:-\"$HOME/y\"}$z"), [vec![], vec![v(0, "x:-\"$HOME/y\""), v(1, "z")]]);
+        // a word inside a substitution has its own; what is no name is not kept
+        assert_eq!(vars("a $(b $c)$d$1$@"), [vec![], vec![v(0, "c")], vec![], vec![v(1, "d")]]);
+        let list = parse(b"for f in a $b; do c; done").unwrap();
+        assert_eq!((list[0].data, &list[0].loop_var[..], list[0].words[1].vars.len()), (true, &b"f"[..], 1));
+        assert!(list[1].loop_var.is_empty());
     }
 }

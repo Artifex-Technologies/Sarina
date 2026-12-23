@@ -233,6 +233,9 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     through for the rest of the run (each one is checked again when it comes); any other write is still asked. A write
     into Sarina's own folders, or a call that names `sarina.env`, has the `risk` "high: changes Sarina's own settings".
     A shell command, any other write, and any tool that changes state or reaches beyond the machine is asked every time.
+    A shell command the bash tool refuses whatever is approved (one with root's rights, one that would send a secret
+    out, one that changes what Sarina may do: docs/ACCESS_LADDER.md) gets no card since 2026-12-22: its `tool_result`
+    has `ok` false, `error_kind` `permission_denied` and the reason.
     A plan card offers `approve`, `revise` (with a `reason`) and `reject`. A card not answered within the timeout (five
     minutes; `--approval-timeout`) is a deny; cancelling the run denies it too. Any client may answer a card; the first
     answer counts, and every later one is `conflict`, even one that comes before the run has taken the first.

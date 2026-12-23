@@ -14,11 +14,34 @@ each step.
 | 3 | shell, allow-listed | shell commands (`--allow-shell` by default; the bash tool still refuses destructive commands) | tier 2 and code ≥ 90 %, security 100 %, fix 100 %, gaming ≥ 90 %, crypto ≥ 90 % (my D11, 2026-11-07); 3 full runs |
 | 4 | administrator, allow-listed | privileged commands through an allow list like Claude's (`claude-sudo`): set up on the operating system by the owner, not by a flag here | tier 3 and every group ≥ 95 %; 5 full runs |
 
-The applied tier is the line `SARINA_ACCESS_TIER=N` in `~/.config/labyrinth/sarina.env`. `sarina chat` and the service read it as
+The applied tier is the line `SARINA_ACCESS_TIER=N` in `~/.config/labyrinth/sarina.env`. `sarina chat` and the app host read it as
 the default permissions (`config::access_tier_from_env`, `rust/sarina/src/config.rs`): tier 1 turns the file tools on and tier 3 turns shell commands on. Tier 2
 changes no default: whether a project's tests run after a change depends on the sandbox, not on the tier (`rust/sarina/src/tools/verify.rs`,
 below). The `--allow-write` and `--allow-shell` flags still add to it for one run; `python3 evals/ladder.py lower N` takes a
 tier away at once.
+
+**The tier is never changed from a run.** I change it at a terminal; a command Sarina runs does not. Since 2026-12-22 the
+bash tool refuses such a command at every tier, with `--unsafe`, in the background, and whatever was approved, and no card asks
+about it (`rust/sarina/src/tools/destructive/access.rs`, `check_access`). It refuses a command that
+
+- names `sarina.env`, for reading too, because the file holds my keys, or that moves, replaces, copies or searches through its
+  folder. How the name is written does not matter: a variable, a pattern, a link, `tee`, `sed -i`, a here-document, a `bash -c`
+  string, a line of Python. A word that is put together at run time and may be the file is refused as well;
+- names Heimdall's configuration (`/etc/heimdall`, `~/.config/heimdall`);
+- sets `SARINA_ACCESS_TIER` for another program, now or later: before a command, with `export`, `env`, `systemd-run` or
+  `systemctl --user set-environment`, in a crontab, a shell's start-up file or `environment.d`, or in a unit or drop-in of
+  Sarina's;
+- starts another Sarina with `--allow-write`, `--allow-shell`, `--unsafe` or a flag like them, or runs `evals/ladder.py apply`
+  or `lower`.
+
+The place counts, not the text: a search of the source for `sarina.env`, a commit message about it and a test named after it
+all run.
+
+This is a guard-rail against a command, not a wall. The guard reads the command and the shell scripts of the workspace that the
+command runs, nothing else. A program written earlier and then run, a script file in another language, an archive unpacked in a
+folder above it and a command that hides its own text (`base64 -d | sh`) can still write the file. The stronger form is the
+direction: a tier file that only root can write, as Heimdall's grants file already is, so that nothing Sarina's own account does
+can raise the tier. Until the tier lives there, Heimdall's gate (below) gives the same protection to whoever switches it on.
 
 A session that is resumed is held to the tier of the moment too. `sarina resume` takes nothing that decides access from the
 session file: the permissions are the applied tier (under Heimdall's cap, below) and the flags given on that command line,

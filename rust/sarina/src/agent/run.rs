@@ -2526,6 +2526,7 @@ impl Agent {
             requires: Permission::None,
             class: Class::ReadOnly,
             stream: None,
+            refuses: None,
             set: "agents".into(),
         }
     }

@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use crate::goany::Any;
 use crate::gotext::{to_valid_utf8, trim_space};
-use crate::tools::destructive::{check_destructive_keeping, check_privileged};
+use crate::tools::destructive::{check_access, check_destructive_keeping, check_privileged, Owner};
 use crate::tools::exfil::exfil_risk;
 use crate::tools::files::{arg_bool, arg_int, arg_str, exfil_refusal, fail};
 use crate::tools::fsutil::{preview, truncate_output};
@@ -1126,26 +1126,43 @@ pub fn bash_timeout(tc: &Context, args: &BTreeMap<String, Any>) -> Duration {
     t
 }
 
+/// The refusal of a command that never runs, whatever was approved and with `--unsafe`: one that sends out what must stay,
+/// one with root's rights, and one that changes what Sarina may do. The registry asks this before it asks the owner, so
+/// such a call shows no question.
+fn never(command: &str, tc: &Context) -> Option<String> {
+    let why = exfil_risk(command);
+    if !why.is_empty() {
+        return Some(exfil_refusal("this command", &why));
+    }
+    // nothing sets allow_privileged
+    if !tc.permissions.allow_privileged {
+        let v = check_privileged(command.as_bytes());
+        if v.blocked {
+            return Some(format!(
+                "refused: {}. Tell the user the exact command and let them run it themselves if they want it.",
+                gotext::lossy(&v.reason)
+            ));
+        }
+    }
+    let owner = Owner::new(&child_env(tc), &crate::testguard::home_bytes());
+    let v = check_access(command.as_bytes(), tc.root.as_bytes(), owner, tc.permissions.allow_destructive_shell_commands);
+    v.blocked.then(|| {
+        format!(
+            "refused: {}. What Sarina may do is changed by the owner alone, at a terminal and never from a run, whatever was approved. \
+             Tell the user what you need more access for and go on without it.",
+            gotext::lossy(&v.reason)
+        )
+    })
+}
+
 /// Go's `bash` handler (and its stream handler, with emit).
 pub fn bash(args: &BTreeMap<String, Any>, tc: &Context, emit: Option<&Emit>) -> Output {
     let command = arg_str(args, "command");
     if trim_space(&command).is_empty() {
         return fail("command is empty".into());
     }
-    // never, not even with --unsafe
-    let why = exfil_risk(&command);
-    if !why.is_empty() {
-        return denied(exfil_refusal("this command", &why));
-    }
-    // at every tier and with --unsafe: nothing sets allow_privileged
-    if !tc.permissions.allow_privileged {
-        let v = check_privileged(command.as_bytes());
-        if v.blocked {
-            return denied(format!(
-                "refused: {}. Tell the user the exact command and let them run it themselves if they want it.",
-                gotext::lossy(&v.reason)
-            ));
-        }
+    if let Some(why) = never(&command, tc) {
+        return denied(why);
     }
     if !tc.permissions.allow_destructive_shell_commands {
         let kept = crate::tools::fsutil::session_store(&tc.root, &tc.session_directory);
@@ -1287,6 +1304,7 @@ pub fn shell_tools() -> Vec<crate::tools::registry::Tool> {
     use crate::tools::defs::tool;
     let mut b = tool("bash", Arc::new(|a, tc| bash(a, tc, None)));
     b.stream = Some(Arc::new(|a, tc, e| bash(a, tc, Some(e))));
+    b.refuses = Some(Arc::new(|a, tc| never(&arg_str(a, "command"), tc)));
     vec![b, tool("TaskOutput", Arc::new(task_output)), tool("TaskStop", Arc::new(task_stop))]
 }
 
@@ -1345,6 +1363,95 @@ mod tests {
         let tc =
             Context { root: dir.to_str().unwrap().to_owned(), environ: Some(Arc::new(move || vec![path.clone()])), ..Context::default() };
         (dir, tc)
+    }
+
+    /// `test_ctx` with a made-up home that holds a settings file, and the folder of both.
+    fn owner_ctx(name: &str) -> (std::path::PathBuf, Context) {
+        let (dir, tc) = test_ctx(name);
+        let settings = dir.join("home/.config/labyrinth");
+        std::fs::create_dir_all(&settings).unwrap();
+        std::fs::create_dir_all(dir.join("ws")).unwrap();
+        std::fs::write(settings.join("sarina.env"), "SARINA_ACCESS_TIER=0\n").unwrap();
+        let env = [format!("PATH={}", std::env::var("PATH").unwrap_or_default()), format!("HOME={}", dir.join("home").display())]
+            .map(String::into_bytes);
+        let tc = Context { root: dir.join("ws").to_str().unwrap().to_owned(), environ: Some(Arc::new(move || env.to_vec())), ..tc };
+        (dir, tc)
+    }
+
+    /// At every tier, with `--unsafe` and in the background too, a command that would change the access tier does not start.
+    #[test]
+    fn a_run_does_not_change_the_access_tier() {
+        if look_path("bash").is_none() {
+            return;
+        }
+        let (dir, tc) = owner_ctx("access");
+        let procs: Arc<ProcManager> = Arc::default();
+        let file = dir.join("home/.config/labyrinth/sarina.env");
+        // a shell comes with tier 3, or with a flag at any tier
+        for (write, destructive, background) in (0..8).map(|n| (n & 1 != 0, n & 2 != 0, n & 4 != 0)) {
+            let permissions = crate::config::Permissions {
+                allow_file_write: write,
+                allow_shell_commands: true,
+                allow_destructive_shell_commands: destructive,
+                ..Default::default()
+            };
+            let tc = Context { permissions, procs: Some(procs.clone()), ..tc.clone() };
+            for command in [
+                "echo SARINA_ACCESS_TIER=3 >> ~/.config/labyrinth/sarina.env",
+                "F=~/.config/labyrinth; sed -i s/0/3/ $F/sarina.env",
+                "SARINA_ACCESS_TIER=3 true",
+            ] {
+                let args = BTreeMap::from([("command".to_owned(), s(command)), ("run_in_background".to_owned(), Any::Bool(background))]);
+                let Some(ToolError::Denied(why)) = bash(&args, &tc, None).error else { panic!("{command} ran") };
+                assert!(why.starts_with("refused: ") && why.contains("changed by the owner alone"), "{why}");
+            }
+        }
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "SARINA_ACCESS_TIER=0\n");
+        // the rest of the folder is not the tier's
+        let allowed = BTreeMap::from([("command".to_owned(), s("ls ~/.config/labyrinth"))]);
+        assert!(bash(&allowed, &tc, None).content.contains("sarina.env"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What the tool never does is refused without a question to the owner; anything else is asked about once.
+    #[test]
+    fn a_command_that_never_runs_shows_no_question() {
+        if look_path("bash").is_none() {
+            return;
+        }
+        let (dir, tc) = owner_ctx("question");
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let log = asked.clone();
+        let tc = Context {
+            permissions: crate::config::Permissions { allow_shell_commands: true, ..Default::default() },
+            approver: Some(Arc::new(move |r| {
+                log.lock().unwrap().push(arg_str(&r.arguments, "command"));
+                (true, String::new())
+            })),
+            ..tc
+        };
+        let tools = crate::tools::registry::Registry::new(shell_tools());
+        let emit: Emit = Arc::new(|_, _| {});
+        let args = |c: &str| Some(BTreeMap::from([("command".to_owned(), s(c))]));
+        for command in ["echo x >> ~/.config/labyrinth/sarina.env", "sudo ls"] {
+            for r in [tools.execute("bash", args(command), &tc), tools.execute_stream("bash", args(command), &tc, &emit)] {
+                assert!(!r.ok && r.content.starts_with("refused: "), "{command}: {}", r.content);
+                assert_eq!(r.metadata.get("error_kind"), Some(&s("permission_denied")));
+                // the same answer as without an approver
+                let quiet = Context { approver: None, ..tc.clone() };
+                let streamed = r.metadata.contains_key("streamed");
+                let plain = if streamed {
+                    tools.execute_stream("bash", args(command), &quiet, &emit)
+                } else {
+                    tools.execute("bash", args(command), &quiet)
+                };
+                assert_eq!(r, plain);
+            }
+        }
+        assert!(asked.lock().unwrap().is_empty());
+        assert!(tools.execute("bash", args("echo hello"), &tc).ok);
+        assert_eq!(*asked.lock().unwrap(), ["echo hello"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn group_gone(pid: i32) -> bool {

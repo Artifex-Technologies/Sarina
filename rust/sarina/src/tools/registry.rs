@@ -173,6 +173,8 @@ pub type Emit = Arc<dyn Fn(&str, &str) + Send + Sync>;
 /// A handler that can also report output while it runs (Go's StreamHandler).
 pub type StreamHandler = Arc<dyn Fn(&BTreeMap<String, Any>, &Context, &Emit) -> Output + Send + Sync>;
 
+pub type Refuses = Arc<dyn Fn(&BTreeMap<String, Any>, &Context) -> Option<String> + Send + Sync>;
+
 /// A name, a model-visible description and schema, a handler, the permission the call needs and the plan-mode class.
 #[derive(Clone)]
 pub struct Tool {
@@ -182,6 +184,9 @@ pub struct Tool {
     pub class: Class,
     /// used instead of the handler by execute_stream
     pub stream: Option<StreamHandler>,
+    /// Not in Go: why the tool refuses a call whatever is approved, if it can tell without running it. Asked before the
+    /// approver, so the owner is not asked about a call that is refused anyway.
+    pub refuses: Option<Refuses>,
     /// Not in Go: the tool set it belongs to ([`crate::tools::sets`]; `core` is always offered). With
     /// `SARINA_TOOLSETS=auto` a tool is offered only while its set is loaded.
     pub set: String,
@@ -367,7 +372,7 @@ impl Registry {
     }
 
     /// Go's `Execute`: never fails; failures are results the model reads. Order: unknown tool, the operator's policy, the
-    /// permission gate, the schema, the approver, the handler (a panic in it is a result too).
+    /// permission gate, the schema, what the tool never does, the approver, the handler (a panic in it is a result too).
     pub fn execute(&self, name: &str, args: Option<BTreeMap<String, Any>>, tc: &Context) -> ToolResult {
         self.run(name, args, tc, None)
     }
@@ -408,7 +413,17 @@ impl Registry {
                 }
             }
         };
+        let streamed = emit.is_some() && t.stream.is_some();
         if let (Some(approver), true) = (&tc.approver, needs_approval(t)) {
+            // a panic here is left to the handler, which asks the same again
+            let refuses = || t.refuses.as_ref().and_then(|refuses| refuses(&args, tc));
+            if let Some(why) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(refuses)).ok().flatten() {
+                let mut metadata = md("permission_denied");
+                if streamed {
+                    metadata.insert("streamed".into(), Any::Bool(true));
+                }
+                return ToolResult { name: name.into(), content: why, metadata, ..ToolResult::default() };
+            }
             let (allow, mut why) = approver(&ApprovalRequest {
                 tool: name.into(),
                 tool_call_id: tc.tool_call_id.clone(),
@@ -428,7 +443,6 @@ impl Registry {
             }
         }
         let handler = t.handler.clone();
-        let streamed = emit.is_some() && t.stream.is_some();
         let call = || match (emit, &t.stream) {
             (Some(e), Some(st)) => st(&args, tc, e),
             _ => handler(&args, tc),

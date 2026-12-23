@@ -529,6 +529,7 @@ fn load_tools(choice: Arc<Choice>, available: BTreeMap<String, (String, Vec<Stri
         requires: Permission::None,
         class: Class::ReadOnly,
         stream: None,
+        refuses: None,
         set: CORE.into(),
     }
 }

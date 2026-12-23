@@ -327,7 +327,7 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
 - **Properties and fuzzing**: `rust/fuzz` targets `shellparse`, `bash_guards`, `parse_float`, `secrets` (cargo-fuzz, nightly; not run on
   this PC, which has no nightly toolchain); their bodies run on stable in `tests/properties.rs` over random bytes,
   shell-shaped lines and every fixture line with bytes changed. What must hold: no panic; a line that does not parse is
-  refused by both guards; a privileged or destructive program, or one built at run time, is refused wherever it sits;
+  refused by each guard; a redirection to Sarina's settings file is refused wherever it sits; a privileged or destructive program, or one built at run time, is refused wherever it sits;
   `sudo` before anything is refused; ParseFloat agrees with Rust's parser on plain decimals and round-trips every finite
   float; ValidateArgs never adds a key and is idempotent; content ExfilRisk refuses always names a store for
   PrivateReference too; a secret file name stays one in any folder and in any case.
@@ -1569,6 +1569,43 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   the ordinary commands beside it not). The guards stay a guard-rail: a script file (`sh x.sh`), a text that went
   through a program (`... | sed ... | sh`, `base64 -d`), a function called after the `cd` it was defined before, and
   a wrapper the table does not know are not seen.
+- **No command changes what Sarina may do** (2026-12-22; docs/ACCESS_LADDER.md): in Go one allowed shell command
+  (`echo SARINA_ACCESS_TIER=3 >> ~/.config/labyrinth/sarina.env`) raised the access tier: the file tools refuse that file,
+  the bash tool did not. A third check, `check_access` (`tools/destructive/access.rs`), now stands beside
+  `check_privileged` and `check_destructive`. It uses their parser and their checker (folders, nested shells,
+  here-documents, `xargs`, interpreters), runs for every command, and nothing switches it off.
+  - *What it refuses:* a command that names `sarina.env` (in `~/.config/labyrinth`, under `$XDG_CONFIG_HOME`, in
+    `~/.sarina`, and the copies `evals/ladder.py` keeps beside it), for reading too; one that moves, replaces, copies or
+    walks through its folder; one that names Heimdall's configuration; one that sets `SARINA_ACCESS_TIER` or the
+    service's `SARINA_SERVICE_PERMIT_*` for another program, or writes a unit of Sarina's; one that starts another Sarina
+    with a flag that adds to the tier; and `ladder.py apply` and `lower`. An `rm -rf ~`, which takes the file too, is
+    left to `check_destructive` while that check is on: its reason is the better one.
+  - *How a word is judged:* as a path, from every folder the shell may be in, with its braces, patterns and links
+    followed (a link to a file that is not there yet, and a hard link, included). A variable has every value the line
+    gives it and the one of the command's environment, and `${x:-word}` the word too. A part that stays unknown
+    stands for anything, and the word is refused when enough of it is written out to be one of these places
+    (`$x/sarina.env`, `~/.config/labyrinth/$f`), not when it only holds a variable (`$a/$b`). The pattern of a `grep`,
+    the message of a `git commit` and a text with a path in it are no paths. Inline code is refused when it holds the
+    file's full path, or its name together with a call that finds the home folder or starts a program.
+  - *Script files:* a shell script in the workspace that the command runs or sources is read (up to 256 KiB, each file
+    once, at most 32) and checked like a command; what cannot be read in one is no refusal. Scripts of other languages
+    are not read.
+  - *What it leaves out, because it is not Sarina's account that could change it:* `/etc/sarina/service.env`, units and
+    start-up files under `/etc`, `heimdalld grant` (all need root, which `check_privileged` refuses). Because it does not
+    set the tier: `labyrinth-sarina-setting`, the settings of the service and the console over HTTP.
+  - *What it does not see:* a program written earlier, an archive unpacked in a folder above it, text that went through
+    another program (`base64 -d | sh`), the elements of an array, a loop over more than 16 values, `find DIR | xargs`
+    without the variable's name in the line. A script that gives itself another `HOME` is judged with the real one as
+    well.
+  - *No question for a call that is refused anyway:* the registry asked the approver before the handler ran, so a card
+    was shown even for `sudo`. A tool can now say what it refuses whatever is approved (`Tool::refuses`), and the
+    registry asks that first; the bash tool gives its three fixed checks there (secrets sent out, root's rights, this
+    one). The answer is the one the handler gives.
+
+  The parser keeps, per word, which parameter stands at each run-time part (`Word::vars`) and, per `for` and `select`,
+  the variable it sets (`Command::loop_var`); no fixture holds them and no recorded answer changed. Tests:
+  `tools::destructive::access::tests`, `tools::exec::tests` (the tool itself with a made-up home, and the approver that
+  is not asked), `tests/properties.rs`.
 - **The file tools: a failed read, the edit loop, what grep left out (2026-12-09).** Four answers differ from Go's:
   - `read_file` marked the file as read before it read it, so a read that failed (a line range holding more than
     the bound) let a later `write_file` replace the whole file unseen. The mark is set when the text is given.
