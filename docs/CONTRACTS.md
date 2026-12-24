@@ -130,6 +130,10 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     is `~/Documents/Sarina` (`--cwd`; the unit names it, `--cwd %h/Documents/Sarina`, and it is also the default; see
     the workspace, below); conversations are kept where the voice path keeps them (`SARINA_SESSION_DIR`, else
     `/var/lib/sarina/sessions`; `--session-dir`).
+  - **Beside Heimdall's lock** (since 2026-12-24). While `/etc/heimdall/contained` exists the unit does not start the
+    host, and a client is turned away at once: its connection ends before any hello, and it tries again later, as with a
+    host that is not there. The socket stays, so the first client after the release starts the host, and nothing has to be
+    started by hand. (`sarina app-host` run by hand says why and exits 3, as every command but `version` and `help` does.)
   - **The conversation marker** (since 2026-12-11). Heimdall holds its advisories while a conversation with Sarina is
     open (section "The spoken-question programs"), so the host keeps `$XDG_RUNTIME_DIR/labyrinth-sarina/conv-app.session`
     while a run is in progress or waits on a card, and while a client is connected and the host has a current

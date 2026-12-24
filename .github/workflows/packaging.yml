@@ -37,6 +37,9 @@ jobs:
       # what the script that sets the access tier writes and refuses, on made-up files
       - name: the access ladder's script
         run: python3 -I tests/test_ladder.py
+      # no service of Sarina's starts beside it, and the app's socket outlives it
+      - name: the systemd units beside Heimdall's lock
+        run: python3 -I tests/test_units.py
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
 
       # ---- the spoken-question programs

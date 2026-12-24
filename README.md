@@ -182,7 +182,8 @@ Read from the environment (Labyrinth keeps them in `~/.config/labyrinth/sarina.e
   default (`rust/sarina/src/trust.rs`; Heimdall's docs/TRUST.md).
 - **Heimdall can contain her.** While Heimdall's lock `/etc/heimdall/contained` exists she does not start
   (only `version` and `help` answer) and says how the owner releases her (Settings > Security, or
-  `sudo heimdalld contain release`). The lock survives a restart (Heimdall's docs/CONTAIN.md).
+  `sudo heimdalld contain release`). The lock survives a restart (Heimdall's docs/CONTAIN.md). systemd does not
+  start her services beside it either; the app's socket stays, and the first window after the release starts the host.
 - **Skills she may read.** The section tools only open skills the model may start, or one the operator
   started; an operator-only skill stays closed to her.
 - **Troubleshooting is read-only first.** `sarina doctor` changes nothing and never prints keys or
