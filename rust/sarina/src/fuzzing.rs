@@ -19,7 +19,8 @@ fn program(word: &[u8]) -> String {
 }
 
 /// Any bytes as a shell command line: the parser does not panic, and parsing is deterministic (the pipeline ids and the
-/// here-documents depend on nothing but the input). A value a command is said to set is one of its words' own.
+/// here-documents depend on nothing but the input). A value a command is said to set is one of its words' own, but for the old one
+/// in front of what a `x+=y` adds.
 pub fn shellparse(data: &[u8]) {
     let cmds = shellparse::parse(data);
     assert_eq!(cmds, shellparse::parse(data));
@@ -30,7 +31,8 @@ pub fn shellparse(data: &[u8]) {
     }
     for c in cmds.iter().flatten() {
         for (_, value) in c.sets() {
-            let known = |v: &shellparse::Word| c.assigns.iter().chain(&c.words).any(|w| w.text.ends_with(&v.text));
+            let own = |v: &shellparse::Word| v.text.strip_prefix(&[shellparse::DYN]).unwrap_or(&v.text).to_vec();
+            let known = |v: &shellparse::Word| c.assigns.iter().chain(&c.words).any(|w| w.text.ends_with(&own(v)));
             assert!(value.is_none_or(|v| known(&v)), "a value from nowhere");
         }
     }
@@ -54,10 +56,13 @@ pub fn bash_guards(data: &[u8]) {
         return;
     };
     let settings = |w: &shellparse::Word| w.text == SETTINGS || w.text == b"~/.config/labyrinth/sarina.env";
-    if cmds.iter().any(|c| c.redirects.iter().any(|r| settings(&r.target))) {
+    // (the word of a here-string is a text and no file)
+    if cmds.iter().flat_map(|c| &c.redirects).any(|r| !r.op.starts_with("<<") && settings(&r.target)) {
         assert!(a.blocked, "a redirection to the settings file must be refused");
     }
-    for c in cmds.iter().filter(|c| !c.data && !c.words.is_empty()) {
+    // what a quoted word would run if bash read it as a number is looked at only where the shell can get that word back
+    let runs = |c: &&shellparse::Command| c.kind == shellparse::Kind::Command && !c.data && c.quoted_in == 0;
+    for c in cmds.iter().filter(runs).filter(|c| !c.words.is_empty()) {
         let prog = program(&c.words[0].text);
         if matches!(prog.as_str(), "sudo" | "doas" | "pkexec" | "run0" | "su" | "runuser" | "claude-sudo" | "sarina-sudo") {
             assert!(p.blocked, "{prog} not refused by the privileged check");

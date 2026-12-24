@@ -20,7 +20,7 @@
 pub const DYN: u8 = 0;
 
 /// One shell word with quoting removed.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Word {
     /// unquoted text; run-time parts are [`DYN`]
     pub text: Vec<u8>,
@@ -28,11 +28,15 @@ pub struct Word {
     pub quoted: bool,
     /// contains a `<(...)` or `>(...)` process substitution
     pub proc_sub: bool,
-    /// Not in Go. The run-time parts that are a parameter: where the [`DYN`] is in `text`, and the expansion as it is
-    /// written, without the `$` and the braces (`HOME`, `x:-y`). A guard that knows a value can put it there.
-    pub vars: Vec<(usize, Vec<u8>)>,
+    /// Not in Go. The run-time parts of which the text shows where they come from: a guard that knows what one comes to can put
+    /// it there. A number (`$((1))`) and what a pattern finds are none.
+    pub parts: Vec<Part>,
     /// Not in Go. The elements of a `NAME=(...)`, whose text is [`DYN`].
     pub list: Vec<Word>,
+    /// Not in Go, and not the parser's: a guard put values in, and by one that it does not know the word may be none or several.
+    pub loose: bool,
+    /// Not in Go. A `{` stands in it outside quotes, so that bash may make several words of it (`{a,b}`).
+    pub brace: bool,
 }
 
 impl Word {
@@ -42,12 +46,34 @@ impl Word {
     }
 }
 
+/// A part of a word that is made at run time.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Part {
+    /// where its [`DYN`] is in the word's text
+    pub at: usize,
+    pub from: Source,
+    /// It stands outside double quotes where bash cuts what it comes to at its blanks: the word may become several, or none.
+    pub splits: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Source {
+    /// The value of a parameter: the expansion as it is written, without the `$` and the braces (`HOME`, `x:-y`, `1`, `@`).
+    Parameter(Vec<u8>),
+    /// What the commands of a `$(...)` print: the index of the first one in the list, and the one past the last.
+    Output(usize, usize),
+    /// The name of a file with what the commands of a `<(...)` print, and of a `>(...)`: counted in the same way.
+    File(usize, usize),
+}
+
 /// One redirection on a command.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Redirect {
     /// `>`, `>>`, `>|`, `&>`, `&>>`, `<>`, `>&`, `<`, `<&`, `<<`, `<<-`, `<<<`
     pub op: String,
     pub target: Word,
+    /// Not in Go. The descriptor in front of it as it is written (`2`, `{fd}`), empty where none is.
+    pub fd: Vec<u8>,
 }
 
 impl Redirect {
@@ -63,6 +89,25 @@ impl Redirect {
             _ => false,
         }
     }
+
+    /// Not in Go. Whether the redirection gives the command a standard input of its own. One that is only another open one
+    /// (`<&3`) does not count: what that holds is not said.
+    pub fn reads(&self) -> bool {
+        matches!(self.op.as_str(), "<" | "<<" | "<<-" | "<<<" | "<>") && (self.fd.is_empty() || crate::gotext::atoi(&self.fd) == Some(0))
+    }
+}
+
+/// What bash takes an entry of the list for. Another shell may read the same text differently, and so does bash where an
+/// alias stands for `case` or `[[`: a guard that cannot rule that out takes each of them for a command.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kind {
+    #[default]
+    Command,
+    /// One pattern of a `case` clause (`a | b)` has two), with [`Command::data`].
+    Pattern,
+    /// What a `[[ ... ]]` holds after its first `&&`, `||` or `(`: words to compare. A redirection behind the `]]` is as real
+    /// as any (`[[ a && b ]] >f`).
+    Test,
 }
 
 /// One simple command.
@@ -74,13 +119,15 @@ pub struct Command {
     pub words: Vec<Word>,
     pub redirects: Vec<Redirect>,
     /// the here-documents attached to it, as the command reads them: what the shell puts in is [`DYN`]
-    pub heredocs: Vec<Vec<u8>>,
+    pub heredocs: Vec<Word>,
     /// non-zero: commands sharing an id form one pipeline, in order
     pub pipe_id: usize,
     /// set when this command is a function definition header
     pub func_name: Vec<u8>,
     /// a for/case word list: the words are data, not a command
     pub data: bool,
+    /// Not in Go.
+    pub kind: Kind,
     /// Not in Go. The variable a `for` or `select` sets to each of the words.
     pub loop_var: Vec<u8>,
     /// Not in Go. Non-zero for a command inside a subshell or a substitution (`( ... )`, `$( ... )`, backticks, a process
@@ -88,6 +135,9 @@ pub struct Command {
     /// their own, so what one of them changes (the folder) holds for the commands after it up to this index, and for none
     /// outside.
     pub subshell_end: usize,
+    /// Not in Go. For the definition of a function, one past its body's commands in the list; 0 where that is not known, which
+    /// can be as far as the list goes.
+    pub body_end: usize,
     /// Not in Go. Non-zero when the command's standard input is a pipe whose writer is a command of the list: that
     /// command's index plus one. It is set for the pipeline's next member and, when that member is a subshell or a
     /// compound command (`{ }`, `if`, `while`, `until`, `for`, `select`, `case`), for the commands inside it, which read
@@ -97,20 +147,35 @@ pub struct Command {
     /// Not in Go. With `reads`: the index of the writer's first command. One less than `reads` for a simple command; for
     /// a subshell or a compound command every command from here up to `reads` is inside it.
     pub reads_from: usize,
+    /// Not in Go. With `reads`: it is that reader itself. A command inside one may read something else, what the subshell or the
+    /// compound command around it is given (`a | { b; } <<< x`).
+    pub reader: bool,
+    /// Not in Go. Non-zero for a command that stands in a quoted word of another one, where bash finds it only if it gets that word
+    /// back and reads it as a number (`f 'a[$(b)]'`): the index in the list of the command the word belongs to, plus one.
+    pub quoted_in: usize,
+    /// Not in Go. For a command in a loop: where the outermost one around it lies in the list. What stands further down in it may
+    /// run before the command does.
+    pub turns: std::ops::Range<usize>,
+    /// Not in Go. Non-zero inside a subshell or a compound command that is redirected behind its end (`{ a; } <<< x`): the index in
+    /// the list of the innermost such redirection's entry, plus one. That entry has in it where the next one around it is.
+    pub around: usize,
     /// Not in Go. How the command follows the one before it in the list, where that says where the shell is.
     pub after: After,
+    /// Not in Go. With [`After::Plain`]: it runs, and in the shell itself, so that what it sets holds from there on. No `&&` or
+    /// `||` stands before it, no `&` behind it, and it is in no pipeline.
+    pub certain: bool,
 }
 
 impl Command {
     /// Not in Go. The variables the command sets in its shell. The value is `None` where the text does not show it: a
-    /// list, `+=`, an element, what `read`, `printf -v` and the like put in. An empty name stands for any variable: the
+    /// list, an element, what `read`, `printf -v` and the like put in. An empty name stands for any variable: the
     /// name is made at run time, or a text is run that is not in the list. A loop's variable has one entry for each word.
     pub fn sets(&self) -> Vec<(Vec<u8>, Option<Word>)> {
         let mut out = Vec::new();
         let mut unknown = |name: &[u8]| out.push((if is_name(name) { name.to_vec() } else { Vec::new() }, None));
         // ${x:=value}
         let words = self.assigns.iter().chain(&self.words).chain(self.redirects.iter().map(|r| &r.target));
-        for (_, expr) in words.flat_map(|w| &w.vars) {
+        for expr in words.flat_map(|w| &w.parts).filter_map(Part::parameter) {
             let end = expr.iter().position(|c| !c.is_ascii_alphanumeric() && *c != b'_').unwrap_or(expr.len());
             if expr[end..].starts_with(b"=") || expr[end..].starts_with(b":=") || expr[end..].starts_with(b"[") {
                 unknown(&expr[..end]);
@@ -206,11 +271,15 @@ fn assignment(w: &Word) -> Option<(Vec<u8>, Option<Word>)> {
     if !is_name(name) {
         return name.contains(&DYN).then(Default::default);
     }
-    let vars = w.vars.iter().filter(|(at, _)| *at > i).map(|(at, v)| (at - i - 1, v.clone())).collect();
-    let value = Word { text: w.text[i + 1..].to_vec(), quoted: w.quoted, proc_sub: w.proc_sub, vars, list: Vec::new() };
-    // a list or a substitution has a run-time part that is no parameter
-    let shown = end == i && value.text.iter().filter(|&&c| c == DYN).count() == value.vars.len();
-    Some((name.to_vec(), shown.then_some(value)))
+    // `NAME+=value` is `NAME=${NAME}value`; an element is not worked out
+    let old = (&w.text[end..i] == b"+").then(|| Part { at: 0, from: Source::Parameter(name.to_vec()), splits: false });
+    let before = usize::from(old.is_some());
+    let text = [&[DYN][..before], &w.text[i + 1..]].concat();
+    // bash cuts no value at its blanks
+    let own = w.parts.iter().filter(|p| p.at > i).map(|p| Part { at: p.at - i - 1 + before, from: p.from.clone(), splits: false });
+    let parts = old.into_iter().chain(own).collect();
+    let shown = end + before == i;
+    Some((name.to_vec(), shown.then(|| Word { text, quoted: w.quoted, proc_sub: w.proc_sub, parts, ..Word::default() })))
 }
 
 /// How a command follows the one before it in the list.
@@ -228,6 +297,16 @@ pub enum After {
     And,
     /// `Plain`, and it is the next member of the pipeline the command before it in the list is in.
     Pipe,
+}
+
+impl Part {
+    /// The expansion it is, when it is a parameter's.
+    pub fn parameter(&self) -> Option<&[u8]> {
+        match &self.from {
+            Source::Parameter(text) => Some(text),
+            Source::Output(..) | Source::File(..) => None,
+        }
+    }
 }
 
 /// Parses `src`. It fails on unterminated quotes and substitutions, which a shell would reject too. The commands come in
@@ -250,6 +329,14 @@ pub fn parse_with(src: &[u8], extglob: bool) -> Result<Vec<Command>, String> {
         return Err("a case inside $(...) or <(...) cannot be checked".into());
     }
     Ok(cmds)
+}
+
+/// Reads the word of a `${x:-word}`, where blanks and separators are text, and the commands that run in it: the word's parts
+/// are counted in that list.
+pub fn parse_value(text: &[u8]) -> Result<(Word, Vec<Command>), String> {
+    let (mut cmds, mut shared) = (Vec::new(), Shared::default());
+    let (word, _) = Parser::new(text, &mut cmds, &mut shared).read_word(At::Value)?;
+    Ok((word, cmds))
 }
 
 const MAX_DEPTH: usize = 40;
@@ -322,6 +409,9 @@ struct Shared {
     /// A `case` was read inside a `$(...)`, `<(...)` or `>(...)`. This reader ends the substitution at the `)` of the
     /// first pattern and takes the rest for words or for quoted text, where bash runs it. Refused as `brace_command` is.
     case_in_sub: bool,
+    /// Something stands in or around a `case` that bash takes for a syntax error. It runs nothing of such a text, but a shell
+    /// that is typed into goes on with the next line: from here on what stands in a pattern's place is listed as commands.
+    broken_case: bool,
     /// how many bytes were read a second time ([`MAX_REREAD`])
     reread: usize,
     /// extended patterns may be switched on ([`parse_with`])
@@ -369,9 +459,9 @@ struct Parser<'a, 'o> {
     /// the text of a here-document, which a shell may read: what bash only takes for text runs there
     body: bool,
     /// bodies read for a command not finished yet (an outer frame's), by its serial, in reading order
-    stash: Vec<(u64, Vec<u8>)>,
-    /// the parameters of the word being read ([`Word::vars`])
-    vars: Vec<(usize, Vec<u8>)>,
+    stash: Vec<(u64, Word)>,
+    /// the run-time parts of the word being read ([`Word::parts`])
+    parts: Vec<Part>,
 }
 
 fn reserved(t: &[u8]) -> bool {
@@ -451,6 +541,15 @@ fn compound_opener(t: &[u8]) -> bool {
     matches!(t, b"{" | b"if" | b"while" | b"until" | b"for" | b"select" | b"case" | b"[[")
 }
 
+/// A compound command that is open.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Opened {
+    Case,
+    /// `while`, `until`, `for`, `select`
+    Loop,
+    Other,
+}
+
 /// The words that go on with a compound command or end it.
 const CLOSING: [&[u8]; 8] = [b"then", b"do", b"done", b"fi", b"else", b"elif", b"}", b"esac"];
 
@@ -481,6 +580,8 @@ enum At {
     Regex,
     /// what `==`, `=` and `!=` in `[[ ]]` compare with
     Pattern,
+    /// the word of a `${x:-word}`, where blanks and separators are text
+    Value,
     Argument,
 }
 
@@ -499,6 +600,21 @@ enum Inside {
 /// Whether bash may run something while it expands a text.
 fn runs(text: &[u8]) -> bool {
     text.contains(&b'`') || text.windows(2).any(|w| matches!(w, b"$(" | b"${" | b"<(" | b">("))
+}
+
+/// Whether a text holds a command to run, once it is expanded.
+pub fn runs_command(text: &[u8]) -> bool {
+    text.contains(&b'`') || text.windows(2).any(|w| w == b"$(")
+}
+
+/// Whether a text may name a variable with an index in which a command runs: `a[$(b)]`.
+pub fn runs_in_index(text: &[u8]) -> bool {
+    runs_command(text) && (1..text.len()).any(|i| is_index(text, i))
+}
+
+/// Whether an index may begin at this place of a text: a `[` with a name before it.
+fn is_index(text: &[u8], i: usize) -> bool {
+    text[i] == b'[' && (matches!(text[i - 1], b'_' | DYN) || text[i - 1].is_ascii_alphanumeric())
 }
 
 fn is_name(t: &[u8]) -> bool {
@@ -704,7 +820,7 @@ impl<'a, 'o> Parser<'a, 'o> {
             quoted: false,
             body: false,
             stash: Vec::new(),
-            vars: Vec::new(),
+            parts: Vec::new(),
         }
     }
 
@@ -775,13 +891,14 @@ impl<'a, 'o> Parser<'a, 'o> {
         r
     }
 
-    /// The commands of `$(...)`, `<(...)` or `>(...)`, read from after its `(`. `dollar`: it may be `$((...))`.
-    fn substitution(&mut self, dollar: bool) -> Result<(), String> {
+    /// The commands of `$(...)`, `<(...)` or `>(...)`, read from after its `(`. `dollar`: it may be `$((...))`, a number, and
+    /// the answer is false then.
+    fn substitution(&mut self, dollar: bool) -> Result<bool, String> {
         self.pos = self.join(self.pos);
         if self.peek() == b'(' {
             return self.double(dollar);
         }
-        self.commands()
+        self.commands().map(|()| true)
     }
 
     fn commands(&mut self) -> Result<(), String> {
@@ -801,7 +918,7 @@ impl<'a, 'o> Parser<'a, 'o> {
     /// `$((`, `<((` and `>((`, read from the second `(`. Bash takes everything up to the `)` that closes the first one,
     /// the way it reads arithmetic, and looks then what it has: arithmetic after a `$` when the second `(` is closed
     /// right before, else a list of commands that begins with a subshell (`$((a); (b))`).
-    fn double(&mut self, dollar: bool) -> Result<(), String> {
+    fn double(&mut self, dollar: bool) -> Result<bool, String> {
         let (from, mark, left_open) = (self.pos, self.mark(), self.left_open.len());
         self.pos += 1;
         self.pair(b'(', b')', Inside::Arithmetic, &mut Vec::new())?;
@@ -809,7 +926,7 @@ impl<'a, 'o> Parser<'a, 'o> {
         if dollar && self.peek() == b')' {
             self.pos += 1;
             self.no_comment(from)?;
-            return self.stays_arithmetic(from);
+            return self.stays_arithmetic(from).map(|()| false);
         }
         self.pair(b'(', b')', Inside::Arithmetic, &mut Vec::new())?;
         self.back(mark, from)?;
@@ -821,11 +938,11 @@ impl<'a, 'o> Parser<'a, 'o> {
             if self.pos != end || self.left_open.len() > left_open {
                 return Err("a <(( or >(( ends at another place when its commands are read".into());
             }
-            return Ok(());
+            return Ok(true);
         }
         self.no_comment(from)?;
         let src = self.src;
-        self.sub(&src[from..self.pos - 1], self.quoted)
+        self.sub(&src[from..self.pos - 1], self.quoted).map(|()| true)
     }
 
     /// Bash looks at the text of a `$((...))`, which begins at `from`, once more before it works it out, and runs it as
@@ -970,6 +1087,14 @@ impl<'a, 'o> Parser<'a, 'o> {
         }
     }
 
+    /// Notes the outermost loop around the commands from `start` on.
+    fn mark_loop(&mut self, start: usize) {
+        let turns = start..self.out.len();
+        for c in &mut self.out[start..] {
+            c.turns = turns.clone();
+        }
+    }
+
     /// parse_seq reads commands until EOF (term == 0) or the matching ')' (term == b')').
     fn parse_seq(&mut self, term: u8) -> Result<(), String> {
         self.depth += 1;
@@ -988,9 +1113,15 @@ impl<'a, 'o> Parser<'a, 'o> {
     /// length of the list when this member of the pipeline began.
     fn finish(&mut self, cur: &mut Current, pipe: &mut usize, sep: u8, from: usize) -> Result<(), String> {
         let cmd = std::mem::take(&mut cur.cmd);
-        self.evaluated(&cmd)?;
+        let quoted = self.evaluated(&cmd)?;
         let mut pushed = None;
+        // what is redirected behind a subshell or a compound command stands in an entry of its own
+        let behind = cmd.words.is_empty() && cmd.assigns.is_empty() && cmd.func_name.is_empty() && cmd.loop_var.is_empty();
         let link = self.link.take();
+        // the pipes inside a compound command that ended without a separator (`{ a | while b; do c; done }`)
+        while self.reads.len() > self.reads_floor && self.reads.last().is_some_and(|r| r.0 > self.nest) {
+            self.reads.pop();
+        }
         if !cmd.words.is_empty()
             || !cmd.assigns.is_empty()
             || !cmd.redirects.is_empty()
@@ -1005,8 +1136,10 @@ impl<'a, 'o> Parser<'a, 'o> {
                 self.shared.compound = true;
             }
             cmd.pipe_id = *pipe;
+            cmd.certain &= *pipe == 0;
             if let Some(r) = self.reads.last() {
                 (cmd.reads, cmd.reads_from) = (r.1, r.2);
+                cmd.reader = r.1 != 0 && r.0 == self.nest;
             }
             cmd.after = match link {
                 _ if self.shared.compound || self.nest != 0 => After::Unknown,
@@ -1024,6 +1157,10 @@ impl<'a, 'o> Parser<'a, 'o> {
                 }
             }
             let idx = self.out.len();
+            self.out[quoted..].iter_mut().for_each(|c| c.quoted_in = idx + 1);
+            if behind {
+                self.out[from..].iter_mut().filter(|c| c.around == 0).for_each(|c| c.around = idx + 1);
+            }
             self.out.push(cmd);
             pushed = Some(idx);
             // here-documents waiting for this command now point at its place in out
@@ -1047,6 +1184,7 @@ impl<'a, 'o> Parser<'a, 'o> {
         // reads this command, or the commands of the subshell or compound command that ended here (none when it held
         // no command).
         let writer = match (sep, pushed) {
+            (b'|', Some(i)) if behind => Some((i + 1, from)),
             (b'|', Some(i)) => Some((i + 1, i)),
             (b'|', None) if from < self.out.len() => Some((self.out.len(), from)),
             (b'|', None) => Some((0, 0)),
@@ -1070,13 +1208,16 @@ impl<'a, 'o> Parser<'a, 'o> {
 
     /// Lists what a builtin runs out of a quoted word: it expands the subscript of a variable it is given by name
     /// (`let 'a[$(x)]=1'`, `test -v 'a[$(x)]'`), and `declare -a` the text of a list (`'a=($(x))'`). A quoted value that
-    /// names such a variable is expanded where bash expects a number later: `x='a[$(b)]'; ((x))`.
-    fn evaluated(&mut self, cmd: &Command) -> Result<(), String> {
+    /// names such a variable is expanded where bash expects a number later: `x='a[$(b)]'; ((x))`. It may come there from
+    /// any word (`read x <<<'a[$(b)]'`, `set -- 'a[$(b)]'; (($1))`), of which only the subscript is looked into. Returned is where
+    /// what those hold begins in the list ([`Command::quoted_in`]).
+    fn evaluated(&mut self, cmd: &Command) -> Result<usize, String> {
         let program = cmd.words.iter().map(|w| w.text.as_slice()).find(|t| !matches!(*t, b"builtin" | b"command"));
         let made = |p: &[u8]| p.iter().any(|c| [DYN, b'*', b'?', b'{'].contains(c));
         let declares = |p: &[u8]| made(p) || matches!(p, b"declare" | b"typeset" | b"local" | b"export" | b"readonly");
         let names = |p: &[u8]| declares(p) || matches!(p, b"let" | b"unset" | b"read" | b"wait" | b"printf" | b"test" | b"[" | b"[[");
-        let words = if cmd.data || !program.is_some_and(names) { &[] } else { &cmd.words[..] };
+        let named = cmd.kind == Kind::Test || program.is_some_and(names);
+        let words = if cmd.data || !named { &[] } else { &cmd.words[..] };
         for w in cmd.assigns.iter().chain(words).filter(|w| w.quoted) {
             if let Some(i) = w.text.iter().position(|&c| c == b'[').filter(|&i| i > 0) {
                 // an unknown part may be empty: `"a[\$$x(b)]"`
@@ -1095,7 +1236,33 @@ impl<'a, 'o> Parser<'a, 'o> {
                 self.inner(value, nest).list_value()?;
             }
         }
-        Ok(())
+        let start = self.out.len();
+        let others = if words.is_empty() { &cmd.words[..] } else { &[] };
+        let here = cmd.redirects.iter().filter(|r| r.op == "<<<").map(|r| &r.target);
+        for w in others.iter().chain(here).filter(|w| w.quoted && runs_command(&w.text)) {
+            for i in (1..w.text.len()).filter(|&i| is_index(&w.text, i)) {
+                self.subscript(&w.text[i..])?;
+            }
+        }
+        Ok(start)
+    }
+
+    /// Lists what runs in the subscript a text begins with. One that does not end is none.
+    fn subscript(&mut self, text: &[u8]) -> Result<(), String> {
+        let (nest, start) = (self.nest + 1, self.out.len());
+        let mut p = self.inner(text, nest);
+        p.pos = 1;
+        let r = p.pair(b'[', b']', Inside::Subscript, &mut Vec::new());
+        let read = p.pos;
+        self.mark_subshell(start);
+        self.reread(read)?;
+        match r {
+            Err(e) if e.starts_with("unterminated") => {
+                self.out.truncate(start);
+                Ok(())
+            }
+            r => r,
+        }
     }
 
     fn parse_seq_inner(&mut self, term: u8) -> Result<(), String> {
@@ -1103,25 +1270,47 @@ impl<'a, 'o> Parser<'a, 'o> {
             return Err("command nesting is too deep".into());
         }
         let serial = self.next_serial();
-        let mut cur = Current { cmd: Command::default(), serial };
+        let in_test = if self.cond { Kind::Test } else { Kind::Command };
+        let mut cur = Current { cmd: Command { kind: in_test, ..Command::default() }, serial };
         let mut pipe = 0usize;
         let mut head = Head::No;
         let mut after_time = AfterTime::No;
         let mut coproc = Coproc::No;
         let mut program = 0; // the word after `coproc NAME a=1`
+        let mut may_skip = false; // a `&&` or `||` was the last separator with a command before it
+        let mut descriptor = Vec::new(); // what stands right before the redirection that comes next
         let mut tested = false; // the last word was the `]]` that ends a `[[`
         let mut equals = None; // where the last word ended, when that was with a `=`
         let (mut piped, mut piped_time) = (false, false); // nothing was read since a `|`, and it was so before a `time`
         let nest_floor = self.nest; // a closing word with nothing open in this frame closes nothing
                                     // where the pipeline's member being read began in the list, for each compound command open in this frame
         let mut starts = vec![self.out.len()];
+        // the compound commands open in this frame, and whether the patterns of a clause may come next
+        let (mut opened, mut clause) = (Vec::new(), false);
+        let (mut loops, mut turns) = (0, 0); // how many of them are loops, and where the first of those begins in the list
+        let nothing = |c: &Command| c.words.is_empty() && c.assigns.is_empty() && c.redirects.is_empty();
+        // the functions whose bodies are still being read: how deep each was defined, and where it is in the list
+        let mut bodies: Vec<(usize, usize)> = Vec::new();
 
         macro_rules! finish {
-            ($sep:expr) => {{
+            ($sep:expr) => {
+                finish!($sep, $sep == b'&', true)
+            };
+            // whether the next command may be skipped, and whether this one runs in the shell itself
+            ($sep:expr, $skip:expr, $here:expr) => {{
+                let ends = !nothing(&cur.cmd) || !cur.cmd.func_name.is_empty() || !cur.cmd.loop_var.is_empty();
+                cur.cmd.certain = $here && !may_skip;
+                may_skip = $skip || may_skip && !ends && $sep == 0;
+                self.shared.broken_case |= matches!(head, Head::Subject | Head::In) && cur.cmd.loop_var.is_empty();
                 let open = self.nest - nest_floor;
                 starts.resize(open + 1, self.out.len());
                 self.finish(&mut cur, &mut pipe, $sep, starts[open])?;
                 starts[open] = self.out.len();
+                // (a line break may stand between the name and the body)
+                if let Some((_, at)) = bodies.pop_if(|(nest, at)| *nest == self.nest && self.out.len() > *at + 1) {
+                    self.out[at].body_end = self.out.len();
+                }
+                cur.cmd.kind = if self.cond { Kind::Test } else { Kind::Command };
                 head = Head::No;
                 after_time = AfterTime::No;
                 (coproc, program) = (Coproc::No, 0);
@@ -1131,16 +1320,39 @@ impl<'a, 'o> Parser<'a, 'o> {
                 }
             }};
         }
-        let nothing = |c: &Command| c.words.is_empty() && c.assigns.is_empty() && c.redirects.is_empty();
+
+        // ends the header of a function (one with an empty name is not listed: `''()`)
+        macro_rules! define {
+            ($name:expr) => {{
+                let before = self.out.len();
+                cur.cmd.func_name = $name;
+                finish!(0);
+                if self.out.len() > before {
+                    bodies.push((self.nest, self.out.len() - 1));
+                }
+            }};
+        }
 
         loop {
             self.pos = self.past_blanks(self.pos);
             if self.eof() {
-                self.finish(&mut cur, &mut pipe, 0, 0)?;
+                cur.cmd.certain = !may_skip;
+                let from = starts.get(self.nest - nest_floor).copied().unwrap_or(self.out.len());
+                self.finish(&mut cur, &mut pipe, 0, from)?;
                 if term != 0 {
                     return Err(UNTERMINATED.into());
                 }
+                if loops > 0 {
+                    self.mark_loop(turns);
+                }
                 return Ok(());
+            }
+            if clause && !b"\n#".contains(&self.peek()) {
+                clause = false;
+                if self.patterns()? {
+                    finish!(0);
+                    continue;
+                }
             }
             let at = match cur.cmd.words.last() {
                 _ if cur.cmd.data => At::Argument,
@@ -1179,11 +1391,14 @@ impl<'a, 'o> Parser<'a, 'o> {
                 }
                 b';' => {
                     self.step();
+                    let mut signs = vec![b';'];
                     while self.peek() == b';' || self.peek() == b'&' {
+                        signs.push(self.peek());
                         self.step();
                     }
                     let after = self.printed == Printed::After;
                     finish!(0);
+                    clause = matches!(signs.as_slice(), b";;" | b";&" | b";;&") && opened.last() == Some(&Opened::Case);
                     if after {
                         self.printed = Printed::Lost;
                     }
@@ -1194,20 +1409,20 @@ impl<'a, 'o> Parser<'a, 'o> {
                         // &> and &>>
                         b'>' => {
                             coproc = Coproc::No;
-                            self.read_redirect(&mut cur, "&")?;
+                            self.read_redirect(&mut cur, "&", Vec::new())?;
                         }
                         b'&' => {
                             self.step();
                             finish!(b'&');
                         }
-                        _ => finish!(0),
+                        _ => finish!(0, false, false),
                     }
                 }
                 b'|' if at != At::Regex => {
                     self.step();
                     if self.peek() == b'|' {
                         self.step();
-                        finish!(0);
+                        finish!(0, true, true);
                     } else {
                         if self.peek() == b'&' {
                             self.step();
@@ -1219,6 +1434,9 @@ impl<'a, 'o> Parser<'a, 'o> {
                     self.pos += 1;
                     finish!(0);
                     if term == b')' {
+                        if loops > 0 {
+                            self.mark_loop(turns);
+                        }
                         return Ok(());
                     }
                     // A stray ')' (a case pattern terminator) just ends a command.
@@ -1256,8 +1474,7 @@ impl<'a, 'o> Parser<'a, 'o> {
                         // name() function definition
                         self.pos = end;
                         cur.cmd.words.clear();
-                        cur.cmd.func_name = name;
-                        finish!(0);
+                        define!(name);
                         continue;
                     }
                     if self.second() == b'(' && nothing(&cur.cmd) && !self.cond && self.arithmetic()? {
@@ -1274,7 +1491,7 @@ impl<'a, 'o> Parser<'a, 'o> {
                 }
                 b'<' | b'>' if self.second() != b'(' => {
                     coproc = Coproc::No;
-                    self.read_redirect(&mut cur, "")?;
+                    self.read_redirect(&mut cur, "", std::mem::take(&mut descriptor))?;
                 }
                 _ => {
                     let from = self.pos;
@@ -1293,6 +1510,7 @@ impl<'a, 'o> Parser<'a, 'o> {
                     }
                     let glued = matches!(self.peek(), b'<' | b'>') && self.second() != b'(';
                     if glued && !w.quoted && names_descriptor(&self.src[from..self.pos]) {
+                        descriptor = unjoined(&self.src[from..self.pos]);
                         continue;
                     }
                     if glued && w.quoted && w.text.starts_with(b"{") {
@@ -1311,10 +1529,10 @@ impl<'a, 'o> Parser<'a, 'o> {
                             continue;
                         }
                         Head::In if !w.quoted && w.text == b"in" => {
+                            head = Head::No;
                             if cur.cmd.loop_var.is_empty() {
                                 finish!(0);
-                            } else {
-                                head = Head::No;
+                                clause = opened.last() == Some(&Opened::Case);
                             }
                             continue;
                         }
@@ -1326,6 +1544,8 @@ impl<'a, 'o> Parser<'a, 'o> {
                         _ => {}
                     }
                     if cur.cmd.data {
+                        // `case x y in`
+                        self.shared.broken_case |= head == Head::In && cur.cmd.loop_var.is_empty();
                         cur.cmd.words.push(w);
                         continue;
                     }
@@ -1395,10 +1615,26 @@ impl<'a, 'o> Parser<'a, 'o> {
                             b"!" if self.byte(self.pos) == b'(' => self.not_or_pattern()?,
                             b"{" | b"if" | b"while" | b"until" => {
                                 self.nest += 1;
+                                opened.push(if matches!(w.text.as_slice(), b"while" | b"until") { Opened::Loop } else { Opened::Other });
                                 starts.resize(self.nest - nest_floor + 1, self.out.len());
                             }
-                            b"}" | b"fi" | b"done" | b"esac" if self.nest > nest_floor => self.nest -= 1,
+                            b"}" | b"fi" | b"done" | b"esac" => {
+                                self.nest -= usize::from(self.nest > nest_floor);
+                                // `for x in 1; { a; }` leaves its `for` open here
+                                let closed = opened.pop();
+                                self.shared.broken_case |= closed.is_none_or(|c| (c == Opened::Case) != (w.text == b"esac"));
+                                if closed == Some(Opened::Loop) {
+                                    loops -= 1;
+                                    if loops == 0 {
+                                        self.mark_loop(turns);
+                                    }
+                                }
+                            }
                             _ => {}
+                        }
+                        if opened.last() == Some(&Opened::Loop) && matches!(w.text.as_slice(), b"while" | b"until") {
+                            turns = if loops == 0 { self.out.len() } else { turns };
+                            loops += 1;
                         }
                         continue;
                     }
@@ -1415,6 +1651,9 @@ impl<'a, 'o> Parser<'a, 'o> {
                                 head = Head::Name;
                                 cur.cmd.data = true;
                                 self.nest += 1;
+                                opened.push(Opened::Loop);
+                                turns = if loops == 0 { self.out.len() } else { turns };
+                                loops += 1;
                                 starts.resize(self.nest - nest_floor + 1, self.out.len());
                                 continue;
                             }
@@ -1423,14 +1662,14 @@ impl<'a, 'o> Parser<'a, 'o> {
                                 cur.cmd.data = true;
                                 head = Head::Subject;
                                 self.nest += 1;
+                                opened.push(Opened::Case);
                                 starts.resize(self.nest - nest_floor + 1, self.out.len());
                                 continue;
                             }
                             b"function" => {
                                 // "function name": the next word names it
                                 let nw = self.read_word_if_any()?;
-                                cur.cmd.func_name = nw.text;
-                                finish!(0);
+                                define!(nw.text);
                                 self.pos = self.past_blanks(self.pos);
                                 self.pos = self.empty_parens().unwrap_or(self.pos);
                                 continue;
@@ -1447,6 +1686,50 @@ impl<'a, 'o> Parser<'a, 'o> {
                 }
             }
         }
+    }
+
+    /// The patterns of a `case` clause, `a | b)` or `(a | b)`, read where one may begin: each is listed, and so is what runs in
+    /// it. False, and nothing is read: the `esac` that ends the `case` stands here, or something bash refuses.
+    fn patterns(&mut self) -> Result<bool, String> {
+        if self.shared.broken_case {
+            return Ok(false);
+        }
+        let (from, mark) = (self.pos, self.mark());
+        if self.peek() == b'(' {
+            self.step();
+        }
+        loop {
+            self.pos = self.past_blanks(self.pos);
+            let word = match self.peek() {
+                b'<' | b'>' => self.second() == b'(',
+                c => !self.eof() && !b";&|()\n#".contains(&c),
+            };
+            if !word {
+                break;
+            }
+            let first = self.pos == from;
+            let (w, _) = self.read_word(At::Argument)?;
+            // behind a `(` or a `|` it is a pattern like any other
+            if first && !w.quoted && w.text == b"esac" {
+                self.pos = from;
+                return Ok(false);
+            }
+            let (reads, reads_from) = self.reads.last().map_or((0, 0), |r| (r.1, r.2));
+            self.out.push(Command { words: vec![w], data: true, kind: Kind::Pattern, reads, reads_from, ..Command::default() });
+            self.pos = self.past_blanks(self.pos);
+            match self.peek() {
+                b'|' => self.step(),
+                b')' => {
+                    self.pos += 1;
+                    return Ok(true);
+                }
+                _ => break,
+            }
+        }
+        self.back(mark, from)?;
+        self.pos = from;
+        self.shared.broken_case = true;
+        Ok(false)
     }
 
     /// Whether a word stands here that goes on with a compound command or ends it.
@@ -1473,7 +1756,7 @@ impl<'a, 'o> Parser<'a, 'o> {
     /// bash takes one.
     fn read_word(&mut self, at: At) -> Result<(Word, bool), String> {
         // a word inside a substitution of this one keeps its own list
-        let outer = std::mem::take(&mut self.vars);
+        let outer = std::mem::take(&mut self.parts);
         let (from, mut b) = (self.pos, Vec::new());
         let mut w = Word::default();
         // whether all of it so far stands there as it is, where its subscript ended, and where its value starts
@@ -1486,13 +1769,14 @@ impl<'a, 'o> Parser<'a, 'o> {
             }
             let c = self.peek();
             if (c == b'<' || c == b'>') && self.second() == b'(' {
+                let first = self.out.len();
                 self.proc_sub()?;
-                b.push(DYN);
+                self.made(&mut b, Source::File(first, self.out.len()), false);
                 w.proc_sub = true;
                 plain = false;
                 continue;
             }
-            if c == b'(' {
+            if c == b'(' && at != At::Value {
                 if value == Some(b.len()) && matches!(at, At::Start | At::Declared | At::Coproc) {
                     if at == At::Coproc {
                         return Err(LIST_AFTER_COPROC.into());
@@ -1531,7 +1815,7 @@ impl<'a, 'o> Parser<'a, 'o> {
                     continue;
                 }
             }
-            if is_meta(c) && !(c == b'|' && at == At::Regex) {
+            if is_meta(c) && at != At::Value && !(c == b'|' && at == At::Regex) {
                 break;
             }
             match c {
@@ -1592,8 +1876,9 @@ impl<'a, 'o> Parser<'a, 'o> {
                 }
                 b'`' => {
                     plain = false;
+                    let first = self.out.len();
                     self.backtick(false)?;
-                    b.push(DYN);
+                    self.made(&mut b, Source::Output(first, self.out.len()), true);
                 }
                 b'$' => {
                     plain = false;
@@ -1601,6 +1886,7 @@ impl<'a, 'o> Parser<'a, 'o> {
                 }
                 // glob characters stay visible; callers decide
                 _ => {
+                    w.brace |= c == b'{';
                     b.push(c);
                     self.pos += 1;
                 }
@@ -1611,7 +1897,7 @@ impl<'a, 'o> Parser<'a, 'o> {
             return Err("a word with an index that bash may take for an assignment".into());
         }
         w.text = b;
-        w.vars = std::mem::replace(&mut self.vars, outer);
+        w.parts = std::mem::replace(&mut self.parts, outer);
         Ok((w, value.is_some()))
     }
 
@@ -1656,7 +1942,7 @@ impl<'a, 'o> Parser<'a, 'o> {
     }
 
     fn pair_inner(&mut self, open: u8, close: u8, inside: Inside, text: &mut Vec<u8>) -> Result<(), String> {
-        let (from, vars, start, left_open) = (self.pos, self.vars.len(), text.len(), self.left_open.len());
+        let (from, parts, start, left_open) = (self.pos, self.parts.len(), text.len(), self.left_open.len());
         let mut depth = 1;
         // whether a quote stands in it: bash finds its end with the quotes, and expands it as if they were text
         let mut whole = false;
@@ -1745,7 +2031,7 @@ impl<'a, 'o> Parser<'a, 'o> {
                 }
             }
         }
-        self.vars.truncate(vars);
+        self.parts.truncate(parts);
         if self.left_open.len() > left_open {
             // bash puts the lines from below in here before it reads this text again
             return Err(ODD_HEREDOC.into());
@@ -1790,6 +2076,12 @@ impl<'a, 'o> Parser<'a, 'o> {
         Ok(text)
     }
 
+    /// Adds a run-time part to the text being read.
+    fn made(&mut self, text: &mut Vec<u8>, from: Source, splits: bool) {
+        self.parts.push(Part { at: text.len(), from, splits });
+        text.push(DYN);
+    }
+
     /// read_dollar handles $ outside of single quotes. `in_double`: inside double quotes, arithmetic or a here-document's
     /// body, where a `${...}` reads quotes its own way.
     fn read_dollar(&mut self, b: &mut Vec<u8>, w: &mut Word, in_double: bool) -> Result<(), String> {
@@ -1812,8 +2104,12 @@ impl<'a, 'o> Parser<'a, 'o> {
             }
             b'(' => {
                 self.pos = at + 1;
-                self.substitution(true)?;
-                b.push(DYN);
+                let first = self.out.len();
+                if self.substitution(true)? {
+                    self.made(b, Source::Output(first, self.out.len()), !in_double);
+                } else {
+                    b.push(DYN);
+                }
                 return Ok(());
             }
             b'[' => {
@@ -1827,8 +2123,7 @@ impl<'a, 'o> Parser<'a, 'o> {
                 self.brace_command(self.pos);
                 let start = self.pos;
                 self.skip_brace_param(in_double)?;
-                self.vars.push((b.len(), self.src[start..self.pos - 1].to_vec()));
-                b.push(DYN);
+                self.made(b, Source::Parameter(self.src[start..self.pos - 1].to_vec()), !in_double);
                 return Ok(());
             }
             c if c == b'_' || c.is_ascii_alphabetic() => {
@@ -1838,13 +2133,12 @@ impl<'a, 'o> Parser<'a, 'o> {
                     name.push(self.peek());
                     self.step();
                 }
-                self.vars.push((b.len(), name));
-                b.push(DYN);
+                self.made(b, Source::Parameter(name), !in_double);
                 return Ok(());
             }
             c if c.is_ascii_digit() || b"@*#?-$!".contains(&c) => {
                 self.pos = at + 1;
-                b.push(DYN);
+                self.made(b, Source::Parameter(vec![c]), !in_double);
                 return Ok(());
             }
             _ => {}
@@ -1886,8 +2180,9 @@ impl<'a, 'o> Parser<'a, 'o> {
                     }
                 }
                 b'`' => {
+                    let first = self.out.len();
                     self.backtick(own)?;
-                    b.push(DYN);
+                    self.made(b, Source::Output(first, self.out.len()), false);
                 }
                 b'$' if self.second() == b'$' => {
                     self.process_id()?;
@@ -1928,12 +2223,12 @@ impl<'a, 'o> Parser<'a, 'o> {
             return Err("command nesting is too deep".into());
         }
         self.braces += 1;
-        let known = self.vars.len();
+        let known = self.parts.len();
         let outer = std::mem::take(&mut self.misleads);
         let r = self.skip_brace_param_inner(in_double);
         self.misleads |= outer;
         // what a quoted string inside it holds is no part of the word
-        self.vars.truncate(known);
+        self.parts.truncate(known);
         self.braces -= 1;
         r
     }
@@ -2011,7 +2306,7 @@ impl<'a, 'o> Parser<'a, 'o> {
                             self.back(mark, from)?;
                         }
                         let src = self.src;
-                        refusal(self.expanded(&src[from..self.pos]))?;
+                        refusal(self.expanded(&src[from..self.pos], false))?;
                     }
                     continue;
                 }
@@ -2033,7 +2328,7 @@ impl<'a, 'o> Parser<'a, 'o> {
                     if number {
                         // both by itself and with what is around it: bash finds the end of that in more than one way
                         whole = true;
-                        refusal(self.expanded(inside))?;
+                        refusal(self.expanded(inside, false))?;
                     }
                     self.pos += len + 2;
                     continue;
@@ -2203,12 +2498,12 @@ impl<'a, 'o> Parser<'a, 'o> {
     fn proc_sub(&mut self) -> Result<(), String> {
         self.step();
         self.pos += 1;
-        self.substitution(false)
+        self.substitution(false).map(drop)
     }
 
     /// read_redirect reads a redirection operator and its target. prefix "&" means the leading '&' of &> or &>> was already
     /// consumed.
-    fn read_redirect(&mut self, cur: &mut Current, prefix: &str) -> Result<(), String> {
+    fn read_redirect(&mut self, cur: &mut Current, prefix: &str, fd: Vec<u8>) -> Result<(), String> {
         let mut op = prefix.to_owned();
         let c = self.peek();
         self.step();
@@ -2241,7 +2536,7 @@ impl<'a, 'o> Parser<'a, 'o> {
         if matches!(op.as_str(), ">&" | "<&") && self.peek() == b'-' {
             // it closes the descriptor, and what follows is a word of its own: `>&-ls`
             self.pos += 1;
-            cur.cmd.redirects.push(Redirect { op, target: Word { text: b"-".to_vec(), ..Word::default() } });
+            cur.cmd.redirects.push(Redirect { op, target: Word { text: b"-".to_vec(), ..Word::default() }, fd });
             return Ok(());
         }
         let from = self.pos;
@@ -2256,7 +2551,7 @@ impl<'a, 'o> Parser<'a, 'o> {
                 self.printed = Printed::Heredoc;
             }
         }
-        cur.cmd.redirects.push(Redirect { op, target });
+        cur.cmd.redirects.push(Redirect { op, target, fd });
         Ok(())
     }
 
@@ -2297,9 +2592,7 @@ impl<'a, 'o> Parser<'a, 'o> {
                 body.extend_from_slice(bare);
                 body.push(b'\n');
             }
-            if !h.raw {
-                body = self.expanded_as(&body, true)?;
-            }
+            let body = if h.raw { Word { text: body, ..Word::default() } } else { self.expanded(&body, true)? };
             match h.cmd {
                 Target::Out(i) => self.out[i].heredocs.push(body),
                 // a command of an outer frame, still being read: its bodies join it when it is finished
@@ -2334,17 +2627,12 @@ impl<'a, 'o> Parser<'a, 'o> {
     }
 
     /// A text the shell expands as it expands a here-document, with [`DYN`] for what it puts in. The commands it runs for
-    /// that join the list.
-    fn expanded(&mut self, text: &[u8]) -> Result<Vec<u8>, String> {
-        self.expanded_as(text, false)
-    }
-
-    /// `body`: of a here-document.
-    fn expanded_as(&mut self, text: &[u8], body: bool) -> Result<Vec<u8>, String> {
+    /// that join the list. `body`: of a here-document.
+    fn expanded(&mut self, text: &[u8], body: bool) -> Result<Word, String> {
         let nest = self.nest;
         let mut q = self.inner(text, nest);
         q.body = body;
-        let mut out = Vec::with_capacity(text.len());
+        let (mut out, mut w) = (Vec::with_capacity(text.len()), Word::default());
         while !q.eof() {
             match q.peek() {
                 b'\\' if b"$`\\".contains(&q.byte(q.pos + 1)) => {
@@ -2352,17 +2640,20 @@ impl<'a, 'o> Parser<'a, 'o> {
                     q.pos += 2;
                 }
                 b'`' => {
+                    let first = q.out.len();
                     q.backtick(false)?;
-                    out.push(DYN);
+                    q.made(&mut out, Source::Output(first, q.out.len()), false);
                 }
-                b'$' => q.read_dollar(&mut out, &mut Word::default(), true)?,
+                b'$' => q.read_dollar(&mut out, &mut w, true)?,
                 c => {
                     out.push(c);
                     q.pos += 1;
                 }
             }
         }
-        Ok(out)
+        w.text = out;
+        w.parts = std::mem::take(&mut q.parts);
+        Ok(w)
     }
 
     /// Reads what stands between `from` and the sign just read once more, with its single quotes as characters: bash expands
@@ -2382,7 +2673,7 @@ impl<'a, 'o> Parser<'a, 'o> {
     /// [`Self::expanded`] for a text that bash takes for an index or a number: one that does not end is refused, since bash
     /// runs what stands before the place where it cannot go on.
     fn as_index(&mut self, text: &[u8]) -> Result<(), String> {
-        match self.expanded(text) {
+        match self.expanded(text, false) {
             Err(e) if e.starts_with("unterminated") => Err("a quote in an index or arithmetic hides the end of a substitution".into()),
             r => r.map(drop),
         }
@@ -2724,7 +3015,8 @@ mod tests {
     fn where_a_here_document_ends() {
         let body = |src: &str| {
             let cmds = parse(src.as_bytes()).unwrap();
-            let bodies = cmds.iter().flat_map(|c| &c.heredocs).map(|h| String::from_utf8_lossy(h).replace('\0', "?")).collect::<Vec<_>>();
+            let bodies =
+                cmds.iter().flat_map(|c| &c.heredocs).map(|h| String::from_utf8_lossy(&h.text).replace('\0', "?")).collect::<Vec<_>>();
             (
                 bodies.join("|"),
                 cmds.iter().skip(1).map(|c| String::from_utf8_lossy(&c.words[0].text).into_owned()).collect::<Vec<_>>().join(" "),
@@ -2886,7 +3178,7 @@ mod tests {
         }
         assert_eq!(
             words("export x='(a|b)' y='(a; $b)' z='((1<<2))'; c '{a[$(b)]}' >w"),
-            ["export x=(a|b) y=(a; $b) z=((1<<2))", "c {a[$(b)]}"]
+            ["export x=(a|b) y=(a; $b) z=((1<<2))", "b", "c {a[$(b)]}"]
         );
         // an index in a list is expanded twice
         assert_eq!(words("a=([\"\\$(b)\"]=1 [\\$\\(c\\)]=2) d"), ["b", "c", "d"]);
@@ -2920,13 +3212,15 @@ mod tests {
             ("a=1 b='x y' c=", "a=1 b=x y c="),
             ("a=$HOME/x", "a=$/x"),
             ("a=1 cmd", ""),
-            ("a=(1 2)", "a=?"),
-            ("a=()", "a=?"),
-            ("a+=1", "a=?"),
+            ("a=(1 2)", "a=$"),
+            ("a=()", "a=$"),
+            // the old value and one more
+            ("a+=1", "a=$1"),
             ("a[1]=x", "a=?"),
-            ("a=$(b)", "a=?"),
+            ("a=$(b)", "a=$"),
+            ("a=$((1))", "a=$"),
             ("declare a=1 -r b", "a=1"),
-            ("declare a=(1)", "a=?"),
+            ("declare a=(1)", "a=$"),
             ("export a=$HOME; readonly b=2", "a=$ b=2"),
             ("declare -l a=X; declare -n b=a", "a=? b=?"),
             ("local a b=1", "a=? b=1"),
@@ -2983,7 +3277,7 @@ mod tests {
         assert_eq!(after("[[ a && b ]] && c"), [Unknown, Unknown, Unknown]);
         assert_eq!(after("a; for i in 1; do b && c; done; d && e"), [Plain, Unknown, Unknown, Unknown, Unknown, Unknown]);
         assert_eq!(after("a && if b; then c; fi"), [Plain, Unknown, Unknown]);
-        assert_eq!(after("case x in fi) a && b;; esac; c && d"), [Unknown, Unknown, Unknown, Unknown, Unknown]);
+        assert_eq!(after("case x in fi) a && b;; esac; c && d"), [Unknown; 6]);
     }
 
     /// Whose output each command reads through a pipe (the writer's index plus one): the next member of the pipeline,
@@ -3027,6 +3321,17 @@ mod tests {
         assert_eq!((reads("a | { b; } | c"), from("a | { b; } | c")), (vec![0, 1, 2], vec![0, 0, 1]));
         assert_eq!((reads("x; () | c"), from("x; () | c")), (vec![0, 0], vec![0, 0]));
         assert_eq!((reads("a; { { b; }; c; } | d"), from("a; { { b; }; c; } | d")), (vec![0, 0, 0, 3], vec![0, 0, 0, 1]));
+        // who is that reader itself, and no command inside it
+        let reader = |src: &str| parse(src.as_bytes()).unwrap().iter().map(|c| c.reader).collect::<Vec<_>>();
+        assert_eq!(reader("a | b | c; d"), [false, true, true, false]);
+        assert_eq!(reader("a | { b; } | c"), [false, false, true]);
+        assert_eq!(reader("a | (b) <<< c"), [false, false, true]);
+        assert_eq!(reader("a | (b | c; d)"), [false, false, true, false]);
+        assert_eq!(reader("a | b $(c)"), [false, false, true]);
+        assert_eq!(reader("a | for i in $(b); do c; done"), [false; 4]);
+        // a compound command that ends right behind another one leaves no pipe open
+        assert_eq!(reads("{ a | while b; do c; done }\nd; while e; do f; done"), [0, 1, 1, 0, 0, 0]);
+        assert_eq!(reads("{ a | (b) } | c; d"), [0, 1, 2, 0]);
         // closing words with nothing open, and words that only look like them
         assert_eq!(reads("a | b }; c | d fi; e"), [0, 1, 0, 3, 0]);
         assert_eq!(reads("}; a | { b; }; }; c"), [0, 1, 0]);
@@ -3047,7 +3352,7 @@ mod tests {
         }
         assert_eq!(words("declare -a a=(b) c=(d); e"), ["declare -a a=? c=?", "e"]);
         assert_eq!(words("a b=; (c); d e=&&(f) && [[ g= == h ]]"), ["a b=", "c", "d e=", "f", "[[ g= == h ]]"]);
-        assert_eq!(words("case a= in c=) (b);; esac"), ["a=", "", "b"]);
+        assert_eq!(words("case a= in c=) (b);; esac"), ["a=", "c=", "b"]);
         assert_eq!(words("let x=$(a b=( ) c)\nd"), ["a b= c", "let x=?", "d"]);
     }
 
@@ -3080,28 +3385,164 @@ mod tests {
             assert_eq!(words(src, true), on, "{src}, with extended patterns");
         }
         // a variable in a pattern is not the run-time part that comes after it
-        let vars = |on| super::parse_with(b"c a@($x)b$(d)$y", on).unwrap().last().unwrap().words[1].vars.clone();
-        assert_eq!((vars(true), vars(false)), (vec![(4, b"y".to_vec())], vec![(7, b"y".to_vec())]));
+        let at =
+            |on| super::parse_with(b"c a@($x)b$(d)$y", on).unwrap().last().unwrap().words[1].parts.iter().map(|p| p.at).collect::<Vec<_>>();
+        assert_eq!((at(true), at(false)), (vec![3, 4], vec![6, 7]));
     }
 
-    /// A run-time part that is a parameter keeps how it is written, at its place in the word it is in; a loop keeps the
-    /// variable it sets.
+    /// A run-time part keeps where it comes from, at its place in the word it is in: a parameter as it is written, or the commands
+    /// whose output it is. A loop keeps the variable it sets.
     #[test]
-    fn the_variables_of_a_word() {
-        let vars = |src: &str| -> Vec<Vec<(usize, String)>> {
-            let list = parse(src.as_bytes()).unwrap();
-            list.iter()
-                .flat_map(|c| &c.words)
-                .map(|w| w.vars.iter().map(|(i, v)| (*i, String::from_utf8_lossy(v).into_owned())).collect())
-                .collect()
+    fn the_parts_of_a_word() {
+        use super::Source::{File, Output, Parameter};
+        // a parameter's place and text, or the commands of a `$(...)`, with a `/` where bash cuts what it comes to
+        let shown = |p: &super::Part| {
+            let from = match &p.from {
+                Parameter(text) => String::from_utf8_lossy(text).into_owned(),
+                Output(first, end) => format!("{first}..{end}"),
+                File(first, end) => format!("<{first}..{end}"),
+            };
+            format!("{}{}{from}", p.at, if p.splits { "/" } else { "=" })
         };
-        let v = |i: usize, name: &str| (i, name.to_owned());
-        assert_eq!(vars("cat a$x/\"${HOME}\"b '$y'"), [vec![], vec![v(1, "x"), v(3, "HOME")], vec![]]);
-        assert_eq!(vars("cat ${x:-\"$HOME/y\"}$z"), [vec![], vec![v(0, "x:-\"$HOME/y\""), v(1, "z")]]);
-        // a word inside a substitution has its own; what is no name is not kept
-        assert_eq!(vars("a $(b $c)$d$1$@"), [vec![], vec![v(0, "c")], vec![], vec![v(1, "d")]]);
+        let parts = |src: &str| -> String {
+            let list = parse(src.as_bytes()).unwrap();
+            let of = |w: &super::Word| w.parts.iter().map(shown).collect::<Vec<_>>().join(",");
+            list.iter().flat_map(|c| &c.words).map(of).collect::<Vec<_>>().join(" ")
+        };
+        for (src, is) in [
+            ("cat a$x/\"${HOME}\"b '$y'", " 1/x,3=HOME "),
+            ("cat ${x:-\"$HOME/y\"}$z", " 0/x:-\"$HOME/y\",1/z"),
+            // a word inside a substitution has its own
+            ("a $(b $c)$d$1$@", " 0/c  0/0..1,1/d,2/1,3/@"),
+            ("a \"$(b; (c)) `d`\" $((1)) <(e) *", "     0=0..2,2=2..3  0=<3..4 "),
+            // (what a sum comes to is not worked out)
+            ("a \"$(b $(c))\"$(($(d)))", "  0/0..1   0=0..2"),
+        ] {
+            assert_eq!(parts(src), is, "{src}");
+        }
         let list = parse(b"for f in a $b; do c; done").unwrap();
-        assert_eq!((list[0].data, &list[0].loop_var[..], list[0].words[1].vars.len()), (true, &b"f"[..], 1));
+        assert_eq!((list[0].data, &list[0].loop_var[..], list[0].words[1].parts.len()), (true, &b"f"[..], 1));
         assert!(list[1].loop_var.is_empty());
+        // the bodies of here-documents have them too, but for one that nothing is put into
+        let list = parse(b"a <<E <<'F'\nb $c\nE\n$d\nF\n").unwrap();
+        assert_eq!(list[0].heredocs.iter().map(|h| h.parts.iter().map(shown).collect()).collect::<Vec<String>>(), ["2=c", ""]);
+    }
+
+    /// The word of a `${x:-word}` is one word, whatever blanks and separators stand in it, and what it runs is told with it.
+    #[test]
+    fn the_word_of_another_value() {
+        let read = |text: &str| {
+            let (word, cmds) = super::parse_value(text.as_bytes()).unwrap();
+            let names = cmds.iter().map(|c| String::from_utf8_lossy(&c.words[0].text).into_owned()).collect::<Vec<_>>().join(" ");
+            (String::from_utf8_lossy(&word.text).replace('\0', "?"), word.parts.len(), names)
+        };
+        assert_eq!(read("; a | (b) & 'c d'"), ("; a | (b) & c d".into(), 0, String::new()));
+        assert_eq!(read("$x $(a; b) >f"), ("? ? >f".into(), 2, "a b".into()));
+        assert_eq!(read(""), (String::new(), 0, String::new()));
+        assert!(super::parse_value(b"'a").is_err());
+    }
+
+    /// A command that is certain to run in the shell itself: what it sets holds from there on.
+    #[test]
+    fn what_runs_in_the_shell_for_certain() {
+        let certain = |src: &str| parse(src.as_bytes()).unwrap().iter().map(|c| u8::from(c.certain)).collect::<Vec<_>>();
+        assert_eq!(certain("a; b\nc"), [1, 1, 1]);
+        assert_eq!(certain("a && b; c || d; e"), [1, 0, 1, 0, 1]);
+        assert_eq!(certain("a ||\n\n b\n c &&\\\n d && e; f"), [1, 0, 1, 0, 0, 1]);
+        assert_eq!(certain("a & b; c | d; e"), [0, 1, 0, 0, 1]);
+        // a substitution in a word says nothing of the command it is in
+        assert_eq!(certain("a || b $(c); d $(e || f)").iter().skip(2).copied().collect::<Vec<_>>(), [0, 1, 0, 1]);
+    }
+
+    /// The redirections behind a compound command that hold for what stands in it, from the innermost one on.
+    #[test]
+    fn what_is_redirected_around_a_command() {
+        let around = |src: &str| parse(src.as_bytes()).unwrap().iter().map(|c| c.around).collect::<Vec<_>>();
+        assert_eq!(around("a; { b; c; } <x; d"), [0, 4, 4, 0, 0]);
+        assert_eq!(around("{ a; { b; } <x; c; } <y"), [5, 3, 5, 5, 0]);
+        assert_eq!(around("(a) <x; while b; do c; done <y"), [2, 0, 5, 5, 0]);
+        assert_eq!(around("{ a; }; b <x"), [0, 0]);
+        assert_eq!(around("f() { a; } <x; f"), [0, 3, 0, 0]);
+    }
+
+    /// Who writes into a pipe behind a group that is redirected: the commands in it, not the entry of the redirection.
+    #[test]
+    fn a_redirected_group_writes() {
+        for src in ["{ a; b; } 2>&1 | c", "(a; b) 2>/dev/null | c", "for i in a; do b; done 2>x | c"] {
+            let list = parse(src.as_bytes()).unwrap();
+            let c = list.iter().find(|c| c.words.first().is_some_and(|w| w.text == b"c")).unwrap();
+            assert_eq!((c.reads_from, c.reads), (0, 3), "{src}");
+        }
+    }
+
+    /// Bash refuses a function without a name. Its body is read all the same, and nothing behind it is taken for a part of it.
+    #[test]
+    fn a_function_without_a_name() {
+        for src in ["\"\"() { a; }; b", "''() { a; }; b", "function \"\" { a; }; b", "f() { \"\"() { a; }; }; b"] {
+            let list = parse(src.as_bytes()).unwrap();
+            let names: Vec<_> = list.iter().flat_map(|c| &c.words).map(|w| &w.text[..]).collect();
+            assert_eq!(names, [b"a", b"b"], "{src}");
+        }
+    }
+
+    /// Whether a brace that is not quoted stands in a word: only that one can begin a list.
+    #[test]
+    fn a_brace_in_a_word() {
+        let brace = |src: &str| parse(src.as_bytes()).unwrap()[0].words.iter().map(|w| w.brace).collect::<Vec<_>>();
+        assert_eq!(brace("a {b,c} \"{b,c}\" '{b,c}' \\{b,c} ${b} x{1..2}"), [false, true, false, false, false, false, true]);
+    }
+
+    /// Where the outermost loop around a command lies in the list.
+    #[test]
+    fn what_a_loop_repeats() {
+        let turns = |src: &str| parse(src.as_bytes()).unwrap().iter().map(|c| (c.turns.start, c.turns.end)).collect::<Vec<_>>();
+        const NO: (usize, usize) = (0, 0);
+        assert_eq!(turns("a; while b; do c; d; done; e"), [NO, (1, 4), (1, 4), (1, 4), NO]);
+        assert_eq!(turns("a; { until b; do c; done; }; d"), [NO, (1, 3), (1, 3), NO]);
+        // the outermost of several, and two in a row
+        assert_eq!(turns("while a; do while b; do c; done; d; done"), [(0, 4); 4]);
+        assert_eq!(turns("while a; do b; done; while c; do d; done"), [(0, 2), (0, 2), (2, 4), (2, 4)]);
+        assert_eq!(turns("(while a; do b; done); c"), [(0, 2), (0, 2), NO]);
+        assert_eq!(turns("while a; do (b; c); done; d"), [(0, 3), (0, 3), (0, 3), NO]);
+        assert_eq!(turns("x=$(while a; do b; done); c"), [(0, 2), (0, 2), NO, NO]);
+        // the words a loop goes over come before its body, a list in braces is a body too, and one in a function counts
+        let last = |src: &str| turns(src).last().copied().unwrap();
+        assert_eq!(last("a; for x in 1; do b; done"), (1, 3));
+        assert_eq!(last("a; for x in 1; { b; }"), (1, 3));
+        assert_eq!(last("a; for ((;;)); do b; done"), (1, turns("a; for ((;;)); do b; done").len()));
+        assert_eq!(last("a; f() { while b; do c; done; }"), (2, 4));
+        assert_eq!(last("a; case x in x) while b; do c; done;; esac"), (3, 5));
+        assert_eq!(last("while a; do b; done; c"), NO);
+        assert_eq!(last("if a; then b; fi"), NO);
+    }
+
+    /// Which commands of the list are a function's body.
+    #[test]
+    fn where_a_function_ends() {
+        let ends = |src: &str| {
+            let list = parse(src.as_bytes()).unwrap();
+            let of = |(i, c): (usize, &super::Command)| {
+                (!c.func_name.is_empty()).then(|| list[i + 1..].len().min(c.body_end.wrapping_sub(i + 1)))
+            };
+            list.iter().enumerate().filter_map(of).collect::<Vec<_>>()
+        };
+        for src in
+            ["f() { a; b; }; c; d", "f()\n\n{\na\nb\n}\nc", "function f { a; b; }; c", "function f () ( a; b ); c", "f() (a | b) && c; d"]
+        {
+            assert_eq!(ends(src), [2], "{src}");
+        }
+        // with what its loop goes over, and its redirections
+        assert_eq!(ends("f() for x in 1; do a; done; b"), [2]);
+        assert_eq!(ends("f() { a; } >x; b"), [2]);
+        assert_eq!(ends("f() { g() { a; b; }; c; }; d; h() { e; }"), [4, 2, 1]);
+        assert_eq!(ends("a; (f() { b; }; c); d"), [1]);
+    }
+
+    /// Which descriptor a redirection is for, and whether it is the command's standard input.
+    #[test]
+    fn the_descriptor_of_a_redirection() {
+        let list = parse(b"a 3<<<b <c 2>d {e}<f 0<g 4\\\n<h <&3 <<'I'\nI\n").unwrap();
+        let of = |r: &super::Redirect| format!("{}{}{}", String::from_utf8_lossy(&r.fd), r.op, if r.reads() { "!" } else { "" });
+        assert_eq!(list[0].redirects.iter().map(of).collect::<Vec<_>>(), ["3<<<", "<!", "2>", "{e}<", "0<!", "4<", "<&", "<<!"]);
     }
 }

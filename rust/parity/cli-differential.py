@@ -825,7 +825,7 @@ def chat_more_cases(add):
     more("chat bash destructive refused", ["chat", "--allow-shell", "clean"], files=sh,
          http=[completion(calls=[("bash", {"command": "rm -rf old"})]), completion("Refused.")])
     more("chat bash big output", ["chat", "--allow-shell", "x"], files=sh,
-         http=[completion(calls=[("bash", {"command": "printf -v s '%*s' 200000 ''; printf '%s' \"${s// /x}\"; printf '\\xff\\xfe'"})]), completion("Long.")])
+         http=[completion(calls=[("bash", {"command": "s=x; for i in {1..18}; do s+=$s; done; printf '%.200000s' \"$s\"; printf '\\xff\\xfe'"})]), completion("Long.")])
     more("chat bash with tier 3", ["chat", "x"], files=sh, env={"SARINA_ACCESS_TIER": "3"},
          http=[completion(calls=[("bash", {"command": "echo tier"})]), completion("ok")])
     more("chat edit file", ["chat", "--allow-write", "fix it"], files=sh,
