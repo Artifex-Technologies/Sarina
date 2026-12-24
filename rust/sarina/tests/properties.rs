@@ -486,7 +486,7 @@ proptest! {
     /// Whatever command writes to Sarina's settings file, and whatever else the line holds, it is refused.
     #[test]
     fn a_write_to_the_settings_is_refused(before in "[a-zA-Z0-9 ._/=;&|-]{0,40}", home in "(~|\\$HOME|\"\\$\\{HOME\\}\"|/nonexistent-sarina-test/home)",
-        op in "(>|>>|&>|>\\|| tee )") {
+        op in "(>|>>|&>|>\\|| ?(;|&&?|\\|\\|?) ?tee )") {
         use sarina::tools::destructive::{check_access, Owner};
         let line = format!("{before} {op}{home}/.config/labyrinth/sarina.env");
         let owner = Owner::new(&[b"HOME=/nonexistent-sarina-test/home".to_vec()], b"");
