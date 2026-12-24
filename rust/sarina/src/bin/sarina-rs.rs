@@ -70,6 +70,7 @@ fn main() {
     }
     let code = run(&mut env, &words);
     env.flush();
+    sarina::tools::tierwatch::last_look();
     std::process::exit(code);
 }
 

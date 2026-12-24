@@ -70,6 +70,7 @@ fn parity_tools() -> Vec<Tool> {
         requires,
         class,
         stream: None,
+        refuses: None,
         set: "core".into(),
     };
     vec![

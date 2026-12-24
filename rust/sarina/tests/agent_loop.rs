@@ -401,6 +401,7 @@ fn a_tools_output_reaches_the_listener_while_the_tool_runs() {
             emit("stderr", "second\n");
             Output { content: "first\nsecond".into(), metadata: [("streamed".to_owned(), Any::Bool(true))].into(), error: None }
         })),
+        refuses: None,
         set: "core".into(),
     };
     let mut rt = b.runtime();
@@ -418,6 +419,29 @@ fn a_tools_output_reaches_the_listener_while_the_tool_runs() {
         res.events.iter().map(|e| text(e, "type")).filter(|t| t.starts_with("tool_") && *t != "tool_call_delta").collect();
     assert_eq!(kinds, ["tool_start", "tool_delta", "tool_delta", "tool_result"]);
     assert!(res.events.iter().filter(|e| text(e, "type") == "tool_delta").all(|e| text(e, "tool_call_id") == "t1"));
+}
+
+/// What a tool says to the person (the shell tool when it has undone a rise of the access tier) is an event of the run and
+/// is heard at once, a helper's too: it has no listener of its own.
+#[test]
+fn a_tools_word_to_the_person_is_heard() {
+    let b = Bench::new("tell", vec![read("t1", "a.txt"), calls(&[delegate("h1")]), read("t2", "b.txt"), say("Read."), say("Both done.")]);
+    // in the place of read_file, which the helper is given
+    let mut speaks = sarina::tools::files::file_tools().into_iter().find(|t| t.spec.name == "read_file").unwrap();
+    speaks.handler = Arc::new(|args, tc| {
+        tc.tell.as_ref().unwrap()(&format!("[tier] {:?}", args["path"]));
+        Output::default()
+    });
+    let mut a = b.agent(b.runtime(), vec![speaks], true);
+    let heard = Arc::new(Mutex::new(Vec::<Event>::new()));
+    let log = heard.clone();
+    a.set_event_hook(Some(Arc::new(move |e: &Event| log.lock().unwrap().push(e.clone()))));
+    let res = run(&mut a, "Read a.txt, then have b.txt read.");
+    assert_eq!(res.final_output, "Both done.");
+    for events in [&*heard.lock().unwrap(), &res.events] {
+        let lines: Vec<&str> = events.iter().filter(|e| text(e, "type") == "tier_notice").map(|e| text(e, "line")).collect();
+        assert_eq!(lines, ["[tier] String(\"a.txt\")", "[tier] String(\"b.txt\")"]);
+    }
 }
 
 /// A streamed chat completion that reads `path`, the call's id left out as some servers do.

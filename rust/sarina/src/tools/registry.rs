@@ -145,6 +145,8 @@ pub struct Context {
     pub approver: Option<Approver>,
     /// the per-call operator question; None: no one can be asked
     pub confirm: Option<Confirm>,
+    /// Not in Go: says one line to the person at the screen, beside what the model reads; None: to standard error
+    pub tell: Option<crate::tools::tierwatch::Tell>,
     /// the model requests this call may make for the session; None: no session counts them (the council command)
     pub model_calls: Option<Arc<ModelCalls>>,
 }
@@ -165,6 +167,19 @@ pub struct Output {
     pub error: Option<ToolError>,
 }
 
+impl Output {
+    /// Not in Go: a call during which a later Sarina was given more is an error, whatever else it did. `undone`: the text
+    /// for the model.
+    pub(super) fn with_undone(self, undone: Option<String>) -> Output {
+        let Some(undone) = undone else { return self };
+        let text = match &self.error {
+            Some(ToolError::Denied(text) | ToolError::Failed(text)) => text,
+            None => &self.content,
+        };
+        Output { error: Some(ToolError::Failed(format!("{undone}\n\n{text}"))), content: String::new(), ..self }
+    }
+}
+
 pub type Handler = Arc<dyn Fn(&BTreeMap<String, Any>, &Context) -> Output + Send + Sync>;
 
 /// Receives live output from a streaming tool: the stream ("stdout" or "stderr") and a piece of text.
@@ -172,6 +187,8 @@ pub type Emit = Arc<dyn Fn(&str, &str) + Send + Sync>;
 
 /// A handler that can also report output while it runs (Go's StreamHandler).
 pub type StreamHandler = Arc<dyn Fn(&BTreeMap<String, Any>, &Context, &Emit) -> Output + Send + Sync>;
+
+pub type Refuses = Arc<dyn Fn(&BTreeMap<String, Any>, &Context) -> Option<String> + Send + Sync>;
 
 /// A name, a model-visible description and schema, a handler, the permission the call needs and the plan-mode class.
 #[derive(Clone)]
@@ -182,6 +199,10 @@ pub struct Tool {
     pub class: Class,
     /// used instead of the handler by execute_stream
     pub stream: Option<StreamHandler>,
+    /// Not in Go: why the tool refuses a call whatever is approved, if it can tell without running it. Asked once for each
+    /// call, before the approver: the owner is not asked about such a call, and the handler does not look again. What only
+    /// a permission stands against (the shell tool's destructive commands) is the handler's to refuse, after the approver.
+    pub refuses: Option<Refuses>,
     /// Not in Go: the tool set it belongs to ([`crate::tools::sets`]; `core` is always offered). With
     /// `SARINA_TOOLSETS=auto` a tool is offered only while its set is loaded.
     pub set: String,
@@ -367,7 +388,9 @@ impl Registry {
     }
 
     /// Go's `Execute`: never fails; failures are results the model reads. Order: unknown tool, the operator's policy, the
-    /// permission gate, the schema, the approver, the handler (a panic in it is a result too).
+    /// permission gate, the schema, what the tool never does, the approver, the handler (a panic is a result too). Not in
+    /// Go: around the handler of every tool stands the watch over what a later Sarina may do, for a tool that only reads
+    /// may start a program too.
     pub fn execute(&self, name: &str, args: Option<BTreeMap<String, Any>>, tc: &Context) -> ToolResult {
         self.run(name, args, tc, None)
     }
@@ -408,6 +431,31 @@ impl Registry {
                 }
             }
         };
+        let streamed = emit.is_some() && t.stream.is_some();
+        let internal = |p: Box<dyn std::any::Any + Send>| {
+            let what = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_default();
+            format!("tool {name} failed internally: {what}")
+        };
+        let refuses = || t.refuses.as_ref().and_then(|refuses| refuses(&args, tc));
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(refuses)) {
+            Ok(None) => {}
+            Ok(Some(why)) => {
+                let mut metadata = md("permission_denied");
+                if streamed {
+                    metadata.insert("streamed".into(), Any::Bool(true));
+                }
+                return ToolResult { name: name.into(), content: why, metadata, ..ToolResult::default() };
+            }
+            // a call that could not be checked does not run
+            Err(p) => {
+                return ToolResult {
+                    name: name.into(),
+                    content: internal(p),
+                    metadata: md("tool_execution_error"),
+                    ..ToolResult::default()
+                }
+            }
+        }
         if let (Some(approver), true) = (&tc.approver, needs_approval(t)) {
             let (allow, mut why) = approver(&ApprovalRequest {
                 tool: name.into(),
@@ -428,24 +476,14 @@ impl Registry {
             }
         }
         let handler = t.handler.clone();
-        let streamed = emit.is_some() && t.stream.is_some();
         let call = || match (emit, &t.stream) {
             (Some(e), Some(st)) => st(&args, tc, e),
             _ => handler(&args, tc),
         };
-        let out = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(call)) {
-            Ok(out) => out,
-            Err(p) => {
-                let what =
-                    p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_default();
-                return ToolResult {
-                    name: name.into(),
-                    content: format!("tool {name} failed internally: {what}"),
-                    metadata: md("tool_execution_error"),
-                    ..ToolResult::default()
-                };
-            }
-        };
+        let watch = crate::tools::exec::tier_watch(format!("a call of {name}"), tc);
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(call));
+        let streamed = streamed && out.is_ok();
+        let out = out.unwrap_or_else(|p| crate::tools::files::fail(internal(p))).with_undone(watch.end());
         let mut metadata = out.metadata;
         if streamed {
             metadata.insert("streamed".into(), Any::Bool(true));
