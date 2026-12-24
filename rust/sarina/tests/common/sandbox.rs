@@ -1,5 +1,5 @@
 //! A bubblewrap sandbox for a test that really runs a command which would do harm: no network, a made-up home at
-//! `/tmp/home`, and nothing of the machine but `/usr`, read only.
+//! `/tmp/home`, and nothing of the machine but `/usr`, read only, and what Debian links some programs in there through.
 
 use std::process::Command;
 
@@ -15,6 +15,7 @@ fn made() -> Result<(Vec<String>, String), String> {
             Err(_) => args.extend(["--ro-bind-try".into(), dir.into(), dir.into()]),
         }
     }
+    args.extend(["--ro-bind-try", "/etc/alternatives", "/etc/alternatives"].map(Into::into));
     args.extend(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--dir", "/tmp/home"].map(Into::into));
     args.extend(["--setenv", "HOME", "/tmp/home", "--setenv", "PATH", "/usr/bin"].map(Into::into));
     let out = Command::new(&args[0]).args(&args[1..]).args([&bash, "-c", "echo fine"]).output().map_err(|e| format!("bwrap: {e}"))?;
