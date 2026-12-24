@@ -64,7 +64,9 @@ fn main() {
             std::env::set_var(k, v);
         }
     }
-    std::process::exit(run_here(run, &words));
+    let code = run_here(run, &words);
+    sarina::tools::tierwatch::last_look();
+    std::process::exit(code);
 }
 
 /// A ported command, its output written as it comes. A write to a closed pipe on standard output or error ends the

@@ -235,7 +235,11 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     A shell command, any other write, and any tool that changes state or reaches beyond the machine is asked every time.
     A shell command the bash tool refuses whatever is approved (one with root's rights, one that would send a secret
     out, one that changes what Sarina may do: docs/ACCESS_LADDER.md) gets no card since 2026-12-22: its `tool_result`
-    has `ok` false, `error_kind` `permission_denied` and the reason.
+    has `ok` false, `error_kind` `permission_denied` and the reason. A call of any tool during which a file changed so
+    that a later Sarina may do more has `ok` false too, with `error_kind` `tool_execution_error`: the content says what was
+    undone, the tool's own answer follows, and a `tier_notice` event whose `text` begins with `[tier]` says it for the
+    owner. A `[tier]` line without such an error says which file cannot be looked at. The integration service has no such
+    event: the line goes to its standard error.
     A plan card offers `approve`, `revise` (with a `reason`) and `reject`. A card not answered within the timeout (five
     minutes; `--approval-timeout`) is a deny; cancelling the run denies it too. Any client may answer a card; the first
     answer counts, and every later one is `conflict`, even one that comes before the run has taken the first.
@@ -381,6 +385,11 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
 - **What:** `KEY=value` lines Sarina and her voice read at start: the model and backend (`OPENAI_*`), the optional tool sets
   (`SARINA_CRYPTO`, `SARINA_VAULT`, `SARINA_FORGE`, ...), the voice's switches (`LABYRINTH_VOICE_*`), the owner's name and
   note, and the applied access tier (`SARINA_ACCESS_TIER`, which only the owner sets, and which Heimdall's grant gate caps).
+  A new line with `SARINA_ACCESS_TIER`, `SARINA_SERVICE_PERMIT_SHELL`, `SARINA_SERVICE_PERMIT_WRITE` or
+  `SARINA_SERVICE_TOKEN` in it that appears while a tool of a Sarina runs is undone at the next look, whoever wrote it
+  (since 2026-12-22; docs/ACCESS_LADDER.md): a program that sets one does so while nothing runs, or again after it. The one
+  that stays is a lower tier, written as `SARINA_ACCESS_TIER=N` and nothing else. Every other line another program writes at
+  that moment stays.
   `SARINA_CRYPTO` and `SARINA_MATH` take `on`, `off` or `auto`. `auto` is decided once per run of `sarina`, from the
   question alone (since 2026-12-08): `SARINA_SAID` when it is set and not empty; else, for `chat`, `resume`, `skill run`
   and `memory-review`, the words given as the question (a skill's name is one of them; a flag's value and a session id
@@ -394,7 +403,8 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
 - **Who uses it:** Labyrinth_OS writes the defaults (its ecosystem setup) and Settings > Assistant's switches
   (`labyrinth-sarina-setting`); the evals read it to mirror the owner's setup.
 - **Where:** `rust/sarina/src/cli/` (the environment the commands read), `rust/sarina/src/trachtenberg.rs`
-  (`auto_decisions`), `packaging/voice/src/ask.rs`; `docs/ACCESS_LADDER.md`.
+  (`auto_decisions`), `rust/sarina/src/tools/tierwatch.rs` (what a tool may not raise), `packaging/voice/src/ask.rs`;
+  `docs/ACCESS_LADDER.md`.
 
 ## Tool sets (`SARINA_TOOLSETS`, `load_tools`)
 

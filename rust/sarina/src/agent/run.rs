@@ -166,7 +166,8 @@ pub struct Agent {
     narrow: Option<Vec<String>>,
     ctx_settings: ContextSettings,
     subagent_call: Arc<Mutex<Option<BTreeMap<String, Any>>>>,
-    /// what the tier tracker emitted (during a model call), taken into the run's events in order
+    /// what the tier tracker emitted (during a model call), and a tool's watch over the access tier, taken into the run's
+    /// events in order
     tier_events: Arc<Mutex<Vec<Event>>>,
     /// the registry's tools as each rebuild leaves them, for a reader outside the loop ([`Agent::watch_registry`])
     registry_watch: Option<RegistryWatch>,
@@ -175,6 +176,8 @@ pub struct Agent {
     said: Option<String>,
     /// Not in Go: the add-ons' part of the next message when it is spoken ([`Agent::set_spoken`])
     spoken: Option<crate::spoken::Spoken>,
+    /// Not in Go: where a helper's tools speak to the person, for it has no live hook: through the agent that started it
+    tell: Option<crate::tools::tierwatch::Tell>,
 }
 
 /// Go's `Registry()` read while the loop runs (the GUI names a starting tool's effect from the registry as it is then):
@@ -357,6 +360,7 @@ impl Agent {
             registry_watch: None,
             said: None,
             spoken: None,
+            tell: None,
             opts,
         };
         let cwd = a.opts.runtime.cwd.clone();
@@ -1009,7 +1013,19 @@ impl Agent {
 
     // ---- the run -------------------------------------------------------------------------------------------------------
 
-    /// The tier tracker's events since the last look, into the run's (already shown to the live hook).
+    /// Shows an event that comes from outside the loop (the tier tracker, a tool's watch over the access tier) to the live
+    /// hook and keeps it for the run's.
+    fn tier_hook(&self) -> impl Fn(Event) + Send + Sync + 'static {
+        let (hook, buf) = (self.opts.on_event.clone(), self.tier_events.clone());
+        move |e| {
+            if let Some(f) = &hook {
+                f(&e);
+            }
+            buf.lock().unwrap_or_else(|p| p.into_inner()).push(e);
+        }
+    }
+
+    /// The events of `tier_hook` since the last look, into the run's.
     fn take_tier_events(&self, r: &mut Run) {
         r.events.extend(self.tier_events.lock().unwrap_or_else(|p| p.into_inner()).drain(..));
     }
@@ -1095,18 +1111,14 @@ impl Agent {
             note: None,
         };
         self.tool_ctx.ctx = ctx.clone();
+        self.tool_ctx.tell = self.tell.clone().or_else(|| {
+            let say = self.tier_hook();
+            let tell = move |line: &str| say(ev(vec![("type", s("tier_notice")), ("line", s(line))]));
+            // a session over HTTP has no listener: the line goes to standard error then
+            self.opts.on_event.as_ref().map(|_| Arc::new(tell) as crate::tools::tierwatch::Tell)
+        });
         if let Some(t) = self.opts.tiers.clone() {
-            let hook = self.opts.on_event.clone();
-            let buf = self.tier_events.clone();
-            t.begin_turn(
-                &r.sess.id,
-                Box::new(move |e| {
-                    if let Some(f) = &hook {
-                        f(&e);
-                    }
-                    buf.lock().unwrap_or_else(|p| p.into_inner()).push(e);
-                }),
-            );
+            t.begin_turn(&r.sess.id, Box::new(self.tier_hook()));
             self.take_tier_events(&mut r);
         }
         self.refresh_registry();
@@ -1995,6 +2007,7 @@ impl Agent {
                 let ctx = self.tool_ctx.ctx.clone();
                 res = self.run_subagent(&ctx, r, &args, &call.id);
             }
+            self.take_tier_events(r);
             let helper_spent = (r.child_model_calls - helpers_before.0, r.child_tool_calls - helpers_before.1);
             if stream && res.metadata.get("streamed") != Some(&Any::Bool(true)) {
                 for chunk in chunks(&res.content, 400) {
@@ -2652,6 +2665,7 @@ impl Agent {
             Ok(c) => c,
             Err(e) => return fail(format!("cannot start the {} helper: {e}", p.name), BTreeMap::new()),
         };
+        child.tell.clone_from(&self.tool_ctx.tell);
         let names = child.registry.names();
         self.emit(
             r,

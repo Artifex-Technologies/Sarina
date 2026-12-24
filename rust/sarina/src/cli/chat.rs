@@ -96,30 +96,45 @@ struct Interrupts {
     tx: Mutex<Option<Sender<Input>>>,
 }
 
+/// The signals that stop a chat, but one this program was started without (`nohup`).
+fn stop_signals() -> libc::sigset_t {
+    // SAFETY: a signal set and an action built and used locally; with no new action sigaction only reads the old one.
+    unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut set);
+        libc::sigaddset(&mut set, libc::SIGINT);
+        for signal in [libc::SIGTERM, libc::SIGHUP] {
+            let mut old: libc::sigaction = std::mem::zeroed();
+            if libc::sigaction(signal, std::ptr::null(), &mut old) == 0 && old.sa_sigaction != libc::SIG_IGN {
+                libc::sigaddset(&mut set, signal);
+            }
+        }
+        set
+    }
+}
+
 impl Interrupts {
     fn new() -> Arc<Interrupts> {
         Arc::new(Interrupts { turn: Mutex::new(None), asking: AtomicBool::new(false), tx: Mutex::new(None) })
     }
 
-    /// SIGINT blocked in every thread, and one thread that takes it (as Go's signal.Notify, the default action is gone).
+    /// The signals blocked in every thread, and one thread that takes them (as Go's signal.Notify, the default action is
+    /// gone).
     fn install(self: &Arc<Self>) {
-        // SAFETY: a signal set built and used locally; pthread_sigmask on the calling thread only.
-        unsafe {
-            let mut set: libc::sigset_t = std::mem::zeroed();
-            libc::sigemptyset(&mut set);
-            libc::sigaddset(&mut set, libc::SIGINT);
-            libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
-        }
+        let set = stop_signals();
+        // SAFETY: the set is a local; pthread_sigmask on the calling thread only.
+        unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut()) };
         let me = self.clone();
         std::thread::spawn(move || loop {
             let mut sig: libc::c_int = 0;
             // SAFETY: as above; sigwait fills `sig`.
-            let r = unsafe {
-                let mut set: libc::sigset_t = std::mem::zeroed();
-                libc::sigemptyset(&mut set);
-                libc::sigaddset(&mut set, libc::SIGINT);
-                libc::sigwait(&set, &mut sig)
-            };
+            let r = unsafe { libc::sigwait(&set, &mut sig) };
+            if r == 0 && sig != libc::SIGINT {
+                // told to end, or its terminal is closed: what runs ends with it, and is looked at
+                crate::tools::exec::close_all();
+                crate::tools::tierwatch::last_look();
+                std::process::exit(128 + sig);
+            }
             if r == 0 {
                 me.fire();
             }

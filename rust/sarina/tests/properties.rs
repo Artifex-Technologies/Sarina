@@ -490,7 +490,7 @@ proptest! {
         use sarina::tools::destructive::{check_access, Owner};
         let line = format!("{before} {op}{home}/.config/labyrinth/sarina.env");
         let owner = Owner::new(&[b"HOME=/nonexistent-sarina-test/home".to_vec()], b"");
-        prop_assert!(check_access(line.as_bytes(), b"/nonexistent-sarina-test/ws", owner, false).blocked, "{}", line);
+        prop_assert!(check_access(line.as_bytes(), b"/nonexistent-sarina-test/ws", owner).blocked, "{}", line);
     }
 }
 

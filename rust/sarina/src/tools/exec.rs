@@ -22,6 +22,7 @@ use crate::tools::exfil::exfil_risk;
 use crate::tools::files::{arg_bool, arg_int, arg_str, exfil_refusal, fail};
 use crate::tools::fsutil::{preview, truncate_output};
 use crate::tools::registry::{Context, Emit, Output, ToolError};
+use crate::tools::tierwatch::TierWatch;
 use crate::{goerr, gotext};
 
 /// The parent environment a context hands its children ("KEY=value" entries).
@@ -74,8 +75,8 @@ fn this_environ() -> Vec<Vec<u8>> {
     std::env::vars_os().map(|(k, v)| [k.as_bytes(), b"=", v.as_bytes()].concat()).collect()
 }
 
-/// Go's `childEnv`: the parent environment without secret-looking names, then the session's variables, then the extra
-/// ones (later layers win), sorted.
+/// Go's `childEnv`: the parent environment without secret-looking names (and without the shell options a bash above this
+/// program may have exported), then the session's variables, then the extra ones (later layers win), sorted.
 pub fn child_env(tc: &Context) -> Vec<Vec<u8>> {
     let environ = tc.environ.as_ref().map(|f| f()).unwrap_or_else(this_environ);
     let mut vals: BTreeMap<Vec<u8>, Vec<u8>> = BTreeMap::new();
@@ -88,7 +89,8 @@ pub fn child_env(tc: &Context) -> Vec<Vec<u8>> {
             Some(i) => i,
             None => continue,
         };
-        if is_secret_env_name(&gotext::lossy(&kv[..i])) {
+        // (bash would take its options from the last two, and the guards read a command as it does without any)
+        if is_secret_env_name(&gotext::lossy(&kv[..i])) || matches!(&kv[..i], b"BASHOPTS" | b"SHELLOPTS") {
             continue;
         }
         vals.insert(kv[..i].to_vec(), kv[i + 1..].to_vec());
@@ -211,6 +213,7 @@ impl Drop for KillOnUnwind {
             unsafe {
                 libc::waitpid(self.0, std::ptr::null_mut(), 0);
             }
+            end_rest(self.0);
         }
     }
 }
@@ -229,6 +232,21 @@ fn soft_stop(pid: i32) {
 fn group_alive(pid: i32) -> bool {
     // SAFETY: as hard_kill; signal 0 only checks.
     pid > 0 && (unsafe { libc::kill(-pid, 0) } == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
+}
+
+/// Not in Go: kills what is left of a group whose leader has ended, and waits for its end, so that nothing of it changes a
+/// file after the look at them that follows.
+fn end_rest(pid: i32) {
+    hard_kill(pid);
+    let until = Instant::now() + Duration::from_millis(200);
+    while group_alive(pid) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// Not in Go: the watch over what Sarina may do, from now on. `during`: what runs, for the texts.
+pub(super) fn tier_watch(during: String, tc: &Context) -> TierWatch {
+    TierWatch::start(&child_env(tc), &crate::testguard::home_bytes(), during, tc.tell.clone())
 }
 
 /// Not in Go: a foreground command ended because its manager was closed. SIGTERM to the group, its output still read,
@@ -491,7 +509,7 @@ pub fn run_foreground(command: &str, tc: &Context, timeout: Duration, emit: Opti
         }
         pump.drain();
     }
-    hard_kill(pid);
+    end_rest(pid);
     if let Some((o, e)) = emitters.as_mut() {
         o.flush();
         e.flush();
@@ -785,6 +803,8 @@ struct ProcState {
     ended: Option<Instant>,
     /// its final state and output were handed out after it ended (TaskOutput)
     reported: bool,
+    /// Not in Go: what [`TierWatch`] undid when it ended, until the model has read it
+    undone: Option<String>,
 }
 
 /// One process started with bash run_in_background.
@@ -873,6 +893,11 @@ pub fn stop_all_background() {
     DEFAULT_PROCS.stop_all();
 }
 
+/// Everything that runs through the process-wide manager is ended, and nothing starts any more.
+pub fn close_all() {
+    DEFAULT_PROCS.close();
+}
+
 fn proc_manager(tc: &Context) -> Arc<ProcManager> {
     tc.procs.clone().unwrap_or_else(|| DEFAULT_PROCS.clone())
 }
@@ -950,13 +975,15 @@ impl ProcManager {
         shell_path()?;
         let start_err = |e: String| format!("cannot start the process: {e}");
         let (reader, writer) = std::io::pipe().map_err(|e| start_err(e.to_string()))?;
+        let id = new_proc_id();
+        let tier = tier_watch(format!("background command {id} ({})", preview(command, 60)), tc);
         let child = {
             let w2 = writer.try_clone().map_err(|e| start_err(e.to_string()))?;
             // the Command and with it the parent's copies of the write end are dropped here, so the pipe ends with the child
             spawn_shell(command, tc, Stdio::from(writer), Stdio::from(w2)).map_err(start_err)?
         };
         let p = Arc::new(BackgroundProc {
-            id: new_proc_id(),
+            id,
             command: command.to_owned(),
             pid: child.id() as i32,
             state: Mutex::new(ProcState {
@@ -967,13 +994,14 @@ impl ProcManager {
                 done: false,
                 ended: None,
                 reported: false,
+                undone: None,
             }),
             cv: Condvar::new(),
         });
         self.lock().insert(p.id.clone(), p.clone());
         let bp = p.clone();
         let reader = pipe_file(reader);
-        std::thread::spawn(move || watch(child, reader, bp));
+        std::thread::spawn(move || watch(child, reader, bp, tier));
         Ok(p)
     }
 
@@ -1039,7 +1067,7 @@ impl ProcManager {
 }
 
 /// The thread behind one background process: its output into the buffer, its end, the group reaped.
-fn watch(mut child: Child, reader: std::fs::File, p: Arc<BackgroundProc>) {
+fn watch(mut child: Child, reader: std::fs::File, p: Arc<BackgroundProc>, tier: TierWatch) {
     let status;
     {
         let mut sink = |_: &'static str, b: &[u8]| p.lock().out.write(b);
@@ -1053,8 +1081,10 @@ fn watch(mut child: Child, reader: std::fs::File, p: Arc<BackgroundProc>) {
         }
         pump.drain();
     }
-    hard_kill(p.pid);
+    end_rest(p.pid);
+    let undone = tier.end();
     let mut st = p.lock();
+    st.undone = undone;
     st.exit_code = status.map(exit_code).unwrap_or(-1);
     st.status = if st.stopped {
         PROC_KILLED
@@ -1127,8 +1157,8 @@ pub fn bash_timeout(tc: &Context, args: &BTreeMap<String, Any>) -> Duration {
 }
 
 /// The refusal of a command that never runs, whatever was approved and with `--unsafe`: one that sends out what must stay,
-/// one with root's rights, and one that changes what Sarina may do. The registry asks this before it asks the owner, so
-/// such a call shows no question.
+/// one with root's rights, and one that changes what Sarina may do. The registry asks this once for each call, before it
+/// asks the owner, so such a call shows no question.
 fn never(command: &str, tc: &Context) -> Option<String> {
     let why = exfil_risk(command);
     if !why.is_empty() {
@@ -1145,24 +1175,20 @@ fn never(command: &str, tc: &Context) -> Option<String> {
         }
     }
     let owner = Owner::new(&child_env(tc), &crate::testguard::home_bytes());
-    let v = check_access(command.as_bytes(), tc.root.as_bytes(), owner, tc.permissions.allow_destructive_shell_commands);
-    v.blocked.then(|| {
-        format!(
-            "refused: {}. What Sarina may do is changed by the owner alone, at a terminal and never from a run, whatever was approved. \
-             Tell the user what you need more access for and go on without it.",
-            gotext::lossy(&v.reason)
-        )
-    })
+    let v = check_access(command.as_bytes(), tc.root.as_bytes(), owner);
+    v.blocked.then(|| format!("refused: {}.", gotext::lossy(&v.reason)))
 }
 
-/// Go's `bash` handler (and its stream handler, with emit).
+/// Go's `bash` handler (and its stream handler, with emit), for a caller without a registry.
 pub fn bash(args: &BTreeMap<String, Any>, tc: &Context, emit: Option<&Emit>) -> Output {
+    never(&arg_str(args, "command"), tc).map_or_else(|| run_bash(args, tc, emit), denied)
+}
+
+/// [`bash`] once [`never`] has let the command through.
+fn run_bash(args: &BTreeMap<String, Any>, tc: &Context, emit: Option<&Emit>) -> Output {
     let command = arg_str(args, "command");
     if trim_space(&command).is_empty() {
         return fail("command is empty".into());
-    }
-    if let Some(why) = never(&command, tc) {
-        return denied(why);
     }
     if !tc.permissions.allow_destructive_shell_commands {
         let kept = crate::tools::fsutil::session_store(&tc.root, &tc.session_directory);
@@ -1198,13 +1224,17 @@ pub fn bash(args: &BTreeMap<String, Any>, tc: &Context, emit: Option<&Emit>) -> 
         };
     }
     let timeout = bash_timeout(tc, args);
-    let res = match run_foreground(&command, tc, timeout, emit) {
-        Ok(r) => r,
-        Err(e) => return fail(e),
-    };
+    match run_foreground(&command, tc, timeout, emit) {
+        Ok(res) => report(&command, timeout, res, tc),
+        Err(e) => fail(e),
+    }
+}
+
+/// What the model reads of a foreground command that has ended.
+fn report(command: &str, timeout: Duration, res: ShellResult, tc: &Context) -> Output {
     let mut md = BTreeMap::from([
         ("action".to_owned(), s("bash")),
-        ("command".to_owned(), s(&command)),
+        ("command".to_owned(), s(command)),
         ("exit_code".to_owned(), Any::Int(res.exit_code)),
         ("stdout_preview".to_owned(), Any::String(preview(&res.stdout, 240))),
         ("stderr_preview".to_owned(), Any::String(preview(&res.stderr, 240))),
@@ -1217,7 +1247,7 @@ pub fn bash(args: &BTreeMap<String, Any>, tc: &Context, emit: Option<&Emit>) -> 
                 "command timed out after {} and was killed (with everything it started): {}. For something long-running use \
                  run_in_background, or raise timeout_seconds",
                 go_duration(timeout),
-                preview(&command, 120)
+                preview(command, 120)
             ))),
             ..Output::default()
         };
@@ -1226,7 +1256,7 @@ pub fn bash(args: &BTreeMap<String, Any>, tc: &Context, emit: Option<&Emit>) -> 
         md.insert("interrupted".into(), Any::Bool(true));
         return Output {
             metadata: md,
-            error: Some(ToolError::Failed(format!("command was interrupted and killed: {}", preview(&command, 120)))),
+            error: Some(ToolError::Failed(format!("command was interrupted and killed: {}", preview(command, 120)))),
             ..Output::default()
         };
     }
@@ -1234,7 +1264,7 @@ pub fn bash(args: &BTreeMap<String, Any>, tc: &Context, emit: Option<&Emit>) -> 
     let raw = format!("exit_code={}\n[stdout]\n{}\n[stderr]\n{}", res.exit_code, cut(&res.stdout), cut(&res.stderr));
     let mut text = trim_space(&raw).to_owned();
     md.insert("output_preview".into(), Any::String(preview(&text, 240)));
-    let names = tc.state.authored_in(&command);
+    let names = tc.state.authored_in(command);
     if !names.is_empty() {
         text = format!(
             "[note: this command involves files you wrote earlier in this session ({}). Its output is not an independent measurement of \
@@ -1260,6 +1290,7 @@ pub fn task_output(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
             }
         }
     }
+    let undone = p.lock().undone.take();
     let (status, code, output) = p.snapshot();
     let mut b = format!("<retrieval_status>{retrieval}</retrieval_status>\n<task_id>{}</task_id>\n<status>{status}</status>\n", p.id);
     if status != PROC_RUNNING {
@@ -1275,7 +1306,7 @@ pub fn task_output(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
     if status != PROC_RUNNING {
         md.insert("exit_code".into(), Any::Int(code));
     }
-    Output { content: truncate_output(&b, tc.max_output_chars), metadata: md, error: None }
+    Output { content: truncate_output(&b, tc.max_output_chars), metadata: md, error: None }.with_undone(undone)
 }
 
 /// Go's `TaskStop` handler.
@@ -1295,6 +1326,7 @@ pub fn task_stop(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
                 ]),
                 error: None,
             }
+            .with_undone(p.lock().undone.take())
         }
     }
 }
@@ -1302,8 +1334,9 @@ pub fn task_stop(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
 /// bash, TaskOutput and TaskStop with the Go build's definitions.
 pub fn shell_tools() -> Vec<crate::tools::registry::Tool> {
     use crate::tools::defs::tool;
-    let mut b = tool("bash", Arc::new(|a, tc| bash(a, tc, None)));
-    b.stream = Some(Arc::new(|a, tc, e| bash(a, tc, Some(e))));
+    // the registry asks `refuses` before either of them
+    let mut b = tool("bash", Arc::new(|a, tc| run_bash(a, tc, None)));
+    b.stream = Some(Arc::new(|a, tc, e| run_bash(a, tc, Some(e))));
     b.refuses = Some(Arc::new(|a, tc| never(&arg_str(a, "command"), tc)));
     vec![b, tool("TaskOutput", Arc::new(task_output)), tool("TaskStop", Arc::new(task_stop))]
 }
@@ -1833,10 +1866,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let tc = Context { root: dir.to_str().unwrap().to_owned(), environ: Some(Arc::new(Vec::new)), ..Context::default() };
         let start = Instant::now();
-        let r = run_foreground("echo a; while :; do :; done &", &tc, Duration::from_secs(20), None).unwrap();
+        let r = run_foreground("while :; do :; done & echo $!", &tc, Duration::from_secs(20), None).unwrap();
         let took = start.elapsed();
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!((r.stdout.as_str(), r.exit_code, r.timed_out), ("a\n", 0, false));
+        assert_eq!((r.exit_code, r.timed_out), (0, false));
         assert!(took >= WAIT_DELAY && took < Duration::from_secs(10), "{took:?}");
+        // and it is dead
+        let job: i32 = r.stdout.trim().parse().unwrap();
+        assert!(!std::fs::read_to_string(format!("/proc/{job}/stat")).is_ok_and(|stat| !stat.contains(") Z ")), "{job}");
     }
 }

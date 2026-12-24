@@ -19,9 +19,21 @@ fn program(word: &[u8]) -> String {
 }
 
 /// Any bytes as a shell command line: the parser does not panic, and parsing is deterministic (the pipeline ids and the
-/// here-documents depend on nothing but the input).
+/// here-documents depend on nothing but the input). A value a command is said to set is one of its words' own.
 pub fn shellparse(data: &[u8]) {
-    assert_eq!(shellparse::parse(data), shellparse::parse(data));
+    let cmds = shellparse::parse(data);
+    assert_eq!(cmds, shellparse::parse(data));
+    // where extended patterns are on, a line without the start of one is read as ever (`+(`, or with a joined line between the two)
+    let patterns = shellparse::parse_with(data, true);
+    if !data.windows(2).any(|w| matches!(w, [b'?' | b'*' | b'+' | b'@' | b'!', b'(' | b'\\'])) {
+        assert_eq!(cmds, patterns);
+    }
+    for c in cmds.iter().flatten() {
+        for (_, value) in c.sets() {
+            let known = |v: &shellparse::Word| c.assigns.iter().chain(&c.words).any(|w| w.text.ends_with(&v.text));
+            assert!(value.is_none_or(|v| known(&v)), "a value from nowhere");
+        }
+    }
 }
 
 /// The settings file of a made-up owner, as a command names it.
@@ -33,7 +45,7 @@ const SETTINGS: &[u8] = b"/nonexistent-sarina-fuzz/home/.config/labyrinth/sarina
 pub fn bash_guards(data: &[u8]) {
     let d = check_destructive(data, b"/nonexistent-sarina-fuzz/ws");
     let p = check_privileged(data);
-    let a = check_access(data, b"/nonexistent-sarina-fuzz/ws", Owner::new(&[b"HOME=/nonexistent-sarina-fuzz/home".to_vec()], b""), true);
+    let a = check_access(data, b"/nonexistent-sarina-fuzz/ws", Owner::new(&[b"HOME=/nonexistent-sarina-fuzz/home".to_vec()], b""));
     assert_eq!(a.blocked, !a.reason.is_empty());
     assert_eq!(d.blocked, !d.reason.is_empty());
     assert_eq!(p.blocked, !p.reason.is_empty());

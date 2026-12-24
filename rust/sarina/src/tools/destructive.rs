@@ -27,6 +27,7 @@ use crate::gotext::{lossy, quote, to_lower_bytes, trim_space};
 use crate::shellparse::{self, After, Command, Word, DYN};
 
 mod access;
+mod pattern;
 use access::Access;
 pub use access::{check_access, Owner};
 
@@ -51,16 +52,13 @@ pub fn check_destructive(command: &[u8], root: &[u8]) -> Verdict {
 /// (`kept`: the folder of the saved sessions, as `fsutil::session_store` names it). A redirection is the one write the
 /// command's own text shows; what a program writes by itself is not seen here, as everywhere in this guard.
 pub fn check_destructive_keeping(command: &[u8], root: &[u8], kept: &[Vec<u8>]) -> Verdict {
-    let mut checker = Checker::new(root, false);
-    checker.cdpath = contains(command, b"CDPATH");
-    checker.kept = Rc::from(kept);
-    verdict(checker.checked(command))
+    verdict(Checker::judge(command, || Checker { cdpath: contains(command, b"CDPATH"), kept: Rc::from(kept), ..Checker::new(root, false) }))
 }
 
 /// Go's `CheckPrivileged`: whether a bash command would run something with root's (or another account's) rights, found
 /// wherever it sits. The bash tool refuses such a command at every tier.
 pub fn check_privileged(command: &[u8]) -> Verdict {
-    verdict(Checker::new(b"", true).checked(command))
+    verdict(Checker::judge(command, || Checker::new(b"", true)))
 }
 
 /// Not in Go: the files a command's own text shows it writing, as the command names them: the targets of its output
@@ -69,13 +67,8 @@ pub fn check_privileged(command: &[u8]) -> Verdict {
 /// that anything was written: a target built at run time and a device are left out, a command the parser cannot read
 /// has none, what a program writes by itself (`cp`, `sed -i`, a script) is not seen, and whether the command that
 /// holds a redirection ran (`false && ls > x`, a function never called) the text does not say. The caller asks the
-/// file system. Where `>` compares instead of redirecting, nothing is named: the parser reads `[[ a > b ]]` as a
-/// command with a redirection and `(( a > b ))` as two subshells around one, so a `[[` command's redirections are
-/// left out and a command line that holds `((` anywhere has no targets at all.
+/// file system.
 pub fn write_targets(command: &[u8]) -> Vec<Vec<u8>> {
-    if command.windows(2).any(|w| w == b"((") {
-        return Vec::new();
-    }
     let Ok(cmds) = shellparse::parse(command) else { return Vec::new() };
     let mut out: Vec<Vec<u8>> = Vec::new();
     let mut add = |w: &Word| {
@@ -84,9 +77,6 @@ pub fn write_targets(command: &[u8]) -> Vec<Vec<u8>> {
         }
     };
     for cmd in cmds.iter().filter(|c| !c.data) {
-        if cmd.words.first().is_some_and(|w| w.text == b"[[") {
-            continue;
-        }
         for r in cmd.redirects.iter().filter(|r| r.writes()) {
             add(&r.target);
         }
@@ -121,6 +111,8 @@ struct Checker {
     kept: Rc<[Vec<u8>]>,
     /// look only for what changes Sarina's own access; the destructive checks are skipped (`check_access`)
     access: Option<Rc<Access>>,
+    /// something in the command line may switch bash's extended patterns on (`may_switch_extglob`), shared by the nested checks
+    extglob: Rc<Cell<bool>>,
 }
 
 /// The texts a command may read on standard input. Shared, not copied: every command inside `echo TEXT | { ...; }`
@@ -405,6 +397,17 @@ fn is_shell(p: &str) -> bool {
     matches!(p, "sh" | "bash" | "zsh" | "dash" | "ksh" | "mksh" | "ash" | "csh" | "tcsh" | "fish" | "rbash")
 }
 
+/// Whether a text holds what is arithmetic to bash, and to this shell commands: two subshells in `((sudo x))`, and all that
+/// follows a `;` in `$[1; sudo x]`.
+fn runs_arithmetic(shell: &str, text: &[u8]) -> bool {
+    let subshells = || text.windows(2).enumerate().any(|(i, w)| w == b"((" && (i == 0 || text[i - 1] != b'$'));
+    match shell {
+        "sh" | "bash" | "rbash" | "zsh" => false,
+        "ksh" | "mksh" => contains(text, b"$["),
+        _ => contains(text, b"$[") || subshells(),
+    }
+}
+
 fn is_downloader(p: &str) -> bool {
     matches!(p, "curl" | "wget" | "fetch" | "aria2c" | "nc" | "ncat" | "netcat" | "lwp-download")
 }
@@ -459,10 +462,13 @@ static NODE_LIKE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(node|nodejs|
 
 // ---- command analysis -------------------------------------------------------
 
+/// The program's name without its folder. A text with a run-time part may hold a whole command (`x='sudo id'`), and what
+/// follows it is then an argument: a backslash does not cut it, and a `/` at its end leaves no empty name.
 fn base_name(text: &[u8]) -> &[u8] {
-    match text.iter().rposition(|&c| c == b'/' || c == b'\\') {
-        Some(i) => &text[i + 1..],
-        None => text,
+    let unknown = text.contains(&DYN);
+    match text.iter().rposition(|&c| c == b'/' || c == b'\\' && !unknown) {
+        Some(i) if !unknown || i + 1 < text.len() => &text[i + 1..],
+        _ => text,
     }
 }
 
@@ -488,29 +494,44 @@ impl Checker {
         left >= n
     }
 
-    /// The whole check: a refusal for want of budget, raised anywhere inside, is the answer whatever else was found.
+    /// The whole check, with a checker of `new`'s. Where the command line may switch `extglob` on it is made once more, with that on
+    /// from the start: some words are read in another way then, and a loop or a function can run what stands before the switch
+    /// after it.
+    fn judge(command: &[u8], new: impl Fn() -> Checker) -> Vec<u8> {
+        let first = new();
+        let why = first.checked(command);
+        if !why.is_empty() || !first.extglob.get() {
+            return why;
+        }
+        let again = new();
+        again.extglob.set(true);
+        again.checked(command)
+    }
+
+    /// A refusal for want of budget, raised anywhere inside, is the answer whatever else was found.
     fn checked(&self, src: &[u8]) -> Vec<u8> {
         let why = self.script(src);
-        if self.left.get() == 0 {
-            return s(TOO_MUCH);
+        match self.left.get() {
+            0 if self.access.is_some() => s("the command is too long, or names too much, to be checked as one: split it into smaller ones"),
+            0 => s(TOO_MUCH),
+            _ => why,
         }
-        why
     }
 
     fn script(&self, src: &[u8]) -> Vec<u8> {
         if self.depth > 6 {
-            return self.unread("commands are nested too deeply to check");
+            return s("commands are nested too deeply to check");
         }
         if !self.spend(src.len()) {
             self.left.set(0);
             return s(TOO_MUCH);
         }
-        let cmds = match shellparse::parse(src) {
+        let cmds = match shellparse::parse_with(src, self.extglob.get()) {
             Ok(c) => c,
-            Err(e) => return self.unread(&format!("the command could not be parsed safely ({e})")),
+            Err(e) => return s(&format!("the command could not be parsed safely ({e})")),
         };
-        if let Some(access) = &self.access {
-            access.learn(src, &cmds);
+        if cmds.iter().any(may_switch_extglob) {
+            self.extglob.set(true);
         }
         let funcs: HashSet<&[u8]> = cmds.iter().filter(|c| !c.func_name.is_empty()).map(|c| c.func_name.as_slice()).collect();
         // Go keeps the pipelines in a map and reads it in its random order; the port reads them in source order (when two
@@ -557,10 +578,10 @@ impl Checker {
                 },
             };
             let (why, m, prints) = match &self.access {
-                Some(access) => {
-                    let (why, prints) = self.access_command(access, cmd, &piped);
-                    (why, Member::default(), Some(prints))
-                }
+                Some(access) => match self.access_command(access, cmd, &piped) {
+                    Ok(prints) => (Vec::new(), Member::default(), Some(prints)),
+                    Err(why) => return why,
+                },
                 None => {
                     let (why, m) = self.command(cmd, &piped);
                     (why, m, None)
@@ -613,7 +634,8 @@ impl Checker {
         if cmd.data {
             return (Vec::new(), Member::default());
         }
-        let here = || cmd.redirects.iter().filter(|r| r.op == "<<<").map(|r| r.target.text.clone());
+        // with the line break bash adds, which a `\` before it takes away
+        let here = || cmd.redirects.iter().filter(|r| r.op == "<<<").map(|r| cat(&[&r.target.text, b"\n"]));
         let fed = match here().next() {
             None => Rc::clone(piped),
             Some(_) => Rc::new(piped.iter().cloned().chain(here()).collect()),
@@ -654,13 +676,15 @@ impl Checker {
             return (Vec::new(), Member::default());
         }
         if depth > 8 {
-            return (self.unread("commands are wrapped too deeply to check"), Member::default());
+            return (s("commands are wrapped too deeply to check"), Member::default());
         }
         if let Some(access) = &self.access {
-            return (self.access_words(access, ws, stdin, depth), Member::default());
+            return (self.access_words(access, ws, stdin, depth).err().unwrap_or_default(), Member::default());
         }
         let base = base_name(&ws[0].text);
-        if base.iter().any(|c| [DYN, b'*', b'?', b'[', b'{'].contains(c)) {
+        // `@(a|b)` too, a pattern where `extglob` is on
+        let pattern = base.windows(2).any(|w| [b"@(", b"+(", b"!("].iter().any(|open| w == *open));
+        if pattern || base.iter().any(|c| [DYN, b'*', b'?', b'[', b'{'].contains(c)) {
             return (
                 s("the command name is built at run time (variable, substitution, glob or brace expansion), so it cannot be checked"),
                 Member::default(),
@@ -745,7 +769,7 @@ impl Checker {
                 }
                 return (self.sourced(args, stdin), m);
             }
-            "find" => return (self.find(args), m),
+            "find" => return (self.find(args, depth), m),
             "su" | "runuser" => {
                 if let Some(script) = find_dash_c(args, true) {
                     return (self.nested(&script, false, &stdin.all()), m);
@@ -761,7 +785,7 @@ impl Checker {
         }
 
         if is_shell(&prog) {
-            return self.shell(args, stdin, m);
+            return self.shell(&prog, args, stdin, m);
         }
         if let Some((why, reads_stdin)) = self.interpreter(&prog, args, stdin) {
             m.shell_stdin = reads_stdin;
@@ -775,10 +799,38 @@ impl Checker {
     /// starts where its command is and takes nothing back. `stdin`: what its commands read on standard input, where the
     /// command that runs it is fed a text.
     fn nested(&self, src: &[u8], same_shell: bool, stdin: &Texts) -> Vec<u8> {
-        let sub = self.inner(stdin);
+        let (here, until, start) = {
+            let place = self.place.borrow();
+            let here = place.judged().into_iter().map(|dir| Folder { dir, until: usize::MAX }).collect();
+            (here, place.subshell_end, place.sure.clone())
+        };
+        let access = match &self.access {
+            // a shell of its own gives no variable back
+            Some(a) if !same_shell => {
+                if !self.spend(a.size()) {
+                    self.left.set(0);
+                    return s(TOO_MUCH);
+                }
+                Some(Rc::new(a.copy()))
+            }
+            access => access.clone(),
+        };
+        let sub = Checker {
+            root: self.root.clone(),
+            depth: self.depth + 1,
+            privileged: self.privileged,
+            place: RefCell::new(Place { folders: here, at: 0, subshell_end: usize::MAX, sure: None, changed: None }),
+            cdpath: self.cdpath,
+            stdin: Rc::clone(stdin),
+            start,
+            left: Rc::clone(&self.left),
+            links: RefCell::default(),
+            kept: Rc::clone(&self.kept),
+            access,
+            extglob: Rc::clone(&self.extglob),
+        };
         let why = sub.script(src);
         if same_shell {
-            let until = self.place.borrow().subshell_end;
             let mut place = self.place.borrow_mut();
             // where the text left the shell is one of these: no longer one folder for certain
             place.changed.get_or_insert(None);
@@ -787,33 +839,6 @@ impl Checker {
             }
         }
         why
-    }
-
-    /// The checker of a text that a command of this one runs: it starts where that command is.
-    fn inner(&self, stdin: &Texts) -> Checker {
-        let place = self.place.borrow();
-        let here = place.judged().into_iter().map(|dir| Folder { dir, until: usize::MAX }).collect();
-        Checker {
-            root: self.root.clone(),
-            depth: self.depth + 1,
-            privileged: self.privileged,
-            place: RefCell::new(Place { folders: here, at: 0, subshell_end: usize::MAX, sure: None, changed: None }),
-            cdpath: self.cdpath,
-            stdin: Rc::clone(stdin),
-            start: place.sure.clone(),
-            left: Rc::clone(&self.left),
-            links: RefCell::default(),
-            kept: Rc::clone(&self.kept),
-            access: self.access.clone(),
-        }
-    }
-
-    /// The refusal of a text that cannot be read, `why`: none inside a script file, which is looked into as far as it goes.
-    fn unread(&self, why: &str) -> Vec<u8> {
-        if self.access.as_ref().is_some_and(|a| a.in_file()) {
-            return Vec::new();
-        }
-        s(why)
     }
 
     /// A wrapper's own command strings (env -S) and the command it runs, checked; the member is the wrapped command's,
@@ -992,12 +1017,11 @@ impl Checker {
 
     /// `source` and `.` given standard input as the file: the text is run in this shell.
     fn sourced(&self, args: &[Word], stdin: Stdin) -> Vec<u8> {
-        let Some(file) = args.first() else { return Vec::new() };
-        if !is_stdin_path(&file.text) {
-            return self.script_file(&file.text, true);
+        if !args.first().is_some_and(|a| is_stdin_path(&a.text)) {
+            return Vec::new();
         }
         if stdin.proc_sub {
-            return self.unread("it sources a process substitution, which cannot be checked");
+            return s("it sources a process substitution, which cannot be checked");
         }
         for text in stdin.texts() {
             let why = self.nested(text, true, &no_text());
@@ -1057,14 +1081,27 @@ impl Checker {
             return self.wrapped(prog, &spec, args, stdin, depth).0;
         }
         if is_shell(prog) {
-            return self.shell(args, stdin, Member::default()).0;
+            return self.shell(prog, args, stdin, Member::default()).0;
         }
         if PYTHON_LIKE.is_match(prog)
             || NODE_LIKE.is_match(prog)
             || matches!(prog, "perl" | "ruby" | "php" | "lua" | "luajit" | "pwsh" | "powershell")
             || prog.ends_with("awk")
         {
-            let Some(code) = self.inline_code(prog, args, stdin) else { return s(TOO_MUCH) };
+            let mut code = joined(args, b" ");
+            code.push(b'\n');
+            code.extend_from_slice(&stdin.heredocs.join(&b'\n'));
+            // a here-string or a pipe's text is its program only when it reads one from standard input; else it is data
+            if !self.spend(stdin.texts().map(Vec::len).sum()) {
+                self.left.set(0);
+                return s(TOO_MUCH);
+            }
+            if self.interpreter(prog, args, Stdin::none(&no_text())).is_some_and(|(_, reads_stdin)| reads_stdin) {
+                for text in stdin.fed.iter() {
+                    code.push(b'\n');
+                    code.extend_from_slice(text);
+                }
+            }
             let lower = to_lower_bytes(&code);
             if let Some(c) = PRIVILEGED_WORD.captures(&lower) {
                 return s(&format!(
@@ -1076,33 +1113,17 @@ impl Checker {
         Vec::new()
     }
 
-    /// The code an interpreter is given on the command line: its words, its here-documents, and the text it reads where
-    /// that is its program. `None`: more text than can be checked.
-    fn inline_code(&self, prog: &str, args: &[Word], stdin: Stdin) -> Option<Vec<u8>> {
-        let mut code = joined(args, b" ");
-        code.push(b'\n');
-        code.extend_from_slice(&stdin.heredocs.join(&b'\n'));
-        // a here-string or a pipe's text is its program only when it reads one from standard input; else it is data
-        if !self.spend(stdin.texts().map(Vec::len).sum()) {
-            self.left.set(0);
-            return None;
-        }
-        if self.interpreter(prog, args, Stdin::none(&no_text())).is_some_and(|(_, reads_stdin)| reads_stdin) {
-            for text in stdin.fed.iter() {
-                code.push(b'\n');
-                code.extend_from_slice(text);
-            }
-        }
-        Some(code)
-    }
-
-    fn shell(&self, args: &[Word], stdin: Stdin, mut m: Member) -> (Vec<u8>, Member) {
+    fn shell(&self, prog: &str, args: &[Word], stdin: Stdin, mut m: Member) -> (Vec<u8>, Member) {
+        let judged = |text: &[u8], stdin: &Texts| match runs_arithmetic(prog, text) {
+            true => s(&format!("{prog} runs as commands what is arithmetic in bash, and it cannot be checked")),
+            false => self.nested(text, false, stdin),
+        };
         if args.iter().any(|a| a.proc_sub) {
-            return (self.unread("a shell is run on a process substitution, which cannot be checked"), m);
+            return (s("a shell is run on a process substitution, which cannot be checked"), m);
         }
         if let Some(script) = find_dash_c(args, false) {
             // the script's commands read what the shell reads
-            return (self.nested(&script, false, &stdin.all()), m);
+            return (judged(&script, &stdin.all()), m);
         }
         // No -c: a script file runs unseen; otherwise the shell reads stdin. A lone "-" ends the options like "--", and
         // standard input named as the file is standard input.
@@ -1124,14 +1145,14 @@ impl Checker {
             break;
         }
         if file_arg {
-            return (self.script_file(&args[i].text, false), m);
+            return (Vec::new(), m);
         }
         m.shell_stdin = true;
         if stdin.proc_sub {
-            return (self.unread("a shell reads its commands from a process substitution, which cannot be checked"), m);
+            return (s("a shell reads its commands from a process substitution, which cannot be checked"), m);
         }
         for text in stdin.texts() {
-            let why = self.nested(text, false, &no_text());
+            let why = judged(text, &no_text());
             if !why.is_empty() {
                 return (why, m);
             }
@@ -1220,7 +1241,7 @@ impl Checker {
         Some((Vec::new(), false))
     }
 
-    fn find(&self, args: &[Word]) -> Vec<u8> {
+    fn find(&self, args: &[Word], depth: usize) -> Vec<u8> {
         let mut i = 0;
         while i < args.len() {
             match args[i].text.as_slice() {
@@ -1230,7 +1251,7 @@ impl Checker {
                     while j < args.len() && args[j].text != b";" && args[j].text != b"+" {
                         j += 1;
                     }
-                    let (why, _) = self.words(&args[i + 1..j], Stdin::none(&no_text()), 1);
+                    let (why, _) = self.words(&args[i + 1..j], Stdin::none(&no_text()), depth + 1);
                     if !why.is_empty() {
                         return why;
                     }
@@ -1381,8 +1402,18 @@ impl Checker {
             links: RefCell::default(),
             kept: Rc::from([]),
             access: None,
+            extglob: Rc::default(),
         }
     }
+}
+
+/// Whether a command may switch bash's extended patterns on, in the shell itself or in one it starts (`shopt -s extglob`,
+/// `bash -O extglob`, `BASHOPTS=extglob`), also where a part of that is made at run time.
+fn may_switch_extglob(cmd: &Command) -> bool {
+    let words = || cmd.assigns.iter().chain(&cmd.words);
+    let switch = |t: &[u8]| base_name(t) == b"shopt" || starts(t, "BASHOPTS=") || starts(t, "-") && !starts(t, "--") && t.contains(&b'O');
+    let made = |w: &Word| w.text.iter().any(|c| [DYN, b'*', b'?', b'[', b'{'].contains(c));
+    words().any(|w| contains(&w.text, b"extglob")) || words().any(|w| switch(&w.text)) && words().any(made)
 }
 
 /// Whether nothing in a list of commands can move the shell or change what `cd` does except a `cd` the list shows:
@@ -1543,9 +1574,10 @@ fn printed_text(cmd: &Command, piped: &Texts) -> Texts {
             // with its line break, so that what the next command prints starts a line of its own
             cat(&[&joined(args, b" "), b"\n"])
         }
-        b"printf" => printf_text(args),
+        // no other reading: `printf` decodes its format and what `%b` takes, and nothing else
+        b"printf" => return Rc::new(vec![printf_text(args)]),
         prog @ (b"cat" | b"tee") if prog == b"tee" || args.iter().all(|a| starts(&a.text, "-")) => {
-            let mut here = cmd.redirects.iter().filter(|r| r.op == "<<<").map(|r| r.target.text.clone()).peekable();
+            let mut here = cmd.redirects.iter().filter(|r| r.op == "<<<").map(|r| cat(&[&r.target.text, b"\n"])).peekable();
             if cmd.heredocs.is_empty() && here.peek().is_none() {
                 return Rc::clone(piped);
             }
@@ -1575,9 +1607,10 @@ fn printf_text(args: &[Word]) -> Vec<u8> {
         let before = rest.len();
         let mut i = 0;
         while i < f.len() {
-            if f[i] != b'%' {
-                out.push(f[i]);
-                i += 1;
+            let plain = f[i..].iter().take_while(|c| **c != b'%').count();
+            if plain > 0 {
+                out.extend(unescape(&f[i..i + plain], false));
+                i += plain;
                 continue;
             }
             i += 1;
@@ -1595,8 +1628,8 @@ fn printf_text(args: &[Word]) -> Vec<u8> {
             if let Some((a, r)) = rest.split_first() {
                 rest = r;
                 match conversion {
-                    // the argument as it is (its escapes are decoded with the rest)
-                    Some(b's' | b'b' | b'd' | b'i' | b'u') if i == plain + 1 => out.extend_from_slice(&a.text),
+                    Some(b's' | b'd' | b'i' | b'u') if i == plain + 1 => out.extend_from_slice(&a.text),
+                    Some(b'b') if i == plain + 1 => out.extend(unescape(&a.text, a.text.windows(2).any(|w| w == br"\0"))),
                     Some(b'c') if i == plain + 1 => out.extend(a.text.first()),
                     // cut, padded or rewritten (%.2s, %5s, %q, %x): not worked out here
                     _ => out.push(DYN),
@@ -1956,6 +1989,30 @@ mod tests {
             assert_eq!(privileged(c), "", "{c}");
             assert_eq!(destructive(c), "", "{c}");
         }
+    }
+
+    /// A name that is only known at run time may be a whole command (`x='sudo id'`): what follows it hides nothing.
+    #[test]
+    fn a_name_made_at_run_time_stays_one() {
+        for c in [
+            "$x",
+            "$x\\\\",
+            "$x\\\\a",
+            "$x$'\\u'",
+            "$x$'\\x'",
+            "$x$'\\U'",
+            "$x/",
+            "a\\\\$x",
+            "eval \"$(a)\"\\\\",
+            "bash -c \"$(a)\"\\\\",
+            "bash -c \"$x\\\\\"",
+            "bash -c 'eval \"$1\"\\' x 'sudo id'",
+        ] {
+            assert!(privileged(c).starts_with("the command name is built at run time"), "{c}: {}", privileged(c));
+            assert!(destructive(c).starts_with("the command name is built at run time"), "{c}: {}", destructive(c));
+        }
+        assert_eq!(privileged("$HOME/bin/tool; $D/a/b"), "");
+        assert_eq!(privileged("'C:\\tools\\sudo.exe' x"), privileged("sudo x"));
     }
 
     /// A shell or an interpreter that reads its program from standard input is checked on the text the command line
@@ -2526,6 +2583,158 @@ mod tests {
         }
     }
 
+    /// A command on a line the parser once took for a here-document's or a comment's, or gave to another program.
+    #[test]
+    fn nothing_hides_behind_arithmetic_a_here_document_or_a_list() {
+        for before in [
+            "echo $((1 << 20))\n",
+            "echo \"$((1 << 20))\"\n",
+            "(( x = 1 << 20 ))\n",
+            "echo $[1 << 20]\n",
+            "a[1<<2]=3\n",
+            "echo ${x:1<<2}\n",
+            "cat <<E\n$((1 << 20))\nE\n",
+            "cat <<E\nx\nE\r\nE\n",
+            "cat <<-E\n\tx\n\tE\n",
+            "a=(b)#; ",
+            "echo \r#; ",
+            "f ( ) { :; }; ",
+            "for x do ",
+            "echo >&-; >&-",
+            "echo $((",
+            "coproc time ",
+        ] {
+            let end = if before.ends_with("$((") { "); :)" } else { "" };
+            assert_ne!(privileged(&format!("{before}sudo id{end}")), "", "{before:?}");
+            assert_ne!(destructive(&format!("{before}rm -rf /{end}")), "", "{before:?}");
+        }
+        // commands inside one another without end: refused, not a crash
+        assert_ne!(destructive(&"find . -exec ".repeat(20_000)), "");
+        // what a shell reads from a here-document is what it is given: `\$` is a `$` there
+        assert_ne!(privileged("bash <<E\n\\$(sudo id)\nE"), "");
+        assert_ne!(privileged("bash <<-E\n\tsudo id\n\tE"), "");
+    }
+
+    /// Lines whose `sudo` bash runs, and the parser once did not list, or listed as another word.
+    #[test]
+    fn nothing_hides_in_a_pattern_an_index_or_a_text_for_a_shell() {
+        let hidden = [
+            // a process in an extended pattern, and a quoted start of an expansion there
+            "shopt -s extglob\necho @(<(sudo id))",
+            "shopt -s extglob\nls !(<(sudo id))",
+            "shopt -s extglob\ncase a in @(<(sudo id))) ;; esac",
+            "shopt -s extglob\nx=@(<(sudo id))",
+            "shopt -s extglob\necho @(a|>(sudo id))",
+            "bash -O extglob -c 'echo @(<(sudo id))'",
+            "shopt -s extglob; eval 'echo @(<(sudo id))'",
+            "shopt -s extglob\necho @('${x:-'$(sudo id))",
+            "shopt -s extglob\nls !(a|'${'$(sudo id))",
+            "shopt -s extglob\necho @('`'$(sudo id))",
+            // the pattern finds the program
+            "shopt -s extglob\n/usr/bin/@(sudo) id",
+            "shopt -s extglob\n/usr/bin/sud@(o) id",
+            "shopt -s extglob\ncd /usr/bin; ./@(sudo) id",
+            "shopt -s extglob\ncd /usr/bin\n+(sudo) id",
+            "shopt -s extglob\ncd /usr/bin\nenv @(sudo|y) id",
+            "bash -O extglob -c '/usr/bin/@(sudo) id'",
+            // the same where it is read as a subshell or as a function without extglob, wherever that is switched on
+            "shopt -s extglob\ncd /usr/bin\n!(x) id",
+            "shopt -s extglob\ncd /usr/bin\nif !(x) id; then :; fi",
+            "shopt -s extglob\ncd /usr/bin\ntime !(x) id",
+            "shopt -s extglob\ncd /usr/bin\necho $(!(x) id)",
+            "shopt -s extglob\ncd /usr/bin\nsud!() id",
+            // where no reserved word and no function can stand, and with a joined line in it
+            "shopt -s extglob\ncd /usr/bin\na=1 !(x) id",
+            "shopt -s extglob\ncd /usr/bin\na=1 sudo@() id",
+            "shopt -s extglob\ncd /usr/bin\na=(1) sudo?() id",
+            "shopt -s extglob\ncd /usr/bin\n>f !(x) id",
+            "shopt -s extglob\ncd /usr/bin\ncoproc sudo@() id",
+            "shopt -s extglob\ncd /usr/bin\nsudo@\\\n() id",
+            "shopt -s extglob\ncd /usr/bin\na=1 !\\\n(x) id",
+            // found by nothing it stays as it is written, and the shell that is given it runs it as a subshell
+            "shopt -s extglob\nbash -c !(sudo\\ id)",
+            "shopt -s extglob\necho !(sudo\\ id) | bash",
+            "cd /usr/bin; f() { eval '!(x) id'; }; shopt -s extglob; f",
+            "bash -O extglob -c 'cd /usr/bin; !(x) id'",
+            "o=extglob; bash -O $o -c 'cd /usr/bin; !(x) id'",
+            "bash -c 'cd /usr/bin\n!(x) id' -O; shopt -s ext\"\"glob",
+            "BASHOPTS=extglob bash -c 'cd /usr/bin; !(x) id'",
+            "export BASHOPTS=$x; bash -c 'cd /usr/bin; !(x) id'",
+            "env shopt -s \"$o\"; !(x) id",
+            "bash <<'E'\nshopt -s extglob\ncd /usr/bin\n!(x) id\nE",
+            // in the index of a list
+            "a=([${x-<(sudo id)}]=1)",
+            "a+=([${x:-<(sudo id)}]=1)",
+            "declare a=([${x:=<(sudo id)}]=1)",
+            "x=1; a=([${x:+>(sudo id)}]=1)",
+            "a=([\"${x-<(sudo id)}\"]=1)",
+            // without extglob bash gives up on the list and goes on with the next line
+            "m=(!(\nsudo id\n))",
+            "files=(*.c !(x).h\nsudo id\n)",
+            "m=(@(a)\nsudo id\n)",
+            "m=(!(a)) <<'E'\nsudo id\nE",
+            "m=(!(a)); x='\nsudo id\n'",
+            // bash joins the lines of a `...` before it reads it, and those of a number's text before it takes its quotes for text
+            "echo `su'\\\n'do id`",
+            "echo \"`su'\\\n'do id`\"",
+            "echo ${x-`su'\\\n'do id`}",
+            "echo `echo \\`su'\\\\\n'do id\\``",
+            "eval 'echo `su'\\''\\\n'\\''do id`'",
+            "echo $(('$(su'\\\n'do id)'))",
+            "(('a[$(su'\\\n'do id)]=1'))",
+            "echo ${x:'$(su'\\\n'do id)'}",
+            // and those of a pattern, a comment in it too: what looks like a here-document behind it is none
+            "shopt -s extglob\n: +($(c # \\\n<<F\nsudo id\nF\n))",
+            "shopt -s extglob\n: @(<(c # \\\n<<F\nsudo id\nF\n))",
+            "[[ x == +($(c # \\\n<<F\nsudo id\nF\n)) ]]",
+            "[[ x =~ ($(c # \\\n<<F\nsudo id\nF\n)) ]]",
+            // `let` and `declare` let a list of values through in a substitution too, and `<<` is a shift there
+            "let x=$(c b=([1<<2]=3))\nsudo id",
+            "declare x=\"$(c b+=([1<<2]=3))\"\nsudo id",
+            "export x=<(c b=\\\n([1<<2]=3))\nsudo id",
+            // a shell reads the text, with the line break bash puts behind a here-string
+            "bash <<E\necho ${x-<(sudo id)}\nE",
+            ". /dev/stdin <<E\necho ${x-<(sudo id)}\nE",
+            "bash <<< 'sudo\\'",
+            "bash <<< sudo\\",
+            ". /dev/stdin <<< 'true; sudo\\'",
+            "sh -s <<< \"sudo\\\\\"",
+            "cat <<< 'sudo\\' | sh",
+            // printf decodes its format and what %b takes, and nothing else
+            "printf '%s\\n' 'cat <<E\nx\\\\\nE\nsudo' | bash",
+            "printf '%s\\n' 'sudo\\' | bash",
+            "printf 'sudo\\\\\\n' | bash",
+            "printf '%b' 'su\\144o id' | bash",
+            "printf 'su%s id\\n' do | bash",
+            "printf '\\163udo id' | bash",
+            // arithmetic in bash alone
+            "dash -c '((sudo id))'",
+            "dash -c 'if ((sudo id)); then :; fi'",
+            "ash <<< '((sudo id))'",
+            "env dash -c 'echo $[1; sudo id; echo 1]'",
+            "mksh -c 'echo $[1; sudo id; echo 1]'",
+        ];
+        let pass: Vec<_> = hidden.into_iter().filter(|line| privileged(line).is_empty()).collect();
+        assert!(pass.is_empty(), "{} pass: {pass:#?}", pass.len());
+        for line in [
+            "dash -c 'echo $((1 + 2))'",
+            "zsh -c 'for ((i = 0; i < 3; i++)); do echo $i; done'",
+            "mksh -c '((x = 1))'",
+            "bash -c '((x = 1))'",
+            // the words that only extglob makes a pattern stay what they are without it, and patterns as words stay with it
+            "if !(grep -q a b); then c; fi",
+            "shopt -s nullglob\n!(grep -q a b)",
+            "ready@() { true; }; ready@",
+            "shopt -s extglob\nls !(*.bak) +([0-9]).txt",
+            "shopt -s extglob; f() { c; }; if ! (grep -q a b); then f; fi",
+            "n=`grep -c 'a b' f \\\n  | head -1`; echo $((n + \\\n 1))",
+            "shopt -s extglob\nls !(*.a|\\\n  'b c'|$x)",
+            "declare -a y=(1 2) z=(3); c x=; (d)",
+        ] {
+            assert_eq!(privileged(line), "", "{line}");
+        }
+    }
+
     /// What a command's text shows it writing: redirections that write and `tee`'s operands, nested commands included;
     /// never what it reads, a descriptor, a device, a quoted lookalike or a name only known at run time.
     #[test]
@@ -2548,7 +2757,8 @@ mod tests {
         // `>` that compares: no file is made, so none is named
         assert_eq!(t("[[ \"$a\" > services.txt ]] && echo later"), [] as [&str; 0]);
         assert_eq!(t("if (( count > limit.txt )); then echo over; fi"), [] as [&str; 0]);
-        assert_eq!(t("echo $((a>services.txt)); ls > real.txt"), [] as [&str; 0], "arithmetic anywhere: the whole line is not read");
+        assert_eq!(t("echo $((a>services.txt)); ls > real.txt"), ["real.txt"]);
+        assert_eq!(t("[[ a < b ]] > one.txt; ((ls > two.txt); ls > three.txt)"), ["one.txt", "two.txt", "three.txt"]);
         assert_eq!(write_targets(b"ls > \xff.txt"), [b"\xff.txt".to_vec()]);
     }
 
