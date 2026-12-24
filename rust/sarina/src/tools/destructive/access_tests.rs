@@ -685,7 +685,7 @@ fn the_check_ends_soon() {
         let took = cpu() - start;
         assert!(w.contains("split it") || w.contains("sarina.env"), "{:?}: {w}", &c[..40]);
         if std::env::var_os("SARINA_TEST_TIMES").is_some() {
-            eprintln!("{took:>8.1?} {:?} {w:.60}", &c[..30]);
+            crate::cli::screen::error_line(&format!("{took:>8.1?} {:?} {w:.60}", &c[..30]));
         }
         assert!(took < std::time::Duration::from_secs(4), "{:?}: {took:?}", &c[..40]);
     }

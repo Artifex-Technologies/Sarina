@@ -196,7 +196,7 @@ fn systemd_reads_no_folder_that_is_not_looked_at() {
     let mut ask = crate::tools::exec::command("systemd-analyze");
     let out = ask.args(["--user", "unit-paths"]).env_clear().envs(of).env("PATH", "/usr/bin").output();
     let Some(out) = out.ok().filter(|out| out.status.success()) else {
-        eprintln!("SKIPPED: no systemd-analyze here");
+        crate::cli::screen::error_line("SKIPPED: no systemd-analyze here");
         return;
     };
     let read = String::from_utf8(out.stdout).unwrap();
@@ -295,7 +295,7 @@ fn a_look_is_quick() {
         start.elapsed()
     });
     let took = took.min().unwrap();
-    eprintln!("both looks around a call: {took:?}");
+    crate::cli::screen::error_line(&format!("both looks around a call: {took:?}"));
     assert!(took < std::time::Duration::from_millis(30), "{took:?}");
 }
 

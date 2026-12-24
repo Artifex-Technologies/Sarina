@@ -21,6 +21,8 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use crate::cli::screen::error_line;
+
 /// Takes a line for the person at the screen.
 pub type Tell = Arc<dyn Fn(&str) + Send + Sync>;
 
@@ -493,7 +495,7 @@ impl TierWatch {
         drop(watched);
         self.places = starts.then_some(places);
 
-        let say = |line: String| self.tell.as_ref().map_or_else(|| eprintln!("{line}"), |tell| tell(&line));
+        let say = |line: String| self.tell.as_ref().map_or_else(|| error_line(&line), |tell| tell(&line));
         if !closed.is_empty() {
             say(format!("[tier] a change of what Sarina may do would not be noticed here: {}.", some_of(&closed)));
         }
@@ -525,7 +527,10 @@ pub fn last_look() {
     for (places, picture) in &mut watched.0 {
         let (told, _) = picture.undo(places);
         if !told.is_empty() {
-            eprintln!("[tier] while Sarina ended, a file had changed so that she may do more: {}. That is undone.", some_of(&told));
+            error_line(&format!(
+                "[tier] while Sarina ended, a file had changed so that she may do more: {}. That is undone.",
+                some_of(&told)
+            ));
         }
     }
 }
