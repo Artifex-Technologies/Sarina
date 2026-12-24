@@ -203,10 +203,6 @@ pub fn getuid() -> u32 {
     unsafe { libc::getuid() }
 }
 
-pub fn getpid() -> u32 {
-    std::process::id()
-}
-
 /// os.getcwd()
 pub fn getcwd() -> PyResult<String> {
     std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).map_err(|e| Crash::new(format!("FileNotFoundError: {}", e)))

@@ -282,7 +282,6 @@ class RustCheckup:
 
     def __init__(self, hook):
         self.hook = hook
-        self.REQUESTS = os.environ.get("LABYRINTH_HEIMDALL_REQUESTS", "/var/lib/heimdall-requests")
 
     def note(self, vault, text):
         return self.hook.call("checkup_note", vault, text)
@@ -294,7 +293,7 @@ class RustCheckup:
         return self.hook.call("security_review", env, vault, new)
 
     def held_check(self, held=None, broken=None):
-        return self.hook.call("held_check", held, [list(b) for b in broken] if broken is not None else None, self.REQUESTS)
+        return self.hook.call("held_check", held, [list(b) for b in broken] if broken is not None else None)
 
 
 # ---- recording what each side did

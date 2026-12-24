@@ -1,9 +1,10 @@
 {
  "case": "test_checkup.Held.test_copies_and_an_exact_command_line",
- "from": "python",
+ "from": "sarina-voice",
+ "changed": "SAR-256: a held file is asked back through Heimdall's API (POST /v1/quarantine/requests), no longer as a file in a folder any account can write to",
  "exchanges": [
   {
-   "from": "python",
+   "from": "sarina-voice",
    "result": [
     [
      [
@@ -46,9 +47,9 @@
     ],
     [
      [
-      "t1/request.json",
+      "t1/heimdall.log",
       "0o644",
-      "{\"release_if_proven\": \"efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef\", \"why\": \"tool crashed, and it runs /opt/tool, which Heimdall holds\"}"
+      "POST /v1/quarantine/requests {\"release_if_proven\": \"efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef\", \"why\": \"tool crashed, and it runs /opt/tool, which Heimdall holds\"}\n"
      ]
     ]
    ]

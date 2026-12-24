@@ -412,6 +412,15 @@ arguments to a file in the order given).
 - **The security review takes the folder's lock.** The Python took no lock; a vault write in `Security/` rewrites today's
   note through a new copy, so a review added while it did was lost. The review now holds the folder's lock (the
   core's, as the joke and laugh lines do) while it adds to today's note. `src/checkup.rs`, `tests/vault_links.rs`.
+- **A held file is asked back through Heimdall's API** (2026-12-22, SAR-256). The Python left a file in
+  `/var/lib/heimdall-requests`, a folder any account could write to; Heimdall no longer reads it and takes it away. The
+  check-up (`--held`) now sends the same JSON to `POST /v1/quarantine/requests`, on the address it asks for the held files.
+  It says "asked Heimdall to release" only for a request Heimdall took. A refusal (too many wait), a Heimdall from before the
+  endpoint or none at all is no error: nothing is said, and the next check-up asks again. The reason is cut to 250
+  characters, which always fit Heimdall's limit, and control characters are written as spaces.
+  `LABYRINTH_HEIMDALL_REQUESTS` is gone with the folder. Three recordings hold the change and two are new, written from the
+  port (`--list-changed`); the other recordings of the whole check-up were written again from the Python, without that
+  variable in the environment the tests give. `src/checkup.rs`, `tests/test_checkup.py`.
 
 ### Differences on purpose, 2026-12-22
 

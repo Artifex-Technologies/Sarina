@@ -138,10 +138,6 @@ fn call(f: &str, a: &[Value], streamers: &mut HashMap<i64, Streamer>, next: &mut
             json::s(&checkup::security_review(&c, &arg_env(a, 0), &arg_str(a, 1), &arg_list(a, 2))?)
         }
         "held_check" => {
-            let mut c = checkup::Checkup::new(Env::from_process());
-            if let Some(r) = a.get(2).and_then(|v| v.as_str()) {
-                c.requests = r.to_string();
-            }
             let held = match a.first() {
                 Some(Value::Arr(x)) => Some(x.clone()),
                 _ => None,
@@ -159,7 +155,7 @@ fn call(f: &str, a: &[Value], streamers: &mut HashMap<i64, Streamer>, next: &mut
                 ),
                 _ => None,
             };
-            strs(&checkup::held_check(&c, held, broken)?)
+            strs(&checkup::held_check(held, broken)?)
         }
         "float_repr" => json::s(&py::float_repr(match a.first() {
             Some(Value::Float(f)) => *f,

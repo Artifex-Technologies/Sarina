@@ -602,6 +602,13 @@ that ignores the allowlist reports every tool; a service without the tool on rep
 Keep the exact-name `tool_allowlist` filter, the `tools` count, the tool's name, the
 `similar` command's name and the `/quarantine` reading: Heimdall depends on them.
 
+### 4e. The check-up asks a held file back: **live**
+
+When a service or program that no longer runs needs a file Heimdall holds, the check-up (`labyrinth-sarina-checkup --held`,
+as the owner's account) asks for its release: `POST http://127.0.0.1:8930/v1/quarantine/requests` with
+`{"release_if_proven": SHA256, "why": TEXT}` (since 2026-12-22; before, a file in a folder). Heimdall releases it only if it
+can prove that the file was there before, and tells the owner. The contract is Heimdall's (its `docs/CONTRACTS.md`, "Asking for a release").
+
 ---
 
 ## 5. Firmware ↔ App

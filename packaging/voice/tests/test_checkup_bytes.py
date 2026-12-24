@@ -30,9 +30,9 @@ class Bytes(unittest.TestCase):
                     "coredumpctl": [{"bytes": list(b"\xff\xfe\n")}],
                     "labyrinth-ask-sarina": [{"out": "The disk is nearly full.\n"}]}
         env = {"PATH": "<D>/bin", "HOME": "<D>/home", "XDG_CONFIG_HOME": "<D>/home/.config", "XDG_STATE_HOME": "<D>/state",
-               "XDG_DATA_HOME": "<D>/data", "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests", "SARINA_VAULT": "<D>/vault", "TZ": "UTC"}
+               "XDG_DATA_HOME": "<D>/data", "SARINA_VAULT": "<D>/vault", "TZ": "UTC"}
         env.update(fakes.install(os.path.join(root, "bin"), scenario))
-        for d in ("home", "requests", "vault"):
+        for d in ("home", "vault"):
             os.makedirs(os.path.join(root, d))
         env = {k: v.replace("<D>", root) for k, v in env.items()}
         cmd = [shutil.which("unshare"), "-rn", sys.executable, "-I", os.path.join(parity.LIB, "heimdall_ns.py"),

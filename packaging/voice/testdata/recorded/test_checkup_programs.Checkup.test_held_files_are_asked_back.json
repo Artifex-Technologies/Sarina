@@ -1,9 +1,10 @@
 {
  "case": "test_checkup_programs.Checkup.test_held_files_are_asked_back",
- "from": "python",
+ "from": "sarina-voice",
+ "changed": "SAR-256: a held file is asked back through Heimdall's API (POST /v1/quarantine/requests), no longer as a file in a folder any account can write to",
  "exchanges": [
   {
-   "from": "python",
+   "from": "sarina-voice",
    "result": [
     0,
     {
@@ -34,7 +35,6 @@
            "FAKE_LOG": "<D>/bin/calls.log",
            "FAKE_SCENARIO": "<D>/bin/scenario.json",
            "HOME": "<D>/home",
-           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
            "LC_CTYPE": "C.UTF-8",
            "PATH": "<D>/bin",
            "SARINA_VAULT": "<D>/vault",
@@ -60,7 +60,6 @@
            "FAKE_LOG": "<D>/bin/calls.log",
            "FAKE_SCENARIO": "<D>/bin/scenario.json",
            "HOME": "<D>/home",
-           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
            "LC_CTYPE": "C.UTF-8",
            "PATH": "<D>/bin",
            "SARINA_VAULT": "<D>/vault",
@@ -84,7 +83,6 @@
            "FAKE_LOG": "<D>/bin/calls.log",
            "FAKE_SCENARIO": "<D>/bin/scenario.json",
            "HOME": "<D>/home",
-           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
            "LC_CTYPE": "C.UTF-8",
            "PATH": "<D>/bin",
            "SARINA_VAULT": "<D>/vault",
@@ -111,7 +109,6 @@
            "FAKE_LOG": "<D>/bin/calls.log",
            "FAKE_SCENARIO": "<D>/bin/scenario.json",
            "HOME": "<D>/home",
-           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
            "LC_CTYPE": "C.UTF-8",
            "PATH": "<D>/bin",
            "SARINA_VAULT": "<D>/vault",
@@ -134,7 +131,6 @@
            "FAKE_LOG": "<D>/bin/calls.log",
            "FAKE_SCENARIO": "<D>/bin/scenario.json",
            "HOME": "<D>/home",
-           "LABYRINTH_HEIMDALL_REQUESTS": "<D>/requests",
            "LC_CTYPE": "C.UTF-8",
            "PATH": "<D>/bin",
            "SARINA_VAULT": "<D>/vault",
@@ -160,17 +156,14 @@
       [
        "heimdall.log",
        "0o644",
-       "GET /v1/quarantine\n"
-      ],
-      [
-       "requests/sarina-abababababab-<pid>.json",
-       "0o644",
-       "{\"release_if_proven\": \"abababababababababababababababababababababababababababababababab\", \"why\": \"the service mytool.service failed, and it runs /home/u/.local/bin/mytool, which Heimdall holds\"}"
-      ],
-      [
-       "requests/sarina-efefefefefef-<pid>.json",
-       "0o644",
-       "{\"release_if_proven\": \"efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef\", \"why\": \"the service srv.service failed (your session), and it runs /srv/tool, which Heimdall holds\"}"
+       {
+        "@lines": [
+         "GET /v1/quarantine",
+         "POST /v1/quarantine/requests {\"release_if_proven\": \"abababababababababababababababababababababababababababababababab\", \"why\": \"the service mytool.service failed, and it runs /home/u/.local/bin/mytool, which Heimdall holds\"}",
+         "POST /v1/quarantine/requests {\"release_if_proven\": \"efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef\", \"why\": \"the service srv.service failed (your session), and it runs /srv/tool, which Heimdall holds\"}",
+         ""
+        ]
+       }
       ]
      ],
      "removed": []
