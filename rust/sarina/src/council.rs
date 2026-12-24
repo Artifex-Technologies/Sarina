@@ -944,10 +944,15 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     let ctx = Ctx::background();
     interrupt_cancels(&ctx);
     let reader = Arc::new(Mutex::new(crate::cli::chat::StdinLines::new()));
-    env.flush();
+    // the question is written as everything else is, through the Env, which is the closure's until the answers are there
+    let io = Arc::new(Mutex::new(std::mem::take(env)));
+    let asking = io.clone();
     let confirm: Arc<dyn Fn(&str) -> bool + Send + Sync> = Arc::new(move |prompt: &str| {
-        use std::io::Write;
-        let _ = std::io::stderr().lock().write_all(prompt.as_bytes());
+        {
+            let mut env = asking.lock().unwrap_or_else(|p| p.into_inner());
+            env.stderr.extend_from_slice(prompt.as_bytes());
+            env.flush();
+        }
         let (line, _) = reader.lock().unwrap_or_else(|p| p.into_inner()).read_line();
         let a = gotext::to_lower(gotext::trim_space(&gotext::lossy(&line)));
         a == "y" || a == "yes"
@@ -963,6 +968,7 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         calls: None,
     };
     let res = ask(&ctx, &opt, &question);
+    *env = std::mem::take(&mut *io.lock().unwrap_or_else(|p| p.into_inner()));
     if fs.is_true("json") {
         env.println(&res.json());
     } else {

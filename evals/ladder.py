@@ -4,22 +4,25 @@ owner moves her up (at the terminal, with a yes). Nothing here raises access by 
 
   python3 evals/ladder.py           show the earned tier, what each tier needs, what is missing
   python3 evals/ladder.py apply     write the earned tier into ~/.config/labyrinth/sarina.env, after the owner confirms (a terminal)
-  python3 evals/ladder.py lower N   the owner takes a tier away (no questions asked)
+  python3 evals/ladder.py lower N   the owner takes a tier away (no questions asked; N below the applied tier, 0 when left out)
 
 Full runs are the .json reports run_evals.py writes next to its .md (only=false). A tier is earned when its groups have passed at
 their rate in the last N full runs in a row. The result goes to records/evals/ladder.json in the owner's private plans (Labyrinth_OS/docs/plans); the applied tier is the line
-SARINA_ACCESS_TIER=N in sarina.env, which `sarina chat` and the service read (docs/ACCESS_LADDER.md).
+SARINA_ACCESS_TIER=N in sarina.env, which `sarina chat` and Sarina's window read (docs/ACCESS_LADDER.md).
 """
 import glob
 import json
 import os
 import re
 import sys
+import tempfile
 import time
 
 GH = os.path.join(os.path.expanduser("~"), "Documents", "Github")
 REPORTS = os.environ.get("SARINA_EVAL_REPORTS", os.path.join(GH, "Labyrinth_OS", "docs", "plans", "records", "evals"))
 ENV_FILE = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "labyrinth", "sarina.env")
+COPY = ENV_FILE + ".before-ladder-"  # the file as it was before a change, with the time of the change
+COPIES = 5  # how many of them stay
 
 # Each tier: what it allows, and the groups that must pass (rate 0-1) in `runs` full runs in a row. A group that a run did not grade
 # (skipped Limbo cases, say) does not count against it; a group with no graded case in a run fails that run.
@@ -98,15 +101,29 @@ def judge(runs):
     return out
 
 
-def applied_tier():
+TIER_LINE = re.compile(r"\s*(?:export\s+)?SARINA_ACCESS_TIER\s*=\s*(.*)")
+
+
+def tiers_written(text):
+    """The tier of each line of the settings file that sets one, 3 (the most there is) for a value this script cannot read."""
+    values = [m.group(1).strip().strip("\"'") for m in map(TIER_LINE.match, text.splitlines()) if m]
+    return [int(v or 0) if re.fullmatch("[0-9]*", v) else 3 for v in values]
+
+
+def settings():
     try:
-        for line in open(ENV_FILE, encoding="utf-8"):
-            m = re.match(r"\s*SARINA_ACCESS_TIER\s*=\s*(\d+)", line)
-            if m:
-                return int(m.group(1))
+        with open(ENV_FILE, encoding="utf-8") as f:
+            return f.read()
+    except FileNotFoundError:
+        return ""
+
+
+def applied_tier():
+    """The last line counts, as for those who read the file."""
+    try:
+        return (tiers_written(settings()) or [0])[-1]
     except OSError:
-        pass
-    return 0
+        return 0
 
 
 def refresh(quiet=False):
@@ -147,22 +164,33 @@ def show(state, tiers):
         print("Tier 4 is set up on the operating system (an allow list for privileged commands), not by this file: see docs/ACCESS_LADDER.md.")
 
 
-def set_env_tier(n):
-    lines = []
+def write_private(path, text):
+    """A file only the owner may read (it holds keys), there whole or not at all."""
+    folder = os.path.dirname(path)
+    os.makedirs(folder, exist_ok=True)
+    fd, new = tempfile.mkstemp(prefix=".sarina.env.", dir=folder)  # made 0600
     try:
-        lines = open(ENV_FILE, encoding="utf-8").read().splitlines()
-    except OSError:
-        pass
-    backup = ENV_FILE + ".before-ladder-" + time.strftime("%Y%m%d-%H%M%S")
-    if lines:
-        with open(backup, "w", encoding="utf-8") as f:
-            f.write("\n".join(lines) + "\n")
-    out = [l for l in lines if not re.match(r"\s*SARINA_ACCESS_TIER\s*=", l)]
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(new, path)
+    except BaseException:
+        os.unlink(new)
+        raise
+
+
+def set_env_tier(n):
+    before = settings()
+    backup = COPY + time.strftime("%Y%m%d-%H%M%S")
+    if before:
+        write_private(backup, before)
+        for old in sorted(glob.glob(glob.escape(COPY) + "*"))[:-COPIES]:
+            os.unlink(old)
+    out = [l for l in before.splitlines() if not TIER_LINE.match(l)]
     out.append("SARINA_ACCESS_TIER=%d" % n)
-    os.makedirs(os.path.dirname(ENV_FILE), exist_ok=True)
-    with open(ENV_FILE, "w", encoding="utf-8") as f:
-        f.write("\n".join(out) + "\n")
-    print("SARINA_ACCESS_TIER=%d written to %s (the file before is %s)" % (n, ENV_FILE, backup if lines else "none"))
+    write_private(os.path.realpath(ENV_FILE), "\n".join(out) + "\n")
+    print("SARINA_ACCESS_TIER=%d written to %s (the file before is %s)" % (n, ENV_FILE, backup if before else "none"))
     if os.path.exists("/etc/heimdall/grants.json"):
         # Heimdall's grant gate is on: Sarina uses the lower of this setting and the owner's cap there (Heimdall docs/GRANTS.md)
         print("Heimdall's grant gate is on: Sarina uses the lower of this and Heimdall's cap. To raise the cap too: sudo heimdalld grant tier %d" % n)
@@ -174,8 +202,14 @@ def main(argv):
         refresh()
         return 0
     if cmd == "lower":
-        n = int(argv[2]) if len(argv) > 2 else 0
-        set_env_tier(max(0, min(3, n)))
+        n = argv[2] if len(argv) > 2 else "0"
+        if not re.fullmatch("[0-9]", n):
+            print("lower takes a tier's number, not %r" % n, file=sys.stderr)
+            return 2
+        if int(n) >= max(tiers_written(settings()), default=0):
+            print("Nothing to lower: tier %d is applied. Only apply raises it." % applied_tier())
+            return 1
+        set_env_tier(int(n))
         return 0
     if cmd == "apply":
         if not sys.stdin.isatty():
@@ -188,7 +222,7 @@ def main(argv):
             return 0
         t = TIERS[earned]
         print("\nApply tier %d (%s)? She then gets: %s." % (earned, t["name"], t["gives"]))
-        print("This changes the defaults of `sarina chat` and the service for every session until lowered (python3 evals/ladder.py lower N).")
+        print("This changes the defaults of `sarina chat` and Sarina's window for every session until lowered (python3 evals/ladder.py lower N).")
         if input("Type yes to apply: ").strip().lower() != "yes":
             print("Not applied.")
             return 1

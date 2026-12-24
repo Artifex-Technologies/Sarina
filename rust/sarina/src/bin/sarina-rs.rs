@@ -24,15 +24,18 @@ fn main() {
     if let Some(c) = entry::alias_command(&argv0) {
         args.insert(0, c.as_bytes().to_vec());
     }
+    let mut env =
+        sarina::cli::Env { sink: Some(Box::new(write_through)), screens: sarina::cli::screen::of_process(), ..Default::default() };
     let (on, why) = sarina::trust::contained(&|k: &str| sarina::gotext::lossy(&getenv(k)));
     if on && !entry::allowed_when_contained(&args) {
-        eprint!("{}", entry::contained_message(&why));
+        env.stderr = entry::contained_message(&why).into_bytes();
+        env.flush();
         std::process::exit(3);
     }
     // Go's cli.Main: no command, help, or one not in the table
     if let Some((code, out, err)) = sarina::cli::not_a_command(&args) {
-        write_through(1, &out);
-        write_through(2, &err);
+        (env.stdout, env.stderr) = (out, err);
+        env.flush();
         std::process::exit(code);
     }
     // a command in the table (so its name is UTF-8); its arguments must be text, or nothing runs
@@ -40,7 +43,8 @@ fn main() {
     let words = match entry::text_arguments(&command, &args[1..]) {
         Ok(w) => w,
         Err(refusal) => {
-            write_through(2, refusal.as_bytes());
+            env.stderr = refusal.into_bytes();
+            env.flush();
             std::process::exit(sarina::cli::EXIT_USAGE);
         }
     };
@@ -57,36 +61,25 @@ fn main() {
     // With SARINA_TOOLSETS=auto nothing is decided here: the two sets are loaded per message like every other
     // (`tools::sets`)
     let line: Vec<String> = std::iter::once(command).chain(words.iter().cloned()).collect();
-    let env = |k: &str| sarina::gotext::lossy(&getenv(k));
-    if sarina::tools::sets::mode(&env) != Ok(sarina::tools::sets::Mode::Auto) {
-        for (k, v) in sarina::trachtenberg::auto_decisions(&env, &line) {
+    let var = |k: &str| sarina::gotext::lossy(&getenv(k));
+    if sarina::tools::sets::mode(&var) != Ok(sarina::tools::sets::Mode::Auto) {
+        for (k, v) in sarina::trachtenberg::auto_decisions(&var, &line) {
             // at the start of main, before any thread is started
             std::env::set_var(k, v);
         }
     }
-    let code = run_here(run, &words);
+    let code = run(&mut env, &words);
+    env.flush();
     sarina::tools::tierwatch::last_look();
     std::process::exit(code);
 }
 
-/// A ported command, its output written as it comes. A write to a closed pipe on standard output or error ends the
-/// process by SIGPIPE, as Go's runtime does (`os.epipecheck`: the default disposition put back and the signal raised,
-/// even when the caller started it with SIGPIPE ignored; the differential checks both).
-fn run_here(run: sarina::cli::Command, args: &[String]) -> i32 {
-    let mut env = sarina::cli::Env { sink: Some(Box::new(write_through)), ..Default::default() };
-    let code = run(&mut env, args);
-    env.flush();
-    code
-}
-
 /// Writes to standard output (1) or error (2) at once, as Go's unbuffered os.Stdout: a prompt without a newline ("Launch?
 /// [y/N] ") must be out before a program started next writes to the same terminal. A closed pipe ends the process by
-/// SIGPIPE, as Go's runtime does.
+/// SIGPIPE, as Go's runtime does (`os.epipecheck`: the default disposition put back and the signal raised, even when the
+/// caller started it with SIGPIPE ignored; the differential checks both).
 fn write_through(fd: i32, b: &[u8]) {
     use std::io::Write;
-    if b.is_empty() {
-        return;
-    }
     let r = if fd == 1 {
         let mut o = std::io::stdout().lock();
         o.write_all(b).and_then(|()| o.flush())

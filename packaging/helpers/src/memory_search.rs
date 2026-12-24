@@ -10,8 +10,8 @@
 use crate::argparse::{Opt, Outcome, Parser, Ty};
 use crate::embed::{pathlib_str, rank, EmbeddingModel};
 use crate::pyjson::{self, PStr, V};
-use sarina_voice::py;
-use std::io::{Read, Write};
+use sarina_voice::{py, screen};
+use std::io::{IsTerminal, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 
 pub const EXCERPT_CHAR_LIMIT: usize = 800;
@@ -175,8 +175,8 @@ pub fn format_results(results: &[(Excerpt, f64)]) -> String {
     lines.join("\n")
 }
 
-/// The command: its exit status.
-pub fn main(args: &[String], out: &mut impl Write, err: &mut impl Write) -> i32 {
+/// The command: its exit status. What a session or an error says is shown on a terminal, not obeyed ([`screen`]).
+pub fn main(args: &[String], out: &mut (impl Write + IsTerminal), err: &mut (impl Write + IsTerminal)) -> i32 {
     let p = match PARSER.parse(args) {
         Outcome::Ok(p) => p,
         Outcome::Help(h) => {
@@ -198,9 +198,9 @@ pub fn main(args: &[String], out: &mut impl Write, err: &mut impl Write) -> i32 
         Err(e) => {
             // the Python printed its MLUnavailable to stdout; any other failure was a traceback on stderr
             if e.starts_with("no model.onnx") || e.starts_with("no tokenizer.json") || e.starts_with("missing onnxruntime") {
-                let _ = writeln!(out, "{e}");
+                let _ = screen::say(out, &e);
             } else {
-                let _ = writeln!(err, "{e}");
+                let _ = screen::say(err, &e);
             }
             return 1;
         }
@@ -211,11 +211,11 @@ pub fn main(args: &[String], out: &mut impl Write, err: &mut impl Write) -> i32 
             0
         }
         Ok(Some(r)) => {
-            let _ = writeln!(out, "{}", format_results(&r));
+            let _ = screen::say(out, &format_results(&r));
             0
         }
         Err(e) => {
-            let _ = writeln!(err, "{e}");
+            let _ = screen::say(err, &e);
             1
         }
     }
