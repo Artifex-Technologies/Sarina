@@ -1,6 +1,8 @@
 [Unit]
 Description=Sarina integration service
 After=network.target
+# Not beside Heimdall's lock: the program would refuse and be started again every five seconds.
+ConditionPathExists=!/etc/heimdall/contained
 
 [Service]
 Type=simple
@@ -16,6 +18,8 @@ ExecStart=/usr/bin/sarina-service \
   --scratchpad-root /var/lib/sarina/scratchpad
 Restart=on-failure
 RestartSec=5
+# A tool that starts processes without end stays in here (a big build needs some hundreds).
+TasksMax=2048
 
 NoNewPrivileges=yes
 ProtectSystem=strict

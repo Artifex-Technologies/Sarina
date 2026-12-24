@@ -29,6 +29,10 @@ Contents:
   workspace"); another folder is set with `systemctl --user edit
   sarina-app-host.service` (an empty `ExecStart=`, then one with its own
   `--cwd`). This PKGBUILD does not install them.
+- Neither service starts while Heimdall's lock (`/etc/heimdall/contained`)
+  exists. The app's socket stays, turns each client away, and starts the host
+  again after the release. Each service holds 2048 processes and threads at most
+  (`tests/test_units.py` holds the units to both).
 - `sarina.sysusers` — declares the unprivileged `sarina`
   system user the service runs as.
 - `service.env.example` — installed to `/etc/sarina/service.env.example`;

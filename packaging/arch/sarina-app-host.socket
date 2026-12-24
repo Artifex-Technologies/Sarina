@@ -8,6 +8,12 @@ ListenStream=%t/labyrinth-sarina/app.sock
 SocketMode=0600
 DirectoryMode=0700
 RemoveOnStop=yes
+# While the host does not start (Heimdall's lock) a client is turned away at once. Left waiting, it would call for the host
+# again and again until systemd gives the socket up, and then no window could reach Sarina before the next sign-in, released
+# or not. With nobody left waiting there is no such loop, so the limit against it goes too: a crowd of clients would trip it.
+# A host that fails at every start still ends the socket (the service's own start limit).
+FlushPending=yes
+TriggerLimitIntervalSec=0
 
 [Install]
 WantedBy=sockets.target

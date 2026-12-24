@@ -6,6 +6,8 @@
 [Unit]
 Description=Sarina app host
 Requires=sarina-app-host.socket
+# Not beside Heimdall's lock. The socket has no such line: it stays, and the first client after the release starts the host.
+ConditionPathExists=!/etc/heimdall/contained
 
 [Service]
 Type=simple
@@ -13,4 +15,6 @@ EnvironmentFile=-%h/.config/labyrinth/sarina.env
 ExecStart=/usr/bin/sarina app-host --cwd %h/Documents/Sarina
 NoNewPrivileges=yes
 UMask=0077
+# A tool that starts processes without end stays in here (a big build needs some hundreds).
+TasksMax=2048
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
