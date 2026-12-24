@@ -516,7 +516,12 @@ approve|deny|tier`), never from an HTTP answer. The file existing switches the g
 `config.AccessTierFromEnv` (the tier is the lower of `SARINA_ACCESS_TIER` and the file's cap) and `tiers.Router.attempt`
 (a tier off this computer needs an unexpired approval, whatever its `auto`). The router sends the running session's id
 with the request (`session_id`) and reads an approval that names a session as good for that session only; an approval
-without one is good for any. A file not root's, writable by others or damaged allows nothing. Heimdall's side: `docs/GRANTS.md` and `internal/grants`. Since 2026-11-05 Heimdall's API answers only root,
+without one is good for any. A file not root's, writable by others or damaged allows nothing.
+Since 2026-12-22 Sarina also undoes, when a call of one of her tools ends, a new line with `SARINA_ACCESS_TIER` (or the
+service's `SARINA_SERVICE_PERMIT_*` and `SARINA_SERVICE_TOKEN`) in `sarina.env` and in the files that set them for a later
+program, whoever wrote it, and her bash tool refuses the plain forms of a command that reads or writes Heimdall's
+configuration (`docs/ACCESS_LADDER.md`). That is no hold: a program of the same account can act later or end Sarina first. The
+cap in Heimdall's file is what holds. Heimdall's side: `docs/GRANTS.md` and `internal/grants`. Since 2026-11-05 Heimdall's API answers only root,
 its own account, `sarina` and members of `wheel` (identified by the kernel's socket table; no client change).
 
 ### 4c. Heimdall asks Sarina for an advisory — **live, opt-in**

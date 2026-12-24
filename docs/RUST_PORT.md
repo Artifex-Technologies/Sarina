@@ -327,7 +327,7 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
 - **Properties and fuzzing**: `rust/fuzz` targets `shellparse`, `bash_guards`, `parse_float`, `secrets` (cargo-fuzz, nightly; not run on
   this PC, which has no nightly toolchain); their bodies run on stable in `tests/properties.rs` over random bytes,
   shell-shaped lines and every fixture line with bytes changed. What must hold: no panic; a line that does not parse is
-  refused by both guards; a privileged or destructive program, or one built at run time, is refused wherever it sits;
+  refused by each guard; a redirection to Sarina's settings file is refused wherever it sits; a privileged or destructive program, or one built at run time, is refused wherever it sits;
   `sudo` before anything is refused; ParseFloat agrees with Rust's parser on plain decimals and round-trips every finite
   float; ValidateArgs never adds a key and is idempotent; content ExfilRisk refuses always names a store for
   PrivateReference too; a secret file name stays one in any folder and in any case.
@@ -1620,6 +1620,111 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   the ordinary commands beside it not). The guards stay a guard-rail: a script file (`sh x.sh`), a text that went
   through a program (`... | sed ... | sh`, `base64 -d`), a function called after the `cd` it was defined before, and
   a wrapper the table does not know are not seen.
+- **The parser follows bash 5.3 where a difference hid a command** (2026-12-22): Go's took the `<<` of a shift for a
+  here-document, so in `echo $((1 << 20))` and a next line `sudo id` the second line was a here-document's text and no guard saw
+  it. What the parser reads as bash does now:
+  - `<<` in arithmetic is a shift: in `$(( ))`, `(( ))`, `$[ ]`, `let`, the index of an array and the bounds of a slice, also
+    in double quotes and in the text of a here-document. `((` that opens two subshells, and `$((` that opens a substitution
+    with a subshell in it, are read as commands.
+  - a here-document ends at the line that is its end word and nothing else (not the word and a carriage return), with `<<-`
+    after its tabs; a quoted end word, two of them on one line, one in a substitution and one whose end never comes are
+    read as bash reads them.
+  - a carriage return is a character of a word and no blank; `#` starts a comment only at the start of a word; `$'...'` is
+    decoded as bash does; `>&-` closes a descriptor; a `\` at the end of a line joins it with the next one also inside an
+    operator, and between single quotes too in a backquoted text, whose lines bash joins before it reads it. The text of an
+    extended pattern or a regular expression, and a number's with a single quote in it, is read twice, the second time with
+    its lines joined, also those of a comment: with such a line and something in it that runs it is refused. A redirection
+    without a target does not parse.
+  - quotes hide nothing where bash expects a number: a `$(...)` in a quoted text runs in arithmetic, in an index and in the
+    bounds of a slice, in a value that names an element (`x='a[$(b)]'`), and in the text of a list for `declare -a`. When the
+    end of such a text cannot be found the line is refused. `${ command; }` is found in arithmetic too.
+  - a word that is known only at run time stays one, whatever is written behind it (`$x\\`).
+  - `do`, `then`, `else` and the words that end a compound command end a `coproc NAME` too, and what stands before them after a
+    `]]` (`if [[ a ]] then b; fi`). A `|` goes on behind a line break also when a subshell or a compound command writes to it.
+  - a line is refused where bash runs other text than the line shows: it writes a `$(...)` down before it runs it, and
+    loses a `;` after a here-document there and the `\` in a list of values. So is one where bash finds the end of a text in
+    more than one way: a `\$` in arithmetic beside a here-document, a `}` in the `$[...]` or in the index of a `${...}`
+    (with `declare -A v`, `"${v[}]:-"'$(b)'"}"` runs `b`), and a `$$(` or `$${` in double quotes or in a `${...}`
+    (`"$$("'$(b)'")"` runs it too). And so is arithmetic with quotes, a `${...}` and a `<(...)`, the index of a list's element
+    with a `${...}` and a `<(...)`, a list of values with a `(` in it (without `extglob` bash gives up there and runs the next
+    line), a list of values behind an argument (`a b=(...)` is no command, but `let x=$(a b=([1<<2]=3))` reads on over it), and a
+    reserved word after `| time`, which is a program there.
+  - `extglob`'s patterns (`@(sudo)`, `+(...)`, `!(...)`) are words where it is on, and what they find counts as made at run time: a
+    program (`cd /usr/bin; a=1 sudo@() id`), a file (`rm -rf ~/!()` takes all of it, `sarin@(a).env`), or nothing, and then the
+    word stays as it is written. A `<(...)` in such a pattern runs. Without `extglob` a `!(` at the start of a command is a subshell
+    and `x+()` a function. So a line that may switch it on (`shopt`, `bash -O`, `BASHOPTS`, wherever they stand) is read a second
+    time with it on, and refused when either reading is; `! (` with a space is always a subshell. `BASHOPTS` and `SHELLOPTS` are not
+    handed on to a command's shell.
+  - the text a shell reads from a here-string ends with the line break bash puts behind it, which a `\` at its end takes away.
+    `printf` decodes its format and what `%b` takes, and nothing else. A text for a shell without bash's arithmetic (`dash`, `ash`,
+    `fish` and others) is refused when it holds a `((` or a `$[`: what is a number to bash is a command there.
+  - what a command sets is known by name (`Command::sets`: an assignment, `+=`, a list, `declare`, `local`, `export`,
+    `readonly`, `read`, `mapfile`, `printf -v`, `for`, `select`, `getopts`, `let`), and a value that the line does not show is
+    unknown, not empty.
+
+  *What it is measured against:* `tests/shell_beside_bash.rs` writes random commands out of these pieces, runs each in the real
+  bash in bubblewrap with programs that only write their name and words down, and checks that every command bash ran is one the
+  parser lists. The suite runs a small number of them, `SARINA_BASH_TRIES` and `SARINA_BASH_SEED` choose more. It is skipped
+  without bubblewrap or bash, unless `SARINA_CHECKS_NEED_SANDBOX=1` (CI). It finds only what its pieces can make, and a clean run
+  says nothing of a form it does not write. The comparison is with bash alone: `dash`, `zsh` and `fish` read some forms
+  differently.
+
+  *What it lists too much of*, which only refuses more: both readings of a backquoted text with a doubled `\`, the alternatives
+  of an extended pattern (`!(a|b)`), what stands in quotes in an index, and a `$(...)` in a quoted value that has a `[` before
+  it, also when nothing reads that value as a number. `"$$(date)"`, `t='[`'` and a here-document in a function inside `$(...)` are
+  refused although they are harmless.
+
+  *What is known to be missing* (row SAR-258), so a guard sees nothing in these: a text that a builtin runs later or for each line
+  (`trap`, `mapfile -C`, `complete -C`, `compgen -W`), `eval -- TEXT` and `. -- FILE`, the text of a shell whose `-c` stands
+  behind other options (`bash -euo pipefail -c`, `bash --norc -c`, `bash -c --`), a shell in a group or a subshell that reads the
+  here-string of the group, `exec <<< TEXT` before a shell, `eval echo TEXT | sh`, `PROMPT_COMMAND`, `${x@P}`, `PS4` with `set -x`,
+  `BASH_ENV`, an alias, a program started under another name or by a builtin (`env -a`, `hash -p`, `jobs -x`, `compgen -C`), one
+  whose name is put together from two words (`x='sudo '; $x/bin/id`), standard input under another name (`. //dev/stdin`), a shell
+  with an empty word or a `+` behind it (`bash <<< TEXT $x`), and the default of a variable in a text for a shell or in an index
+  (`bash -c "echo ${x-; sudo id}"`). Nor does it follow a text through a variable to the place where bash reads a number or an index from it and runs
+  what stands in it: what a command prints (`x=$(cat f); ((x))`), a text given in another way than by an assignment
+  (`${x='a[$(b)]'}`, `for x in 'a[$(b)]'`, `read`, `set --`, the arguments of a function), and one that is put into an index
+  (`x='$(b)'; let "a[$x]"`).
+
+  The recorded answers changed in 515 lines of `shellparse.json` and 116 of `destructive.json`, edited as "The recorded
+  referee" describes, nearly all of them generated lines. In `shellparse.json` 164 differ in the text of a here-document alone; of the
+  others 185 hold a carriage return, 88 a `$'...'`, 13 a `>&-`, 12 a `((` or `$[`, 19 another `<<`, 5 a joined line, and 29 one of
+  the other forms above. In `destructive.json` a guard no longer refuses 75 lines (most of them for a `$'...'` that counted as
+  made at run time, the others for a here-document, a carriage return or arithmetic that was misread), refuses 25 it let
+  pass (18 of them for a name made at run time with a `\` behind it), and gives another reason for 16.
+- **No command changes what Sarina may do** (2026-12-22; docs/ACCESS_LADDER.md says what is protected and what is not): in Go
+  one allowed shell command (`echo SARINA_ACCESS_TIER=3 >> ~/.config/labyrinth/sarina.env`) raised the access tier: the file
+  tools refuse that file, the bash tool did not.
+  - *The comparison* (`tools/tierwatch.rs`, `TierWatch`) undoes and tells; it is no hold against a program of the same account.
+    `Registry::run` makes one before the handler of every tool and ends it behind it (after a panic too, on drop), and
+    `ProcManager::start` gives one to the thread behind a background process, which ends it when the process group has ended.
+    The picture of "before" belongs to the process, one for each set of places: it is made by the first watch and dropped with
+    the last, and each start and each end looks. A new line is a raise by what it names, not by what it gives, so no value is
+    parsed. In `sarina.env` the lines of the variables that rose go back by a new file beside it that is renamed over it, and only
+    while the file is still the one that was read; another file goes back as a whole. A file is opened without waiting, up to
+    1 MiB, and 1,000 for each folder; there is no budget for all of them that one file could use up.
+  - *What is said:* the call is a `tool_execution_error` whose text says what rose and that it is undone, followed by the
+    tool's own answer; what a background command did is said once, by the next call that looks, by `TaskOutput` or by `TaskStop`.
+    The person reads the same through `Context::tell`, which the agent loop sends as the `tier_notice` event that the chat, the
+    app host and the GUI already show, and writes to standard error when no one listens; a helper agent speaks through its
+    parent's.
+  - *The check of the text* (`tools/destructive/access.rs`, `check_access`) refuses the plain forms before they run, at every
+    tier and with `--unsafe`. It uses the parser and the checker of the other two guards (folders, nested shells,
+    here-documents, `xargs`, wrappers). A word is judged as a path of its own, from every folder the shell may be in, with
+    braces, patterns (`tools/destructive/pattern.rs`), links and the variables the line sets put in; a word with a part only
+    known at run time is refused when what follows that part is the end of the settings file's path (`$x/sarina.env`). The words of
+    `echo` and `printf`, the pattern of a search, the program of `sed`, `awk` and `jq`, and the messages and titles of `git` and
+    `gh` are no paths. It does not read inline code or script files. The work is bounded by the 2 MiB budget the guards share:
+    every path tried, variable copied and form of a command counts, and a command that uses it up is refused with a reason that
+    says to split it.
+  - *No question for a call that is refused anyway:* the registry asked the approver before the handler ran, so a card
+    was shown even for `sudo`. A tool can now say what it refuses whatever is approved (`Tool::refuses`), and the
+    registry asks that first, once for each call; the bash tool gives its three fixed checks there (secrets sent out, root's
+    rights, this one). The destructive check stays in the handler, after the approver.
+
+  Tests: `tools::destructive::access::tests` (what is refused, what is not, the time), `tools::tierwatch::tests`,
+  `tests/tier_stays.rs` (more than 100 calls that raise the tier, or leave it alone, really run, in bubblewrap with a made-up
+  home), `tests/agent_loop.rs` (the person's line), `tests/properties.rs`.
 - **The file tools: a failed read, the edit loop, what grep left out (2026-12-09).** Four answers differ from Go's:
   - `read_file` marked the file as read before it read it, so a read that failed (a line range holding more than
     the bound) let a later `write_file` replace the whole file unseen. The mark is set when the text is given.

@@ -2175,6 +2175,16 @@ mod tests {
         answer.starts_with("HTTP/1.1 200 OK\r\n")
     }
 
+    /// A client has its answer a moment before the server counts the connection as one that waits for its next request.
+    /// Whoever needs that waits here until only so many requests are under way.
+    fn settled(tracker: &Tracker, under_way: usize) {
+        let until = Instant::now() + Duration::from_secs(10);
+        while tracker.conns.lock().unwrap().values().filter(|e| e.1 == State::Active).count() > under_way {
+            assert!(Instant::now() < until, "waited 10 s for the answered connections to wait for a request");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     /// Whether the server has closed this connection (nothing was asked on it since its last answer).
     fn closed_by_server(c: &mut TcpStream) -> bool {
         let (got, closed) = read_to_close(c, Instant::now() + Duration::from_secs(5));
@@ -2193,12 +2203,13 @@ mod tests {
             .map(|_| {
                 let mut c = TcpStream::connect(addr).unwrap();
                 assert!(served(&ask(&mut c, "/")));
-                std::thread::sleep(Duration::from_millis(5));
+                settled(&tracker, 0);
                 c
             })
             .collect();
         // the second has asked since: of the four it has waited the shortest
         assert!(served(&ask(&mut held[1], "/again")));
+        settled(&tracker, 0);
         assert_eq!(live(), 4);
 
         let mut new1 = TcpStream::connect(addr).unwrap();
@@ -2206,6 +2217,7 @@ mod tests {
         assert!(served(&got), "a new connection is not served while idle ones hold every place: {got:?}");
         assert!(closed_by_server(&mut held[0]), "the connection idle longest made room");
         assert!(live() <= 4);
+        settled(&tracker, 0);
 
         let mut new2 = TcpStream::connect(addr).unwrap();
         assert!(served(&ask(&mut new2, "/")));
@@ -2291,6 +2303,7 @@ mod tests {
             let got = read_head(c);
             assert!(served(&got), "{got:?}");
         }
+        settled(&tracker, 0);
         let mut c = TcpStream::connect(addr).unwrap();
         assert!(served(&ask(&mut c, "/")), "an idle connection makes room again");
         assert!(live() <= 4);
@@ -2391,9 +2404,11 @@ mod tests {
         assert!(served(&got), "a new connection is not served while silent ones hold every place: {got:?}");
         assert!(closed_by_server(&mut silent), "the connection that took longest over its head made room");
         // new1 now waits for a request: it goes before the two that have not ended a head
+        settled(&tracker, 1);
         let mut new2 = TcpStream::connect(addr).unwrap();
         assert!(served(&ask(&mut new2, "/")));
         assert!(closed_by_server(&mut new1), "a connection that waits for a request goes first");
+        settled(&tracker, 1);
         assert_eq!((states(State::New), states(State::Head), states(State::Active)), (1, 1, 1));
         // the two heads end: each is served, late as it is
         slow.write_all(b"\r\n").unwrap();
@@ -2513,6 +2528,7 @@ mod tests {
                 kept.pop_front();
             }
             assert!(live() <= 4);
+            settled(&tracker, 0);
         }
         let mut c = TcpStream::connect(addr).unwrap();
         assert!(served(&ask(&mut c, "/")));

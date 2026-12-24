@@ -61,6 +61,9 @@ fn shellish() -> impl Strategy<Value = Vec<u8>> {
         &b"rm"[..],
         b"sudo",
         b"bash",
+        b">>~/.config/labyrinth/sarina.env ",
+        b"F=",
+        b"$F",
         b"-c",
         b"env",
         b"x",
@@ -465,6 +468,29 @@ proptest! {
     fn sudo_anything_is_refused(rest in "[a-zA-Z0-9 ._/=-]{0,40}") {
         let line = format!("sudo {rest}");
         prop_assert!(sarina::tools::destructive::check_privileged(line.as_bytes()).blocked);
+    }
+
+    /// Command lines of the programs the access guard knows, with words that are empty, patterns, options without a value
+    /// and expansions of every kind: no panic, and what fuzzing::bash_guards asks.
+    #[test]
+    fn guards_command_shaped(words in prop::collection::vec(prop::sample::select(vec![
+        "cp", "mv", "ln", "-s", "-t", "-T", "-r", "rsync", "install", "tar", "-C", "find", "-name", "!", "-exec", "{}", "\\;", "+", "grep", "-e", "-f",
+        "-A", "--regexp", "git", "-m", "sed", "-i", "printf", "-v", "read", "export", "cd", "pushd", "xargs", "-I", "env", "sh", "systemctl",
+        "edit", "at", "crontab", "sarina", "--unsafe", "tee", "''", "x", "/", "..", "~", "~x/", "~+", "-", "--", "=", ":", ",", "@", "<", ">", ">>", "<<<",
+        "|", "&&", ";", "for x in", "do", "done", "{a,b}", "{1..3}", "{", "*", "[", "$x", "x=", "x+=a", "x=~", "${x:->y}", "${x:-;>y}", "${x:=", "}", "${x%/}",
+        "${x[0]}", "$(cat", ")", "sarina.env", ".config/labyrinth", "/proc/self/cwd", "SARINA_ACCESS_TIER",
+    ]), 0..14)) {
+        fuzzing::bash_guards(words.join(" ").as_bytes());
+    }
+
+    /// Whatever command writes to Sarina's settings file, and whatever else the line holds, it is refused.
+    #[test]
+    fn a_write_to_the_settings_is_refused(before in "[a-zA-Z0-9 ._/=;&|-]{0,40}", home in "(~|\\$HOME|\"\\$\\{HOME\\}\"|/nonexistent-sarina-test/home)",
+        op in "(>|>>|&>|>\\|| ?(;|&&?|\\|\\|?) ?tee )") {
+        use sarina::tools::destructive::{check_access, Owner};
+        let line = format!("{before} {op}{home}/.config/labyrinth/sarina.env");
+        let owner = Owner::new(&[b"HOME=/nonexistent-sarina-test/home".to_vec()], b"");
+        prop_assert!(check_access(line.as_bytes(), b"/nonexistent-sarina-test/ws", owner).blocked, "{}", line);
     }
 }
 

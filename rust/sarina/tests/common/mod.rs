@@ -3,6 +3,7 @@
 
 /// The made-up home and XDG folders every test binary runs under (made before `main`).
 pub mod home;
+pub mod sandbox;
 
 use serde_json::{json, Value};
 

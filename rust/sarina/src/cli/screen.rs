@@ -5,7 +5,7 @@
 //! text (`\x1b`), whatever printed it. All output passes [`Env::flush`](super::Env::flush), where this is done; what goes
 //! into a pipe or a file is passed on byte for byte.
 
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Write};
 
 use crate::gotext::written_out;
 
@@ -26,6 +26,14 @@ pub struct Screen {
 /// The process's own standard output and standard error: a [`Screen`] for the one that is a terminal.
 pub fn of_process() -> [Option<Screen>; 2] {
     [std::io::stdout().is_terminal(), std::io::stderr().is_terminal()].map(|terminal| terminal.then(Screen::default))
+}
+
+/// A line for standard error where no command's [`Env`](super::Env) is at hand.
+pub fn error_line(line: &str) {
+    let [_, screen] = of_process();
+    let line = format!("{line}\n").into_bytes();
+    let shown = screen.map(|mut s| s.show(&line)).unwrap_or(line);
+    let _ = std::io::stderr().write_all(&shown);
 }
 
 impl Screen {

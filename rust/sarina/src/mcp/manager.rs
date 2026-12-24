@@ -622,6 +622,7 @@ impl Manager {
             requires: Permission::None,
             class,
             stream: None,
+            refuses: None,
             set,
         }
     }
@@ -683,6 +684,7 @@ impl Manager {
             requires: Permission::None,
             class,
             stream: None,
+            refuses: None,
             set: crate::tools::sets::MCP_RESOURCES.into(),
         };
         let read = Tool {
@@ -728,6 +730,7 @@ impl Manager {
             requires: Permission::None,
             class,
             stream: None,
+            refuses: None,
             set: crate::tools::sets::MCP_RESOURCES.into(),
         };
         vec![list, read]

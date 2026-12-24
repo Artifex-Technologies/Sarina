@@ -2,7 +2,7 @@
 //! to a parser or a guard and checks what must hold whatever the input.
 
 use crate::shellparse;
-use crate::tools::destructive::{check_destructive, check_privileged};
+use crate::tools::destructive::{check_access, check_destructive, check_privileged, Owner};
 
 fn base(word: &[u8]) -> &[u8] {
     match word.iter().rposition(|&c| c == b'/' || c == b'\\') {
@@ -19,23 +19,44 @@ fn program(word: &[u8]) -> String {
 }
 
 /// Any bytes as a shell command line: the parser does not panic, and parsing is deterministic (the pipeline ids and the
-/// here-documents depend on nothing but the input).
+/// here-documents depend on nothing but the input). A value a command is said to set is one of its words' own.
 pub fn shellparse(data: &[u8]) {
-    assert_eq!(shellparse::parse(data), shellparse::parse(data));
+    let cmds = shellparse::parse(data);
+    assert_eq!(cmds, shellparse::parse(data));
+    // where extended patterns are on, a line without the start of one is read as ever (`+(`, or with a joined line between the two)
+    let patterns = shellparse::parse_with(data, true);
+    if !data.windows(2).any(|w| matches!(w, [b'?' | b'*' | b'+' | b'@' | b'!', b'(' | b'\\'])) {
+        assert_eq!(cmds, patterns);
+    }
+    for c in cmds.iter().flatten() {
+        for (_, value) in c.sets() {
+            let known = |v: &shellparse::Word| c.assigns.iter().chain(&c.words).any(|w| w.text.ends_with(&v.text));
+            assert!(value.is_none_or(|v| known(&v)), "a value from nowhere");
+        }
+    }
 }
 
-/// Any bytes through both bash guards: no panic, blocked exactly when there is a reason, a command line that does not parse
-/// is refused by both, and a command whose program is privileged (or, for the destructive check, removes or rewrites
-/// things) is refused wherever it sits in the line.
+/// The settings file of a made-up owner, as a command names it.
+const SETTINGS: &[u8] = b"/nonexistent-sarina-fuzz/home/.config/labyrinth/sarina.env";
+
+/// Any bytes through the bash guards: no panic, blocked exactly when there is a reason, a command line that does not parse
+/// is refused by each, and a command whose program is privileged (or, for the destructive check, removes or rewrites
+/// things; for the access check, writes or reads Sarina's settings file) is refused wherever it sits in the line.
 pub fn bash_guards(data: &[u8]) {
     let d = check_destructive(data, b"/nonexistent-sarina-fuzz/ws");
     let p = check_privileged(data);
+    let a = check_access(data, b"/nonexistent-sarina-fuzz/ws", Owner::new(&[b"HOME=/nonexistent-sarina-fuzz/home".to_vec()], b""));
+    assert_eq!(a.blocked, !a.reason.is_empty());
     assert_eq!(d.blocked, !d.reason.is_empty());
     assert_eq!(p.blocked, !p.reason.is_empty());
     let Ok(cmds) = shellparse::parse(data) else {
-        assert!(d.blocked && p.blocked, "a line that does not parse must be refused");
+        assert!(d.blocked && p.blocked && a.blocked, "a line that does not parse must be refused");
         return;
     };
+    let settings = |w: &shellparse::Word| w.text == SETTINGS || w.text == b"~/.config/labyrinth/sarina.env";
+    if cmds.iter().any(|c| c.redirects.iter().any(|r| settings(&r.target))) {
+        assert!(a.blocked, "a redirection to the settings file must be refused");
+    }
     for c in cmds.iter().filter(|c| !c.data && !c.words.is_empty()) {
         let prog = program(&c.words[0].text);
         if matches!(prog.as_str(), "sudo" | "doas" | "pkexec" | "run0" | "su" | "runuser" | "claude-sudo" | "sarina-sudo") {
