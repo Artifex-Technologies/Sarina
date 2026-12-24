@@ -1,6 +1,7 @@
 {
  "case": "chat bash big output",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-259: a command that bash runs at once; the one before took 26 s, near the limit of 30",
  "result": {
   "stdout": "Long.\n",
   "stderr": "[tool] bash\n",
@@ -93,10 +94,14 @@
          "role": "assistant",
          "content": "",
          "tool_calls": [
-          {"id": "call_0", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"printf -v s '%*s' 200000 ''; printf '%s' \\\"${s// /x}\\\"; printf '\\\\xff\\\\xfe'\"}"}}
+          {
+           "id": "call_0",
+           "type": "function",
+           "function": {"name": "bash", "arguments": "{\"command\":\"s=x; for i in {1..18}; do s+=$s; done; printf '%.200000s' \\\"$s\\\"; printf '\\\\xff\\\\xfe'\"}"}
+          }
          ]
         },
-        {"role": "tool", "content": {"@shared": "text:0557af7e0ad2f21e"}, "name": "bash", "tool_call_id": "call_0"}
+        {"role": "tool", "content": {"@shared": "text:f9590c915bc41e94"}, "name": "bash", "tool_call_id": "call_0"}
        ],
        "temperature": 0,
        "stream": false,
@@ -111,7 +116,7 @@
   "files": {
    "changed": {
     "ws/.port_sessions/agent/SESSIONID.json": {
-     "@pre": "file 600 219508efe1acca4e ",
+     "@pre": "file 600 7362130aff9951aa ",
      "@text": {
       "@json": {
        "session_id": "SESSIONID",
@@ -139,24 +144,30 @@
          "role": "assistant",
          "content": "",
          "tool_calls": [
-          {"id": "call_0", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"printf -v s '%*s' 200000 ''; printf '%s' \\\"${s// /x}\\\"; printf '\\\\xff\\\\xfe'\"}"}}
+          {
+           "id": "call_0",
+           "type": "function",
+           "function": {"name": "bash", "arguments": "{\"command\":\"s=x; for i in {1..18}; do s+=$s; done; printf '%.200000s' \\\"$s\\\"; printf '\\\\xff\\\\xfe'\"}"}
+          }
          ],
-         "blocks": [{"arguments": "{\"command\":\"printf -v s '%*s' 200000 ''; printf '%s' \\\"${s// /x}\\\"; printf '\\\\xff\\\\xfe'\"}", "id": "call_0", "name": "bash", "type": "tool_call"}],
+         "blocks": [
+          {"arguments": "{\"command\":\"s=x; for i in {1..18}; do s+=$s; done; printf '%.200000s' \\\"$s\\\"; printf '\\\\xff\\\\xfe'\"}", "id": "call_0", "name": "bash", "type": "tool_call"}
+         ],
          "message_id": "assistant_3",
          "stop_reason": "tool_calls",
          "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}
         },
         {
          "role": "tool",
-         "content": {"@shared": "text:0557af7e0ad2f21e"},
+         "content": {"@shared": "text:f9590c915bc41e94"},
          "name": "bash",
          "tool_call_id": "call_0",
-         "blocks": [{"name": "bash", "text": {"@shared": "text:0557af7e0ad2f21e"}, "tool_call_id": "call_0", "type": "tool_result"}],
+         "blocks": [{"name": "bash", "text": {"@shared": "text:f9590c915bc41e94"}, "tool_call_id": "call_0", "type": "tool_result"}],
          "message_id": "tool_4",
          "stop_reason": "tool_completed",
          "metadata": {
           "action": "bash",
-          "command": "printf -v s '%*s' 200000 ''; printf '%s' \"${s// /x}\"; printf '\\xff\\xfe'",
+          "command": "s=x; for i in {1..18}; do s+=$s; done; printf '%.200000s' \"$s\"; printf '\\xff\\xfe'",
           "exit_code": 0,
           "output_preview": "exit_code=0 [stdout] xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...",
           "phase": "completed",
@@ -182,7 +193,7 @@
        "file_history": [
         {
          "action": "bash",
-         "command": "printf -v s '%*s' 200000 ''; printf '%s' \"${s// /x}\"; printf '\\xff\\xfe'",
+         "command": "s=x; for i in {1..18}; do s+=$s; done; printf '%.200000s' \"$s\"; printf '\\xff\\xfe'",
          "exit_code": 0,
          "history_entry_id": "1:call_0:bash",
          "history_kind": "shell",
