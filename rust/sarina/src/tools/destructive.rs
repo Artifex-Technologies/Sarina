@@ -10,7 +10,9 @@
 //! Not in Go (docs/RUST_PORT.md): a shell or an interpreter that reads its program from standard input is checked on the
 //! text where the command line shows it (a here-string, or a pipe from `echo`, `printf` or a `cat` that only passes a
 //! here-document on), `xargs` likewise on the words it appends, and a relative redirection or `tee` target is judged
-//! from every folder a `cd` or `pushd` in the command may have led to.
+//! from every folder a `cd` or `pushd` in the command may have led to. What a builtin runs out of its words, now or later
+//! (`trap`, `mapfile -C`, `jobs -x`, `PS4`), is read as commands too. A command is judged as it stands and in each form that
+//! the values the text itself shows give it (`values`): `x='sudo '; $x/bin/id`.
 //!
 //! This is a guard-rail against a model's mistakes, not a sandbox. The real boundaries are the shell permission itself and
 //! the Limbo sandbox. Reasons are bytes, as Go's: a refused word that is not UTF-8 is quoted as it is.
@@ -24,12 +26,16 @@ use regex::Regex;
 
 use crate::gopath;
 use crate::gotext::{lossy, quote, to_lower_bytes, trim_space};
-use crate::shellparse::{self, After, Command, Word, DYN};
+use crate::shellparse::{self, After, Command, Kind, Word, DYN};
 
 mod access;
+mod arguments;
 mod pattern;
+mod values;
 use access::Access;
 pub use access::{check_access, Owner};
+use arguments::{Places, Whose};
+use values::{unbraced, List, Values, MAX_READINGS, READ, READ_BY_SHELL};
 
 /// The outcome of a check.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -113,6 +119,54 @@ struct Checker {
     access: Option<Rc<Access>>,
     /// something in the command line may switch bash's extended patterns on (`may_switch_extglob`), shared by the nested checks
     extglob: Rc<Cell<bool>>,
+    /// the same for its aliases (`may_switch_aliases`)
+    aliases: Rc<Cell<bool>>,
+    /// which shell reads the text
+    reader: Reader,
+    /// what the text shows of its run-time parts
+    values: Rc<Values>,
+    /// what tells the text from others in the names of `values`
+    text: Cell<[u8; 8]>,
+    /// under which names it is kept there what the text's commands may read that have no input of their own (`reads_of`)
+    reads: Vec<Vec<u8>>,
+    /// the same for the command being checked
+    around: RefCell<Vec<Vec<u8>>>,
+    /// A value that a variable is given counts beside those it had, wherever in the text that is. The access guard alone reads
+    /// the text a first time without this: there the next value takes the place of the one before.
+    adds: bool,
+    /// the text may be run again, or at another time than its place says (a trap's, one inside a loop or a function)
+    late: bool,
+    /// the same for the command being checked
+    later: Cell<bool>,
+    /// The text may be run more than once: it is a trap's, or one inside a loop or a function. Elsewhere behind a compound command, and
+    /// in an `if`, a command runs in its place or not at all: what it gives a variable comes too late for none before it.
+    again: bool,
+    /// the same for the command being checked
+    turns: Cell<bool>,
+    /// whose arguments `$1` and `$@` are in the text, outside of the functions it defines
+    own: Rc<Whose>,
+    /// the same for the command being checked
+    whose: RefCell<Rc<Whose>>,
+    /// the one list of arguments that a form of it is being made with
+    bound: RefCell<Option<Vec<u8>>>,
+    /// The command being checked is judged as it stands, and in forms after that: whether a word of it comes to nothing is seen there.
+    formed: Cell<bool>,
+    /// the words of its forms that the access guard has judged
+    named: RefCell<HashSet<(Vec<u8>, bool, bool)>>,
+    /// What `~` stands for in its words: bash puts them in before the values that the command itself is given (`HOME=/x cat ~/y`).
+    homes: RefCell<Vec<Vec<u8>>>,
+}
+
+/// Which shell reads a text, as far as that says what in it is a command.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reader {
+    /// neither a `case`'s patterns nor what stands in `[[ ... ]]`
+    Bash,
+    /// sh, dash and ash. `[[` may be a program's name there, so that a `&&` ends its command and a `>` writes a file.
+    Posix,
+    /// Another shell, one somebody types into, which goes on with the next line where it cannot read one, or bash where an
+    /// alias may stand for any word: every entry of the parser's list may be a command.
+    Any,
 }
 
 /// The texts a command may read on standard input. Shared, not copied: every command inside `echo TEXT | { ...; }`
@@ -123,7 +177,13 @@ type Texts = Rc<Vec<Vec<u8>>>;
 /// many readers (`echo TEXT | { sh; sh; ... }`), so the work is not bounded by the command's length; this bound is
 /// sixteen times the longest command line the kernel lets `bash -c` take.
 const MAX_CHECKED: usize = 2 << 20;
-const TOO_MUCH: &str = "the command gives more text to shells and interpreters than can be checked";
+/// What a command costs of that beside its text, each time that it is read.
+const COMMAND_COST: usize = 16;
+/// How deep in one another the texts may stand of which it is worked out what they print (`eval "eval 'echo x'"`). Those that stand
+/// deeper are refused.
+const MAX_PRINTED_DEEP: usize = 7;
+
+const TOO_MUCH: &str = "the command is too long, or names too much, to be checked as one: split it into smaller ones";
 
 /// The folders the shell may be in when a command runs. The command line starts in the workspace root. The parser's list
 /// is flat, so whether a `cd` ran (`a || cd x`, a function's body, a pipeline's member) is not known: a `cd` adds the
@@ -174,15 +234,27 @@ impl Place {
 /// folder counts as unknown from there on.
 const MAX_FOLDERS: usize = 16;
 
+/// The refusal, or nothing against it.
+type Judged = Result<(), Vec<u8>>;
+
+fn judged(why: Vec<u8>) -> Judged {
+    if why.is_empty() {
+        return Ok(());
+    }
+    Err(why)
+}
+
 /// What is known of a command's standard input, for the programs that read their own program from it.
 #[derive(Clone, Copy)]
 struct Stdin<'a> {
-    /// the bodies of its here-documents
-    heredocs: &'a [Vec<u8>],
+    /// its here-documents
+    heredocs: &'a [Word],
     /// its here-strings, and what the pipeline's member before it prints when the command line shows that text
     fed: &'a Texts,
     /// it is redirected from a process substitution
     proc_sub: bool,
+    /// it may read what the group, the loop or the function around it does (`reads_around`)
+    around: Option<&'a Checker>,
 }
 
 thread_local! {
@@ -197,11 +269,11 @@ fn no_text() -> Texts {
 impl<'a> Stdin<'a> {
     /// A command that is given nothing to read.
     fn none(fed: &'a Texts) -> Stdin<'a> {
-        Stdin { heredocs: &[], fed, proc_sub: false }
+        Stdin { heredocs: &[], fed, proc_sub: false, around: None }
     }
 
     fn texts(&self) -> impl Iterator<Item = &'a Vec<u8>> {
-        self.heredocs.iter().chain(self.fed.iter())
+        self.heredocs.iter().map(|w| &w.text).chain(self.fed.iter())
     }
 
     /// The texts, for a script that reads what its shell reads.
@@ -210,6 +282,12 @@ impl<'a> Stdin<'a> {
             return Rc::clone(self.fed);
         }
         Rc::new(self.texts().cloned().collect())
+    }
+
+    /// The texts, for a program that is certain to read them.
+    fn read(&self) -> Vec<Vec<u8>> {
+        let around = self.around.map(Checker::read_around).unwrap_or_default();
+        self.texts().cloned().chain(around).collect()
     }
 }
 
@@ -226,6 +304,11 @@ fn s(x: &str) -> Vec<u8> {
 
 fn cat(parts: &[&[u8]]) -> Vec<u8> {
     parts.concat()
+}
+
+/// The first refusal of several.
+fn any_of(mut why: impl Iterator<Item = Vec<u8>>) -> Vec<u8> {
+    why.find(|why| !why.is_empty()).unwrap_or_default()
 }
 
 // ---- program tables ---------------------------------------------------------
@@ -270,11 +353,17 @@ fn power_subcommand(t: &[u8]) -> bool {
     )
 }
 
+/// How a wrapper's own arguments are read.
 #[derive(Default)]
 struct WrapSpec {
+    /// its options that take a value, by letter and by name
     short: &'static [u8],
     long: &'static [&'static str],
+    /// that one of them whose value is a command line of its own
+    text: Option<(u8, &'static str)>,
+    /// how many operands stand before the command
     positional: usize,
+    /// it takes `NAME=value` words
     assigns: bool,
 }
 
@@ -286,7 +375,11 @@ fn wrapper(p: &str) -> Option<WrapSpec> {
             &["user", "group", "host", "prompt", "role", "type", "other-user", "chdir", "chroot", "close-from", "command-timeout"],
         ),
         "doas" => w(b"uC", &[]),
-        "env" => WrapSpec { assigns: true, ..w(b"uCS", &["unset", "chdir", "split-string"]) },
+        "env" => WrapSpec {
+            assigns: true,
+            text: Some((b'S', "split-string")),
+            ..w(b"uCSa", &["unset", "chdir", "split-string", "argv0", "env0-from", "quoting-style"])
+        },
         "command" | "builtin" | "nohup" | "setsid" | "busybox" => WrapSpec::default(),
         "exec" => w(b"a", &[]),
         "time" => w(b"fo", &["format", "output"]),
@@ -294,10 +387,15 @@ fn wrapper(p: &str) -> Option<WrapSpec> {
         "ionice" => w(b"cnpPu", &["class", "classdata", "pid", "pgid", "uid"]),
         "timeout" => WrapSpec { positional: 1, ..w(b"sk", &["signal", "kill-after"]) },
         "stdbuf" => w(b"ioe", &["input", "output", "error"]),
-        "xargs" => w(b"InPLsdEa", &["max-args", "max-procs", "max-lines", "max-chars", "delimiter", "arg-file", "eof"]),
-        "watch" => w(b"nq", &["interval", "equexit"]),
-        "flock" => WrapSpec { positional: 1, ..w(b"wE", &["timeout", "wait", "conflict-exit-code"]) },
-        "chroot" => WrapSpec { positional: 1, ..WrapSpec::default() },
+        // (`--max-lines`, `--eof` and `--replace` take a value behind a `=` only)
+        "xargs" => w(b"InPLsdEa", &["max-args", "max-procs", "max-chars", "delimiter", "arg-file", "process-slot-var"]),
+        "watch" => w(b"nqs", &["interval", "equexit", "shotsdir"]),
+        "flock" => WrapSpec {
+            positional: 1,
+            text: Some((b'c', "command")),
+            ..w(b"wEc", &["timeout", "wait", "conflict-exit-code", "start", "length", "command"])
+        },
+        "chroot" => WrapSpec { positional: 1, ..w(b"", &["groups", "userspec"]) },
         "strace" | "ltrace" => w(
             b"eopsuaEPIbSUOX",
             &["trace", "signal", "status", "read", "write", "inject", "fault", "abbrev", "verbose", "raw", "output", "attach", "user"],
@@ -328,7 +426,25 @@ fn wrapper(p: &str) -> Option<WrapSpec> {
                 "seccomp-filter",
             ],
         ),
-        "unshare" => w(b"SGRw", &["setuid", "setgid", "root", "wd", "propagation", "setgroups", "monotonic", "boottime", "load-interp"]),
+        "unshare" => w(
+            b"SGRwl",
+            &[
+                "setuid",
+                "setgid",
+                "root",
+                "wd",
+                "propagation",
+                "setgroups",
+                "monotonic",
+                "boottime",
+                "load-interp",
+                "map-user",
+                "map-group",
+                "map-users",
+                "map-groups",
+                "owner",
+            ],
+        ),
         // script runs the command string it is given (-c), parallel the command before its `:::`
         "script" => WrapSpec::default(),
         "parallel" => w(
@@ -377,6 +493,7 @@ fn wrapper(p: &str) -> Option<WrapSpec> {
                 "background",
                 "machine",
                 "shell-prompt-prefix",
+                "lightweight",
                 "area",
             ],
         ),
@@ -407,6 +524,53 @@ fn runs_arithmetic(shell: &str, text: &[u8]) -> bool {
         _ => contains(text, b"$[") || subshells(),
     }
 }
+
+/// The builtins of bash that may do something with a word.
+const BUILTINS: &[&[u8]] = &[
+    b":",
+    b".",
+    b"[",
+    b"alias",
+    b"bind",
+    b"builtin",
+    b"cd",
+    b"command",
+    b"compgen",
+    b"complete",
+    b"compopt",
+    b"declare",
+    b"dirs",
+    b"echo",
+    b"enable",
+    b"eval",
+    b"exec",
+    b"exit",
+    b"export",
+    b"fc",
+    b"getopts",
+    b"hash",
+    b"history",
+    b"let",
+    b"local",
+    b"mapfile",
+    b"popd",
+    b"printf",
+    b"pushd",
+    b"read",
+    b"readarray",
+    b"readonly",
+    b"return",
+    b"set",
+    b"shift",
+    b"shopt",
+    b"source",
+    b"test",
+    b"trap",
+    b"type",
+    b"typeset",
+    b"unset",
+    b"wait",
+];
 
 fn is_downloader(p: &str) -> bool {
     matches!(p, "curl" | "wget" | "fetch" | "aria2c" | "nc" | "ncat" | "netcat" | "lwp-download")
@@ -480,6 +644,14 @@ fn contains(hay: &[u8], needle: &[u8]) -> bool {
     needle.is_empty() || hay.windows(needle.len()).any(|w| w == needle)
 }
 
+/// The words of a command behind the `--` that ends its options, or all of them.
+fn operands(args: &[Word]) -> &[Word] {
+    match args {
+        [first, rest @ ..] if first.text == b"--" => rest,
+        _ => args,
+    }
+}
+
 /// Go's `strings.Join` of the words' texts.
 fn joined(ws: &[Word], sep: &[u8]) -> Vec<u8> {
     ws.iter().map(|w| w.text.as_slice()).collect::<Vec<_>>().join(sep)
@@ -494,28 +666,48 @@ impl Checker {
         left >= n
     }
 
-    /// The whole check, with a checker of `new`'s. Where the command line may switch `extglob` on it is made once more, with that on
-    /// from the start: some words are read in another way then, and a loop or a function can run what stands before the switch
-    /// after it.
+    /// The whole check, with checkers of `new`'s. Where the command line may switch extended patterns or aliases on it is made once
+    /// more, with those on from the start: some words are read in another way then, and a loop or a function can run what
+    /// stands before the switch after it.
     fn judge(command: &[u8], new: impl Fn() -> Checker) -> Vec<u8> {
-        let first = new();
-        let why = first.checked(command);
-        if !why.is_empty() || !first.extglob.get() {
+        let (why, extglob, aliases) = Checker::readings(command, &new, false, false);
+        if !why.is_empty() {
             return why;
         }
-        let again = new();
-        again.extglob.set(true);
-        again.checked(command)
+        let ways = [(true, false), (false, true), (true, true)].into_iter().filter(|(e, a)| (extglob || !e) && (aliases || !a));
+        ways.map(|(e, a)| Checker::readings(command, &new, e, a).0).find(|why| !why.is_empty()).unwrap_or_default()
+    }
+
+    /// Checks the command line in one way (`extglob`: with extended patterns, `any`: for a shell that takes every entry of the
+    /// parser's list for a command), again until no value comes too late for a command that asked for it. Besides the
+    /// refusal it says whether something in it may switch the patterns and the aliases on.
+    fn readings(command: &[u8], new: &impl Fn() -> Checker, extglob: bool, any: bool) -> (Vec<u8>, bool, bool) {
+        let fresh = || {
+            let checker = new();
+            checker.extglob.set(extglob);
+            Checker { reader: if any { Reader::Any } else { checker.reader }, ..checker }
+        };
+        let (mut checker, mut patterns, mut aliases) = (fresh(), false, false);
+        for _ in 0..MAX_READINGS {
+            let why = checker.checked(command);
+            patterns |= checker.extglob.get();
+            aliases |= checker.aliases.get();
+            let next = fresh();
+            let Some(values) = checker.values.again(&next.values).filter(|_| why.is_empty()) else { return (why, patterns, aliases) };
+            checker = Checker { values: Rc::new(values), adds: true, left: checker.left, ..next };
+        }
+        const STEPS: &str = "its variables are set from one another in too many steps to be checked: write their values out, or split the \
+                             command into smaller ones";
+        (s(STEPS), patterns, aliases)
     }
 
     /// A refusal for want of budget, raised anywhere inside, is the answer whatever else was found.
     fn checked(&self, src: &[u8]) -> Vec<u8> {
         let why = self.script(src);
-        match self.left.get() {
-            0 if self.access.is_some() => s("the command is too long, or names too much, to be checked as one: split it into smaller ones"),
-            0 => s(TOO_MUCH),
-            _ => why,
+        if self.left.get() == 0 {
+            return s(TOO_MUCH);
         }
+        why
     }
 
     fn script(&self, src: &[u8]) -> Vec<u8> {
@@ -526,14 +718,33 @@ impl Checker {
             self.left.set(0);
             return s(TOO_MUCH);
         }
-        let cmds = match shellparse::parse_with(src, self.extglob.get()) {
+        let mut cmds = match shellparse::parse_with(src, self.extglob.get()) {
             Ok(c) => c,
             Err(e) => return s(&format!("the command could not be parsed safely ({e})")),
         };
         if cmds.iter().any(may_switch_extglob) {
             self.extglob.set(true);
         }
-        let funcs: HashSet<&[u8]> = cmds.iter().filter(|c| !c.func_name.is_empty()).map(|c| c.func_name.as_slice()).collect();
+        if cmds.iter().any(may_switch_aliases) {
+            self.aliases.set(true);
+        }
+        // `${x@P}`: the operator stands in the text as it is
+        let joined = replace_bytes(src, b"\\\n", b"");
+        if contains(&joined, b"@P}") {
+            return s("it expands a text as a prompt (${...@P}), which runs what that text holds, so it cannot be checked");
+        }
+        if contains(&joined, b">(") || contains(&joined, b"coproc") {
+            self.values.sent();
+        }
+        let places = Places::of(&cmds);
+        self.text.set(arguments::id(src));
+        places.functions(&cmds).iter().for_each(|name| self.values.define(name));
+        // asked once for each command, which can hold thousands of such words
+        let mut read: HashMap<usize, bool> = HashMap::new();
+        let mut is_read = |i: usize| *read.entry(cmds[i].quoted_in).or_insert_with(|| self.is_read(&cmds, i));
+        let unread: Vec<usize> = (0..cmds.len()).filter(|&i| !is_read(i)).collect();
+        unread.into_iter().for_each(|i| cmds[i].data = true);
+        let funcs = places.functions(&cmds);
         // Go keeps the pipelines in a map and reads it in its random order; the port reads them in source order (when two
         // pipelines are refused for different reasons, Go names either one)
         let mut pipes: BTreeMap<usize, Vec<Member>> = BTreeMap::new();
@@ -542,7 +753,7 @@ impl Checker {
         let mut groups: HashMap<(usize, usize), Texts> = HashMap::new();
         // Where the shell is for certain (see `sure`): `moved` once a command before this one may have changed folder,
         // `after` the folder once the command before this one has ended well.
-        let follow = !self.privileged && !self.root.is_empty() && !self.cdpath && plain_list(&cmds, src);
+        let follow = !self.privileged && !self.root.is_empty() && !self.cdpath && self.plain_list(&cmds, src);
         let (mut moved, mut after) = (false, None);
         for (i, cmd) in cmds.iter().enumerate() {
             let sure = match cmd.after {
@@ -559,6 +770,17 @@ impl Checker {
                 place.sure.clone_from(&sure);
                 place.changed = None;
             }
+            self.later.set(self.late || cmd.after == After::Unknown);
+            let in_function = places.in_function(&cmds, i);
+            self.turns.set(self.again || !cmd.turns.is_empty() || in_function);
+            self.around.replace(self.reads_of(&cmds, i, in_function));
+            // (it was held against each function)
+            let cost = COMMAND_COST * self.around.borrow().len() + places.len() / 64;
+            self.left.set(self.left.get().saturating_sub(cost));
+            if self.left.get() == 0 {
+                return s(TOO_MUCH);
+            }
+            self.whose.replace(self.whose_at(&cmds, &places, i));
             // what it reads: a pipe's text for the reader and the commands inside it, else what the script itself reads
             let piped = match (cmd.reads_from, cmd.reads) {
                 (_, 0) => Rc::clone(&self.stdin),
@@ -577,19 +799,10 @@ impl Checker {
                     }
                 },
             };
-            let (why, m, prints) = match &self.access {
-                Some(access) => match self.access_command(access, cmd, &piped) {
-                    Ok(prints) => (Vec::new(), Member::default(), Some(prints)),
-                    Err(why) => return why,
-                },
-                None => {
-                    let (why, m) = self.command(cmd, &piped);
-                    (why, m, None)
-                }
+            let (m, prints) = match self.entry(cmd, &piped, List { cmds: &cmds, printed: &printed }) {
+                Ok(done) => done,
+                Err(why) => return why,
             };
-            if !why.is_empty() {
-                return why;
-            }
             after = match self.place.borrow_mut().changed.take() {
                 None => sure,
                 Some(to) => {
@@ -598,11 +811,7 @@ impl Checker {
                     to.filter(|_| cmd.pipe_id == 0 && cmd.words.first().is_some_and(|w| w.text == b"cd"))
                 }
             };
-            printed.push(match prints {
-                Some(texts) => texts,
-                None if cmd.data => no_text(),
-                None => printed_text(cmd, &piped),
-            });
+            printed.push(prints);
             if self.privileged || self.access.is_some() {
                 continue;
             }
@@ -630,17 +839,146 @@ impl Checker {
         Vec::new()
     }
 
-    fn command(&self, cmd: &Command, piped: &Texts) -> (Vec<u8>, Member) {
-        if cmd.data {
-            return (Vec::new(), Member::default());
+    /// Judges an entry of the list as it stands and in each form that the text's own values give it. `piped`: what it reads
+    /// where it has no input of its own. Returned is what its pipeline has to know of it, and what it prints.
+    fn entry(&self, cmd: &Command, piped: &Texts, list: List) -> Result<(Member, Texts), Vec<u8>> {
+        let files = self.files(cmd, list);
+        let piped = &match files.is_empty() {
+            true => Rc::clone(piped),
+            false => Rc::new(piped.iter().cloned().chain(files).collect()),
+        };
+        let forms = self.forms(cmd, list);
+        let braced: Vec<Command> = std::iter::once(cmd).chain(&forms).filter_map(unbraced).collect();
+        if self.access.is_some() {
+            self.named.take();
+            self.homes.replace(self.values.homes());
         }
+        let (had, indexed) = self.learn(cmd, &forms, &braced, piped, list);
+        if self.access.is_some() {
+            access::raises(cmd)?;
+        }
+        if !indexed.is_empty() {
+            judged(self.in_indexes(b":", indexed.iter().map(|value| &value[..])))?;
+        }
+        // the access guard goes by what a variable comes to alone, where all of that was kept
+        let own = self.access.is_none() || forms.is_empty() || self.values.left_out();
+        let (mut member, mut prints) = (None, Vec::new());
+        let mut judge = |form: &Command, beside: bool| -> Result<(), Vec<u8>> {
+            // where such a form leads the shell, the entry as it stands does already, or it is refused
+            let place = beside.then(|| self.place.borrow().clone());
+            judged(self.variables(form))?;
+            let (why, m) = self.command(form, piped);
+            judged(why)?;
+            place.map(|place| self.place.replace(place));
+            member.get_or_insert(m);
+            if self.is_command(form) {
+                prints.push(printed_text(form, piped, Some(self), 0));
+            }
+            Ok(())
+        };
+        if own {
+            self.formed.set(!forms.is_empty());
+            let first = judge(cmd, false);
+            self.formed.set(false);
+            first?;
+        }
+        for form in &forms {
+            judged(self.named_by(form))?;
+            judge(form, own)?;
+        }
+        braced.iter().try_for_each(|form| judge(form, true))?;
+        if !own && forms.len() > 1 {
+            // which folder a `cd` with several values led to is not certain
+            let mut place = self.place.borrow_mut();
+            place.changed = place.changed.take().map(|_| None);
+        }
+        self.forget(had);
+        for form in std::iter::once(cmd).chain(&forms) {
+            prints.extend(Some(self.called(form, list)).filter(|texts| !texts.is_empty()).map(Rc::new));
+        }
+        let prints = match prints.len() {
+            0 => no_text(),
+            1 => prints.remove(0),
+            _ => Rc::new(one_of(&prints)),
+        };
+        self.sends(&prints);
+        Ok((member.unwrap_or_default(), prints))
+    }
+
+    /// Whether bash may read the quoted word that an entry stands in, if it stands in one ([`Command::quoted_in`]): where the text can
+    /// give the word back to a shell as it is. That does a function, a builtin and what only prints it; what another program makes
+    /// of it is not followed, and most words that look so are its patterns (`grep 'x[^`]*`'`).
+    fn is_read(&self, cmds: &[Command], at: usize) -> bool {
+        cmds[at].quoted_in.checked_sub(1).and_then(|i| cmds.get(i)).is_none_or(|cmd| self.may_read(cmd))
+    }
+
+    fn may_read(&self, cmd: &Command) -> bool {
+        if !self.is_command(cmd) {
+            return true;
+        }
+        let mut words = cmd.words.clone();
+        for _ in 0..8 {
+            let Some(first) = words.first() else { return true };
+            let prog = lossy(base_name(&first.text));
+            let Some(spec) = wrapper(&prog) else { break };
+            words = unwrap(&prog, &spec, &words[1..], true).rest;
+        }
+        let Some(name) = words.first().map(|w| base_name(&w.text)) else { return true };
+        let made = name.iter().any(|c| [DYN, b'*', b'?', b'[', b'{', b'('].contains(c));
+        // `find -exec bash -c TEXT x WORD`, `ssh host bash -c ...`
+        let shell = |w: &Word| is_shell(&lossy(base_name(&w.text)));
+        made || self.values.defines(name) || BUILTINS.contains(&name) || matches!(name, b"cat" | b"tee") || words.iter().any(shell)
+    }
+
+    /// Judges what bash runs once it takes a word of a form for a name or a number: `y='$'; let "a[${y}(b)]"`. The parser lists that
+    /// where such a word stands in the text as it is. (In `((a[$x]))` and `${a[$x]}` bash expands the index once and no more.)
+    fn named_by(&self, form: &Command) -> Vec<u8> {
+        let program = form.words.iter().map(|w| w.text.as_slice()).find(|t| !matches!(*t, b"builtin" | b"command")).unwrap_or_default();
+        // these run what stands in a list too: `'a=($(b))'`
+        let declares = matches!(program, b"declare" | b"typeset" | b"local" | b"export" | b"readonly");
+        let runs = |w: &Word| shellparse::runs_in_index(&w.text) || declares && shellparse::runs_command(&w.text);
+        if !form.words.iter().any(runs) || !self.may_read(form) {
+            return Vec::new();
+        }
+        let head: &[u8] = if declares { b"declare" } else { b":" };
+        self.in_indexes(head, form.words.iter().map(|w| &w.text[..]).filter(|t| *t != program))
+    }
+
+    /// Judges what runs in the indexes of some texts, as words that a builtin (`head`) is given.
+    fn in_indexes<'a>(&self, head: &[u8], texts: impl Iterator<Item = &'a [u8]>) -> Vec<u8> {
+        let line = texts.fold(head.to_vec(), |line, text| cat(&[&line, b" ", &quoted(text)]));
+        self.nested_at(&line, None, &no_text(), true, None)
+    }
+
+    /// Whether the shell that reads the text may run an entry of the parser's list.
+    fn is_command(&self, cmd: &Command) -> bool {
+        match cmd.kind {
+            Kind::Command => !cmd.data,
+            Kind::Pattern => self.reader == Reader::Any,
+            Kind::Test => self.reader != Reader::Bash,
+        }
+    }
+
+    fn command(&self, cmd: &Command, piped: &Texts) -> (Vec<u8>, Member) {
         // with the line break bash adds, which a `\` before it takes away
         let here = || cmd.redirects.iter().filter(|r| r.op == "<<<").map(|r| cat(&[&r.target.text, b"\n"]));
         let fed = match here().next() {
             None => Rc::clone(piped),
             Some(_) => Rc::new(piped.iter().cloned().chain(here()).collect()),
         };
-        let stdin = Stdin { heredocs: &cmd.heredocs, fed: &fed, proc_sub: cmd.redirects.iter().any(|r| r.op == "<" && r.target.proc_sub) };
+        let stdin = Stdin {
+            heredocs: &cmd.heredocs,
+            fed: &fed,
+            proc_sub: cmd.redirects.iter().any(|r| r.op == "<" && r.target.proc_sub),
+            around: reads_around(cmd).then_some(self),
+        };
+        if let Some(access) = &self.access {
+            return (self.access_command(access, cmd, stdin).err().unwrap_or_default(), Member::default());
+        }
+        let runs = self.is_command(cmd);
+        if !runs && (self.privileged || cmd.kind != Kind::Test) {
+            return (Vec::new(), Member::default());
+        }
         if self.privileged {
             return self.words(&cmd.words, stdin, 0);
         }
@@ -651,6 +989,9 @@ impl Checker {
                     return (why, Member::default());
                 }
             }
+        }
+        if !runs {
+            return (Vec::new(), Member::default());
         }
         if cmd.words.is_empty() {
             for r in &cmd.redirects {
@@ -678,13 +1019,20 @@ impl Checker {
         if depth > 8 {
             return (s("commands are wrapped too deeply to check"), Member::default());
         }
+        let why = self.builtin(ws, stdin, depth);
+        if !why.is_empty() {
+            return (why, Member::default());
+        }
         if let Some(access) = &self.access {
             return (self.access_words(access, ws, stdin, depth).err().unwrap_or_default(), Member::default());
         }
         let base = base_name(&ws[0].text);
         // `@(a|b)` too, a pattern where `extglob` is on
         let pattern = base.windows(2).any(|w| [b"@(", b"+(", b"!("].iter().any(|open| w == *open));
-        if pattern || base.iter().any(|c| [DYN, b'*', b'?', b'[', b'{'].contains(c)) {
+        // (a file of that name in another folder may be anything)
+        let test = matches!(ws[0].text.as_slice(), b"[" | b"/bin/[" | b"/usr/bin/[")
+            || ws[0].text == b"[[" && !ws[0].quoted && depth == 0 && self.reader == Reader::Bash;
+        if !test && (pattern || base.iter().any(|c| [DYN, b'*', b'?', b'[', b'{'].contains(c))) {
             return (
                 s("the command name is built at run time (variable, substitution, glob or brace expansion), so it cannot be checked"),
                 Member::default(),
@@ -705,10 +1053,7 @@ impl Checker {
             return (s("mkfs creates a filesystem, destroying what is on the device"), m);
         }
         match prog.as_str() {
-            "eval" => {
-                // run-time parts stay marked, so a command made of them is refused
-                return (self.nested(&joined(args, b" "), true, &stdin.all()), m);
-            }
+            "eval" => return (self.evaluated(args, stdin), m),
             "cd" | "pushd" => {
                 self.change_folder(&prog, args);
                 return (Vec::new(), m);
@@ -751,18 +1096,6 @@ impl Checker {
                     }
                 }
             }
-            "alias" => {
-                for a in args {
-                    if let Some(i) = a.text.iter().position(|&c| c == b'=') {
-                        if i > 0 {
-                            let why = self.nested(&a.text[i + 1..], true, &no_text());
-                            if !why.is_empty() {
-                                return (why, m);
-                            }
-                        }
-                    }
-                }
-            }
             "source" | "." => {
                 if args.iter().any(|a| a.proc_sub) {
                     return (s("it sources a process substitution, which cannot be checked"), m);
@@ -771,10 +1104,8 @@ impl Checker {
             }
             "find" => return (self.find(args, depth), m),
             "su" | "runuser" => {
-                if let Some(script) = find_dash_c(args, true) {
-                    return (self.nested(&script, false, &stdin.all()), m);
-                }
-                return (Vec::new(), m);
+                let texts = option_texts(args, b"c", &["command", "session-command"], true);
+                return (any_of(texts.into_iter().map(|text| self.nested(text, Some(Reader::Any), &stdin.all()))), m);
             }
             _ => {}
         }
@@ -794,27 +1125,180 @@ impl Checker {
         (Vec::new(), m)
     }
 
-    /// Checks a text that is run as a script of its own. `same_shell`: the text runs in the shell that runs the command
-    /// line (`eval`, an alias, a sourced text), so a folder it changes to holds for the commands after it; a `bash -c`
-    /// starts where its command is and takes nothing back. `stdin`: what its commands read on standard input, where the
-    /// command that runs it is fed a text.
-    fn nested(&self, src: &[u8], same_shell: bool, stdin: &Texts) -> Vec<u8> {
+    /// `eval`: its words are one text for this shell. Run-time parts stay marked, so a command made of them is refused.
+    fn evaluated(&self, args: &[Word], stdin: Stdin) -> Vec<u8> {
+        self.nested(&joined(operands(args), b" "), None, &stdin.all())
+    }
+
+    /// What a builtin of the shell runs that the parser cannot list, since it is a text or stands among its arguments; and
+    /// what gives a word another meaning, so that nothing after it can be judged by its name.
+    fn builtin(&self, ws: &[Word], stdin: Stdin, depth: usize) -> Vec<u8> {
+        const HISTORY: &str = "it switches history expansion on, where a ! stands for words of other commands, so it cannot be checked";
+        let (program, args) = (ws[0].text.as_slice(), &ws[1..]);
+        // the words up to the first that is no option, and behind them
+        let (options, operands) = args.split_at(args.iter().take_while(|w| option(&w.text).is_some_and(|o| o != b"-")).count());
+        let operands = self::operands(operands);
+        let has = |letter: u8| options.iter().any(|w| w.text.contains(&letter));
+        let run = |text: &[u8]| {
+            let whose = Rc::clone(&self.whose.borrow());
+            self.whose.replace(Rc::new(whose.anytime()));
+            let why = self.nested_at(text, None, &no_text(), true, None);
+            self.whose.replace(whose);
+            why
+        };
+        // behind these bash puts words of its own
+        let call = |text: &[u8]| run(&cat(&[text, &[b' ', DYN]]));
+        let named = |name: &str| args.iter().any(|w| contains(&w.text, name.as_bytes()));
+        match program {
+            // Fish takes `alias a b` too.
+            b"alias"
+                if self.reader != Reader::Bash && operands.iter().any(|w| w.text.iter().any(|c| [DYN, b'='].contains(c)))
+                    || self.reader == Reader::Any && operands.len() > 1 =>
+            {
+                s("an alias gives a word another meaning, so what follows it cannot be checked: write the command itself")
+            }
+            // Bash alone follows none in a script unless it is told to (`may_switch_aliases`: the text is read once more for that). As
+            // in Go the destructive check reads what it holds all the same.
+            b"alias" if !self.privileged && self.access.is_none() => {
+                let text = |w: &Word| w.text.iter().position(|&c| c == b'=').filter(|&i| i > 0).map(|i| run(&w.text[i + 1..]));
+                any_of(args.iter().filter_map(text))
+            }
+            b"hash" if has(b'p') => s("hash -p gives a program another name, so what follows it cannot be checked"),
+            b"fc" if !has(b'l') => s("fc runs commands of the history, which are not in this one, so they cannot be checked"),
+            b"set" if has(b'H') || named("histexpand") => s(HISTORY),
+            b"shopt" if named("histexpand") => s(HISTORY),
+            // `trap - EXIT` and `trap EXIT` take a text away
+            b"trap" if !has(b'p') && !has(b'l') && !has(b'P') => match operands {
+                [action, signals @ ..] if !signals.is_empty() && action.text != b"-" => {
+                    let place = self.place.borrow().clone();
+                    let mut why = run(&action.text);
+                    if why.ends_with(b"removes files") || why.ends_with(b"removes directories") {
+                        why.extend(b", in a trap too: leave the trap out, or remove the folder by its name at the end");
+                    }
+                    // it runs when the shell ends: no command is in the folder it goes to but its own
+                    if signals.iter().all(|w| matches!(w.text.as_slice(), b"EXIT" | b"0")) {
+                        self.place.replace(place);
+                    }
+                    why
+                }
+                [action] if action.dynamic() => run(&action.text),
+                _ => Vec::new(),
+            },
+            // it is called with a number and a line
+            b"mapfile" | b"readarray" => {
+                let texts = option_values(args, b"dnOsuCc", b'C');
+                let read = if texts.is_empty() { Vec::new() } else { stdin.read() };
+                let lines = || read.iter().flat_map(|text| text.split(|&c| c == b'\n')).filter(|line| !line.is_empty());
+                let with = |text: &[u8], line: &[u8]| run(&cat(&[text, b" 0 ", &quoted(line)]));
+                any_of(texts.iter().flat_map(|text| lines().map(move |line| with(text, line)).chain([call(text)])))
+            }
+            b"compgen" | b"complete" => {
+                let given = |letter: u8| option_values(args, b"AoGWFCXPS", letter).into_iter();
+                given(b'F').for_each(|function| self.values.called_from_elsewhere(&function));
+                // the words of a list are expanded
+                let lists = given(b'W').map(|list| run(&cat(&[b": ", &list])));
+                any_of(given(b'C').map(|text| call(&text)).chain(lists))
+            }
+            b"jobs" => {
+                // the words behind a run-time one, too: it may be a `-x`
+                let made = args.iter().take_while(|w| w.dynamic() || option(&w.text).is_some()).count();
+                let runs = args[..made].iter().any(|w| w.dynamic() || w.text.contains(&b'x'));
+                self.words(if runs { &args[made..] } else { &[] }, stdin, depth + 1).0
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// What a variable is given that bash runs or expands later on, without a word in the text that says so: its prompts (`PS4`
+    /// with `set -x`), `PROMPT_COMMAND`, the file a shell reads when it starts, the table of its aliases.
+    fn variables(&self, cmd: &Command) -> Vec<u8> {
+        const ALIAS: &str = "it may give a word another meaning (BASH_ALIASES), so what follows it cannot be checked";
+        const PROMPTS: [&[u8]; 6] = [b"PS0", b"PS1", b"PS2", b"PS4", b"BASH_ENV", b"ENV"];
+        let program = cmd.words.iter().map(|w| w.text.as_slice()).find(|t| !matches!(*t, b"builtin" | b"command")).unwrap_or_default();
+        let sets = cmd.sets();
+        // `env PS4=... bash -x` and `export PS4=...` too
+        let words = cmd.assigns.iter().chain(&cmd.words).filter_map(|w| {
+            let i = w.text.iter().position(|&c| c == b'=')?;
+            let name = w.text[..i].split(|c| b"[+".contains(c)).next().unwrap_or_default();
+            (!name.is_empty()).then_some((name, Some(&w.text[i + 1..]), w.proc_sub))
+        });
+        // `for PS4 in ...` too
+        let others = sets.iter().filter(|(name, value)| value.is_none() || *name == cmd.loop_var);
+        let others = others.map(|(name, value)| (name.as_slice(), value.as_ref().map(|w| &w.text[..]), false));
+        let reference = matches!(program, b"declare" | b"typeset" | b"local") && has_flag(&cmd.words, b'n', &[]);
+        for (name, value, proc_sub) in words.chain(others) {
+            let made = match name {
+                b"BASH_ALIASES" => return s(ALIAS),
+                // a name made at run time, where aliases may be on
+                b"" if self.reader != Reader::Bash && !matches!(program, b"eval" | b"source" | b"." | b"let") => return s(ALIAS),
+                b"BASH_ENV" | b"ENV" if value.is_some_and(is_stdin_path) => {
+                    return cat(&[
+                        name,
+                        b" makes a shell read its standard input as commands before anything else, so it cannot be checked",
+                    ])
+                }
+                b"PROMPT_COMMAND" => value.map(<[u8]>::to_vec),
+                _ if PROMPTS.contains(&name) => value.map(as_document),
+                _ => continue,
+            };
+            let hidden = |text: &[u8]| text.contains(&DYN) || text.windows(2).any(|w| w[0] == b'\\' && w[1].is_ascii_digit());
+            let shown = value.filter(|text| name == b"ENV" && !proc_sub || !hidden(text));
+            let Some(script) = made.filter(|_| shown.is_some()) else {
+                // the value of an exported ENV is seldom meant for a shell, but for a `<(...)`
+                match name {
+                    b"ENV" if !proc_sub => continue,
+                    _ => return cat(&[name, b" is given a text made at run time, which bash expands or runs, so it cannot be checked"]),
+                }
+            };
+            let why = self.nested_at(&script, None, &no_text(), true, None);
+            if !why.is_empty() {
+                return why;
+            }
+        }
+        if reference && cmd.words.iter().any(|w| contains(&w.text, b"BASH_ALIASES") || w.dynamic() && self.reader != Reader::Bash) {
+            return s(ALIAS);
+        }
+        Vec::new()
+    }
+
+    /// Checks a text that is run as a script of its own. `reader`: the shell that reads it, or `None` where that is the one
+    /// that runs the command line (`eval`, a trap, a sourced text), so that a folder it changes to holds for the commands
+    /// after it; a `bash -c` starts where its command is and takes nothing back. `stdin`: what its commands read on standard
+    /// input, where the command that runs it is fed a text.
+    fn nested(&self, src: &[u8], reader: Option<Reader>, stdin: &Texts) -> Vec<u8> {
+        self.nested_at(src, reader, stdin, false, None)
+    }
+
+    /// [`Checker::nested`]; `late`: the text may be run again, or at another time than the command that has it. `arguments`: the lists of
+    /// them it may be given ([`arguments`]); without any a shell of its own has none, and this one keeps those it has.
+    fn nested_at(&self, src: &[u8], reader: Option<Reader>, stdin: &Texts, late: bool, arguments: Option<Vec<Vec<u8>>>) -> Vec<u8> {
+        if self.values.left_out() && src.contains(&DYN) {
+            return s(TOO_MUCH);
+        }
+        let same_shell = reader.is_none();
         let (here, until, start) = {
             let place = self.place.borrow();
             let here = place.judged().into_iter().map(|dir| Folder { dir, until: usize::MAX }).collect();
             (here, place.subshell_end, place.sure.clone())
         };
-        let access = match &self.access {
-            // a shell of its own gives no variable back
-            Some(a) if !same_shell => {
-                if !self.spend(a.size()) {
-                    self.left.set(0);
-                    return s(TOO_MUCH);
-                }
-                Some(Rc::new(a.copy()))
+        // a shell of its own gives no variable back
+        let values = match same_shell || self.adds {
+            true => Rc::clone(&self.values),
+            false if self.spend(self.values.size()) => Rc::new(self.values.copy()),
+            false => {
+                self.left.set(0);
+                return s(TOO_MUCH);
             }
-            access => access.clone(),
         };
+        let own = match arguments {
+            None if same_shell => self.whose.borrow().inside(),
+            _ => {
+                let own = Whose::script(src, same_shell.then_some(&**self.whose.borrow()));
+                values.give(&own.given(), arguments.unwrap_or_else(|| vec![vec![DYN]]), true, self.later_for(&own.given()));
+                own
+            }
+        };
+        let own = Rc::new(own);
         let sub = Checker {
             root: self.root.clone(),
             depth: self.depth + 1,
@@ -826,8 +1310,26 @@ impl Checker {
             left: Rc::clone(&self.left),
             links: RefCell::default(),
             kept: Rc::clone(&self.kept),
-            access,
+            access: self.access.clone(),
             extglob: Rc::clone(&self.extglob),
+            aliases: Rc::clone(&self.aliases),
+            // where every entry may be a command it stays so
+            reader: reader.filter(|_| self.reader != Reader::Any).unwrap_or(self.reader),
+            values,
+            text: Cell::default(),
+            reads: if late { vec![READ.to_vec()] } else { self.around.borrow().clone() },
+            around: RefCell::default(),
+            adds: self.adds,
+            late: late || self.later.get(),
+            later: Cell::new(late || self.later.get()),
+            again: late || self.turns.get(),
+            turns: Cell::new(late || self.turns.get()),
+            whose: RefCell::new(Rc::clone(&own)),
+            own,
+            bound: RefCell::default(),
+            formed: Cell::default(),
+            named: RefCell::default(),
+            homes: RefCell::default(),
         };
         let why = sub.script(src);
         if same_shell {
@@ -845,13 +1347,19 @@ impl Checker {
     /// `None` when the wrapper runs none.
     fn wrapped(&self, prog: &str, spec: &WrapSpec, args: &[Word], stdin: Stdin, depth: usize) -> (Vec<u8>, Option<Member>) {
         if prog == "script" {
-            // script [options] [file]: it runs nothing but the string after -c, in a shell
-            let why = find_dash_c(args, true).map_or(Vec::new(), |sc| self.nested(&sc, false, &stdin.all()));
+            // script [options] [file] [-- command]: a string after -c, and what stands behind a `--`, both in a shell
+            let (own, behind) = args.split_at(args.iter().position(|w| w.text == b"--").unwrap_or(args.len()));
+            let command = joined(behind.get(1..).unwrap_or_default(), b" ");
+            let texts = option_texts(own, b"c", &["command"], true).into_iter().chain([command.as_slice()]);
+            let why = any_of(texts.map(|text| self.nested(text, Some(Reader::Any), &stdin.all())));
             return (why, None);
         }
-        let Unwrapped { mut rest, mut scripts, no_exec, moved, unsure } = unwrap(prog, spec, args);
-        if unsure {
-            return (s(&format!("an option of {prog} is built at run time, so the command it runs cannot be checked")), None);
+        let Unwrapped { own, mut rest, mut scripts, no_exec, moved, unsure } = unwrap(prog, spec, args, true);
+        if let Some(how) = unsure {
+            return (s(&format!("an option of {prog} is {how}")), None);
+        }
+        if spec.assigns {
+            self.given(&own);
         }
         match prog {
             // flock FILE -c 'command': a command string, run in a shell
@@ -871,17 +1379,24 @@ impl Checker {
             }
             _ => {}
         }
+        // (what runs out of the string of env -S are the words that `unwrap` makes of it: the text by itself is fed nothing)
+        let around = (prog == "env").then(|| self.around.take());
         for sc in &scripts {
-            let why = self.nested(&sc.text, false, &stdin.all());
+            let fed = if prog == "env" { no_text() } else { stdin.all() };
+            let why = self.nested(&sc.text, Some(Reader::Any), &fed);
             if !why.is_empty() {
                 return (why, None);
             }
+        }
+        if let Some(around) = around {
+            self.around.replace(around);
         }
         if no_exec {
             return (Vec::new(), None);
         }
         if prog == "xargs" {
-            if !self.spend(stdin.texts().map(Vec::len).sum()) {
+            let read = stdin.read();
+            if !self.spend(read.iter().map(Vec::len).sum()) {
                 self.left.set(0);
                 return (s(TOO_MUCH), None);
             }
@@ -892,7 +1407,13 @@ impl Checker {
                 if !why.is_empty() {
                     return (why, None);
                 }
-                for line in stdin.texts().flat_map(|t| t.split(|&c| c == b'\n')).filter(|l| !l.is_empty() && !mark.is_empty()) {
+                let (own, copies) = (rest.iter().map(|w| w.text.len()).sum::<usize>(), marks(&rest, &mark));
+                for line in read.iter().flat_map(|t| t.split(|&c| c == b'\n')).filter(|l| !l.is_empty() && !mark.is_empty()) {
+                    // (a short line can come to a long one)
+                    if !self.spend(own.saturating_add(copies.saturating_mul(line.len()))) {
+                        self.left.set(0);
+                        return (s(TOO_MUCH), None);
+                    }
                     let made: Vec<Word> = rest.iter().map(|w| Word { text: replace_bytes(&w.text, &mark, line), ..w.clone() }).collect();
                     let (why, _) = self.words(&made, Stdin::none(&no_text()), depth + 1);
                     if !why.is_empty() {
@@ -907,19 +1428,35 @@ impl Checker {
                 // it appends the words it reads to the command (`echo` when it is given none): where the command line
                 // shows that text, the command it makes is checked as a whole (`echo id | xargs sudo` is caught by its
                 // program already; this is for `echo sudo id | xargs env`)
-                for text in stdin.texts() {
-                    let mut made = if rest.is_empty() { vec![Word { text: s("echo"), ..Word::default() }] } else { rest.clone() };
-                    let read = text.split(|c| c.is_ascii_whitespace()).filter(|t| !t.is_empty());
-                    made.extend(read.map(|t| Word { text: t.to_vec(), ..Word::default() }));
-                    let (why, _) = self.words(&made, Stdin::none(&no_text()), depth + 1);
-                    if !why.is_empty() {
-                        return (why, None);
+                for text in &read {
+                    // with -0 or -d a quote stands for itself
+                    let plain = text.split(u8::is_ascii_whitespace).filter(|t| !t.is_empty()).map(<[u8]>::to_vec);
+                    let mut ways = vec![split_words(text, false), plain.collect()];
+                    ways.dedup();
+                    for words in ways {
+                        let mut made = if rest.is_empty() { vec![Word { text: s("echo"), ..Word::default() }] } else { rest.clone() };
+                        // perhaps some of them at a time
+                        made.extend(words.into_iter().map(|text| Word { text, loose: true, ..Word::default() }));
+                        let (why, _) = self.words(&made, Stdin::none(&no_text()), depth + 1);
+                        if !why.is_empty() {
+                            return (why, None);
+                        }
                     }
                 }
             }
         }
         if rest.is_empty() {
             return (Vec::new(), None);
+        }
+        let mut open = false;
+        if prog == "xargs" {
+            let own = behind_wrappers(&rest, true);
+            let name = own.first().map(|w| lossy(base_name(&w.text)));
+            // what it reads may be a shell's options with its text (`-c TEXT`), or the command itself (`xargs env`)
+            open = name.as_deref().is_some_and(|name| is_shell(name) && Call::of(name, &own[1..]).input == Input::Stdin);
+            if name.is_none() && stdin.read().is_empty() || rest.iter().any(|w| is_shell(&lossy(base_name(&w.text)))) {
+                rest.push(Word { text: vec![DYN], loose: true, ..Word::default() });
+            }
         }
         if moved {
             // the wrapper starts the command in another folder (env -C): unknown, for this command only
@@ -929,7 +1466,22 @@ impl Checker {
             place.add(None, next);
             place.sure = None;
         }
-        let (why, m) = self.words(&rest, stdin, depth + 1);
+        if prog == "env" && !scripts.is_empty() {
+            // the words behind the string of env -S as the command too: a program in the string may run them that is not known here
+            // (`env -S 'fakeroot' reboot`), and not every env reads a string that stands in a string
+            let behind = unwrap(prog, spec, args, false).rest;
+            if !self.spend(behind.iter().map(|w| w.text.len()).sum()) {
+                self.left.set(0);
+                return (s(TOO_MUCH), None);
+            }
+            let (why, _) = self.words(&behind, stdin, depth + 1);
+            if !why.is_empty() {
+                return (why, None);
+            }
+        }
+        let (why, mut m) = self.words(&rest, stdin, depth + 1);
+        // a shell that takes a download as its options runs it like one that takes it as its input
+        m.shell_stdin |= open;
         (why, Some(m))
     }
 
@@ -1017,19 +1569,30 @@ impl Checker {
 
     /// `source` and `.` given standard input as the file: the text is run in this shell.
     fn sourced(&self, args: &[Word], stdin: Stdin) -> Vec<u8> {
-        if !args.first().is_some_and(|a| is_stdin_path(&a.text)) {
+        // `source [-p PATH] [--] FILE ARGUMENTS`
+        let args = match args {
+            [option, _, rest @ ..] if option.text == b"-p" => rest,
+            _ => args,
+        };
+        let Some((file, args)) = operands(args).split_first() else { return Vec::new() };
+        let judged = |texts: &[Vec<u8>]| {
+            let arguments = || (!args.is_empty()).then(|| self.values.call(&[DYN], args));
+            any_of(texts.iter().map(|text| self.nested_at(text, None, &no_text(), false, arguments())))
+        };
+        // `source <(...)`: what that prints stands among the texts (`files`)
+        if file.proc_sub {
+            return judged(stdin.fed);
+        }
+        let certain = is_stdin_path(&file.text);
+        // without a name bash reads nothing, so one of which nothing is known is that of a file
+        let name = &file.text[..];
+        if !certain && (self.formed.get() || pattern::unknown(name) || !may_be_stdin(name)) {
             return Vec::new();
         }
-        if stdin.proc_sub {
+        if stdin.proc_sub && certain {
             return s("it sources a process substitution, which cannot be checked");
         }
-        for text in stdin.texts() {
-            let why = self.nested(text, true, &no_text());
-            if !why.is_empty() {
-                return why;
-            }
-        }
-        Vec::new()
+        judged(&if certain { stdin.read() } else { stdin.texts().cloned().collect() })
     }
 
     /// words() for check_privileged: it names a privileged program and otherwise only follows what runs another command
@@ -1055,7 +1618,7 @@ impl Checker {
             return Vec::new();
         }
         match prog {
-            "eval" => return self.nested(&joined(args, b" "), true, &stdin.all()),
+            "eval" => return self.evaluated(args, stdin),
             "source" | "." => return self.sourced(args, stdin),
             "find" => {
                 let mut i = 0;
@@ -1090,17 +1653,17 @@ impl Checker {
         {
             let mut code = joined(args, b" ");
             code.push(b'\n');
-            code.extend_from_slice(&stdin.heredocs.join(&b'\n'));
+            code.extend_from_slice(&joined(stdin.heredocs, b"\n"));
             // a here-string or a pipe's text is its program only when it reads one from standard input; else it is data
-            if !self.spend(stdin.texts().map(Vec::len).sum()) {
+            if self.interpreter(prog, args, Stdin::none(&no_text())).is_some_and(|(_, reads_stdin)| reads_stdin) {
+                for text in stdin.read() {
+                    code.push(b'\n');
+                    code.extend_from_slice(&text);
+                }
+            }
+            if !self.spend(code.len()) {
                 self.left.set(0);
                 return s(TOO_MUCH);
-            }
-            if self.interpreter(prog, args, Stdin::none(&no_text())).is_some_and(|(_, reads_stdin)| reads_stdin) {
-                for text in stdin.fed.iter() {
-                    code.push(b'\n');
-                    code.extend_from_slice(text);
-                }
             }
             let lower = to_lower_bytes(&code);
             if let Some(c) = PRIVILEGED_WORD.captures(&lower) {
@@ -1114,50 +1677,54 @@ impl Checker {
     }
 
     fn shell(&self, prog: &str, args: &[Word], stdin: Stdin, mut m: Member) -> (Vec<u8>, Member) {
+        let call = Call::of(prog, args);
+        let reader = match prog {
+            _ if call.typed => Reader::Any,
+            "bash" | "rbash" => Reader::Bash,
+            "sh" | "dash" | "ash" => Reader::Posix,
+            _ => Reader::Any,
+        };
+        // the words behind a text begin with its `$0`
+        let arguments = match call.arguments.split_first() {
+            _ if !call.placed => vec![arguments::unplaced(call.arguments)],
+            Some((zero, words)) if call.input == Input::Text => self.values.call(&zero.text, words),
+            _ => self.values.call(&[DYN], call.arguments),
+        };
         let judged = |text: &[u8], stdin: &Texts| match runs_arithmetic(prog, text) {
             true => s(&format!("{prog} runs as commands what is arithmetic in bash, and it cannot be checked")),
-            false => self.nested(text, false, stdin),
+            false => self.nested_at(text, Some(reader), stdin, false, Some(arguments.clone())),
         };
         if args.iter().any(|a| a.proc_sub) {
             return (s("a shell is run on a process substitution, which cannot be checked"), m);
         }
-        if let Some(script) = find_dash_c(args, false) {
-            // the script's commands read what the shell reads
-            return (judged(&script, &stdin.all()), m);
+        if call.history {
+            return (
+                s("it starts a shell with history expansion, where a ! stands for words of other commands, so it cannot be checked"),
+                m,
+            );
         }
-        // No -c: a script file runs unseen; otherwise the shell reads stdin. A lone "-" ends the options like "--", and
-        // standard input named as the file is standard input.
-        let mut file_arg = false;
-        let mut i = 0;
-        while i < args.len() {
-            let t = &args[i].text;
-            if starts(t, "-") || starts(t, "+") && t.len() > 1 {
-                if matches!(t.as_slice(), b"-o" | b"+o" | b"-O" | b"+O") {
-                    i += 1;
-                }
-                if starts(t, "-") && !starts(t, "--") && t[1..].contains(&b's') {
-                    break;
-                }
-                i += 1;
-                continue;
-            }
-            file_arg = !is_stdin_path(t);
-            break;
+        if call.startup {
+            return (s("a shell is told to read its standard input as commands before anything else, so it cannot be checked"), m);
         }
-        if file_arg {
+        // the script's commands read what the shell reads
+        let why = any_of(call.texts.iter().map(|text| judged(text, &stdin.all())));
+        if !why.is_empty() || call.input == Input::Text {
+            return (why, m);
+        }
+        // No -c: a script file runs unseen; otherwise the shell reads stdin.
+        if call.input == Input::File || call.input == Input::Unknown && self.formed.get() {
             return (Vec::new(), m);
         }
-        m.shell_stdin = true;
-        if stdin.proc_sub {
+        let certain = call.input == Input::Stdin;
+        m.shell_stdin = certain;
+        if stdin.proc_sub && certain {
             return (s("a shell reads its commands from a process substitution, which cannot be checked"), m);
         }
-        for text in stdin.texts() {
-            let why = judged(text, &no_text());
-            if !why.is_empty() {
-                return (why, m);
-            }
+        let texts = if certain { stdin.read() } else { stdin.texts().cloned().collect() };
+        if call.typed && !texts.is_empty() {
+            return (s("an interactive shell (-i) takes what it reads for keys, so that text cannot be checked: leave the -i out"), m);
         }
-        (Vec::new(), m)
+        (any_of(texts.iter().map(|text| judged(text, &no_text()))), m)
     }
 
     /// Go's interpreter(): `None` when prog is not an interpreter it knows (Go's handled=false), else the reason and
@@ -1217,10 +1784,16 @@ impl Checker {
                 }
             }
         }
+        // it tells its version or its options, and reads nothing (`python -v` goes on and tells more)
+        let tells = |t: &[u8]| matches!(t, b"--version" | b"-V" | b"--help" | b"-h") || t == b"-v" && !PYTHON_LIKE.is_match(prog);
+        if matches!(args, [only] if tells(&only.text)) {
+            return Some((Vec::new(), false));
+        }
         // Reads its program from stdin when no script file or inline code is given.
         let non_opt = args.iter().filter(|a| !starts(&a.text, "-") || a.text == b"-").count();
         if non_opt == 0 || args.len() == 1 && args[0].text == b"-" {
-            for h in stdin.texts() {
+            let texts = stdin.read();
+            for h in &texts {
                 if !self.spend(h.len()) {
                     self.left.set(0);
                     return Some((s(TOO_MUCH), true));
@@ -1233,7 +1806,7 @@ impl Checker {
                 }
             }
             // a here-string or a pipe's text made only of run-time parts, as for -c
-            if stdin.fed.iter().any(|t| t.contains(&DYN) && t.iter().all(|&c| c == DYN || c.is_ascii_whitespace())) {
+            if texts[stdin.heredocs.len()..].iter().any(|t| t.contains(&DYN) && t.iter().all(|&c| c == DYN || c.is_ascii_whitespace())) {
                 return Some((s(&format!("{prog} reads a program built at run time from stdin, so it cannot be checked")), true));
             }
             return Some((Vec::new(), true));
@@ -1403,59 +1976,296 @@ impl Checker {
             kept: Rc::from([]),
             access: None,
             extglob: Rc::default(),
+            aliases: Rc::default(),
+            reader: Reader::Bash,
+            values: Rc::default(),
+            text: Cell::default(),
+            reads: vec![READ_BY_SHELL.to_vec()],
+            around: RefCell::default(),
+            adds: true,
+            late: false,
+            later: Cell::new(false),
+            again: false,
+            turns: Cell::new(false),
+            whose: RefCell::new(Rc::new(Whose::line())),
+            own: Rc::new(Whose::line()),
+            bound: RefCell::default(),
+            formed: Cell::default(),
+            named: RefCell::default(),
+            homes: RefCell::default(),
         }
     }
+}
+
+/// Whether one of the letters stands in an option of a command that is `set`, or that names a shell.
+fn shell_option(cmd: &Command, letters: &[u8]) -> bool {
+    let option = |t: &[u8]| starts(t, "-") && !starts(t, "--") && t.iter().any(|c| letters.contains(c));
+    cmd.words.iter().any(|w| option(&w.text)) && cmd.words.iter().any(|w| w.text == b"set" || is_shell(&lossy(base_name(&w.text))))
 }
 
 /// Whether a command may switch bash's extended patterns on, in the shell itself or in one it starts (`shopt -s extglob`,
 /// `bash -O extglob`, `BASHOPTS=extglob`), also where a part of that is made at run time.
 fn may_switch_extglob(cmd: &Command) -> bool {
     let words = || cmd.assigns.iter().chain(&cmd.words);
-    let switch = |t: &[u8]| base_name(t) == b"shopt" || starts(t, "BASHOPTS=") || starts(t, "-") && !starts(t, "--") && t.contains(&b'O');
+    let switch = |t: &[u8]| base_name(t) == b"shopt" || starts(t, "BASHOPTS=");
     let made = |w: &Word| w.text.iter().any(|c| [DYN, b'*', b'?', b'[', b'{'].contains(c));
-    words().any(|w| contains(&w.text, b"extglob")) || words().any(|w| switch(&w.text)) && words().any(made)
+    words().any(|w| contains(&w.text, b"extglob")) || (shell_option(cmd, b"O") || words().any(|w| switch(&w.text))) && words().any(made)
 }
 
-/// Whether nothing in a list of commands can move the shell or change what `cd` does except a `cd` the list shows:
-/// no text run in the shell itself (`eval`, `source`, a trap, a `mapfile` callback), no `pushd` or `popd`, no shell
-/// option or builtin switched, no word that is not a plain name, and no mention of PWD.
-fn plain_list(cmds: &[Command], src: &[u8]) -> bool {
-    const NOT_PLAIN: &[&[u8]] = &[
-        b"eval",
-        b"source",
-        b".",
-        b"trap",
-        b"alias",
-        b"unalias",
-        b"shopt",
-        b"set",
-        b"enable",
-        b"builtin",
-        b"command",
-        b"pushd",
-        b"popd",
-        b"exec",
-        b"mapfile",
-        b"readarray",
-        b"fc",
-        b"bind",
-        b"complete",
-        b"declare",
-        b"typeset",
-        b"local",
-        b"unset",
-    ];
-    !contains(src, b"PWD")
-        && cmds.iter().all(|c| {
-            c.data || c.func_name.is_empty() && c.words.first().is_none_or(|w| !w.dynamic() && !NOT_PLAIN.contains(&base_name(&w.text)))
-        })
+/// Whether a command may switch bash's aliases on, as POSIX mode does too, in the shell itself or in one it starts.
+fn may_switch_aliases(cmd: &Command) -> bool {
+    let words = || cmd.assigns.iter().chain(&cmd.words);
+    let named = |w: &Word| [&b"expand_aliases"[..], b"posix", b"POSIXLY_CORRECT"].iter().any(|name| contains(&w.text, name));
+    let switch = |t: &[u8]| t == b"shopt" || starts(t, "BASHOPTS=") || starts(t, "SHELLOPTS=");
+    words().any(named) || (shell_option(cmd, b"oO") || words().any(|w| switch(&w.text))) && words().any(Word::dynamic)
+}
+
+/// The letters of an option word. A run-time part in front of it may be empty: `$x-C` is `-C` then.
+fn option(t: &[u8]) -> Option<&[u8]> {
+    let from = t.iter().position(|&c| c != DYN)?;
+    t[from..].strip_prefix(b"-").filter(|letters| !letters.is_empty())
+}
+
+/// The values `args` gives an option (`-C x`, `-Cx`, `-tC x`), where those in `valued` take one.
+fn option_values(args: &[Word], valued: &[u8], wanted: u8) -> Vec<Vec<u8>> {
+    let (mut out, mut args) = (Vec::new(), args.iter().map(|w| w.text.as_slice()));
+    while let Some(options) = args.next().and_then(option).filter(|t| *t != b"-") {
+        let Some(i) = options.iter().position(|c| valued.contains(c)) else { continue };
+        let value = if i + 1 < options.len() { &options[i + 1..] } else { args.next().unwrap_or_default() };
+        if options[i] == wanted {
+            out.push(value.to_vec());
+        }
+    }
+    out
+}
+
+/// The texts a program may be given to run by one of its options: the `letters` that take one, or the beginning of one of the
+/// `names`. `glued`: the text can stand right behind the letter (`-cTEXT`); else what stands there is more letters, and the text
+/// comes behind the options, each `o` and `O` of which takes a word too.
+fn option_texts<'a>(args: &'a [Word], letters: &[u8], names: &[&str], glued: bool) -> Vec<&'a [u8]> {
+    let (mut out, mut waiting) = (Vec::new(), 0);
+    for w in args {
+        let t = w.text.as_slice();
+        if let Some(long) = t.strip_prefix(b"--").filter(|long| !long.is_empty()) {
+            let (name, value) = long.split_at(long.iter().position(|&c| c == b'=').unwrap_or(long.len()));
+            if !name.is_empty() && names.iter().any(|n| n.as_bytes().starts_with(name)) {
+                match value.get(1..) {
+                    Some(value) => out.push(value),
+                    None => waiting += 1,
+                }
+            }
+        } else if let Some(own) = option(t) {
+            let more = if glued { 0 } else { own.iter().filter(|c| b"oO".contains(c)).count() };
+            match own.iter().position(|c| letters.contains(c)) {
+                Some(i) if glued && i + 1 < own.len() => out.push(&own[i + 1..]),
+                Some(_) => waiting += 1 + more,
+                None if waiting > 0 => waiting += more,
+                None => {}
+            }
+        } else if waiting > 0 {
+            out.push(t);
+            waiting -= 1;
+        }
+    }
+    out
+}
+
+/// Where a shell has its commands from, but for the texts it is given.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Input {
+    /// nowhere else
+    Text,
+    /// a script file, which runs unseen
+    File,
+    /// what may be a file or standard input
+    Unknown,
+    Stdin,
+}
+
+/// What a shell is told by its arguments.
+struct Call<'a> {
+    /// the texts it runs, or may run where an option is made at run time
+    texts: Vec<&'a [u8]>,
+    input: Input,
+    /// somebody may type into it (`-i`): it goes on behind what it cannot read
+    typed: bool,
+    /// it expands its history (`-H`)
+    history: bool,
+    /// it is given its standard input as the file an interactive shell reads first (`--rcfile`)
+    startup: bool,
+    /// the words behind the text, `$0` first, or behind the file
+    arguments: &'a [Word],
+    /// it is certain where those begin
+    placed: bool,
+}
+
+impl<'a> Call<'a> {
+    /// Bash, dash and ash read whole options first (bash alone, with one dash or two), then letters behind a `-` or a `+`, of which
+    /// each `o` and `O` takes a further word. With a `c` among them the first word behind them all is the text; else it is the
+    /// script file, unless there is an `s`. The other shells read theirs in ways of their own: every word counts that one
+    /// of them may take for its text.
+    fn of(prog: &str, args: &'a [Word]) -> Call<'a> {
+        const LONG: &[&str] = &[
+            "debug",
+            "debugger",
+            "dump-po-strings",
+            "dump-strings",
+            "help",
+            "init-file",
+            "login",
+            "noediting",
+            "noprofile",
+            "norc",
+            "posix",
+            "pretty-print",
+            "rcfile",
+            "restricted",
+            "verbose",
+            "version",
+            "wordexp",
+        ];
+        // it tells that and ends; busybox's ash goes on
+        if prog != "ash" && args.first().is_some_and(|w| matches!(w.text.as_slice(), b"--version" | b"--help")) {
+            return Call {
+                texts: Vec::new(),
+                input: Input::Text,
+                typed: false,
+                history: false,
+                startup: false,
+                arguments: &[],
+                placed: true,
+            };
+        }
+        let known = matches!(prog, "bash" | "rbash" | "sh" | "dash" | "ash");
+        let all = args;
+        let (mut args, mut startup) = (args, false);
+        while let Some((first, rest)) = args.split_first().filter(|_| known && prog != "ash") {
+            let name = first.text.strip_prefix(b"--").or_else(|| first.text.strip_prefix(b"-")).unwrap_or_default();
+            if !LONG.iter().any(|long| long.as_bytes() == name) {
+                break;
+            }
+            let file = matches!(name, b"rcfile" | b"init-file");
+            startup |= file && rest.first().is_some_and(|w| is_stdin_path(&w.text));
+            args = rest.get(usize::from(file)..).unwrap_or_default();
+        }
+        // A word that is made at run time may be an option where its own characters can stand in one. The words behind it are read
+        // both ways then.
+        let made = |t: &[u8]| t.iter().any(|c| [DYN, b'*', b'?', b'[', b'{'].contains(c));
+        let maybe = |t: &[u8]| {
+            made(t)
+                && !t[0].is_ascii_alphanumeric()
+                && t.iter().all(|c| [DYN, b'*', b'?', b'[', b']', b'{', b'}', b',', b'-', b'+'].contains(c) || c.is_ascii_alphanumeric())
+        };
+        // in quotes it is a word for certain, and a file as far as the text shows
+        let file = |w: &Word| made(&w.text) && !arguments::is_loose(w);
+        let (mut text, mut unsure, mut from_stdin, mut typed, mut history) = (false, false, false, false, false);
+        let mut named = false;
+        let mut texts: Vec<&[u8]> = Vec::new();
+        while let Some((first, rest)) = args.split_first() {
+            let t = first.text.as_slice();
+            let letters = t.strip_prefix(b"-").or_else(|| t.strip_prefix(b"+"));
+            if !maybe(t) && letters.is_none() {
+                break;
+            }
+            // behind a -c that is one for certain it is the text just as well
+            if text && !unsure && maybe(t) {
+                texts.push(t);
+            }
+            args = rest;
+            if matches!(t, b"-" | b"--") {
+                break;
+            }
+            // busybox's ash passes over a long option wherever it stands
+            if prog == "ash" && starts(t, "--") && !made(t) {
+                continue;
+            }
+            unsure |= made(t) && maybe(t);
+            named |= file(first);
+            let own = letters.unwrap_or(t);
+            text |= own.contains(&b'c');
+            from_stdin |= own.contains(&b's');
+            let minus = starts(t, "-") && !starts(t, "--");
+            typed |= minus && own.iter().any(|c| [DYN, b'i'].contains(c));
+            history |= minus && own.contains(&b'H');
+            for _ in own.iter().filter(|c| letters.is_some() && b"oO".contains(c)) {
+                let Some((name, rest)) = args.split_first() else { break };
+                history |= name.text == b"histexpand";
+                args = rest;
+            }
+        }
+        let first = args.first().map(|w| w.text.as_slice());
+        let arguments = if from_stdin && !text { args } else { args.get(1..).unwrap_or_default() };
+        // one run-time word may be the file as well
+        let one = |t: &&[u8]| !made(t) || t.iter().any(u8::is_ascii_whitespace);
+        match (known, text, unsure) {
+            (false, ..) => {
+                texts = option_texts(all, b"c", &["command", "init-command"], prog == "fish");
+                if prog == "fish" {
+                    texts.extend(option_texts(all, b"C", &[], true));
+                }
+            }
+            (_, true, false) => texts.extend(first),
+            (_, _, true) => texts.extend(args.iter().take(2).map(|w| w.text.as_slice()).filter(one)),
+            _ => {}
+        }
+        let input = match first {
+            _ if text && !unsure || !known && !texts.is_empty() => Input::Text,
+            _ if from_stdin => Input::Stdin,
+            None if named => Input::File,
+            None if unsure => Input::Unknown,
+            None => Input::Stdin,
+            Some(t) if is_stdin_path(t) => Input::Stdin,
+            Some(_) if named || !unsure && args.first().is_some_and(file) => Input::File,
+            Some(t) if unsure || may_be_stdin(t) => Input::Unknown,
+            Some(_) => Input::File,
+        };
+        Call { texts, input, typed, history, startup, arguments, placed: known && !unsure }
+    }
+}
+
+impl Checker {
+    /// Whether nothing in a list of commands can move the shell or change what `cd` does except a `cd` the list shows:
+    /// no text run in the shell itself (`eval`, `source`, a trap, a `mapfile` callback), no `pushd` or `popd`, no shell
+    /// option or builtin switched, no word that is not a plain name, and no mention of PWD.
+    fn plain_list(&self, cmds: &[Command], src: &[u8]) -> bool {
+        const NOT_PLAIN: &[&[u8]] = &[
+            b"eval",
+            b"source",
+            b".",
+            b"trap",
+            b"alias",
+            b"unalias",
+            b"shopt",
+            b"set",
+            b"enable",
+            b"builtin",
+            b"command",
+            b"pushd",
+            b"popd",
+            b"exec",
+            b"mapfile",
+            b"readarray",
+            b"fc",
+            b"bind",
+            b"complete",
+            b"declare",
+            b"typeset",
+            b"local",
+            b"unset",
+        ];
+        !contains(src, b"PWD")
+            && cmds.iter().all(|c| {
+                !self.is_command(c)
+                    || c.func_name.is_empty() && c.words.first().is_none_or(|w| !w.dynamic() && !NOT_PLAIN.contains(&base_name(&w.text)))
+            })
+    }
 }
 
 /// What a subshell or a compound command prints (`(a; b) | sh`): what each of its commands prints, each alone and all
 /// in a row (`{ printf su; printf 'do x'; } | sh`). A command inside it that prints nothing the command line shows adds
 /// nothing, so this is a lower bound, for refusing only. With more texts than [`MAX_GROUP_TEXTS`] (a group can hold
-/// groups, and each level can double them) or more bytes than [`MAX_GROUP_BYTES`], what it prints counts as made at run
-/// time.
+/// groups, and each level can double them) only those in a row are kept, beside one made at run time; with more bytes than
+/// [`MAX_GROUP_BYTES`] all of it counts as made at run time.
 fn group_text(printed: &[Texts]) -> Vec<Vec<u8>> {
     let mut seen: HashSet<&[u8]> = HashSet::new();
     let mut out: Vec<Vec<u8>> = Vec::new();
@@ -1463,11 +2273,15 @@ fn group_text(printed: &[Texts]) -> Vec<Vec<u8>> {
     for text in printed.iter().flat_map(|p| p.iter()) {
         if seen.insert(text) {
             bytes += text.len();
-            if out.len() >= MAX_GROUP_TEXTS || bytes > MAX_GROUP_BYTES {
+            if bytes > MAX_GROUP_BYTES {
                 return vec![vec![DYN]];
             }
             out.push(text.clone());
         }
+    }
+    // too many to look at each: those they come to in a row
+    if out.len() > MAX_GROUP_TEXTS {
+        out = vec![vec![DYN]];
     }
     if printed.iter().filter(|p| !p.is_empty()).count() > 1 {
         let all: usize = printed.iter().filter_map(|p| p.first().max(p.last())).map(Vec::len).sum();
@@ -1484,12 +2298,68 @@ fn group_text(printed: &[Texts]) -> Vec<Vec<u8>> {
     out
 }
 
+/// What a command prints in one of several forms: each of their texts, and one made at run time where there are too many.
+fn one_of(forms: &[Texts]) -> Vec<Vec<u8>> {
+    let mut seen: HashSet<&[u8]> = HashSet::new();
+    let texts: Vec<Vec<u8>> = forms.iter().flat_map(|p| p.iter()).filter(|text| seen.insert(text)).cloned().collect();
+    if texts.iter().map(Vec::len).sum::<usize>() > MAX_GROUP_BYTES {
+        return vec![vec![DYN]];
+    }
+    if texts.len() > MAX_GROUP_TEXTS {
+        return vec![texts.join(&b'\n'), vec![DYN]];
+    }
+    texts
+}
+
+/// Whether a command may read what the group, the loop or the function around it is given: it has no input of its own, and it is
+/// not the one that a pipe gives its text to.
+fn reads_around(cmd: &Command) -> bool {
+    !cmd.reader && !cmd.redirects.iter().any(shellparse::Redirect::reads)
+}
+
 const MAX_GROUP_TEXTS: usize = 64;
 const MAX_GROUP_BYTES: usize = 1 << 20;
 
-/// Standard input named as a file.
+/// Standard input named as a file, or another open one, which a here-document may be on: `/dev/stdin`, `/dev/fd/3`,
+/// `/proc/self/fd/0`, however the path is written, and a pattern that finds it (`/dev/std*`).
 fn is_stdin_path(t: &[u8]) -> bool {
-    matches!(t, b"/dev/stdin" | b"/dev/fd/0" | b"/proc/self/fd/0")
+    let path = gopath::clean(t);
+    let number = path.iter().rposition(|c| !c.is_ascii_digit()).map_or(0, |i| i + 1);
+    // one that has nothing of the name in it may find anything
+    let finds = |name: &[u8]| t.iter().filter(|c| c.is_ascii_lowercase()).count() > 2 && pattern::fits(&path, name);
+    path.ends_with(b"dev/stdin")
+        || number < path.len() && path[..number].ends_with(b"fd/")
+        // from the folder they are in
+        || path == b"stdin"
+        || number == 0 && !path.is_empty()
+        || pattern::wild(&path) && [&b"/dev/stdin"[..], b"/dev/fd/0", b"/proc/self/fd/0"].iter().any(|name| finds(name))
+}
+
+/// Whether a name made at run time may come to standard input (`$x`, `/dev/$x`). One that has more in it than those names is another
+/// file (`$dir/run.sh`).
+fn may_be_stdin(t: &[u8]) -> bool {
+    const NAMES: [&[u8]; 5] = [b"/dev/stdin", b"/dev/fd/0", b"/proc/self/fd/0", b"stdin", b"0"];
+    let path = gopath::clean(t);
+    any_file(t) && (t.iter().any(|c| b"{(".contains(c)) || NAMES.iter().any(|name| pattern::fits(&path, name)))
+}
+
+/// Whether the text of a file's name is made at run time, so that it may name any file.
+fn any_file(t: &[u8]) -> bool {
+    t.iter().any(|c| [DYN, b'*', b'?', b'[', b'{', b'('].contains(c))
+}
+
+/// A command that expands a text as bash does a prompt.
+fn as_document(text: &[u8]) -> Vec<u8> {
+    // the word that ends it is no line of the text, as it stands or with the lines joined that a `\` ends
+    let whole = replace_bytes(text, b"\\\n", b"");
+    let lines: HashSet<&[u8]> = [text, &whole].iter().flat_map(|t| t.split(|&c| c == b'\n')).collect();
+    let end = (0..).map(|n| format!("PROMPT{n}")).find(|end| !lines.contains(end.as_bytes())).unwrap_or_default();
+    cat(&[b": <<", end.as_bytes(), b"\n", text, b"\n", end.as_bytes(), b"\n"])
+}
+
+/// A text as one word of a shell's.
+fn quoted(text: &[u8]) -> Vec<u8> {
+    cat(&[b"'", &replace_bytes(text, b"'", b"'\\''"), b"'"])
 }
 
 fn replace_bytes(hay: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
@@ -1551,21 +2421,93 @@ fn xargs_replace(spec: &WrapSpec, args: &[Word]) -> Option<Vec<u8>> {
     None
 }
 
+/// How often the mark stands in some words, at most.
+fn marks(words: &[Word], mark: &[u8]) -> usize {
+    words.iter().map(|w| w.text.windows(mark.len().max(1)).filter(|part| *part == mark).count()).sum()
+}
+
+/// The words `xargs` makes of a text: quotes hold blanks together, and a `\` takes the next character as it is. `env`: those that
+/// `env -S` makes of its string. There a `\_` is a blank too, a `\` in single quotes takes a `'` or another `\`, and a `#` where a
+/// word may begin, or a `\c`, ends it all.
+fn split_words(text: &[u8], env: bool) -> Vec<Vec<u8>> {
+    let (mut words, mut word, mut quote) = (Vec::new(), None::<Vec<u8>>, None);
+    let mut rest = text.iter().copied();
+    let escaped = |c: u8| b"_nrtfv".iter().position(|e| env && *e == c).map_or(c, |i| b" \n\r\t\x0c\x0b"[i]);
+    // (a vertical tab is one to env)
+    let blank = |c: u8| c.is_ascii_whitespace() || env && c == b'\x0b';
+    while let Some(c) = rest.next() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(b'"') if env && c == b'\\' => word.get_or_insert_default().extend(rest.next().map(escaped)),
+            Some(_) if env && c == b'\\' && rest.clone().next().is_some_and(|c| b"\\'".contains(&c)) => {
+                word.get_or_insert_default().extend(rest.next());
+            }
+            Some(_) => word.get_or_insert_default().push(c),
+            None if env && c == b'#' && word.is_none() => break,
+            None if c == b'\'' || c == b'"' => {
+                quote = Some(c);
+                word.get_or_insert_default();
+            }
+            None if c == b'\\' => match rest.next() {
+                Some(b'_') if env => words.extend(word.take()),
+                Some(b'c') if env => break,
+                next => word.get_or_insert_default().extend(next.map(escaped)),
+            },
+            None if blank(c) => words.extend(word.take()),
+            None => word.get_or_insert_default().push(c),
+        }
+    }
+    words.extend(word);
+    words
+}
+
+/// The words behind the wrappers that run a command as it is given (`env echo`, `nice printf`). `strings`: see [`unwrap`].
+fn behind_wrappers(words: &[Word], strings: bool) -> Vec<Word> {
+    let mut words = words.to_vec();
+    for _ in 0..8 {
+        let Some(first) = words.first() else { break };
+        let prog = lossy(base_name(&first.text));
+        let Some(spec) = wrapper(&prog).filter(|_| !matches!(prog.as_str(), "xargs" | "watch" | "parallel" | "script")) else { break };
+        words = unwrap(&prog, &spec, &words[1..], strings).rest;
+    }
+    words
+}
+
 /// What a command prints, where its own words show it: `echo` and `printf` with their arguments, and a `cat` or `tee`
 /// that only passes on its here-documents and here-strings or what it reads itself (`piped`). Parts made at run time stay
 /// marked. A text with backslash escapes comes as written and as `echo -e`, a POSIX `echo` or `printf` would print it,
 /// since which one runs is not known here. Empty for anything else: what a program prints is not known (`cat file | sh`
-/// is as unseen as `sh file`, and so is a text that went through `sed` or `base64 -d`).
-fn printed_text(cmd: &Command, piped: &Texts) -> Texts {
-    // behind the wrappers that run a command as it is given (`env echo`, `nice printf`)
-    let mut ws = cmd.words.clone();
-    for _ in 0..8 {
-        let Some(first) = ws.first() else { break };
-        let prog = lossy(base_name(&first.text));
-        let Some(spec) = wrapper(&prog).filter(|_| !matches!(prog.as_str(), "xargs" | "watch" | "parallel" | "script")) else { break };
-        ws = unwrap(&prog, &spec, &ws[1..]).rest;
+/// is as unseen as `sh file`, and so is a text that went through `sed` or `base64 -d`). `around`: who knows what a command reads
+/// that has no input of its own. `deep`: in how many texts of an `eval` or a shell the command stands.
+fn printed_text(cmd: &Command, piped: &Texts, around: Option<&Checker>, deep: usize) -> Texts {
+    let (ws, behind) = (behind_wrappers(&cmd.words, true), behind_wrappers(&cmd.words, false));
+    let printed = printed_words(cmd, &ws, piped, around, deep);
+    if behind == ws {
+        return printed;
     }
-    let Some((first, mut args)) = ws.split_first() else { return no_text() };
+    // (the words behind the string of an env -S)
+    let behind = printed_words(cmd, &behind, piped, around, deep);
+    Rc::new(printed.iter().chain(behind.iter()).cloned().collect())
+}
+
+/// [`printed_text`] of a command whose words are these behind its wrappers.
+fn printed_words(cmd: &Command, ws: &[Word], piped: &Texts, around: Option<&Checker>, deep: usize) -> Texts {
+    let Some((first, mut args)) = ws.split_first() else {
+        // `$(</dev/stdin)` reads that
+        let reads = cmd.words.is_empty() && matches!(&cmd.redirects[..], [r] if r.op == "<" && is_stdin_path(&r.target.text));
+        let around = around.filter(|_| reads).map(Checker::read_around).unwrap_or_default();
+        return if reads { Rc::new(piped.iter().cloned().chain(around).collect()) } else { no_text() };
+    };
+    // its own texts and what it is fed
+    let given = || {
+        let around = around.filter(|_| reads_around(cmd)).map(Checker::read_around).unwrap_or_default();
+        let here = cmd.redirects.iter().filter(|r| r.op == "<<<").map(|r| cat(&[&r.target.text, b"\n"]));
+        let mut own = cmd.heredocs.iter().map(|w| w.text.clone()).chain(here).chain(around).peekable();
+        if own.peek().is_none() {
+            return Rc::clone(piped);
+        }
+        Rc::new(own.chain(piped.iter().cloned()).collect())
+    };
     let text = match base_name(&first.text) {
         b"echo" => {
             while args.first().is_some_and(|a| a.text.len() > 1 && a.text[0] == b'-' && a.text[1..].iter().all(|c| b"neE".contains(c))) {
@@ -1576,18 +2518,52 @@ fn printed_text(cmd: &Command, piped: &Texts) -> Texts {
         }
         // no other reading: `printf` decodes its format and what `%b` takes, and nothing else
         b"printf" => return Rc::new(vec![printf_text(args)]),
-        prog @ (b"cat" | b"tee") if prog == b"tee" || args.iter().all(|a| starts(&a.text, "-")) => {
-            let mut here = cmd.redirects.iter().filter(|r| r.op == "<<<").map(|r| cat(&[&r.target.text, b"\n"])).peekable();
-            if cmd.heredocs.is_empty() && here.peek().is_none() {
-                return Rc::clone(piped);
+        prog @ (b"cat" | b"tee") if prog == b"tee" || args.iter().all(|a| starts(&a.text, "-")) => return given(),
+        _ if deep == MAX_PRINTED_DEEP => return no_text(),
+        b"eval" => return printed_by(&[&joined(operands(args), b" ")], &given(), around, deep + 1),
+        // with the words that it reads behind its own, or in the place of its mark
+        b"xargs" => {
+            let Some(spec) = wrapper("xargs") else { return no_text() };
+            let mut own = unwrap("xargs", &spec, args, true).rest;
+            if own.is_empty() {
+                own.push(Word { text: s("echo"), ..Word::default() });
             }
-            return Rc::new(cmd.heredocs.iter().cloned().chain(here).chain(piped.iter().cloned()).collect());
+            let mark = xargs_replace(&spec, args).filter(|mark| !mark.is_empty());
+            let copies = mark.as_ref().map_or(1, |mark| marks(&own, mark));
+            let (mut ways, mut left) = (vec![own.clone()], MAX_GROUP_BYTES);
+            for text in given().iter() {
+                let size = own.iter().map(|w| w.text.len()).sum::<usize>() + text.len().saturating_mul(copies);
+                if size > left {
+                    return Rc::new(vec![vec![DYN]]);
+                }
+                left -= size;
+                let read = || split_words(text, false).into_iter().map(|text| Word { text, ..Word::default() });
+                ways.push(match &mark {
+                    Some(mark) => {
+                        own.iter().map(|w| Word { text: replace_bytes(&w.text, mark, text.trim_ascii_end()), ..w.clone() }).collect()
+                    }
+                    None => own.iter().cloned().chain(read()).collect(),
+                });
+            }
+            let printed =
+                |ws: &Vec<Word>| printed_words(&Command::default(), &behind_wrappers(ws, true), &no_text(), None, deep + 1).to_vec();
+            return Rc::new(ways.iter().flat_map(printed).collect());
         }
+        prog if is_shell(&lossy(prog)) => return printed_by(&Call::of(&lossy(prog), args).texts, &given(), around, deep + 1),
         _ => return no_text(),
     };
     let mut out = vec![unescape(&text, false), unescape(&text, true), text];
     out.dedup();
     Rc::new(out)
+}
+
+/// What the commands of some texts print that a shell is given (`eval 'echo x'`).
+fn printed_by(texts: &[&[u8]], piped: &Texts, around: Option<&Checker>, deep: usize) -> Texts {
+    let printed = |text: &&[u8]| {
+        let cmds = shellparse::parse(text).unwrap_or_default();
+        group_text(&cmds.iter().map(|cmd| printed_text(cmd, piped, around, deep)).collect::<Vec<_>>())
+    };
+    Rc::new(texts.iter().flat_map(printed).collect())
 }
 
 /// `printf FORMAT ARGUMENTS` as text: each conversion takes the next argument as it is, and the format is used again
@@ -1636,7 +2612,11 @@ fn printf_text(args: &[Word]) -> Vec<u8> {
                 }
             }
         }
-        if rest.is_empty() || rest.len() == before || out.len() > 1 << 16 {
+        if rest.is_empty() || rest.len() == before {
+            return out;
+        }
+        if out.len() > 1 << 16 {
+            out.push(DYN);
             return out;
         }
     }
@@ -1728,124 +2708,102 @@ fn has_flag(args: &[Word], short: u8, long: &[&str]) -> bool {
 }
 
 /// What a wrapper's arguments come to.
+#[derive(Default)]
 struct Unwrapped {
+    /// its own options and assignments
+    own: Vec<Word>,
     /// the command it would run
     rest: Vec<Word>,
-    /// command strings it takes directly (env -S)
+    /// command lines it is given as one text (`env -S`, `flock -c`)
     scripts: Vec<Word>,
     /// it only looks a command up without running it (command -v)
     no_exec: bool,
     /// it starts the command in another folder
     moved: bool,
-    /// an option's name is made at run time (`nice -$o 5 sudo x`): whether it takes a value, and so which word is the
-    /// command, is not known
-    unsure: bool,
+    /// Which word is the command is not known: an option is made at run time (`nice -$o 5 sudo x`), or shortened (`nice --adj 5
+    /// sudo x`), and whether it takes a value is not known here.
+    unsure: Option<&'static str>,
 }
 
-/// Strips a wrapper's own options (and env assignments).
-fn unwrap(prog: &str, spec: &WrapSpec, args: &[Word]) -> Unwrapped {
-    let mut scripts = Vec::new();
+/// Strips a wrapper's own options (and env assignments). `strings`: with the words that `env -S` makes of its string, else only with
+/// those that stand behind it.
+fn unwrap(prog: &str, spec: &WrapSpec, args: &[Word], strings: bool) -> Unwrapped {
     // env -C and --chdir, sudo's and run0's -D and --chdir, and chroot start the command in another folder
     let chdir = |short: u8| matches!((prog, short), ("env", b'C') | ("sudo" | "run0", b'D'));
-    let mut moved = prog == "chroot";
-    let mut unsure = false;
-    let mut i = 0;
-    while i < args.len() {
-        let t = &args[i].text;
+    let built = |text: &[u8]| text.contains(&DYN).then_some("built at run time, so the command it runs cannot be checked");
+    let word = |text: &[u8]| Word { text: text.to_vec(), ..Word::default() };
+    // (`env -` is `env -i`)
+    let assigns = |t: &[u8]| spec.assigns && (t == b"-" || t.contains(&b'=') && !starts(t, "="));
+    let mut out = Unwrapped { moved: prog == "chroot", ..Unwrapped::default() };
+    let mut args = args.to_vec();
+    // `read`: how many of the scripts were, `from`: where the last option stands
+    let (mut i, mut from, mut read) = (0, 0, 0);
+    loop {
+        // env -S 'X=1 nice -n' 5 x: the words of the string stand in the place of the option, and env goes on with them
+        if prog == "env" && strings && out.scripts.len() > read {
+            if read == 8 {
+                out.unsure = Some("given too often to be checked");
+                break;
+            }
+            let words = split_words(&out.scripts[read].text, true);
+            args.splice(from..i.min(args.len()), words.iter().map(|text| word(text)));
+            (i, read) = (from, read + 1);
+        }
+        from = i;
+        let Some(t) = args.get(i).map(|w| w.text.as_slice()) else { break };
         if t == b"--" {
             i += 1;
             break;
-        } else if starts(t, "--") && t.len() > 2 {
-            let mut name = &t[2..];
-            let mut has_eq = false;
-            if let Some(j) = name.iter().position(|&c| c == b'=') {
-                name = &name[..j];
-                has_eq = true;
-            }
-            moved |= name == b"chdir" && spec.long.contains(&"chdir");
-            unsure |= name.contains(&DYN);
+        } else if let Some(long) = t.strip_prefix(b"--") {
             i += 1;
-            for l in spec.long {
-                if l.as_bytes() == name && !has_eq && i < args.len() {
-                    if name == b"split-string" {
-                        scripts.push(args[i].clone());
-                    }
-                    i += 1;
+            let (name, value) = long.split_at(long.iter().position(|&c| c == b'=').unwrap_or(long.len()));
+            out.moved |= name == b"chdir" && spec.long.contains(&"chdir");
+            out.unsure = out.unsure.or(built(name));
+            // the beginning of an option's name is enough for most programs
+            let is = |long: &str| long.as_bytes().starts_with(name) && !name.is_empty();
+            let text = spec.text.is_some_and(|(_, long)| is(long));
+            if let Some(value) = value.get(1..) {
+                out.scripts.extend(text.then(|| word(value)));
+            } else if spec.long.iter().any(|l| l.as_bytes() == name) {
+                out.scripts.extend(args.get(i).filter(|_| text).cloned());
+                i += 1;
+            } else if spec.long.iter().any(|l| is(l)) && (prog, name) != ("parallel", b"tag") {
+                out.unsure = out.unsure.or(Some("shortened, so the command it runs cannot be checked: write the option out"));
+            }
+        } else if starts(t, "-") && t.len() > 1 {
+            i += 1;
+            for (j, c) in t.iter().enumerate().skip(1) {
+                if prog == "command" && b"vV".contains(c) {
+                    return Unwrapped { own: args, no_exec: true, ..Unwrapped::default() };
+                }
+                out.unsure = out.unsure.or(built(&[*c]));
+                if spec.short.contains(c) {
+                    // its value is the rest of the word, or the next one
+                    let value = if j + 1 < t.len() {
+                        Some(word(&t[j + 1..]))
+                    } else {
+                        i += 1;
+                        args.get(i - 1).cloned()
+                    };
+                    out.moved |= chdir(*c);
+                    out.scripts.extend(value.filter(|_| spec.text.is_some_and(|(letter, _)| letter == *c)));
                     break;
                 }
             }
-            if has_eq && name == b"split-string" {
-                let eq = t.iter().position(|&c| c == b'=').unwrap_or(0);
-                scripts.push(Word { text: t[eq + 1..].to_vec(), ..Word::default() });
-            }
-        } else if starts(t, "-") && t.len() > 1 {
-            let mut consumed = false;
-            let mut j = 1;
-            while j < t.len() && !consumed {
-                if prog == "command" && (t[j] == b'v' || t[j] == b'V') {
-                    return Unwrapped { rest: Vec::new(), scripts: Vec::new(), no_exec: true, moved: false, unsure: false };
-                }
-                unsure |= t[j] == DYN;
-                if spec.short.contains(&t[j]) {
-                    consumed = true;
-                    moved |= chdir(t[j]);
-                    if j == t.len() - 1 {
-                        if i + 1 < args.len() {
-                            if prog == "env" && t[j] == b'S' {
-                                scripts.push(args[i + 1].clone());
-                            }
-                            i += 1;
-                        }
-                    } else if prog == "env" && t[j] == b'S' {
-                        scripts.push(Word { text: t[j + 1..].to_vec(), ..Word::default() });
-                    }
-                }
-                j += 1;
-            }
-            i += 1;
-        } else if spec.assigns && t.contains(&b'=') && !starts(t, "=") {
+        } else if assigns(t) {
             i += 1;
         } else {
             break;
         }
     }
-    let i = (i + spec.positional).min(args.len());
-    Unwrapped { rest: args[i..].to_vec(), scripts, no_exec: false, moved, unsure }
-}
-
-/// The script of a "-c" style invocation.
-fn find_dash_c(args: &[Word], anywhere: bool) -> Option<Vec<u8>> {
-    let mut seen_c = false;
-    let mut i = 0;
-    while i < args.len() {
-        let t = &args[i].text;
-        if t == b"--command" || starts(t, "--command=") {
-            if let Some(rest) = t.strip_prefix(b"--command=") {
-                return Some(rest.to_vec());
-            }
-            seen_c = true;
-            i += 1;
-            continue;
-        }
-        if starts(t, "-") && !starts(t, "--") && t.len() > 1 {
-            if t[1..].contains(&b'c') {
-                seen_c = true;
-            }
-            if matches!(t.as_slice(), b"-o" | b"+o" | b"-O" | b"+O") {
-                i += 1;
-            }
-            i += 1;
-            continue;
-        }
-        if seen_c {
-            return Some(t.clone());
-        }
-        if !anywhere {
-            return None;
-        }
-        i += 1;
-    }
-    None
+    // behind a `--` too
+    i += args.iter().skip(i).take_while(|w| assigns(&w.text)).count();
+    i = (i + spec.positional).min(args.len());
+    // `timeout 5 -- x`
+    i += usize::from(spec.positional > 0 && args.get(i).is_some_and(|w| w.text == b"--"));
+    out.rest = args.split_off(i);
+    out.own = args;
+    out
 }
 
 fn risky_inline(code: &[u8]) -> Option<&'static str> {
@@ -2087,6 +3045,10 @@ mod tests {
             "ls | xargs -I% sh -c '%'",
             "ls | xargs -I CMD CMD --version",
             "ls | xargs --replace=@ env @",
+            "ls | xargs env",
+            "ls | xargs -n1 nice -n 5",
+            "xargs timeout 5 < list.txt",
+            "ls | xargs sh -c",
         ] {
             assert!(privileged(c).starts_with("the command name is built at run time"), "{c}: {}", privileged(c));
             assert!(destructive(c).starts_with("the command name is built at run time"), "{c}: {}", destructive(c));
@@ -2447,6 +3409,8 @@ mod tests {
             "cd /nonexistent-sarina-test/ws/a/b && cd ../.. && echo x > f",
             "cd /tmp && cd /nonexistent-sarina-test/ws && echo x > f",
             "cd sub && ls > /dev/null && cd .. && echo x >> f",
+            // what a test compares is no `cd`
+            "[[ x && cd ]] && cd .. && echo x > ws/f",
         ] {
             assert_eq!(destructive(c), "", "{c}");
         }
@@ -2482,7 +3446,6 @@ mod tests {
             "for i in 1 2; do cd sub && false && cd ..; cd .. && echo x > sub/f; done",
             "while read l; do case x in fi) ;; esac; cd .. && make && cd ws && echo x > f; done",
             "f() { cd ..; }; cd sub && f && cd .. && echo x > f",
-            "[[ x && cd ]] && cd .. && echo x > ws/f",
             "/usr/bin/cd sub && cd .. && echo x > f",
             "cd sub x && cd .. && echo x > f",
             "eval 'cd sub' && cd .. && echo x > f",

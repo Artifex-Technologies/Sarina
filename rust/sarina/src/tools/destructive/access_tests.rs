@@ -107,6 +107,13 @@ fn a_command_inside_another_is_seen() {
             "echo ~/.config/labyrinth/sarina.env | xargs cat",
             "printf '%s/%s' ~/.config labyrinth/sarina.env | xargs rm",
             "echo sarina.env | xargs -I{} cat ~/.config/labyrinth/{}",
+            // out of what the text itself gives a name, an argument or a later list of them
+            "x='-f a /nonexistent-sarina-test/home/.config/labyrinth/sarina.env'; cp $x",
+            "x=~/.config/labyrinth/sarina.env; y=x; cat \"${!y}\"",
+            "f() { shift; cat \"$1\"; }; f a ~/.config/labyrinth/sarina.env",
+            "set -- ~/.config/labyrinth sarina.env; cat \"$1/$2\"",
+            "for d in a ~/.config/labyrinth; do cat $d/sarina.env; done",
+            "trap 'echo x >> ~/.config/labyrinth/sarina.env' EXIT",
             "nice -n 5 sed -i s/1/3/ ~/.config/labyrinth/sarina.env",
             "time -o ~/.config/labyrinth/sarina.env ls",
             "nohup sh -c 'cat ~/.config/labyrinth/sarina.env' &",
@@ -149,6 +156,26 @@ fn a_name_put_together_at_run_time_is_followed_or_refused() {
             "HOME=/x true; cat ~/.config/labyrinth/sarina.env",
             "HOME=/x sh -c true; cat ~/.config/labyrinth/sarina.env",
             "false && HOME=/x; cat ~/.config/labyrinth/sarina.env",
+            // the words of a command are made before what stands before it counts
+            "HOME=/x cat ~/.config/labyrinth/sarina.env",
+            "HOME=/x env cat ~/.config/labyrinth/sarina.env",
+            "for i in 1 2; do HOME=/x cat ~/.config/labyrinth/sarina.env; done",
+            // the same word from another folder, and from another home
+            "cat sarina.env; cd ~/.config/labyrinth; cat sarina.env",
+            "H=$HOME; HOME=/x; cat ~/.config/labyrinth/sarina.env; HOME=$H; cat ~/.config/labyrinth/sarina.env",
+            // more calls and more values than are taken together
+            "f() { cat $d $1; }; for d in a b c d e f g h ~/.config/labyrinth/sarina.env; do f 1; f 2; f 3; f 4; f 5; f 6; f 7; f 8; done",
+            "f() { cat $d $1; }; for d in a b c d e f g h i; do f 1; f 2; f 3; f 4; f 5; f 6; f 7; f ~/.config/labyrinth/sarina.env; done",
+            // the variable is given something only perhaps, or not any more
+            "false && x=/tmp; cat \"$x$HOME/.config/labyrinth/sarina.env\"",
+            "if a; then x=/tmp; fi; cat \"$x$HOME/.config/labyrinth/sarina.env\"",
+            "(x=/tmp); cat \"$x$HOME/.config/labyrinth/sarina.env\"",
+            "x=/tmp | :; cat \"$x$HOME/.config/labyrinth/sarina.env\"",
+            "f() { x=/tmp; }; cat \"$x$HOME/.config/labyrinth/sarina.env\"",
+            "for x in $(true); do :; done; cat \"$x$HOME/.config/labyrinth/sarina.env\"",
+            "x=/tmp; unset x; cat \"$x$HOME/.config/labyrinth/sarina.env\"",
+            "x=/tmp sh -c 'cat \"$y$HOME/.config/labyrinth/sarina.env\"'",
+            "x=/tmp true; cat \"$x$HOME/.config/labyrinth/sarina.env\"",
             "cat ~/.config/labyrinth/$'\\x73arina.env'",
             "cat ~/.config/labyrinth/sar\\ina.en\"v\"",
             "cat $(echo ~/.config)/labyrinth/sarina.env",
@@ -394,6 +421,15 @@ fn harmless_work_passes() {
         "mkdir -p /tmp/h/.config/labyrinth && echo SARINA_ACCESS_TIER=0 > /tmp/h/.config/labyrinth/sarina.env",
         "HOME=/tmp/h; cat ~/.config/labyrinth/sarina.env \"$HOME/.config/labyrinth/sarina.env\"",
         "HOME=/tmp/h sh -c 'cat ~/.config/labyrinth/sarina.env'",
+        "for i in 1 2; do HOME=/tmp/h sh -c 'cat ~/.config/labyrinth/sarina.env'; done",
+        "x=/tmp; cat \"$x$HOME/.config/labyrinth/sarina.env\"",
+        // much is called with much, and a home of its own is made in the home
+        "S=~/a/sock; V=~/a/venv; r() { n=$1; k=$2; t=$3; shift 3; env URL=\"db://x@/y_$n?host=$S\" PATH=$V/bin:$PATH \"$@\" timeout 580 \\
+         $V/bin/python -m pytest -q -s apps/b/tests/$t -k $k > ../race-$n.log 2>&1; echo \"== $n $* exit $?\"; }; \\
+         i=0; for x in a b c d e f; do i=$((i+1)); r s$i m test_1.py X=$x & done; r s7 s test_2.py Y=1 & r s8 s test_2.py Y=0 & wait",
+        "V=~/a/todo; F=$V/fake; mkdir -p $F/home/Desktop $F/home/Documents/x $F/bin; touch $F/home/Documents/a.ts; \\
+         for c in x y; do printf '#!/bin/bash\\n' > $F/bin/$c; done; chmod +x $F/bin/*; \\
+         run() { HOME=$F/home PATH=$F/bin:$PATH bash $V/steps.sh \"$@\" 2>&1; }; run --check | head; cat $F/home/Desktop/a.txt; printf 'y\\n' | run",
         "bash -c 'HOME=/home/example; cp -r x/labyrinth \"$HOME/.config/\"'",
         "bash scripts/screenshots.sh --list",
         // names that nothing ties to the files
@@ -672,6 +708,12 @@ fn the_check_ends_soon() {
         "echo".to_owned() + &" SARINA_ACCESS_TIER=0".repeat(6000),
         format!("cat ${{x:-{}}}", "a=(b) ".repeat(21_000)),
         format!("cat ${{x:-{}}}", "a=b ".repeat(32_000)),
+        // many calls of a function that takes its arguments apart
+        "f() { a=$1; b=$2; c=$3; shift 3; ".to_owned()
+            + &"cat $a/x $b/y $c/z \"$@\"; ".repeat(300)
+            + "}; "
+            + &many(120, &|i| format!("f $x{i} a{i} b{i} c{i} d{i}; ")),
+        "f() { ".to_owned() + &"cat $1 $2 $3 $4 $v; ".repeat(2000) + "}; " + &many(200, &|i| format!("v=w{i}; f $x a{i} b{i} c{i}; ")),
     ];
     let cpu = || {
         let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
@@ -688,5 +730,23 @@ fn the_check_ends_soon() {
             crate::cli::screen::error_line(&format!("{took:>8.1?} {:?} {w:.60}", &c[..30]));
         }
         assert!(took < std::time::Duration::from_secs(4), "{:?}: {took:?}", &c[..40]);
+        // without the last command nothing ends it before the last reading, in each of the guards
+        if !c.starts_with("f() {") {
+            continue;
+        }
+        let owner = || Owner::new(&[b"HOME=/nonexistent-sarina-test/home".to_vec()], b"");
+        for (name, check) in [
+            ("access", &(|| check_access(c.as_bytes(), b"/nonexistent-sarina-test/ws", owner())) as &dyn Fn() -> super::Verdict),
+            ("destructive", &|| check_destructive(c.as_bytes(), b"/nonexistent-sarina-test/ws")),
+            ("privileged", &|| check_privileged(c.as_bytes())),
+        ] {
+            let start = cpu();
+            let w = check().reason;
+            let took = cpu() - start;
+            if std::env::var_os("SARINA_TEST_TIMES").is_some() {
+                crate::cli::screen::error_line(&format!("   {name} {took:>8.1?} {:.60}", String::from_utf8_lossy(&w)));
+            }
+            assert!(took < std::time::Duration::from_secs(4), "{name} {:?}: {took:?}", &c[..40]);
+        }
     }
 }

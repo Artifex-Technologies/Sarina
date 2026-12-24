@@ -14,34 +14,29 @@
 
 use std::os::unix::fs::MetadataExt;
 
-use super::pattern::{braces, fits, unknown, wild, MAX_FORMS};
+use super::pattern::{braces, fits, unknown, wild};
+use super::values::{in_homes, Vars as Env};
 use super::*;
 use crate::tools::tierwatch::{self, FLAGS, VARS};
 
-/// What one path or command, and one variable that is copied, costs of what a check may read ([`MAX_CHECKED`]).
+/// What one path costs of what a check may read ([`MAX_CHECKED`]), and what it costs to meet it again.
 const PATH_COST: usize = 256;
-const VAR_COST: usize = 64;
+const SEEN_COST: usize = 64;
+/// How many paths a check remembers that it has looked at.
+const MAX_SEEN: usize = 4096;
 
 const OWNERS: &str = "What Sarina may do is changed by the owner alone, at a terminal and never from a run, whatever was \
                       approved: tell the user what you need more access for and go on without it";
 
-/// The refusal, or nothing against it.
-type Judged = Result<(), Vec<u8>>;
-
-fn judged(why: Vec<u8>) -> Judged {
-    if why.is_empty() {
-        return Ok(());
-    }
-    Err(why)
-}
-
 /// Whether a bash command is a plain form of what would change what Sarina may do. `root` is the workspace, `owner` says
 /// whose files are meant. The reason says what to do instead.
 pub fn check_access(command: &[u8], root: &[u8], owner: Owner) -> Verdict {
-    let owner = Rc::new(owner);
+    let access = Rc::new(Access { owner, grants: tierwatch::may_grant(command), fine: RefCell::default() });
     verdict(Checker::judge(command, || Checker {
         cdpath: contains(command, b"CDPATH"),
-        access: Some(Rc::new(Access::new(Rc::clone(&owner), tierwatch::may_grant(command)))),
+        access: Some(Rc::clone(&access)),
+        values: Rc::new(Values::new(access.owner.env.clone())),
+        adds: false,
         ..Checker::new(root, false)
     }))
 }
@@ -105,16 +100,13 @@ impl Place {
     }
 }
 
-/// The values each variable may have.
-type Vars = HashMap<Vec<u8>, Vec<Vec<u8>>>;
-
 /// Whose files are protected, and what the command's shell starts with.
 pub struct Owner {
     places: Vec<Place>,
     /// the settings files and the folders that exist, by device and inode, and which place they are: a link gives them
     /// another name
     known: HashMap<(u64, u64), (usize, Reach)>,
-    env: Vars,
+    env: Env,
 }
 
 impl Owner {
@@ -122,7 +114,7 @@ impl Owner {
     /// which counts beside the one in `env`.
     pub fn new(env: &[Vec<u8>], home: &[u8]) -> Owner {
         let pair = |kv: &Vec<u8>| kv.iter().position(|&c| c == b'=').map(|i| (kv[..i].to_vec(), vec![kv[i + 1..].to_vec()]));
-        let mut env: Vars = env.iter().filter_map(pair).collect();
+        let mut env: Env = env.iter().filter_map(pair).collect();
         let homes = env.entry(s("HOME")).or_default();
         homes.push(home.to_vec());
         homes.retain(|h| gopath::is_abs(h));
@@ -181,10 +173,11 @@ fn parts(path: &[u8]) -> Vec<&[u8]> {
 
 /// What the access guard knows beside what the checker does.
 pub(super) struct Access {
-    owner: Rc<Owner>,
-    vars: RefCell<Vars>,
+    owner: Owner,
     /// the command line names a variable of [`VARS`] or a flag for Sarina, in a text perhaps
     grants: bool,
+    /// the paths found to be none that is meant, with whether a folder was taken as a whole and whether it was written to
+    fine: RefCell<HashSet<(Vec<u8>, bool, bool)>>,
 }
 
 /// The variable of [`VARS`] a word sets for a program: `NAME=value`, `--option=NAME=value`, `Environment=NAME=value`.
@@ -222,64 +215,13 @@ fn sets(name: &str) -> Judged {
     Err(s(&format!("it sets {name}, which says what a Sarina started after it may do. {OWNERS}")))
 }
 
-impl Access {
-    fn new(owner: Rc<Owner>, grants: bool) -> Access {
-        Access { vars: RefCell::new(owner.env.clone()), owner, grants }
+/// Refuses a command that sets a variable of [`VARS`]: in the shell itself, or for the program it runs.
+pub(super) fn raises(cmd: &Command) -> Judged {
+    if cmd.words.first().is_some_and(|w| w.text == b"unset") {
+        return Ok(());
     }
-
-    /// For a shell of its own, which gives no variable back.
-    pub(super) fn copy(&self) -> Access {
-        Access { owner: Rc::clone(&self.owner), vars: self.vars.clone(), grants: self.grants }
-    }
-
-    pub(super) fn size(&self) -> usize {
-        self.vars.borrow().len() * VAR_COST
-    }
-
-    /// A variable has these values from here on, or (`keep`: whether the command runs is not certain) these too.
-    fn give(&self, name: &[u8], values: Vec<Vec<u8>>, keep: bool) {
-        let values: Vec<Vec<u8>> = values.into_iter().flat_map(|v| if starts(&v, "~") { self.at_home(&v) } else { vec![v] }).collect();
-        let mut vars = self.vars.borrow_mut();
-        let have = vars.entry(name.to_vec()).or_default();
-        if !keep {
-            have.clear();
-        }
-        for v in values {
-            let v = if have.len() >= MAX_FORMS { vec![DYN] } else { v };
-            if !have.contains(&v) {
-                have.push(v);
-            }
-        }
-    }
-
-    /// `~`, `~/x` and the owner's `~name/x`, from each home; another account's home is not known.
-    fn at_home(&self, text: &[u8]) -> Vec<Vec<u8>> {
-        let (user, rest) = text[1..].split_at(text[1..].iter().position(|&c| c == b'/').unwrap_or(text.len() - 1));
-        let vars = self.vars.borrow();
-        let homes = vars.get(&b"HOME"[..]).into_iter().flatten().filter(|h| user.is_empty() || gopath::base(h) == user);
-        let ways: Vec<Vec<u8>> = homes.map(|h| cat(&[h, rest])).collect();
-        if ways.is_empty() {
-            vec![cat(&[&[DYN], rest])]
-        } else {
-            ways
-        }
-    }
-}
-
-/// A word with its variables' values put in, as the words it becomes.
-fn filled<'a>(w: &Word, value: impl Fn(&[u8]) -> &'a [u8]) -> Vec<Word> {
-    let (mut text, mut from) = (Vec::new(), 0);
-    for (at, expr) in &w.vars {
-        text.extend_from_slice(&w.text[from..*at]);
-        text.extend_from_slice(value(expr));
-        from = at + 1;
-    }
-    text.extend_from_slice(&w.text[from..]);
-    let made = |text: Vec<u8>| Word { text, quoted: w.quoted, proc_sub: w.proc_sub, ..Word::default() };
-    if w.quoted || w.vars.is_empty() || !text.iter().any(u8::is_ascii_whitespace) {
-        return vec![made(text)];
-    }
-    text.split(u8::is_ascii_whitespace).filter(|t| !t.is_empty()).map(|t| made(t.to_vec())).collect()
+    let own = cmd.sets().into_iter().chain(Command { assigns: cmd.assigns.clone(), ..Command::default() }.sets());
+    own.into_iter().find_map(|(name, v)| raised(&name, v.as_ref().map_or(&[DYN], |w| &w.text))).map_or(Ok(()), sets)
 }
 
 /// The options of a program whose value is no path (letters, long names), and whether its first operand is a pattern or a
@@ -357,127 +299,43 @@ impl Checker {
     /// writes there.
     fn named(&self, a: &Access, what: &str, word: &[u8], folder: bool, writes: bool) -> Judged {
         // a text of several lines that holds a path is none
-        if word.is_empty() || word.contains(&b'\n') {
+        if word.is_empty() || word.contains(&b'\n') || !self.named.borrow_mut().insert((word.to_vec(), folder, writes)) {
             return Ok(());
         }
         for form in braces(word) {
             let paths = match form.first() {
-                Some(b'~') => a.at_home(&form),
+                Some(b'~') => in_homes(&self.homes.borrow(), &form),
                 Some(b'/' | &DYN) => vec![form],
                 _ => self.folders().iter().map(|dir| cat(&[dir, b"/", &form])).collect(),
             };
             for path in paths {
-                if !self.spend(PATH_COST) {
+                let seen = (path, folder, writes);
+                let again = a.fine.borrow().contains(&seen);
+                if !self.spend(if again { SEEN_COST } else { PATH_COST }) {
                     return Ok(());
                 }
-                a.judge(what, &path, folder, writes)?;
+                if again {
+                    continue;
+                }
+                a.judge(what, &seen.0, folder, writes)?;
+                if a.fine.borrow().len() < MAX_SEEN {
+                    a.fine.borrow_mut().insert(seen);
+                }
             }
         }
         Ok(())
     }
 
-    /// Where the shell may be; a [`DYN`] stands for a folder that is not known.
-    fn folders(&self) -> Vec<Vec<u8>> {
-        self.place.borrow().judged().into_iter().map(|dir| dir.unwrap_or_else(|| vec![DYN])).collect()
-    }
-
-    /// What `$NAME` or `${...}` can come to; a [`DYN`] stands for what is not known.
-    fn values(&self, a: &Access, expr: &[u8], depth: usize) -> Vec<Vec<u8>> {
-        let end = expr.iter().position(|c| !c.is_ascii_alphanumeric() && *c != b'_').unwrap_or(expr.len());
-        let (name, op) = expr.split_at(end);
-        let mut out = match name {
-            b"PWD" => self.folders(),
-            _ => a.vars.borrow().get(name).cloned().unwrap_or_default(),
-        };
-        match op.strip_prefix(b":").unwrap_or(op) {
-            [] if !out.is_empty() => {}
-            // ${x:-word}, ${x:=word}, ${x:+word}: the word, which is a shell word of its own
-            [b'-' | b'=' | b'+', word @ ..] if depth < 4 => {
-                let word = shellparse::parse(&cat(&[b": ", word])).ok().and_then(|c| c.into_iter().next_back()).unwrap_or_default();
-                out.extend(self.forms(a, &word.words, depth + 1).iter().map(|ws| joined(ws.get(1..).unwrap_or_default(), b" ")));
-            }
-            // an element, or cut and rewritten (${x%/}, ${x/a/b}): it may still be as it was
-            _ => out.push(vec![DYN]),
+    /// command() for [`check_access`], for one form an entry can have.
+    pub(super) fn access_command(&self, a: &Access, cmd: &Command, stdin: Stdin) -> Judged {
+        raises(cmd)?;
+        for r in cmd.redirects.iter().filter(|r| r.writes() || r.op == "<") {
+            self.named(a, "a redirection", &r.target.text, false, r.writes())?;
         }
-        out
-    }
-
-    /// The forms a command's words can have, with the values of its variables put in; a value outside quotes becomes the
-    /// words it holds. A variable has the same value everywhere in one form.
-    fn forms(&self, a: &Access, words: &[Word], depth: usize) -> Vec<Vec<Word>> {
-        // each expansion's values, and how many forms go by before its next one
-        let mut known: HashMap<&[u8], (Vec<Vec<u8>>, usize)> = HashMap::new();
-        let mut count = 1;
-        for (_, expr) in words.iter().flat_map(|w| &w.vars) {
-            if !known.contains_key(&expr[..]) {
-                let values = Some(self.values(a, expr, depth)).filter(|v| v.len() * count <= MAX_FORMS).unwrap_or_else(|| vec![vec![DYN]]);
-                let every = count;
-                count *= values.len();
-                known.insert(expr, (values, every));
-            }
+        if cmd.words.is_empty() || !self.is_command(cmd) {
+            return Ok(());
         }
-        let value = |form: usize, expr: &[u8]| known.get(expr).map_or(&[DYN][..], |(values, every)| &values[form / every % values.len()]);
-        // a short line can come to long texts
-        let size = |i: usize, w: &Word| w.text.len() + w.vars.iter().map(|(_, expr)| value(i, expr).len()).sum::<usize>();
-        if !self.spend(PATH_COST + (0..count).map(|i| words.iter().map(|w| size(i, w)).sum::<usize>()).sum::<usize>()) {
-            return Vec::new();
-        }
-        (0..count).map(|i| words.iter().flat_map(|w| filled(w, |expr| value(i, expr))).collect()).collect()
-    }
-
-    /// The variables a command sets hold for those after it.
-    fn learn(&self, a: &Access, cmd: &Command, mut sets: Vec<(Vec<u8>, Option<Word>)>) {
-        // the elements of a list
-        for w in &cmd.assigns {
-            let name = w.text.split(|&c| c == b'=' || c == b'+').next().unwrap_or_default();
-            sets.extend(w.list.iter().map(|e| (name.to_vec(), Some(e.clone()))));
-        }
-        let mut given: HashMap<Vec<u8>, Vec<Vec<u8>>> = HashMap::new();
-        for (name, value) in sets {
-            // one value, whatever blanks it holds
-            let values = value.map(|w| self.forms(a, &[w], 0).iter().map(|f| joined(f, b" ")).collect());
-            given.entry(name).or_default().extend(values.unwrap_or_else(|| vec![vec![DYN]]));
-        }
-        given.into_iter().for_each(|(name, values)| a.give(&name, values, cmd.after != After::Plain));
-    }
-
-    /// command() for [`check_access`]: what the command prints, or the refusal.
-    pub(super) fn access_command(&self, a: &Access, cmd: &Command, piped: &Texts) -> Result<Texts, Vec<u8>> {
-        let mut set = cmd.sets();
-        if !cmd.words.is_empty() && !cmd.data {
-            set.extend(Command { assigns: cmd.assigns.clone(), ..Command::default() }.sets());
-        }
-        if cmd.words.first().is_none_or(|w| w.text != b"unset") {
-            set.iter().find_map(|(name, v)| raised(name, v.as_ref().map_or(&[DYN], |w| &w.text))).map_or(Ok(()), sets)?;
-        }
-        let mut fed: Vec<Vec<u8>> = piped.to_vec();
-        for r in cmd.redirects.iter().filter(|r| r.writes() || matches!(r.op.as_str(), "<" | "<<<")) {
-            for text in self.forms(a, std::slice::from_ref(&r.target), 0).iter().map(|form| joined(form, b" ")) {
-                match r.op.as_str() {
-                    "<<<" => fed.push(text),
-                    _ => self.named(a, "a redirection", &text, false, r.writes())?,
-                }
-            }
-        }
-        let forms = self.forms(a, &cmd.words, 0);
-        // `HOME=/x program` sets it for the program alone
-        let before = (!cmd.assigns.is_empty() && !cmd.words.is_empty() && self.spend(a.size())).then(|| a.vars.borrow().clone());
-        self.learn(a, cmd, set);
-        let fed = Rc::new(fed);
-        let stdin = Stdin { heredocs: &cmd.heredocs, fed: &fed, proc_sub: false };
-        let mut prints: Vec<Vec<u8>> = Vec::new();
-        for words in forms.iter().filter(|words| !cmd.data && !words.is_empty()) {
-            judged(self.words(words, stdin, 0).0)?;
-            let made = Command { words: words.clone(), heredocs: cmd.heredocs.clone(), ..Command::default() };
-            prints.extend(printed_text(&made, &fed).iter().cloned());
-        }
-        before.map(|vars| a.vars.replace(vars));
-        if forms.len() > 1 {
-            // which folder a `cd` with several values led to is not certain
-            let mut place = self.place.borrow_mut();
-            place.changed = place.changed.take().map(|_| None);
-        }
-        Ok(Rc::new(prints))
+        judged(self.words(&cmd.words, stdin, 0).0)
     }
 
     /// words() for [`check_access`]: what a program does with the words it is given.
@@ -486,9 +344,9 @@ impl Checker {
         let args = &ws[1..];
         if let Some(spec) = wrapper(prog) {
             // its own options and assignments; the command it runs is judged as what it is
-            let own = &args[..args.len() - unwrap(prog, &spec, args).rest.len()];
+            let own = unwrap(prog, &spec, args, true).own;
             own.iter().find_map(|w| set_by(&w.text)).map_or(Ok(()), sets)?;
-            self.all_named(a, prog, own, false)?;
+            self.all_named(a, prog, &own, false)?;
             return judged(self.wrapped(prog, &spec, args, stdin, depth).0);
         }
         // these are given texts, which may hold anything
@@ -503,14 +361,14 @@ impl Checker {
             "cd" | "pushd" => {
                 // the checker follows no `~`
                 let (options, to) = args.split_last().map_or((args, &b"~"[..]), |(to, options)| (options, &to.text));
-                for to in if starts(to, "~") { a.at_home(to) } else { vec![to.to_vec()] } {
+                for to in if starts(to, "~") { in_homes(&self.homes.borrow(), to) } else { vec![to.to_vec()] } {
                     self.change_folder(prog, &[options, &[Word { text: to, ..Word::default() }]].concat());
                 }
                 return Ok(());
             }
             // it makes folders, as mkdir does
             "install" if has_flag(args, b'd', &["--directory"]) => return Ok(()),
-            "eval" => return judged(self.nested(&joined(args, b" "), true, &stdin.all())),
+            "eval" => return judged(self.evaluated(args, stdin)),
             "cp" | "mv" | "ln" | "install" | "rsync" | "scp" => return self.placed(a, prog, args),
             _ => {}
         }

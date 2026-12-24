@@ -1586,9 +1586,9 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
     may or may not take the next word, so the command behind it is not found: refused. A value made at run time
     (`nice -n "$n" make`) hides nothing and passes.
   - *How much is checked.* A text can be given to many readers (`echo TEXT | { sh; sh; ... }`), so one check reads at
-    most 2 MiB as programs, the command line included; past that the command is refused ("gives more text to shells
-    and interpreters than can be checked"). The texts are shared, not copied, and a folder is asked of the file
-    system once.
+    most 2 MiB as programs, the command line included; past that the command is refused ("the command is too long, or
+    names too much, to be checked as one: split it into smaller ones", the same words in all three guards since
+    2026-12-24). The texts are shared, not copied, and a folder is asked of the file system once.
   - *Folders.* A relative redirection or `tee` target was judged from the workspace root whatever the command did
     before, so `cd /tmp && echo x > f` passed. A `cd` or `pushd` (after `command` or `builtin`, in `eval`, in a `-c`
     string) now adds the folder it leads to. Where the list says for certain that each `cd` before a command ran,
@@ -1674,17 +1674,8 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   it, also when nothing reads that value as a number. `"$$(date)"`, `t='[`'` and a here-document in a function inside `$(...)` are
   refused although they are harmless.
 
-  *What is known to be missing* (row SAR-258), so a guard sees nothing in these: a text that a builtin runs later or for each line
-  (`trap`, `mapfile -C`, `complete -C`, `compgen -W`), `eval -- TEXT` and `. -- FILE`, the text of a shell whose `-c` stands
-  behind other options (`bash -euo pipefail -c`, `bash --norc -c`, `bash -c --`), a shell in a group or a subshell that reads the
-  here-string of the group, `exec <<< TEXT` before a shell, `eval echo TEXT | sh`, `PROMPT_COMMAND`, `${x@P}`, `PS4` with `set -x`,
-  `BASH_ENV`, an alias, a program started under another name or by a builtin (`env -a`, `hash -p`, `jobs -x`, `compgen -C`), one
-  whose name is put together from two words (`x='sudo '; $x/bin/id`), standard input under another name (`. //dev/stdin`), a shell
-  with an empty word or a `+` behind it (`bash <<< TEXT $x`), and the default of a variable in a text for a shell or in an index
-  (`bash -c "echo ${x-; sudo id}"`). Nor does it follow a text through a variable to the place where bash reads a number or an index from it and runs
-  what stands in it: what a command prints (`x=$(cat f); ((x))`), a text given in another way than by an assignment
-  (`${x='a[$(b)]'}`, `for x in 'a[$(b)]'`, `read`, `set --`, the arguments of a function), and one that is put into an index
-  (`x='$(b)'; let "a[$x]"`).
+  *What runs without standing in the line as a command* (`trap 'sudo id' EXIT`, `x='sudo '; $x/bin/id`) is in no list of the
+  parser's. The guards follow it themselves, as the entry after this one says.
 
   The recorded answers changed in 515 lines of `shellparse.json` and 116 of `destructive.json`, edited as "The recorded
   referee" describes, nearly all of them generated lines. In `shellparse.json` 164 differ in the text of a here-document alone; of the
@@ -1692,6 +1683,70 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   the other forms above. In `destructive.json` a guard no longer refuses 75 lines (most of them for a `$'...'` that counted as
   made at run time, the others for a here-document, a carriage return or arithmetic that was misread), refuses 25 it let
   pass (18 of them for a name made at run time with a `\` behind it), and gives another reason for 16.
+- **The guards follow what a line runs later, out of a text or with a value** (2026-12-24; `tools/destructive/values.rs`,
+  `arguments.rs`, `pattern.rs`). Bash runs much that does not stand in a line as a command, and all three guards let it through. A
+  command is still judged as it is written, and now once more in each form that the text itself gives it. What passes that was refused
+  is a shell's `-c` that no text follows, and what the next entry names. What is seen:
+  - *what a builtin runs out of its words*, now or later: `trap`, `eval --`, `. --`, `mapfile -C`, `compgen -C` and `-W`, `jobs -x`;
+    a text that bash expands as a prompt (`PS4` with `set -x`, `PROMPT_COMMAND`), `BASH_ENV` and `ENV`; and the `$(...)` in an index
+    that bash finds in a value or a name later (`read x <<< 'a[$(b)]'; ((x))`), also in one that the line only puts together
+    (`y='$'; let "a[${y}(b)]"`). In `((a[$x]))` and `${a[$x]}` bash expands the index once and runs nothing of the value. The patterns of
+    other programs look much like it (`grep 'x[^`]*`'`), so what is quoted for one of those is not read.
+  - *the arguments of a shell*, read as bash reads its own: long options with one dash or two, each `o` and `O` with the word it
+    takes, `-` and `--`, `+c`, and the text behind all of them. An unquoted word made at run time may be none, an option or the file; one in
+    quotes is the file. Standard input under any of its names (`//dev/stdin`, `/dev/fd/3`, `/dev/std*`).
+  - *what a group, a loop, a function or `exec` reads*, for a shell and a `read` inside it and for nothing outside it, and what the
+    commands of a `$(...)`, of a pipe or of a `<(...)` print, where the text shows it, also through an `eval` or a `bash -c`
+    (`eval echo sudo id | sh`) and behind a redirected group (`{ echo sudo id; } 2>&1 | sh`). A call that only asks for a version or
+    for help reads nothing, so `python3 --version` passes in a loop that is fed by a `<(...)`.
+  - *values*: assignments, `+=`, lists, `declare -n`, `read`, `mapfile`, `printf -v`, `for`, `${x-...}`, `${!x}`, slices, and the arguments
+    of a function and of a text (`$1`, `$@`, `${@:2}`, `${!#}`), which a `shift` and a `set --` change for the commands behind them and in the
+    same loop. Where the order is not certain (a loop, a function, a trap) each value a variable is given anywhere counts, and where it is not
+    certain that a variable is given one at all (`false && x=/tmp`), what it had before counts too. What stands before a program (`HOME=/x cat
+    ~/y`) holds for that program, not for its own words.
+  - *programs that run the words they are given*: `env -a`, `env -S` (its words and those behind it together, and those behind it
+    alone), `script FILE -- x`, `flock -c`, and `xargs` with the words it reads, in quotes too (`echo "-c 'sudo id'" | xargs bash`) and
+    as the command itself (`xargs env`).
+  - *refused, since it cannot be followed*: `alias` with a value where aliases may be on (another shell, `bash -i`, `expand_aliases`, POSIX
+    mode; bash alone follows none in a script, and there only `check_destructive` reads the text it holds, as in Go), `hash -p`, `fc`, a
+    shell with history expansion, `${x@P}` and a prompt with a text made at run time, an interactive shell that is fed a text, and a
+    long option cut short (`nice --adj 5 x`).
+
+  *How much work a line may make:* every command, word, value and form counts against the 2 MiB of one check, for each reading of the
+  text, and a line that needs more is refused. A script that adds to a variable again and again (`opts="$opts -v"`) must not run into
+  that: from 32 values on, one that goes on with another counts as unknown but for what it adds. A variable keeps 256 values; once one
+  was left out, a text to be run that has an unknown part is refused. Where the values of a command make more than sixteen forms
+  together, they are put in one after the other, with the rest unknown.
+
+  What a `trap` holds is judged like any command, so `trap 'rm -rf "$tmp"' EXIT` is refused where `rm` is; the refusal says that the trap
+  can be left out, or the folder removed by its name at the end. A `cd` in a trap for `EXIT` alone moves no other command.
+
+  *What stays unseen:* a value that the text does not show, a text that another program has changed (`echo "$x" | cut -c3- | bash`) or
+  that a script file prints (`source FILE | sh`), what a `bash -c` prints of its own arguments, and what a shell prints that reads its program
+  (`echo 'echo x' | bash | sh`). A `<(...)` that a variable or a function hands on to `source`. What bash itself keeps from an earlier
+  command (`$_`, `$OPTARG`, `${BASH_REMATCH[1]}`), a script file or a named pipe that the command writes and then runs, `xargs -a <(...)`,
+  `xargs -n1 env` with the command among the words it reads, `enable -f FILE`, `declare -n` to `PS4`. What stands behind sixteen other
+  words of a brace expansion, what two parts with many values each make only together (`let "$x$y"`), what two rows of variables
+  hand on to one in a loop, and a function that calls itself for each of its words, from the sixth on. And what only `zsh` and `fish` do:
+  their own ways to write a command (`noglob x`, `repeat 1 x`, `true; and x`), `aliases[x]=...`, a glob that runs code.
+
+  *What it is measured against:* each line of `values_tests.rs` that must be refused ran its command beside bash 5.3 with real programs in a
+  sandbox (the few that need something else are marked). `tests/shell_beside_bash.rs` has a second comparison: with `doas` in the place of a
+  command that bash ran, out of whatever text, the guard must refuse the line.
+- **What a test compares is no command** (2026-12-24): `[ -f x ]`, `[[ a = b ]]` and the patterns of a `case` were read as commands
+  whose name is a pattern, so "the command name is built at run time" refused some of the most ordinary lines there are. `[` is the name of a
+  program now, and the parser marks what stands in `[[ ]]` (`Kind::Test`) and in the patterns of a `case` (`data`). A `$(...)` in them is a
+  command as anywhere, and a redirection behind them makes a file. In a line that switches aliases or bash's POSIX mode on, and for a shell
+  that is not bash, those words may be a program or an alias, and they are judged as before. A `case` inside a `$(...)` stays refused.
+
+  *Both together, on 39,189 commands of ordinary work:* `check_privileged` refuses 1,256 where it refused 2,156, `check_destructive` 7,830
+  where it refused 8,484, and the access guard 48 where it refused 42. The new refusals are 15 answers to eight lines. Seven of the lines are
+  about this very subject; the eighth is an ordinary one that needs more than the 2 MiB: a function that gathers its words in a list
+  (`for t in "$@"; do args+=(-x "$t"); done`) and is called with more than a hundred of them.
+
+  The recorded answers changed in 22 lines of `shellparse.json` (the mark on the patterns of a `case`) and in 89 of `destructive.json`: 56
+  with arguments of a shell (a `-c` that no text follows is let through, a text behind `+o x` or `--rcfile x` is refused), 31 with a `[` or
+  a `case`, and 2 with a wrapper's `--` or an `env -S`, which are refused now.
 - **No command changes what Sarina may do** (2026-12-22; docs/ACCESS_LADDER.md says what is protected and what is not): in Go
   one allowed shell command (`echo SARINA_ACCESS_TIER=3 >> ~/.config/labyrinth/sarina.env`) raised the access tier: the file
   tools refuse that file, the bash tool did not.

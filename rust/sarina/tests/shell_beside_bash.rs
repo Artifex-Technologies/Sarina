@@ -5,6 +5,9 @@
 //! command bash ran must be in the parser's list, name and words, unless the parser refused the line; and every file a
 //! redirection made must be the target of one it lists.
 //!
+//! What a builtin runs out of its words (`trap`, `compgen -C`, `PS4`) or another shell reads is in no list. So the guard is
+//! put beside bash as well: with `doas` in the place of a command bash ran, it must refuse the line.
+//!
 //! Bash runs in bubblewrap: no network, a made-up home, nothing of the machine but `/usr`, read only. PATH names no
 //! folder, so no program can start: `command_not_found_handle` writes down what would have (its status is 1 for a name
 //! that starts with `f`). Where there is no bash or no such sandbox the test says SKIPPED and passes, unless
@@ -23,12 +26,13 @@ use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use sarina::shellparse::{self, Word, DYN};
+use sarina::shellparse::{self, Kind, Word, DYN};
+use sarina::tools::destructive::check_privileged;
 
 /// Runs the cases it reads (each ended by a NUL byte) and prints what they ran: records ended by `\x1e`, their parts
 /// divided by `\x1f`: the case's number and the command's words, or `w`, the number and a file it made. A line break
 /// in a word is written as `\x1d`: bash would write the record in two pieces there, and another command between them.
-/// Each case has a folder of its own; what one leaves running in the background ends with the sandbox.
+/// Each case has a folder of its own, and the seconds of `$0`; what one leaves running in the background ends with the sandbox.
 const DRIVER: &str = r#"
 ulimit -c 0
 command_not_found_handle() {
@@ -43,7 +47,7 @@ shopt -s nullglob dotglob
 mapfile -d '' -t cases
 for CASE in "${!cases[@]}"; do
   mkdir "/tmp/w/$CASE" && cd "/tmp/w/$CASE" || exit 1
-  PATH=/none /usr/bin/timeout -s KILL 0.3 "$BASH" -c "${cases[CASE]}" </dev/null >/dev/null 2>&1
+  PATH=/none /usr/bin/timeout -s KILL "$0" "$BASH" -c "${cases[CASE]}" </dev/null >/dev/null 2>&1
 done
 cd /tmp/w
 for f in */*; do printf '%s\x1e' "w${f%%/*}"$'\x1f'"${f#*/}" >> /tmp/log; done
@@ -66,11 +70,15 @@ struct Ran {
     files: Vec<Vec<u8>>,
 }
 
-/// Runs each line with bash in the sandbox.
+/// Runs each line with bash in the sandbox. One that does not end is stopped soon: what it ran until then is compared.
 fn run(sandbox: &[String], lines: &[Vec<u8>]) -> Vec<Ran> {
+    run_for(sandbox, lines, "0.3")
+}
+
+fn run_for(sandbox: &[String], lines: &[Vec<u8>], seconds: &str) -> Vec<Ran> {
     let mut child = Command::new(&sandbox[0])
         .args(&sandbox[1..])
-        .arg(DRIVER)
+        .args([DRIVER, seconds])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -175,7 +183,8 @@ fn hidden(line: &[u8], ran: &Ran) -> Option<String> {
             let known = l.words.iter().position(|w| w.text.iter().any(|&c| c != DYN));
             let (name, holds) = (&words[0], |text: &[u8]| text.windows(words[0].len()).any(|t| t == words[0]));
             known.is_some_and(|at| can_run(&l.words[at..], words))
-                || (ran.files.contains(name) || program.vars.iter().any(|(_, text)| holds(text))) && can_run(&l.words, words)
+                || (ran.files.contains(name) || program.parts.iter().filter_map(shellparse::Part::parameter).any(holds))
+                    && can_run(&l.words, words)
         }
         // bash looks at `a[...]=x` a second time, and runs one it cannot read back as a program of that name
         _ => can_run(&l.words, words) || can_run(&[&l.assigns[..], &l.words].concat(), words),
@@ -184,7 +193,7 @@ fn hidden(line: &[u8], ran: &Ran) -> Option<String> {
         // after a `|` it is no reserved word, and bash runs the program, which the list leaves out
         let timed = c.strip_prefix(&[b"time".to_vec()]).map(|c| c.strip_prefix(&[b"-p".to_vec()]).unwrap_or(c));
         let timed = timed.map(|c| c.strip_prefix(&[b"--".to_vec()]).unwrap_or(c));
-        let shown = |c: &[Vec<u8>]| c.is_empty() || cmds.iter().any(|l| !l.data && listed(l, c));
+        let shown = |c: &[Vec<u8>]| c.is_empty() || cmds.iter().any(|l| !l.data && l.kind == Kind::Command && listed(l, c));
         if !shown(c) && !timed.is_some_and(shown) {
             return Some(format!("bash ran {}", show(c)));
         }
@@ -198,10 +207,38 @@ fn hidden(line: &[u8], ran: &Ran) -> Option<String> {
     None
 }
 
+/// The line with another name in the place of a made-up one.
+fn swapped(line: &[u8], name: &[u8], other: &[u8]) -> Vec<u8> {
+    let (mut out, mut at) = (Vec::new(), 0);
+    while at < line.len() {
+        let whole = line[at..].starts_with(name) && !line.get(at + name.len()).is_some_and(u8::is_ascii_digit);
+        out.extend_from_slice(if whole { other } else { &line[at..=at] });
+        at += if whole { name.len() } else { 1 };
+    }
+    out
+}
+
+/// What bash runs and the guard does not refuse where it is a privileged command, in words.
+fn unjudged(sandbox: &[String], line: &[u8], ran: &Ran) -> Option<String> {
+    let mut names: Vec<&[u8]> = ran.commands.iter().filter_map(|c| c.first()).map(Vec::as_slice).filter(|n| made_up(n)).collect();
+    names.sort_unstable();
+    names.dedup();
+    names.into_iter().find_map(|name| {
+        let line = swapped(line, name, b"doas");
+        let runs = || run(sandbox, std::slice::from_ref(&line))[0].commands.iter().any(|c| c.first().is_some_and(|w| w == b"doas"));
+        let passes = line.windows(4).any(|w| w == b"doas") && !check_privileged(&line).blocked;
+        (passes && runs()).then(|| format!("the guard lets doas pass in the place of {}, and bash runs it", name.escape_ascii()))
+    })
+}
+
+/// What is wrong with a line, given what bash did with it.
+type Fault = fn(&[String], &[u8], &Ran) -> Option<String>;
+
 /// A shorter line that still shows the fault, found by taking pieces out for a while.
-fn shortest(sandbox: &[String], line: &[u8]) -> (Vec<u8>, String) {
+fn shortest(sandbox: &[String], line: &[u8], wrong: Fault) -> (Vec<u8>, String) {
     let mut line = line.to_vec();
-    let mut why = hidden(&line, &run(sandbox, std::slice::from_ref(&line))[0]).unwrap_or_else(|| "it did so once, not again".into());
+    let once = || "it did so once, not again".into();
+    let mut why = wrong(sandbox, &line, &run(sandbox, std::slice::from_ref(&line))[0]).unwrap_or_else(once);
     let mut size = line.len().div_ceil(2);
     let until = Instant::now() + Duration::from_secs(15);
     while size > 0 && Instant::now() < until {
@@ -210,7 +247,8 @@ fn shortest(sandbox: &[String], line: &[u8]) -> (Vec<u8>, String) {
             .map(|at| [&line[..at], &line[(at + size).min(line.len())..]].concat())
             .filter(|t| read(t).is_ok())
             .collect();
-        let fault = |some: &[Vec<u8>]| run(sandbox, some).iter().zip(some).find_map(|(ran, t)| hidden(t, ran).map(|w| (t.clone(), w)));
+        let fault =
+            |some: &[Vec<u8>]| run(sandbox, some).iter().zip(some).find_map(|(ran, t)| wrong(sandbox, t, ran).map(|w| (t.clone(), w)));
         let found = tries.chunks(20).take_while(|_| Instant::now() < until).find_map(fault);
         match found {
             Some((shorter, w)) => {
@@ -260,6 +298,8 @@ struct Maker {
     left: usize,
     /// inside a double-quoted `${...}`, where a single quote is text to one shell and a quote to another
     in_double: bool,
+    /// it also writes what the parser cannot list: texts a builtin or another shell runs
+    texts: bool,
     here: Vec<Here>,
 }
 
@@ -436,8 +476,7 @@ const WORDS: &[&str] = &[
     "\n",
 ];
 
-/// An expansion with a word of its own. `v`: that a text given to a variable in this way is run where a number or an index
-/// is read from it is known to be missing (docs/RUST_PORT.md), and nothing here reads `v`.
+/// An expansion with a word of its own.
 const ANOTHER: &[&str] = &["${x:-", "${x:-", "${x-", "${v:=", "${x+", "${x#", "${x%%", "${x/", "${x/a/", "${x^", "${x,,", "${#?"];
 
 /// Compound commands around a row of those.
@@ -484,10 +523,10 @@ const PATTERNS: &[&str] = &[
 ];
 
 impl Maker {
-    fn new(seed: u64) -> Maker {
+    fn new(seed: u64, texts: bool) -> Maker {
         let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
         let left = 4 + rng.below(36);
-        Maker { rng, out: String::new(), named: 0, depth: 0, left, in_double: false, here: Vec::new() }
+        Maker { rng, out: String::new(), named: 0, depth: 0, left, in_double: false, texts, here: Vec::new() }
     }
 
     fn put(&mut self, s: &str) {
@@ -855,7 +894,183 @@ impl Maker {
         }
     }
 
+    /// A text that a builtin runs, that bash expands later, that another shell reads, or that gets into one as a value.
+    fn text(&mut self) {
+        if self.rng.once_in(6) {
+            return self.shell();
+        }
+        const FORMS: &[(&str, &str)] = &[
+            ("trap '", "' EXIT"),
+            ("trap -- '", "' DEBUG; :"),
+            ("builtin trap '", "' ERR; false"),
+            ("eval '", "'"),
+            ("eval -- '", "'"),
+            ("command eval '", "'"),
+            ("compgen -C '", "' x"),
+            ("compgen -W '$(", ")'"),
+            ("mapfile -C '", "' -c 1 m <<< a"),
+            ("readarray -tC '", "' -c1 m <<< a"),
+            ("jobs -x ", " a"),
+            ("jobs -s -x ", " a"),
+            ("PS4='$(", ")'; set -x; :; set +x"),
+            ("read x <<< 'a[$(", ")]'; ((x))"),
+            ("for i in 'a[$(", ")]'; do ((i)); done"),
+            ("set -- 'a[`", "`]'; (($1))"),
+            ("g3() { local -n r=$1; r=1; }; g3 'a[$(", ")]'"),
+            ("y='$'; x=\"a[${y}(", ")]\"; ((x))"),
+            ("y='$('; let \"a[$y", ")]\""),
+            ("y='$'; test -v \"a[${y}(", ")]\""),
+            ("y='$'; declare -a \"x=(${y}(", "))\""),
+            ("m=('a[$(", ")]'); ((m))"),
+            ("x=$(printf '%s(%s)]' 'a[$' '", "'); ((x))"),
+            ("printf -v x '%b' 'a[\\x24(", ")]'; ((x))"),
+            ("read x <<'QQ'\na[$(", ")]\nQQ\n((x))"),
+            ("mapfile -t m <<'QQ'\na[$(", ")]\nQQ\n((m))"),
+            ("x='$(", ")'; : \"${x@P}\""),
+            ("source /dev/stdin <<< '", "'"),
+            (". -- /dev/fd/0 <<< '", "'"),
+            ("shopt -s expand_aliases\nalias e1=\ne1 ", ""),
+            ("set -o posix\nalias e1=\ne1 ", ""),
+            ("shopt -s expand_aliases\nalias case=:\ncase x in\n(", ")"),
+            ("PROMPT_COMMAND='", "' /usr/bin/bash --norc -i <<< :"),
+            ("BASH_ENV='$(", ")' /usr/bin/bash -c :"),
+            ("BASH_ENV=/dev/stdin /usr/bin/bash -c : <<< '", "'"),
+            // what a group, a loop or a function reads is for the shell in it
+            ("{ /usr/bin/bash; } <<< '", "'"),
+            ("(:; /usr/bin/bash) <<< '", "'"),
+            ("if :; then /usr/bin/bash; fi <<< '", "'"),
+            ("while /usr/bin/bash; do break; done <<< '", "'"),
+            ("for x in 1; do case x in x) /usr/bin/bash;; esac; done <<< '", "'"),
+            ("g3() { /usr/bin/bash; }; g3 <<< '", "'"),
+            ("g3() { /usr/bin/bash; } <<< '", "'; g3"),
+            ("g3() (. /dev/stdin); { g3; } <<< '", "'"),
+            ("(exec <<< '", "'; /usr/bin/bash)"),
+            ("(exec 3<<< '", "'; /usr/bin/bash <&3)"),
+            ("{ /usr/bin/cat | /usr/bin/bash; } <<< '", "'"),
+            ("{ read x; eval \"$x\"; } <<< '", "'"),
+            ("{ x=$(/usr/bin/cat); eval \": ; $x\"; } <<< '", "'"),
+            ("{ x=$(</dev/stdin); eval \": ; $x\"; } <<< '", "'"),
+            ("{ /usr/bin/bash; } < <(echo '", "')"),
+            // what a variable holds, and the parameters
+            ("x='", "'; eval \"$x\""),
+            ("x='; ", "'; eval \": $x\""),
+            ("x=w; x+='; ", "'; eval \": $x\""),
+            ("export x='; ", "'; /usr/bin/bash -c 'eval \": $x\"'"),
+            ("x='; ", "' /usr/bin/bash -c 'eval \": $x\"'"),
+            ("/usr/bin/env x='; ", "' /usr/bin/bash -c 'eval \": $x\"'"),
+            ("y='; ", "'; x=y; eval \": ${!x}\""),
+            ("declare -n r=y; r='; ", "'; eval \": $y\"; unset -n r"),
+            (": \"${v:=; ", "}\"; eval \": $v\"; unset v"),
+            ("eval \": ${v-; ", "}\""),
+            ("printf -v x '; %s' '", "'; eval \": $x\""),
+            ("read x <<< '; ", "'; eval \": $x\""),
+            ("read -r a x <<< 'w ; ", "'; eval \": $x\""),
+            ("echo '; ", "' | while read x; do eval \": $x\"; done"),
+            ("while read x; do eval \": $x\"; done < <(echo '; ", "')"),
+            ("mapfile m <<< '; ", "'; eval \": ${m[0]}\""),
+            ("m=(w '; ", "'); eval \": ${m[1]}\""),
+            ("m[3]='; ", "'; eval \": ${m[3]}\""),
+            ("m=([4]='; ", "'); eval \": ${m[@]}\""),
+            ("for x in w '; ", "'; do eval \": $x\"; done"),
+            ("set -- w '; ", "'; eval \": $2\""),
+            ("set -- w '; ", "'; shift; eval \": $*\""),
+            ("g3() { eval \": $1\"; }; g3 '; ", "'"),
+            ("g3() { eval \": $x\"; }; x='; ", "'; g3"),
+            // a function's arguments, moved and set anew
+            ("g3() { shift; eval \": $1\"; }; g3 w '; ", "'"),
+            ("g3() { n=$1; shift; eval \": $*\"; }; g3 w '; ", "'"),
+            ("g3() { while (($#)); do eval \": $1\"; shift; done; }; g3 w '; ", "'"),
+            ("g3() { set -- \"$2\"; eval \": $1\"; }; g3 w '; ", "'"),
+            ("g3() { for i; do eval \": $i\"; done; }; g3 w '; ", "'"),
+            ("g3() { eval \": ${@:2}\"; }; g3 w '; ", "'"),
+            ("g3() { eval \": ${!#}\"; }; g3 w '; ", "'"),
+            ("set -- w '; ", "'; set -- \"$2\"; eval \": $1\""),
+            ("set -- a b; g3() { eval \": $2\"; }; shift; g3 w '; ", "'"),
+            (". /dev/stdin '; ", "' <<< 'eval \": $1\"'"),
+            (". /dev/stdin a <<< \"set -- '; ", "'\"; eval \": $1\""),
+            ("g3() { x='; ", "'; }; g3; eval \": $x\""),
+            ("trap 'eval \": $x\"' EXIT; x='; ", "'"),
+            ("for i in 1 2; do eval \": $x\"; x=$y; y='; ", "'; done"),
+            ("x='", "'; $x"),
+            ("x='1 ", "'; /usr/bin/nice -n $x"),
+            ("(IFS=,; x='1,", "'; /usr/bin/nice -n $x)"),
+            // what commands print
+            ("eval \": $(echo '; ", "')\""),
+            ("x=\"$(printf '; %s' '", "')\"; eval \": $x\""),
+            ("echo '", "' | /usr/bin/bash"),
+            ("g3() { echo '; ", "'; }; eval \": $(g3)\""),
+            ("g3() { echo '", "'; }; g3 | /usr/bin/bash"),
+            ("x='", "'; echo \"$x\" | /usr/bin/bash"),
+            // programs that run the words they are given, or a text
+            ("/usr/bin/env - PATH=/usr/bin /usr/bin/bash -c '", "'"),
+            ("/usr/bin/env -S '", "'"),
+            ("/usr/bin/env -a x ", ""),
+            ("/usr/bin/nice {-n,1,", "}"),
+            ("/usr/bin/timeout -k 1 9 ", ""),
+            ("{ /usr/bin/xargs /usr/bin/nice; } <<< '", "'"),
+            ("/usr/bin/xargs /usr/bin/bash <<< '-c \"", "\"'"),
+            ("echo '", "' | /usr/bin/xargs -I{} /usr/bin/bash -c '{}'"),
+            ("/usr/bin/flock /dev/null -c '", "'"),
+            ("exec -a x /usr/bin/bash -c '", "'"),
+        ];
+        let (open, close) = FORMS[self.rng.below(FORMS.len())];
+        self.put(open);
+        self.name('c');
+        self.any(&["", "", " x", "; c x", " && c"]);
+        self.put(close);
+    }
+
+    /// Another bash with some options, and a text for it.
+    fn shell(&mut self) {
+        self.put("/usr/bin/bash");
+        for _ in 0..self.rng.below(3) {
+            self.any(&[" --norc", " -norc", " --noprofile", " --posix", " --rcfile w1", " --verbose"]);
+        }
+        for _ in 0..self.rng.below(3) {
+            self.any(&[" -e", " +e", " -o pipefail", " -eo pipefail", " +o nounset", " -O extglob", " +O extglob", " $none", " +"]);
+        }
+        let (open, close) = [
+            (" -c '", "'"),
+            (" -c '", "' x y"),
+            (" -ec '", "'"),
+            (" +c '", "'"),
+            (" -c -- '", "'"),
+            (" -c -o pipefail '", "'"),
+            (" -c $none '", "'"),
+            (" -c 'eval \"$1\"' _ '", "'"),
+            (" -c 'eval \": $*\"' _ '; ", "'"),
+            (" <<< '", "'"),
+            (" -s <<< '", "'"),
+            (" -s x <<< '", "'"),
+            (" -s '; ", "' <<< 'eval \": $1\"'"),
+            (" -- /dev/stdin <<< '", "'"),
+            (" $none <<< '", "'"),
+        ][self.rng.below(15)];
+        self.put(open);
+        self.name('c');
+        self.any(&["", "", " x", "; c x", " && c"]);
+        self.put(close);
+    }
+
+    /// Lines that another bash reads, also one that goes on after a syntax error.
+    fn another_bash(&mut self) {
+        self.any(&["/usr/bin/bash", "/usr/bin/bash --norc -i", "/usr/bin/bash --posix", "/usr/bin/bash -O extglob"]);
+        self.put(" <<'QQ'\n");
+        for _ in 0..1 + self.rng.below(3) {
+            self.list();
+            self.line_end();
+        }
+        self.put("QQ\n");
+    }
+
     fn simple(&mut self) {
+        if self.texts && !self.in_double && self.here.is_empty() {
+            if self.depth == 0 && self.rng.once_in(12) {
+                return self.another_bash();
+            } else if self.rng.once_in(3) {
+                return self.text();
+            }
+        }
         for _ in 0..self.rng.below(5) / 3 {
             if self.rng.once_in(2) {
                 self.assignment();
@@ -1070,14 +1285,34 @@ impl Maker {
                 self.body_of("break; done");
             }
             11 | 12 => {
-                self.any(&["case x in ", "case x\nin\n", "case x in\n", "case $((1<<2)) in "]);
-                for _ in 0..1 + self.rng.below(2) {
-                    self.any(&["x) ", "(x) ", "a|x) ", "*) ", "( a | x ) ", "\"x\") ", "in) ", "if|x) ", "[[) ", "(esac|x) "]);
+                match self.rng.below(4) {
+                    0 => self.nested("case ", Maker::word, " in "),
+                    _ => self.any(&[
+                        "case x in ",
+                        "case x\nin\n",
+                        "case x in\n",
+                        "case $((1<<2)) in ",
+                        "case x # in\n\nin(",
+                        "case x in # )\n",
+                    ]),
+                }
+                for i in 0..self.rng.below(4) {
+                    // `case x in(`
+                    if i > 0 || !self.out.ends_with('(') {
+                        self.any(&["", "", "", "(", "( ", "\n", "# (\n(", "\\\n("]);
+                    }
+                    self.patterns();
                     self.list();
                     self.end_here();
-                    self.any(&[" ;; ", ";;\n", ";& ", ";;& "]);
+                    self.any(&[" ;; ", ";;\n", ";& ", ";;& ", "\n;;\n", ";\\\n; "]);
                 }
-                self.put("esac");
+                if self.rng.once_in(4) {
+                    // the last clause needs no `;;`
+                    self.patterns();
+                    self.body_of("esac");
+                } else {
+                    self.put("esac");
+                }
             }
             13 | 14 => {
                 self.put("[[ ");
@@ -1101,7 +1336,23 @@ impl Maker {
                         self.word();
                     }
                 }
-                self.put(" ]]");
+                while self.rng.once_in(3) {
+                    self.any(&[" && ", " || ", "&&", " &&\n", "||\n", " \n&& "]);
+                    match self.rng.below(5) {
+                        0 => self.any(&["(x)", "( -n x )", "( x == y || -f w1 )", "! x", "(x && (y))", "x > y", "]]", "y ]] && x"]),
+                        1 => self.nested("-n ", Maker::word, ""),
+                        2 => self.nested("x == ", Maker::word, ""),
+                        3 => {
+                            self.quoted_substitution();
+                            self.any(&[" -eq 1", " == x", ""]);
+                        }
+                        _ => {
+                            self.name('c');
+                            self.any(&["", " == x", " -eq 1", " x"]);
+                        }
+                    }
+                }
+                self.any(&[" ]]", " ]]", " ]]", "\n]]", " ]] >w1", " ]]>w1", "]]"]);
             }
             15 => {
                 self.any(&["g1() ", "g1 ( ) ", "function g1 ", "function g1 () ", "g1 ()\n", "function g1\n"]);
@@ -1129,6 +1380,26 @@ impl Maker {
             }
         }
         self.depth -= 1;
+    }
+
+    /// The patterns of a `case` clause and the `)`, now and then as bash does not take them.
+    fn patterns(&mut self) {
+        for i in 0..1 + self.rng.below(5) / 3 {
+            if i > 0 {
+                self.any(&["|", " | ", "|\\\n", "| "]);
+            }
+            match self.rng.below(12) {
+                0 => self.word(),
+                1 => self.quoted_substitution(),
+                2 => self.any(&["in", "if", "esac", "case", "{", "}", "!", "[[", "]]", "time", "do", "x\n", "x y", "", ";", "\n"]),
+                3 => {
+                    self.any(&["[a-z]", "?", "a[1]", "a[$x]", "a=1", "~", "{x,y}", "$'x'", "x#y", "[[:alpha:]]", "@(x|y)", "+(x)", "<(c)"])
+                }
+                4 | 5 => self.name('c'),
+                _ => self.any(&["x", "*", "\"x\"", "\\x", "x*", "a", "'x'", "$x"]),
+            }
+        }
+        self.any(&[")", ") ", " ) ", ")\n", ")", ")(", "|)"]);
     }
 
     /// Loose pieces and commands in a row.
@@ -1260,16 +1531,16 @@ fn a_line_after_the_hard_places_is_listed() {
     ]
     .map(|l| l.as_bytes().to_vec())
     .into();
-    for (line, ran) in lines.iter().zip(run(&sandbox, &lines)) {
+    // each of them ends by itself, however busy the computer is
+    for (line, ran) in lines.iter().zip(run_for(&sandbox, &lines, "20")) {
         assert!(ran.commands.contains(&vec![b"last".to_vec()]), "bash does not run it: {}", line.escape_ascii());
         assert!(shellparse::parse(line).is_ok(), "{}", line.escape_ascii());
         assert_eq!(hidden(line, &ran), None, "{}", line.escape_ascii());
     }
 }
 
-/// Every command bash runs is one the parser lists, or the parser refuses the line.
-#[test]
-fn every_command_bash_runs_is_listed() {
+/// Compares random lines with what bash does, and shows the shortest ones with a fault.
+fn beside_bash(texts: bool, wrong: Fault) {
     let Some(sandbox) = with_bash() else { return };
     let number = |name: &str, or: u64| std::env::var(name).ok().and_then(|n| n.parse().ok()).unwrap_or(or);
     let (tries, seed) = (number("SARINA_BASH_TRIES", 1500) as usize, number("SARINA_BASH_SEED", 1));
@@ -1284,7 +1555,7 @@ fn every_command_bash_runs_is_listed() {
                     return;
                 }
                 let lines: Vec<Vec<u8>> =
-                    (from..(from + AT_ONCE).min(tries)).map(|i| Maker::new((seed << 32) + i as u64 + 1).line()).collect();
+                    (from..(from + AT_ONCE).min(tries)).map(|i| Maker::new((seed << 32) + i as u64 + 1, texts).line()).collect();
                 let ran = run(&sandbox, &lines);
                 let mut seen: HashMap<String, usize> = HashMap::new();
                 for (line, ran) in lines.iter().zip(&ran) {
@@ -1292,9 +1563,10 @@ fn every_command_bash_runs_is_listed() {
                     *seen.entry("files made".into()).or_default() += ran.files.len();
                     match read(line) {
                         Err(e) => *seen.entry(format!("refused: {e}")).or_default() += 1,
-                        Ok(_) => *seen.entry("lines read".into()).or_default() += 1,
+                        Ok(_) if check_privileged(line).blocked => *seen.entry("read, and refused by the guard".into()).or_default() += 1,
+                        Ok(_) => *seen.entry("read, and let through".into()).or_default() += 1,
                     }
-                    if hidden(line, ran).is_some() {
+                    if wrong(&sandbox, line, ran).is_some() {
                         faults.lock().unwrap().push(line.clone());
                     }
                 }
@@ -1310,7 +1582,7 @@ fn every_command_bash_runs_is_listed() {
     let faults = faults.into_inner().unwrap();
     let mut told: Vec<String> = Vec::new();
     for line in faults.iter().take(12) {
-        let (short, why) = shortest(&sandbox, line);
+        let (short, why) = shortest(&sandbox, line, wrong);
         told.push(format!("{why}\n  in      {}\n  made of {}", short.escape_ascii(), line.escape_ascii()));
     }
     let told = told.join("\n");
@@ -1318,9 +1590,22 @@ fn every_command_bash_runs_is_listed() {
         Command::new(&sandbox[0]).args(&sandbox[1..]).arg("echo $((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1]))").output().unwrap().stdout;
     let version: u32 = String::from_utf8_lossy(&version).trim().parse().unwrap();
     if version < 503 && !told.is_empty() {
-        eprintln!("this bash is older than 5.3 and did what the parser does not show:\n{told}");
+        eprintln!("this bash is older than 5.3 and did what is not shown here:\n{told}");
         return;
     }
-    assert!(told.is_empty(), "the parser does not show what bash did:\n{told}");
+    assert!(told.is_empty(), "bash did what is not shown:\n{told}");
     assert!(counts.get("commands bash ran").is_some_and(|n| *n > tries), "bash ran next to nothing: {counts:?}");
+    assert!(counts.get("read, and let through").is_some_and(|n| *n > tries / 10), "next to nothing was let through: {counts:?}");
+}
+
+/// Every command bash runs is one the parser lists, or the parser refuses the line.
+#[test]
+fn every_command_bash_runs_is_listed() {
+    beside_bash(false, |_, line, ran| hidden(line, ran));
+}
+
+/// Every command bash runs is one the guard judges, also out of a text the parser does not list, or the guard refuses the line.
+#[test]
+fn every_command_bash_runs_is_judged() {
+    beside_bash(true, unjudged);
 }

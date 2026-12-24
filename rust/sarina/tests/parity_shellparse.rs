@@ -51,7 +51,7 @@ pub fn parsed(src: &[u8]) -> Value {
                     m.insert("redirects".into(), Value::Array(rs));
                 }
                 if !c.heredocs.is_empty() {
-                    m.insert("heredocs".into(), Value::Array(c.heredocs.iter().map(|h| common::text(h)).collect()));
+                    m.insert("heredocs".into(), Value::Array(c.heredocs.iter().map(|h| common::text(&h.text)).collect()));
                 }
                 if c.pipe_id != 0 {
                     m.insert("pipe".into(), json!(c.pipe_id));
