@@ -568,6 +568,8 @@ struct Package {
     name: String,
     description: String,
     groups: Vec<String>,
+    /// The names it stands in for (pacman's Provides), without versions.
+    provides: Vec<String>,
     binaries: Vec<String>,
     explicit: bool,
 }
@@ -677,6 +679,7 @@ const NON_APPLICATION_NAMES: &[&str] = &[
     "systemd-sysvcompat",
     "coreutils",
     "util-linux",
+    "sudo",
     "bash",
     "sh",
     "grep",
@@ -697,10 +700,12 @@ const NON_APPLICATION_NAMES: &[&str] = &[
     "ca-certificates",
 ];
 
-/// Go's `LooksLikeApplication`: not a library, font, documentation or metapackage by Arch's naming, and with binaries.
+/// Go's `LooksLikeApplication`: not a library, font, documentation or metapackage by Arch's naming, and with binaries. A package
+/// that stands in for one of the system's own (labyrinth-coreutils-rs provides coreutils) counts as that one.
 fn looks_like_application(p: &Package) -> bool {
     let name = to_lower(&p.name);
     if NON_APPLICATION_NAMES.contains(&name.as_str())
+        || p.provides.iter().any(|x| NON_APPLICATION_NAMES.contains(&to_lower(x).as_str()))
         || NON_APPLICATION_PREFIXES.iter().any(|x| name.starts_with(x))
         || NON_APPLICATION_SUFFIXES.iter().any(|x| name.ends_with(x))
     {
@@ -724,10 +729,16 @@ fn parse_pacman_info(text: &str) -> Vec<Package> {
             } else {
                 vec![]
             };
+            let provides = crate::gotext::fields(&get("Provides"))
+                .into_iter()
+                .filter(|p| *p != "None")
+                .map(|p| p.split(['=', '<', '>']).next().unwrap_or(p).to_string())
+                .collect();
             packages.push(Package {
                 name,
                 description: get("Description"),
                 groups,
+                provides,
                 binaries: vec![],
                 explicit: to_lower(&fields.get("Install Reason").cloned().unwrap_or_default()).contains("explicit"),
             });
@@ -1269,4 +1280,47 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         let _ = c.srv.close();
     }
     code
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stand_in_for_a_system_package_is_no_application() {
+        let info = "\
+Name            : labyrinth-coreutils-rs
+Description     : File, shell and text tools
+Provides        : coreutils
+Install Reason  : Explicitly installed
+
+Name            : labyrinth-sudo-rs
+Description     : Runs a command as another user
+Provides        : sudo=1.9.17  sudo-rs
+Install Reason  : Explicitly installed
+
+Name            : labyrinth-findutils-rs
+Description     : Finds files
+Provides        : findutils>=4.10
+Install Reason  : Explicitly installed
+
+Name            : sudo
+Description     : Runs a command as another user
+Provides        : None
+Install Reason  : Explicitly installed
+
+Name            : a-text-editor
+Description     : A text editor
+Provides        : editor  coreutils-like
+Install Reason  : Explicitly installed
+";
+        let mut packages = parse_pacman_info(info);
+        for p in &mut packages {
+            p.binaries = vec![p.name.clone()];
+        }
+        assert_eq!(packages[1].provides, ["sudo", "sudo-rs"]);
+        assert!(packages[3].provides.is_empty());
+        let applications: Vec<_> = packages.iter().filter(|p| looks_like_application(p)).map(|p| p.name.as_str()).collect();
+        assert_eq!(applications, ["a-text-editor"]);
+    }
 }
