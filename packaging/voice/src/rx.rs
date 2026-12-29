@@ -80,7 +80,23 @@ pub fn is_printable(c: char) -> bool {
     !UNPRINTABLE.is_match(c.encode_utf8(&mut b))
 }
 
-/// re.split(r"(?<=[.!?])\s+", text): split at each run of whitespace that follows ".", "!" or "?".
+/// Words that are written with a full stop within a sentence, without it. Only such as hardly ever end one: "no" is an answer.
+const SHORT: &[&str] = &[
+    "approx", "ca", "capt", "cf", "dept", "dr", "etc", "inc", "jr", "lb", "lt", "ltd", "mr", "mrs", "ms", "mt", "oz", "prof", "sgt", "sr",
+    "st", "tbsp", "tsp", "vs",
+];
+
+/// Whether the full stop `before` ends with belongs to its last word: "Dr.", "approx.", or single letters as in "e.g." and "p.m.".
+/// (Where such a word does end a sentence, that one and the next are said as one, which nobody hears.)
+pub fn is_short(before: &str) -> bool {
+    let word = before.rsplit(crate::py::is_space).next().unwrap_or_default();
+    let word = word.trim_start_matches(|c: char| !c.is_alphanumeric());
+    let Some(word) = word.strip_suffix('.') else { return false };
+    let mut letters = word.split('.').map(|part| part.chars().count() == 1 && part.chars().all(char::is_alphabetic));
+    (word.contains('.') && letters.all(|one| one)) || SHORT.contains(&word.to_lowercase().as_str())
+}
+
+/// re.split(r"(?<=[.!?])\s+", text): split at each run of whitespace that follows ".", "!" or "?". (The Python also split after "Dr.".)
 pub fn split_sentences(text: &str) -> Vec<&str> {
     split_at_runs(text, |before| before.ends_with(['.', '!', '?']))
 }
@@ -108,7 +124,9 @@ fn split_at_runs(text: &str, splits: impl Fn(&str) -> bool) -> Vec<&str> {
     let mut out = Vec::new();
     let mut start = 0;
     for m in SPACES.find_iter(text) {
-        if m.start() > 0 && splits(&text[..m.start()]) {
+        let before = &text[..m.start()];
+        // (a line's end is a sentence's, whatever it ends with)
+        if m.start() > 0 && splits(before) && (m.as_str().contains(crate::ask::is_line_break) || !is_short(before)) {
             out.push(&text[start..m.start()]);
             start = m.end();
         }

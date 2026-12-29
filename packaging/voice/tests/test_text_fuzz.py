@@ -28,18 +28,27 @@ TOKENS = ["the", "cat", "CPU", "drive", "proton drive", "Proton Drive", "my driv
 # at the end of what has arrived does not end a sentence yet ("Version 2. Then ..."). The Python spoke such markers.
 # A generated text or reply that meets one is held to the rule, not to the original's answer, and the number of such
 # cases is fixed: one more or one less is a change to look at.
+# The same goes for a heading (SAR-222): the port puts a full stop after one that has none, so it is a sentence of its
+# own; the Python ran it into the line after it.
 MARKER_TOKEN = re.compile(r"(?<!\S)(?:[-*•]|\d{1,2}[.)])(?!\S)")
 # where a list marker may stand: at the start of the reply, of a line (a withdrawn draft starts one) or of a sentence,
 # behind spaces and marks; and " 2. ", a number the end of what has arrived may stop at
-MARKER_PLACE = re.compile(r"(?:^|[\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]|\x1edraft withdrawn\x1e\]|[.!?]\s)[\s#*_`]*(?=[-*•]|\d)|\s\d{1,2}\.\s")
-DECLARED_TEXTS = {"flatten": 9, "clean_sentence": 11}
-DECLARED_REPLIES = 91
+MARKER_PLACE = re.compile(r"(?:^|[\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]|\x1edraft withdrawn\x1e\]|[.!?]\s)[\s#*_`]*(?=[-*•#]|(?<=#)|\d)|\s\d{1,2}\.\s")
+HEADING = re.compile(r"(?:^|[\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029])\s*#")
+DECLARED_TEXTS = {"flatten": 31, "clean_sentence": 32}
+DECLARED_REPLIES = 98
 PYTHON_SPOKE_A_MARKER = 21
 
 
 def without_markers(t):
     """The words of a text, without list markers standing alone and with one space between them."""
     return " ".join(MARKER_TOKEN.sub(" ", t).split())
+
+
+def without_added(t, source):
+    """`t` without what the port may read otherwise in `source`: its list markers and, where it holds a heading, full stops."""
+    t = without_markers(t)
+    return " ".join(t.replace(".", " ").split()) if HEADING.search(source) else t
 
 
 def bare_marker(sentence):
@@ -95,9 +104,9 @@ class Fuzz(unittest.TestCase):
             with self.subTest(i=i, text=t):
                 for f, py, rust in answers:
                     if f in declared and py != rust:
-                        # the difference on purpose: only list markers standing alone, and the spaces around them
+                        # the difference on purpose: only list markers standing alone, the spaces around them, and a heading's stop
                         declared[f] += 1
-                        self.assertEqual(without_markers(py), without_markers(rust), f + ": more differs than the markers")
+                        self.assertEqual(without_added(py, t), without_added(rust, t), f + ": more differs than the markers")
                     else:
                         self.same(f, py, rust)
         self.assertEqual(declared, DECLARED_TEXTS, "the generated texts in which a list marker is read otherwise than by the Python")

@@ -47,7 +47,7 @@ with recorded answers of the Python originals (`testdata/recorded/` in each crat
 audio device is needed:
 
 ```bash
-(cd packaging/voice && $CAP nice -n 15 cargo test -j4 --locked --features testhook)   # 88 tests against 73 recordings
+(cd packaging/voice && $CAP nice -n 15 cargo test -j4 --locked --features testhook)   # the recorded cases and the plain Rust tests
 (cd packaging/voiced && $CAP nice -n 15 cargo test -j4 --locked)                      # texts, numbers, WAV files
 (cd packaging/helpers && $CAP nice -n 15 cargo test -j4 --locked)                     # serve, memory-search, command line
 # in each: cargo fmt --check; cargo clippy --all-targets -- -D warnings (voice also with --features testhook)
@@ -79,7 +79,7 @@ The differentials compare sarina-rs with the recordings; no Go is needed:
 
 ```bash
 RS=rust/target/debug/sarina-rs                          # after: nicecargo.sh build -j4 --locked -p sarina --features testhook --bin sarina-rs
-$CAP python3 -I rust/parity/cli-differential.py --rs $RS --jobs 4       # also service-differential.py, gui-differential.py
+$CAP python3 -I rust/parity/cli-differential.py --rs $RS --jobs 4       # also service-differential.py, gui-differential.py (without --jobs)
 python3 -I rust/parity/cli-differential.py --rs $RS --regen "CASE NAME" --why "SAR-1: what changed and why"
 python3 -I rust/parity/cli-differential.py --list-changed               # the deliberate departures from Go
 ```

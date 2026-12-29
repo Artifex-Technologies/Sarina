@@ -195,7 +195,7 @@ side-by-side tests pass again, except the one that checks the old wording):
   too (docs/CONTRACTS.md, "The spoken-question programs"). No Python original is changed for this one: the side-by-side
   tests check the variable on every spoken run (set for chat and resume and for nothing else, equal to what `sarina route`
   was asked) and then take it out of the comparison (`tests/parity.py`, `without_declared_difference`); with that check
-  switched off, 21 of the 26 whole runs of ask-sarina differ. `tests/test_ask_said.py` checks it on the port
+  switched off, 21 of the 26 tests that run ask-sarina whole differ. `tests/test_ask_said.py` checks it on the port
   alone, with no Python original needed.
 - **What it is about, for the core** (2026-12-11). With `SARINA_SAID` the port also sets `SARINA_SPOKEN_ROUTE` to `chat`
   or `computer`, the decision it already makes (`chat = !about_the_computer(...)`); the Python never set it. The core
@@ -390,9 +390,9 @@ arguments to a file in the order given).
   `tests/spoken_marks.rs` (a numbered list, bullets, headings, marks, links, a table, the numbers that stay, a marker
   cut across pieces, a withdrawn draft that starts a list again, a whole spoken turn of a list question streamed and
   not). The generated texts and replies of `tests/test_text_fuzz.py` that meet one of these are held to the rule
-  instead of the Python's answer: 9 of the 700 texts for `flatten` and 11 for `clean_sentence` differ only in list
-  markers standing alone; 91 of the 300 replies differ from the first place a marker may stand (until there they are
-  compared feed for feed; 47 of the 91 only because of the wait after " 2. "), and in 21 of them the Python spoke a
+  instead of the Python's answer: 31 of the 700 texts for `flatten` and 32 for `clean_sentence` differ only in list
+  markers standing alone (9 and 11) or a heading's full stop ("A heading is a sentence of its own" below); 98 of the 300 replies differ from the first place a marker may stand (until there they are
+  compared feed for feed; 91 for a marker, 47 of them only because of the wait after " 2. ", the rest for a heading), and in 21 of them the Python spoke a
   marker alone; the port speaks none in all 300.
 
   The length of a spoken answer is left as it was: the cut at 75 words (above). The spoken brief asks for about 30
@@ -445,6 +445,16 @@ arguments to a file in the order given).
   standard error is a terminal (`\x1b` for the character that starts a terminal's commands), by the core's rule
   (docs/RUST_PORT.md, "A terminal gets no control characters"). A pipe gets every byte as before. `src/screen.rs`,
   `tests/terminal_text.rs`, `packaging/helpers/tests/terminal_text.rs`.
+- **An abbreviation does not end a spoken sentence (SAR-221).** "Dr.", "Mr.", "St.", "etc.", "approx." and their like
+  (`rx::SHORT`), and single letters with full stops ("e.g.", "p.m.", "U.S."), were a sentence's end, so the voice stopped
+  after them and began anew. They no longer are, in the Streamer, in `shorten` and in the voice service's own cut
+  (`packaging/voiced`, which uses the same `rx::is_short`). The end of a line or of the answer still ends the sentence.
+  Where such a word does end one within a line ("at 5 p.m. Then go."), the two are handed over as one. "No." is not in
+  the list: it is an answer. A delivery tag after one ("e.g. [joking] ...") still starts a sentence, so it holds for
+  what follows. 75 of the service's 800 recorded cuts differ for it; they are held to the same words and deliveries.
+- **A heading is a sentence of its own (SAR-222).** One without a full stop gets it when its line ends, as a list item
+  does; the Python ran it into the next line ("Steps Stir it."). One that ends in a colon leads into what follows, as
+  before. Both in `tests/spoken_marks.rs`.
 
 ## Not ported, on purpose
 

@@ -7,6 +7,7 @@
 
 use crate::npy::Generator;
 use sarina_voice::py;
+use sarina_voice::rx::is_short;
 
 /// How a sentence is delivered: temperature, pause before (ms), pause after (ms).
 pub fn delivery(name: &str) -> (f64, i64, i64) {
@@ -371,7 +372,7 @@ pub fn clean(text: &str, table: &[(String, String)]) -> String {
 pub fn split_sentences(text: &str) -> Vec<String> {
     const MIN_LEN: usize = 28;
     const MAX_LEN: usize = 240;
-    // re.split(r"(?<=[.!?])\s+", text), each part stripped, empty ones dropped
+    // re.split(r"(?<=[.!?])\s+", text), each part stripped, empty ones dropped; but "Dr. " does not end one (SAR-221)
     let t: Vec<char> = text.chars().collect();
     let mut parts: Vec<String> = Vec::new();
     let mut start = 0;
@@ -381,6 +382,11 @@ pub fn split_sentences(text: &str) -> Vec<String> {
             let mut j = i;
             while j < t.len() && is_space(t[j]) {
                 j += 1;
+            }
+            // (a delivery tag starts a new one after any word)
+            if is_short(&t[..i].iter().collect::<String>()) && mark_at_start(&t[j..]).is_none() {
+                i = j;
+                continue;
             }
             parts.push(t[start..i].iter().collect());
             start = j;
@@ -439,4 +445,25 @@ pub fn split_sentences(text: &str) -> Vec<String> {
 /// The sentences of a request with their delivery: (name, plain words), empty ones left out.
 pub fn sentences(text: &str, table: &[(String, String)]) -> Vec<(String, String)> {
     split_sentences(&clean(&mark_delivery(text), table)).iter().map(|s| take_delivery(s)).filter(|(_, p)| !p.is_empty()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::split_sentences;
+
+    #[test]
+    fn an_abbreviation_does_not_end_a_sentence() {
+        for whole in [
+            "You could go and ask old Dr. Smith whether he has another one of these at home.",
+            "Bring all of the tools you have, e.g. the big hammer and the saw from the garage.",
+            "The train leaves the station at 5 p.m. on Mondays and an hour later at the weekend.",
+        ] {
+            assert_eq!(split_sentences(whole), [whole]);
+            let two = format!("{whole} And here is the sentence that comes after it.");
+            assert_eq!(split_sentences(&two), [whole, "And here is the sentence that comes after it."]);
+        }
+        // but a delivery holds for what comes after it
+        let told = super::sentences("You could take along any old tool, e.g. [joking] the very big hammer from the garage.", &[]);
+        assert_eq!(told.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["", "joking"]);
+    }
 }
