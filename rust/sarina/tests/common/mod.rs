@@ -1,6 +1,8 @@
 //! The fixtures the Go side writes (go/internal/parity): reading them and writing texts the way they hold them.
 #![allow(dead_code)] // each test file uses part of this
 
+/// A process of its own for a test that needs another environment.
+pub mod alone;
 /// The made-up home and XDG folders every test binary runs under (made before `main`).
 pub mod home;
 pub mod sandbox;

@@ -69,17 +69,12 @@ fn read(id: &str, path: &str) -> Vec<Step> {
     calls(&[(id, "read_file", json!({"path": path}))])
 }
 
+// no lessons file of this computer in the prompt, and no Heimdall to ask about a shell command, whatever the environment
+// the tests were started from names
+common::alone::before_main!(("SARINA_LESSONS_FILE", "off"), ("HEIMDALL_REVIEW_URL", ""), ("SENTRY_REVIEW_URL", ""));
+
 impl Bench {
     fn new(name: &str, script: Vec<Vec<Step>>) -> Bench {
-        static ENV: std::sync::Once = std::sync::Once::new();
-        // set once, before any test's agent reads the environment: no lessons file of this computer in the prompt, and
-        // no Heimdall to ask about a shell command, whatever the environment the tests were started from names
-        ENV.call_once(|| {
-            std::env::set_var("SARINA_LESSONS_FILE", "off");
-            for k in ["HEIMDALL_REVIEW_URL", "SENTRY_REVIEW_URL"] {
-                std::env::set_var(k, "");
-            }
-        });
         let top = std::env::temp_dir().join(format!("sarina-agent-loop-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&top);
         std::fs::create_dir_all(&top).unwrap();

@@ -224,6 +224,7 @@ fn a_cancel_ends_the_wait_for_a_run() {
 
 #[test]
 fn the_tools_hand_the_turns_context_on() {
+    common::alone::alone!();
     let top = Top::new("limbo-interrupt-tools");
     let sock = top.0.join("agent.sock");
     let s = stand_in(&sock, Guest::Running, STOPS);

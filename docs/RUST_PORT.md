@@ -2779,4 +2779,10 @@ sh rust/parity/go-sarina.sh /tmp/sarina-tone-go sarina-tone && (cd rust && cargo
 $CAP python3 -I rust/parity/tone-differential.py --go /tmp/sarina-tone-go --rs "${CARGO_TARGET_DIR:-rust/target}/debug/sarina-tone"
 ```
 
+No test sees the account's own Sarina. Every test binary, the tarot program's too, gets a made-up home and XDG folders
+before `main` (`tests/common/home.rs`, brought in by `mod common;`), and a build for tests refuses the account's real
+folders wherever they are named (`src/testguard.rs`). The environment is one for all threads, so in a file with several
+tests a variable is set before `main` (`before_main!`) or by a test that runs in a process of its own (`alone!`,
+`tests/common/alone.rs`). `tests/home_guard.rs` reads the tests' source and fails where one of these is missing.
+
 Never set `RUST_MIN_STACK` around cargo: rustc reads it too (a small value made it crash on 2026-11-11).

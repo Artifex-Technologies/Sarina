@@ -112,22 +112,17 @@ impl Drop for Bench {
     }
 }
 
+common::alone::before_main!(
+    ("SARINA_TOOLSETS", "auto"),
+    ("SARINA_CRYPTO", "auto"),
+    ("SARINA_MATH", "auto"),
+    ("SARINA_LESSONS_FILE", "off"),
+    ("HEIMDALL_REVIEW_URL", ""),
+    ("SENTRY_REVIEW_URL", ""),
+);
+
 impl Bench {
     fn new(name: &str) -> Bench {
-        static ENV: std::sync::Once = std::sync::Once::new();
-        // set once, before any agent of this binary reads the environment
-        ENV.call_once(|| {
-            for (k, v) in [
-                ("SARINA_TOOLSETS", "auto"),
-                ("SARINA_CRYPTO", "auto"),
-                ("SARINA_MATH", "auto"),
-                ("SARINA_LESSONS_FILE", "off"),
-                ("HEIMDALL_REVIEW_URL", ""),
-                ("SENTRY_REVIEW_URL", ""),
-            ] {
-                std::env::set_var(k, v);
-            }
-        });
         let top = std::env::temp_dir().join(format!("sarina-toolsets-{name}-{}", std::process::id()));
         // the user's memory file is under HOME: the made-up one of tests/common/home.rs (the tests use the workspace's
         // scope, and this is the net under it)

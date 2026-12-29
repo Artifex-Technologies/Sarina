@@ -122,7 +122,9 @@ Entry points: `sarina <command>`; the binary also answers to `sarina-gui` and
 - **Tests never touch the owner's real Sarina**: not the real model, vault, sessions, memory, notes, clipboard, voice or
   services (8899, 8765, Heimdall on 8930, the Argus console on 44700, Limbo's sockets). They run offline, with made-up homes
   and workspaces, stand-in programs and loopback servers; the evals run with `SARINA_TEST=1` (the write guard) and a
-  made-up owner name. Never raise Sarina's access tier, write `SARINA_ACCESS_TIER`, or change sudoers or Heimdall's
+  made-up owner name. Every Rust test binary gets a made-up home before `main` (`mod common;`, `rust/sarina/tests/common/home.rs`)
+  and a build for tests refuses the account's real folders (`rust/sarina/src/testguard.rs`); a test that sets a variable runs
+  in a process of its own (`tests/common/alone.rs`). `tests/home_guard.rs` checks all three. Never raise Sarina's access tier, write `SARINA_ACCESS_TIER`, or change sudoers or Heimdall's
   configuration: only the owner does that, at a terminal.
 - **One thing on the graphics card at a time**, and every build or test under the memory cap (section 2).
 - **A change another repository relies on** (a format, port, path, command name or `--json` key, a new run-time dependency)

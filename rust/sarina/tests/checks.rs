@@ -7,35 +7,32 @@
 //! made-up project's test that looks for everything a made-up home holds and prints what it finds. Where the sandbox
 //! cannot be made they say so and pass, unless SARINA_CHECKS_NEED_SANDBOX is 1: then they fail.
 //!
-//! PATH, HOME, TMPDIR, SARINA_PRIVATE_DIRS and SARINA_SANDBOX_TESTS belong to the whole process, so every test holds one
-//! lock while it runs.
+//! PATH, HOME, TMPDIR, SARINA_PRIVATE_DIRS and SARINA_SANDBOX_TESTS belong to the whole process, so every test that makes a
+//! [`Lab`] runs in a process of its own (`tests/common/alone.rs`).
 
 mod common;
 
 use std::os::unix::fs::PermissionsExt;
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+use std::sync::Arc;
 use std::time::Duration;
 
 use sarina::goany::Any;
 use sarina::tools::registry::Context;
 use sarina::tools::verify::{sandbox_args, verify_code, verify_run};
 
-static LOCK: Mutex<()> = Mutex::new(());
-/// PATH and the temporary folder as the test run started with them.
-static START: LazyLock<(String, std::path::PathBuf)> = LazyLock::new(|| (std::env::var("PATH").unwrap_or_default(), std::env::temp_dir()));
-
 /// A made-up home, temporary folder, workspace (`ws`) and folder of stand-in programs (`bin`, first on PATH) under one
 /// folder, gone when dropped.
 struct Lab {
     top: String,
     bash: String,
-    _lock: MutexGuard<'static, ()>,
+    /// PATH as the test run started with it, without the stand-ins
+    path: String,
 }
 
 impl Lab {
     fn new(name: &str) -> Lab {
-        let lock = LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        let (path, tmp) = &*START;
+        assert!(common::alone::is_alone(), "{name}: a lab sets the process's environment: start the test with alone!()");
+        let (path, tmp) = (std::env::var("PATH").unwrap_or_default(), std::env::temp_dir());
         let bash = path.split(':').map(|d| format!("{d}/bash")).find(|p| std::fs::metadata(p).is_ok()).expect("bash");
         let top = tmp.join(format!("sarina-checks-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&top);
@@ -48,7 +45,7 @@ impl Lab {
         std::env::set_var("TMPDIR", format!("{top}/tmp"));
         std::env::set_var("SARINA_PRIVATE_DIRS", "");
         std::env::remove_var("SARINA_SANDBOX_TESTS");
-        Lab { top, bash, _lock: lock }
+        Lab { top, bash, path }
     }
 
     fn ws(&self) -> String {
@@ -77,8 +74,6 @@ impl Lab {
 
 impl Drop for Lab {
     fn drop(&mut self) {
-        std::env::set_var("PATH", &START.0);
-        std::env::set_var("TMPDIR", &START.1);
         let _ = std::fs::remove_dir_all(&self.top);
     }
 }
@@ -104,6 +99,7 @@ fn verify(md: &std::collections::BTreeMap<String, Any>) -> &str {
 /// The model needs only write_file for this, and the check then showed the named file's lines, whatever file it was.
 #[test]
 fn a_script_naming_a_file_gets_only_what_the_file_tools_would_read() {
+    common::alone::alone!();
     let lab = Lab::new("named");
     let ws = lab.ws();
     lab.write("ws/inside.py", "one\ntwo INSIDE\nthree\n");
@@ -157,6 +153,7 @@ fn a_script_naming_a_file_gets_only_what_the_file_tools_would_read() {
 /// the workspace, and a function "defined" in a file of the folder that is a link out of it.
 #[test]
 fn a_tests_output_naming_a_file_gets_only_what_the_file_tools_would_read() {
+    common::alone::alone!();
     let lab = Lab::new("traceback");
     let ws = lab.ws();
     let out = format!("{}/output.txt", lab.top);
@@ -198,6 +195,7 @@ fn a_tests_output_naming_a_file_gets_only_what_the_file_tools_would_read() {
 /// copy lies outside the workspace, and is not what the next edit changes).
 #[test]
 fn a_sandboxed_steps_files_are_the_projects() {
+    common::alone::alone!();
     let lab = Lab::new("copy");
     let ws = lab.ws();
     lab.standin("python3", "exit 0");
@@ -221,6 +219,7 @@ fn a_sandboxed_steps_files_are_the_projects() {
 /// check had printed, and does not ask for a fix. The same when the call is cancelled.
 #[test]
 fn a_check_that_does_not_finish_is_not_a_failure() {
+    common::alone::alone!();
     let lab = Lab::new("unfinished");
     let ws = lab.ws();
     lab.standin("python3", "echo 'compiling slug'\nexec sleep 300");
@@ -268,6 +267,7 @@ fn a_check_that_does_not_finish_is_not_a_failure() {
 /// SARINA_VERIFY_TESTS, which the Go build read, changes none of it.
 #[test]
 fn a_changes_tests_run_in_the_sandbox_or_with_shell_and_nowhere_else() {
+    common::alone::alone!();
     let lab = Lab::new("mode");
     let ws = lab.ws();
     lab.standin("python3", "exit 0");
@@ -335,6 +335,7 @@ fn cargo_workspace(lab: &Lab, b_lib: &str) {
 /// packages, checkouts and programs and nothing else.
 #[test]
 fn a_cargo_package_is_checked_in_a_copy_of_its_workspace() {
+    common::alone::alone!();
     let lab = Lab::new("workspace");
     let (ws, home) = (lab.ws(), format!("{}/home", lab.top));
     lab.standin("cargo", "exit 0");
@@ -518,6 +519,7 @@ fn the_sandbox_is_given_only_what_a_build_needs() {
 /// whatever kept the copy from being made. Only tests that could not be put there leave a build that did run standing.
 #[test]
 fn a_build_that_could_not_be_put_in_the_sandbox_did_not_pass() {
+    common::alone::alone!();
     let lab = Lab::new("no-copy");
     let ws = lab.ws();
     let ran = format!("{}/ran", lab.top);
@@ -579,6 +581,7 @@ fn a_build_that_could_not_be_put_in_the_sandbox_did_not_pass() {
 /// workspace member's, named as rustc names them (from the workspace's folder).
 #[test]
 fn cargo_failing_to_set_the_project_up_is_not_a_failed_check() {
+    common::alone::alone!();
     let lab = Lab::new("setup");
     let ws = lab.ws();
     let out = format!("{}/output.txt", lab.top);
@@ -656,6 +659,7 @@ fn cargo_failing_to_set_the_project_up_is_not_a_failed_check() {
 /// the sandbox (and so put before the project's build code) unless that folder's own manifest is a workspace's.
 #[test]
 fn a_package_cannot_name_a_folder_above_it_to_be_copied() {
+    common::alone::alone!();
     let lab = Lab::new("named-root");
     let ws = lab.ws();
     lab.standin("cargo", "exit 0");
@@ -685,6 +689,7 @@ fn a_package_cannot_name_a_folder_above_it_to_be_copied() {
 /// step's own.
 #[test]
 fn a_sandbox_that_could_not_be_made_is_not_a_failed_check() {
+    common::alone::alone!();
     let lab = Lab::new("no-sandbox");
     let ws = lab.ws();
     let out = format!("{}/output.txt", lab.top);
@@ -763,6 +768,7 @@ fn a_sandbox_that_could_not_be_made_is_not_a_failed_check() {
 /// check that fails there says what was left out.
 #[test]
 fn what_the_file_tools_would_not_read_is_not_copied() {
+    common::alone::alone!();
     let lab = Lab::new("secret-copy");
     let ws = lab.ws();
     for program in ["cargo", "python3"] {
@@ -827,6 +833,7 @@ fn what_the_file_tools_would_not_read_is_not_copied() {
 /// The time running out while the project is copied for the build is no passed build: nothing was built.
 #[test]
 fn a_copy_that_runs_out_of_time_is_not_a_passed_build() {
+    common::alone::alone!();
     let lab = Lab::new("copy-time");
     let ws = lab.ws();
     lab.standin("cargo", "exit 0");
@@ -847,6 +854,7 @@ fn a_copy_that_runs_out_of_time_is_not_a_passed_build() {
 /// tests import, and the copy is the whole project, as the Go build's is.
 #[test]
 fn a_project_that_is_not_cargos_is_copied_whole() {
+    common::alone::alone!();
     let lab = Lab::new("whole");
     let ws = lab.ws();
     lab.standin("python3", "exit 0");
@@ -879,7 +887,7 @@ fn sandbox_runs(lab: &Lab, program: &str) -> bool {
         std::fs::create_dir_all(d).unwrap();
     }
     let step = [program.to_owned(), "--version".to_owned()];
-    let args = sandbox_args(&tmp, &tmp, &tmp, &home, &cache, &START.0, &step, &|p| std::path::Path::new(p).exists());
+    let args = sandbox_args(&tmp, &tmp, &tmp, &home, &cache, &lab.path, &step, &|p| std::path::Path::new(p).exists());
     let out = std::process::Command::new(&args[0]).args(&args[1..]).output();
     let _ = std::fs::remove_dir_all(&tmp);
     let why = match out {
@@ -900,6 +908,7 @@ fn sandbox_runs(lab: &Lab, program: &str) -> bool {
 /// repository was copied, at any depth.
 #[test]
 fn a_sandboxed_cargo_check_passes_on_a_correct_workspace_member() {
+    common::alone::alone!();
     let lab = Lab::new("cargo");
     let (ws, home) = (lab.ws(), format!("{}/home", lab.top));
     lab.write("home/.cargo/config.toml", "[env]\nHOME_SETTINGS = \"read\"\n");
@@ -969,6 +978,7 @@ mod tests {
 /// sandbox is ever broken.
 #[test]
 fn a_projects_code_reads_no_credentials_in_the_sandbox() {
+    common::alone::alone!();
     let lab = Lab::new("credentials");
     let (ws, home) = (lab.ws(), format!("{}/home", lab.top));
     // where credentials are kept under a home: none of these may be read
