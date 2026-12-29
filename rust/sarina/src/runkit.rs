@@ -8,6 +8,7 @@ use std::sync::{Arc, LazyLock};
 use regex::Regex;
 
 use crate::agent::run::{Agent, Options as AgentOptions, RunResult, TierTracker};
+use crate::agent::secrets::{auth_name, secret_name};
 use crate::config::{ModelConfig, RuntimeConfig};
 use crate::goany::Any;
 use crate::goregexp;
@@ -19,16 +20,42 @@ use crate::tiers::router::Router;
 use crate::tools::registry::{Approver, Builder, Tool};
 
 static BEARER_RE: LazyLock<Regex> = LazyLock::new(|| goregexp::compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=\-]{12,}").expect("bearer"));
-static JSON_ASSIGN_RE: LazyLock<Regex> = LazyLock::new(|| {
-    goregexp::compile(r#"(?i)("[A-Za-z0-9_]*(?:api[_-]?key|secret|token|passw(?:or)?d)[A-Za-z0-9_]*"\s*:\s*)"(?:[^"\\]|\\.){6,}""#)
-        .expect("json assign")
-});
+/// What a setting's name holds to be looked at: the keywords of [`crate::agent::secrets`], whose `secret_name` then
+/// decides. Go knew an API key, `secret`, `token` and `password` only, and took every name that held one.
+const NAME: &str = r"[A-Za-z0-9_]*(?:api[_-]?key|private[_-]?key|credential|secret|token|pass|pwd|auth)[A-Za-z0-9_]*";
+/// The part up to the value (1), the name (2), the value (3).
+static JSON_ASSIGN_RE: LazyLock<Regex> =
+    LazyLock::new(|| goregexp::compile(&format!(r#"(?i)("({NAME})"\s*:\s*)"((?:[^"\\]|\\.){{6,}})""#)).expect("json assign"));
+/// The same with a scheme's word (4) that may stand before the value (`Authorization: Basic ...`).
 static ASSIGN_RE: LazyLock<Regex> = LazyLock::new(|| {
-    goregexp::compile(
-        r#"(?i)\b([A-Za-z0-9_]*(?:api[_-]?key|secret|token|passw(?:or)?d)[A-Za-z0-9_]*)(\s*[=:]\s*)("[^"\s]{6,}"|'[^'\s]{6,}'|[^\s"',;]{6,})"#,
-    )
+    goregexp::compile(&format!(
+        r#"(?i)\b(({NAME})\s*[=:]\s*)((?:(bearer|basic|digest|negotiate|ntlm|token)[ \t]+)?(?:"[^"\s]{{6,}}"|'[^'\s]{{6,}}'|[^\s"',;]{{6,}}))"#
+    ))
     .expect("assign")
 });
+
+/// Every value `re` finds under a credential's name replaced. A name that is none does not shield a setting after it
+/// (`author: password=...`): the search goes on right behind it.
+fn replace_settings(re: &Regex, s: &str, with: &dyn Fn(&regex::Captures) -> String) -> String {
+    let mut out = String::with_capacity(s.len());
+    let (mut copied, mut at) = (0, 0);
+    while let Some(c) = re.captures_at(s, at) {
+        let (Some(all), Some(head), Some(value)) = (c.get(0), c.get(1), c.get(3)) else { break };
+        let v = value.as_str().trim_matches(['"', '\'']);
+        // `Authorization: Bearer` with nothing to hide after it
+        let scheme_only = auth_name(&c[2]) && ["bearer", "basic", "digest", "negotiate"].iter().any(|w| v.eq_ignore_ascii_case(w));
+        if !scheme_only && secret_name(&c[2], v) {
+            out.push_str(&s[copied..head.end()]);
+            out.push_str(&with(&c));
+            copied = all.end();
+            at = all.end();
+        } else {
+            at = head.end();
+        }
+    }
+    out.push_str(&s[copied..]);
+    out
+}
 
 /// Go's `llm.DefaultDiscoverer`: one for every agent of the process, so its cache is shared (the service builds an agent
 /// per session).
@@ -40,6 +67,7 @@ pub type Scrub = Arc<dyn Fn(&str) -> String + Send + Sync>;
 
 /// Go's `Scrubber`: the literal values given (API keys and tokens this process holds, at least 6 characters), the
 /// credential shapes the session redactor knows, bearer tokens, secret-named keys in JSON and key=value assignments.
+/// Which names are a credential's is what the answers go by ([`secret_name`]).
 pub fn scrubber(literals: &[&str]) -> Scrub {
     let lits: Vec<String> = literals.iter().filter(|l| l.len() >= 6).map(|l| l.to_string()).collect();
     Arc::new(move |s: &str| {
@@ -49,8 +77,11 @@ pub fn scrubber(literals: &[&str]) -> Scrub {
         }
         let s = crate::session::redact::redact(&s);
         let s = BEARER_RE.replace_all(&s, "$1 [REDACTED]").into_owned();
-        let s = JSON_ASSIGN_RE.replace_all(&s, r#"$1"[REDACTED]""#).into_owned();
-        ASSIGN_RE.replace_all(&s, "$1$2[REDACTED]").into_owned()
+        let s = replace_settings(&JSON_ASSIGN_RE, &s, &|_| "\"[REDACTED]\"".into());
+        replace_settings(&ASSIGN_RE, &s, &|c| match c.get(4) {
+            Some(scheme) => format!("{} [REDACTED]", scheme.as_str()),
+            None => "[REDACTED]".into(),
+        })
     })
 }
 
@@ -378,6 +409,31 @@ mod tests {
         match build_with("Auto") {
             Err(e) => assert_eq!(e, "SARINA_TOOLSETS must be all or auto, not \"Auto\""),
             Ok(_) => panic!("a value that is neither was taken"),
+        }
+    }
+
+    /// What leaves the process goes by the same names as an answer does (`secret_name`): `pass`, `pwd` and `auth` were
+    /// not known here, and any name that holds `token` was taken for a credential's.
+    #[test]
+    fn the_scrubber_goes_by_the_names_the_answers_go_by() {
+        let scrub = scrubber(&[]);
+        for (text, want) in [
+            ("db_pass=hunter22xyz", "db_pass=[REDACTED]"),
+            ("SMTP_PWD: 'hunter22xyz'", "SMTP_PWD: [REDACTED]"),
+            ("proxy_auth = hunter22xyz", "proxy_auth = [REDACTED]"),
+            (r#"{"db_pass": "hunter22xyz", "n": 1}"#, r#"{"db_pass": "[REDACTED]", "n": 1}"#),
+            ("Authorization: Basic aHVudGVyOjIy", "Authorization: Basic [REDACTED]"),
+            ("Authorization: Bearer abcdefghijklmnop", "Authorization: Bearer [REDACTED]"),
+            ("author: password=hunter22xyz", "author: password=[REDACTED]"),
+            (r#"{"author": "Jane Doe", "client_secret": "hunter22xyz"}"#, r#"{"author": "Jane Doe", "client_secret": "[REDACTED]"}"#),
+            ("max_tokens: 100000, tokenizer=cl100k_base", "max_tokens: 100000, tokenizer=cl100k_base"),
+            ("PWD=/home/someone/project", "PWD=/home/someone/project"),
+            ("é author=ünknown_one", "é author=ünknown_one"),
+        ] {
+            let got = scrub(text);
+            assert!(!got.contains("hunter22xyz") && !got.contains("aHVudGVyOjIy"), "{text}: {got}");
+            assert_eq!(got, want, "{text}");
+            assert_eq!(scrub(&got), got, "{text}: not the same when scrubbed again");
         }
     }
 

@@ -3,6 +3,7 @@
 //! model calls, tools, nudges, the claim check, budgets, notes and summaries, plan decisions, resume, sub-agents).
 
 pub mod claims;
+pub mod code_parts;
 pub mod compact;
 pub mod limits;
 pub mod prompt;

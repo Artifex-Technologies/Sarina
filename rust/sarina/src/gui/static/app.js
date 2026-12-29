@@ -183,6 +183,7 @@
     pastes: {},           // id -> text
     pasteN: 0,
     cur: null,            // live bubble state for the run being shown
+    drafts: [],           // the answer's bubbles since the last tool call: a check may replace or withdraw them
     tools: {},            // tool_call_id -> card
     seenRuns: new Set(),
     streamAbort: null,
@@ -383,9 +384,23 @@
         if (e.content) { S.cur.text = e.content; paintAssistant(S.cur, true); }
         else if (!S.cur.text) S.cur.wrap.remove();
         else paintAssistant(S.cur, true);
+        S.drafts.push(S.cur);
         S.cur = null;
         break;
+      case "claim_check": // sent back to be written again
+        dropDrafts();
+        break;
+      case "answer_replaced":
+      case "nudge_withdrawn": {
+        dropDrafts();
+        const a = newAssistant();
+        a.text = e.answer || "";
+        paintAssistant(a, true);
+        S.drafts.push(a);
+        break;
+      }
       case "tool_call":
+        S.drafts = [];
         makeToolCard(e.tool_call_id, e.name, e.effect, e.arguments);
         break;
       case "tool_delta": {
@@ -421,7 +436,13 @@
     }
   }
 
+  function dropDrafts() {
+    for (const a of S.drafts) a.wrap.remove();
+    S.drafts = [];
+  }
+
   function finishRun(result) {
+    S.drafts = [];
     if (S.cur) { S.cur.body.classList.remove("typing"); S.cur = null; }
     approvalsEl.textContent = "";
     setRunState("idle");

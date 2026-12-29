@@ -316,6 +316,9 @@ pub fn secret_name(name: &str, value: &str) -> bool {
     }
 }
 
+/// What stands where a secret value was.
+pub const HIDDEN: &str = "[hidden]";
+
 /// Go's `secretValues`: the values of secret-looking settings in tool output, longest first. Go's sort is not stable; for up
 /// to twelve values it is an insertion sort, which is, so values of the same length keep their order as here.
 ///
@@ -340,6 +343,7 @@ pub fn secret_values(texts: &[String]) -> Vec<String> {
                 let Some(value) = c.get(3) else { break };
                 let v = value.as_str();
                 if v.starts_with("[REDACTED")
+                    || v.starts_with(HIDDEN)
                     || v.starts_with('$')
                     || equal_fold(v, "true")
                     || equal_fold(v, "false")
@@ -383,11 +387,120 @@ pub fn hide(text: &str, secrets: &[String]) -> (String, bool) {
     let mut changed = false;
     for v in secrets {
         if text.contains(v.as_str()) {
-            text = text.replace(v.as_str(), "[hidden]");
+            text = text.replace(v.as_str(), HIDDEN);
             changed = true;
         }
     }
     (text, changed)
+}
+
+/// [`hide`] for a text that may be JSON (a tool call's arguments, a tool's result): only the strings in it are
+/// changed, so a value that is a number elsewhere (`4096`) leaves the JSON whole. None when nothing was hidden.
+fn hide_in_json(text: &str, secrets: &[String]) -> Option<String> {
+    if secrets.is_empty() {
+        return None;
+    }
+    if trim_space(text).starts_with(['{', '[']) {
+        let (v, err) = gojson::unmarshal_any(text.as_bytes());
+        if err.is_none() {
+            let changed = std::cell::Cell::new(false);
+            let clean = v.map_leaves(|x| match x {
+                Any::String(s) => {
+                    let (s, hidden) = hide(s, secrets);
+                    changed.set(changed.get() || hidden);
+                    Any::String(s)
+                }
+                other => other.clone(),
+            });
+            if !changed.get() {
+                return None;
+            }
+            if let Ok(s) = gojson::any_json(&clean, false) {
+                return Some(s);
+            }
+        }
+    }
+    let (clean, changed) = hide(text, secrets);
+    changed.then_some(clean)
+}
+
+/// A message with `secrets` blanked in its text and in the arguments of its tool calls.
+pub fn hide_in_message(m: &mut Message, secrets: &[String]) {
+    if let Some(c) = hide_in_json(&m.content, secrets) {
+        m.content = c;
+    }
+    for c in &mut m.tool_calls {
+        if let Some(a) = hide_in_json(&c.function.arguments, secrets) {
+            c.function.arguments = a;
+        }
+    }
+}
+
+/// Copies of messages for a model that writes notes or a summary from them: neither has a use for a secret, and both
+/// outlive the result it was read in.
+pub fn hidden_copies(msgs: &[Message], secrets: &[String]) -> Vec<Message> {
+    let mut out = msgs.to_vec();
+    out.iter_mut().for_each(|m| hide_in_message(m, secrets));
+    out
+}
+
+fn content_key(content: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    content.hash(&mut h);
+    h.finish()
+}
+
+/// The secret values one run has read. Not in Go, which looked for them in the messages each time it needed them: a
+/// value was forgotten as soon as clearing, snipping or compaction took the result that held it out of the session,
+/// though the model had read it; and the patterns ran over every result three to four times a turn. Here each result
+/// is read once and what it held is kept until the run ends. The values are never written anywhere: what the session
+/// file may not repeat is blanked before it is saved ([`Known::gone`]).
+#[derive(Debug, Default)]
+pub struct Known {
+    values: Vec<String>,
+    read: std::collections::HashSet<u64>,
+    passes: usize,
+}
+
+impl Known {
+    /// The values of every tool result so far, longest first, as [`session_secrets`] orders them; results not seen
+    /// yet are read.
+    pub fn update(&mut self, msgs: &[Message]) -> &[String] {
+        let before = self.values.len();
+        for m in msgs.iter().filter(|m| m.role == "tool") {
+            if !self.read.insert(content_key(&m.content)) {
+                continue;
+            }
+            self.passes += 1;
+            for v in secret_values(&tool_texts(&m.content)) {
+                if !self.values.contains(&v) {
+                    self.values.push(v);
+                }
+            }
+        }
+        if self.values.len() > before {
+            self.values.sort_by_key(|v| std::cmp::Reverse(v.len()));
+        }
+        &self.values
+    }
+
+    /// How many results the patterns have been run over.
+    pub fn passes(&self) -> usize {
+        self.passes
+    }
+
+    /// The known values no tool result in `msgs` shows as a secret any more: a later run, which knows only what the
+    /// session holds, could not tell them from any other word.
+    pub fn gone(&mut self, msgs: &[Message]) -> Vec<String> {
+        self.update(msgs);
+        let here: std::collections::HashSet<u64> = msgs.iter().filter(|m| m.role == "tool").map(|m| content_key(&m.content)).collect();
+        if self.values.is_empty() || self.read.iter().all(|k| here.contains(k)) {
+            return Vec::new();
+        }
+        let still = session_secrets(msgs);
+        self.values.iter().filter(|v| !still.contains(v)).cloned().collect()
+    }
 }
 
 /// Go's `hideSecretsRead`: secret values from the tool output in `msgs` blanked wherever they appear in the answer, and
@@ -433,15 +546,19 @@ pub struct StreamRedactor {
 impl StreamRedactor {
     /// None when the session's tool output holds no secret values.
     pub fn new(msgs: &[Message]) -> Option<StreamRedactor> {
-        let vals = session_secrets(msgs);
-        let hold = vals.first()?.len() - 1;
-        Some(StreamRedactor { secrets: vals, hold, pending: String::new() })
+        StreamRedactor::of(session_secrets(msgs))
+    }
+
+    /// The same for values already found, longest first.
+    pub fn of(secrets: Vec<String>) -> Option<StreamRedactor> {
+        let hold = secrets.first()?.len() - 1;
+        Some(StreamRedactor { secrets, hold, pending: String::new() })
     }
 
     pub fn push(&mut self, delta: &str) -> String {
         self.pending.push_str(delta);
         for v in &self.secrets {
-            self.pending = self.pending.replace(v.as_str(), "[hidden]");
+            self.pending = self.pending.replace(v.as_str(), HIDDEN);
         }
         if self.pending.len() <= self.hold {
             return String::new();
@@ -457,7 +574,7 @@ impl StreamRedactor {
     pub fn flush(&mut self) -> String {
         let mut out = std::mem::take(&mut self.pending);
         for v in &self.secrets {
-            out = out.replace(v.as_str(), "[hidden]");
+            out = out.replace(v.as_str(), HIDDEN);
         }
         out
     }

@@ -1,6 +1,7 @@
 {
  "case": "auto-approve",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-143: the console is told when an answer is sent back, withdrawn or replaced, and its page takes the draft away",
  "result": {
   "responses": [
    [
@@ -100,7 +101,7 @@
        ""
       ]
      },
-     "@text": {"@shared": "text:8c5cb7bcbd59a186"}
+     "@text": {"@shared": "text:944097145e11d9bf"}
     }
    ]
   ],

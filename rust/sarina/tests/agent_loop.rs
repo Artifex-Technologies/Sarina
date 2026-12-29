@@ -1188,6 +1188,100 @@ fn a_value_one_prompt_read_stays_hidden_in_every_later_answer() {
     }
 }
 
+/// Everything a session file holds, as one text.
+fn file_text(rt: &RuntimeConfig, id: &str) -> String {
+    std::fs::read_to_string(sarina::session::path(&rt.session_directory, id)).unwrap()
+}
+
+/// The window is kept free by taking old results out of the session: cleared to one line, snipped to a preview, or
+/// folded into a digest. The model has read them all the same, and what it says after that is hidden as before; Go
+/// found no value any more once its result was gone. Nothing the file keeps holds the value either (the digest, the
+/// preview, the arguments of a call that used it), since the next prompt's run could not know it for a secret.
+#[test]
+fn a_value_stays_hidden_after_its_result_has_left_the_session() {
+    use sarina::config::ContextConfig;
+    let quiet = || ContextConfig { disable_notes: true, disable_llm_compaction: true, disable_discovery: true, ..Default::default() };
+    let clearing = ContextConfig { clear_window_percent: 1, clear_keep_recent: 1, clear_min_tokens: 1, ..quiet() };
+    let not_clearing = || ContextConfig { disable_clearing: true, ..quiet() };
+    type Change = fn(&mut RuntimeConfig);
+    let snip: Change = |rt| (rt.auto_snip_threshold_tokens, rt.compact_preserve_messages) = (Some(1), 1);
+    let compact: Change = |rt| (rt.auto_compact_threshold_tokens, rt.compact_preserve_messages) = (Some(1), 1);
+    let nothing: Change = |_| {};
+    for (name, event, context, change) in [
+        ("cleared", "tool_output_cleared", clearing, nothing),
+        ("snipped", "snip_boundary", not_clearing(), snip),
+        ("compacted", "compact_boundary", not_clearing(), compact),
+    ] {
+        let uses = calls(&[("r2", "read_file", json!({"path": "no-such-file-hunter22xyz"}))]);
+        let b = Bench::new(
+            &format!("secret-{name}"),
+            vec![
+                read("r1", "settings.ini"),
+                uses,
+                read("r3", "b.txt"),
+                say("The password is hunter22xyz."),
+                say("As I said, hunter22xyz."), // the second prompt, from the file: the model could only have guessed it
+            ],
+        );
+        std::fs::write(format!("{}/settings.ini", b.ws), format!("{SETTINGS}{}", "filler = words\n".repeat(400))).unwrap();
+        let mut rt = b.runtime();
+        change(&mut rt);
+        let mut a = b.agent_with(rt.clone(), vec![], false, context);
+        let res = run(&mut a, "Which password does settings.ini set?");
+        assert!(kinds(&res, event) > 0, "{name}: the result never left the session");
+        assert_eq!((res.final_output.as_str(), kinds(&res, "secret_hidden")), ("The password is [hidden].", 1), "{name}");
+        let kept = file_text(&rt, &res.session_id);
+        assert!(!kept.contains("hunter22xyz"), "{name}: the file keeps the value: {kept}");
+        // a digest leaves out the calls themselves
+        assert!(kept.contains("no-such-file-[hidden]") || name == "compacted", "{name}: the call is no longer there: {kept}");
+
+        let (res, err) = a.resume(&Ctx::background(), "Say it again.", b.stored(&rt, &res.session_id));
+        res.unwrap_or_else(|| panic!("{err:?}"));
+        let seen = common::settle(&b.srv.seen);
+        assert!(!seen[4]["body"].as_str().unwrap().contains("hunter22xyz"), "{name}: the next prompt's request carries the value");
+    }
+}
+
+/// What the person wrote is theirs: a value they typed themselves stays in their message.
+#[test]
+fn a_value_the_person_typed_stays_in_their_message() {
+    let b = Bench::new("secret-typed", vec![read("r1", "settings.ini"), read("r2", "b.txt"), say("Yes, it is hunter22xyz.")]);
+    std::fs::write(format!("{}/settings.ini", b.ws), format!("{SETTINGS}{}", "filler = words\n".repeat(400))).unwrap();
+    let rt = b.runtime();
+    let context = sarina::config::ContextConfig {
+        disable_notes: true,
+        disable_discovery: true,
+        clear_window_percent: 1,
+        clear_keep_recent: 1,
+        clear_min_tokens: 1,
+        ..Default::default()
+    };
+    let res = run(&mut b.agent_with(rt.clone(), vec![], false, context), "Is the password hunter22xyz?");
+    assert_eq!((res.final_output.as_str(), kinds(&res, "tool_output_cleared")), ("Yes, it is [hidden].", 1));
+    let msgs = b.stored(&rt, &res.session_id).messages;
+    assert!(msgs.iter().any(|m| m.role == "user" && m.content.contains("Is the password hunter22xyz?")));
+    assert!(msgs.iter().filter(|m| m.role != "user").all(|m| !m.content.contains("hunter22xyz")));
+}
+
+/// The notes are a file beside the session that later prompts are given: the model that writes them is not shown the
+/// value, and a file from before that holds one is given on without it.
+#[test]
+fn no_secret_goes_into_the_notes() {
+    let notes = "## Task\nRead the settings.\n## Current state\nThe password is hunter22xyz.\n## Next steps\nNone.\n";
+    let b = Bench::new("secret-notes", vec![read("r1", "settings.ini"), say(notes), say("Done.")]);
+    std::fs::write(format!("{}/settings.ini", b.ws), SETTINGS).unwrap();
+    let rt = b.runtime();
+    let context =
+        sarina::config::ContextConfig { notes_every_turns: 1, disable_llm_compaction: true, disable_discovery: true, ..Default::default() };
+    let mut a = b.agent_with(rt.clone(), vec![], false, context);
+    let res = run(&mut a, "What does settings.ini set?");
+    assert_eq!(kinds(&res, "session_notes_updated"), 1);
+    let asked = common::settle(&b.srv.seen)[1]["body"].as_str().unwrap().to_owned();
+    assert!(asked.contains("db_password = [hidden]") && !asked.contains("hunter22xyz"), "{asked}");
+    let written = std::fs::read_to_string(a.notes_path(&res.session_id)).unwrap();
+    assert!(written.contains("The password is [hidden]."), "{written}");
+}
+
 /// With no secret in any tool output nothing is blanked, whatever the answer says.
 #[test]
 fn an_answer_is_left_alone_when_no_tool_output_holds_a_secret() {

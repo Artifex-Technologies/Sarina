@@ -1,7 +1,7 @@
 {
  "case": "a shell command denied, an approval cancelled",
  "from": "sarina-rs",
- "changed": "SAR-139: the stand-in model gives every tool call the id call_0; a call with an id already used that is another tool or has other arguments is a new call and runs under a name of the loop's own (Go refused it as a duplicate of the first)",
+ "changed": "SAR-143: the console is told when an answer is sent back, withdrawn or replaced; SAR-139: the stand-in model gives every tool call the id call_0, and a call with an id already used that is another tool or has other arguments runs under a name of the loop's own (Go refused it as a duplicate)",
  "result": {
   "responses": [
    [
@@ -135,7 +135,7 @@
         ""
        ]
       },
-      "@text": {"@shared": "text:159521010300b8df"}
+      "@text": {"@shared": "text:1164e902892cae07"}
      }
     ]
    ],
@@ -176,7 +176,7 @@
      },
      "@text": {
       "@json": {
-       "last_seq": 13,
+       "last_seq": 14,
        "pending_approvals": [
         {
          "approval_id": "a2-APPROVAL",
@@ -258,7 +258,7 @@
        ""
       ]
      },
-     "@text": "{\"last_seq\":17,\"pending_approvals\":[],\"run_id\":\"RUN0\",\"session_id\":\"ID0\",\"started_at\":\"TIME\",\"state\":\"finished\"}\n"
+     "@text": "{\"last_seq\":18,\"pending_approvals\":[],\"run_id\":\"RUN0\",\"session_id\":\"ID0\",\"started_at\":\"TIME\",\"state\":\"finished\"}\n"
     }
    ],
    [
@@ -279,7 +279,7 @@
        ""
       ]
      },
-     "@text": {"@shared": "text:b2e43fda8f398e3b"}
+     "@text": {"@shared": "text:bb2ee63a8d85f086"}
     }
    ]
   ],

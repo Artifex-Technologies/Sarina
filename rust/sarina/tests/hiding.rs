@@ -6,7 +6,7 @@
 
 mod common;
 
-use sarina::agent::secrets::{hide_secrets_read, secret_values};
+use sarina::agent::secrets::{hide_in_message, hide_secrets_read, secret_values, session_secrets, Known};
 use sarina::llm::openai::Request;
 use sarina::llm::types::{FunctionCall, Message, WireToolCall};
 use sarina::session::Message as Stored;
@@ -478,4 +478,48 @@ fn hostile_text_and_arguments_are_read_in_bounded_time_and_stack() {
         assert!(!out.contains("hunter2hunter2") && n == 1);
     }
     assert!(started.elapsed() < std::time::Duration::from_secs(30), "took {:?}", started.elapsed());
+}
+
+/// A run reads each result once, however often it asks for the values, and orders them as one pass over all does.
+#[test]
+fn each_result_is_read_once_in_a_run() {
+    let mut msgs = vec![tool("db_password=hunter22xyz"), tool("nothing here"), tool("api_key=abcdefgh123")];
+    let mut known = Known::default();
+    for _ in 0..4 {
+        assert_eq!(known.update(&msgs), session_secrets(&msgs));
+    }
+    assert_eq!(known.passes(), 3);
+    msgs.push(tool("smtp_password=a-longer-one-than-both"));
+    for _ in 0..4 {
+        assert_eq!(known.update(&msgs), session_secrets(&msgs));
+    }
+    assert_eq!((known.passes(), known.gone(&msgs)), (4, vec![]));
+
+    // the first result is cleared and the third says its value in another place still
+    msgs[0].content = "[Output cleared]".into();
+    msgs[2].content = "[Output cleared]".into();
+    msgs.push(tool("export API_KEY=abcdefgh123"));
+    assert_eq!(known.update(&msgs), ["a-longer-one-than-both", "hunter22xyz", "abcdefgh123"]);
+    assert_eq!(known.gone(&msgs), ["hunter22xyz"]);
+    // what stands in a value's place is no value
+    assert_eq!(secret_values(&["db_password = [hidden]".to_owned()]), Vec::<String>::new());
+}
+
+/// In JSON only strings are changed, so a value that is a number elsewhere leaves a call's arguments readable, and
+/// one that JSON writes with an escape is found.
+#[test]
+fn a_calls_arguments_stay_json_when_a_value_is_blanked() {
+    let secrets = ["pa&s\"word".to_owned(), "4096".to_owned()];
+    let mut m = Stored { role: "assistant".into(), content: "4096 it is".into(), ..Stored::default() };
+    m.tool_calls = vec![Default::default(); 3];
+    m.tool_calls[0].function.arguments = r#"{"timeout":4096,"command":"login 4096 pa\u0026s\"word"}"#.into();
+    m.tool_calls[1].function.arguments = r#"{ "timeout": 4096 }"#.into();
+    m.tool_calls[2].function.arguments = r#"{"command": "login 4096"#.into(); // not JSON: cut off
+    hide_in_message(&mut m, &secrets);
+    let args: Vec<&str> = m.tool_calls.iter().map(|c| c.function.arguments.as_str()).collect();
+    assert_eq!(
+        args,
+        [r#"{"command":"login [hidden] [hidden]","timeout":4096}"#, r#"{ "timeout": 4096 }"#, r#"{"command": "login [hidden]"#]
+    );
+    assert_eq!(m.content, "[hidden] it is");
 }
