@@ -35,13 +35,14 @@ from reading the file to putting the new one in place or adding the line (`rust/
 `packaging/voice`). A file edited by hand needs no lock: vault-tidy leaves a file alone that changed while it asked.
 
 A `Talks`, `Daily`, `Jokes`, `Entities` or `Security` that is a link is written to only when it stays inside the vault:
-one that leads out of the vault, or nowhere, gets no talk line, no check-up line, no day's note, no joke line and no laugh
-line, and the security review is then kept outside the vault (`$XDG_DATA_HOME/sarina/security-reviews`). A note in one
+one that leads out of the vault, or nowhere, gets no talk line, no day's note, no joke line and no laugh line, and the
+security review is then kept outside the vault (`$XDG_DATA_HOME/sarina/security-reviews`). A note in one
 of them that is itself a link is not added to; when today's Security note is such a link, a folder or anything else but
 a regular file, it is left alone and the review is kept outside the vault as well (the check-up says so on its error
 output and finishes). So is the review when `Security` itself cannot be opened (a file in its place, a folder this
-account may not enter). A `Daily` that cannot be opened the same way, or today's note that cannot be written anew (a
-`Daily` this account may not write to), is left as it is too: the check-up's lines go where they go without a vault
+account may not enter). A `Daily` that leads out of the vault or cannot be opened the same way, or today's note that
+cannot be written anew (a `Daily` this account may not write to), is left as it is too: the check-up's lines go where they
+go without a vault
 (`$XDG_DATA_HOME/sarina/daily/YYYY-MM-DD.md`, the same `- HH:MM check-up:` lines, without front matter), one line on its
 error output says why, and the check-up finishes.
 

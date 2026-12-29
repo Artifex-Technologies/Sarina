@@ -56,14 +56,18 @@ impl Ctx {
         }
     }
 
-    /// The programs' own folder in it, open; None: nothing is kept for the session. A run-time folder that is missing is
-    /// made, as the Python did.
-    fn run_folder(&self) -> Option<vaultdir::Folder> {
+    /// The run-time folder, made when it is missing, as the Python did.
+    fn runtime_folder(&self) -> String {
         let runtime = self.runtime_dir();
         if runtime.starts_with('/') {
             let _ = py::makedirs(&runtime, 0o700);
         }
-        vaultdir::in_runtime(&runtime)
+        runtime
+    }
+
+    /// The programs' own folder in it, open; None: nothing is kept for the session.
+    fn run_folder(&self) -> Option<vaultdir::Folder> {
+        vaultdir::in_runtime(&self.runtime_folder())
     }
 
     pub fn sessions(&self) -> String {
@@ -1501,38 +1505,13 @@ pub fn log_joke(question: &str, answer: &str, env: &Env) -> PyResult<()> {
 }
 
 /// The id of the session a first turn of a conversation made (the one new file in the sessions folder), or None.
-pub fn new_session(ctx: &Ctx, before: &HashSet<String>, state: Option<&str>) -> Option<String> {
-    state?;
+pub fn new_session(ctx: &Ctx, before: &HashSet<String>) -> Option<String> {
     let names = py::listdir(&ctx.sessions()).ok()?;
     let new: Vec<&String> = names.iter().filter(|n| n.ends_with(".json") && !before.contains(*n)).collect();
     if new.len() == 1 {
         Some(new[0][..new[0].len() - 5].to_string())
     } else {
         None
-    }
-}
-
-/// The question and answer of this conversation's turn before (not the Python's: a link or a file that is not this
-/// account's own is not read).
-pub fn last_turn(state: &str) -> PyResult<Option<(String, String)>> {
-    let convmark::Found::Mine(t) = convmark::read(&format!("{}.last", state)) else { return Ok(None) };
-    let (q, ans) = t.split_once('\n').unwrap_or((&t, ""));
-    Ok(if ans.is_empty() { None } else { Some((s(q), s(ans))) })
-}
-
-/// Keeps this turn for the next (`STATE.last`; not the Python's: never through a link, never waiting on a named pipe).
-pub fn save_turn(state: &str, question: &str, answer: &str) {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    if let Ok(mut f) = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(format!("{}.last", state))
-    {
-        let _ = f.write_all(format!("{}\n{}", question.replace('\n', " "), answer).as_bytes());
     }
 }
 
@@ -2089,33 +2068,22 @@ fn run(ctx: &Ctx, prog: &str, args: &[String], timing: &mut Timing) -> PyResult<
             env.set("LABYRINTH_VOICE_RULES", py::strip(&r));
         }
     }
-    let mut state: Option<String> = None;
+    let mut state: Option<convmark::Conversation> = None;
     let mut resume: Option<String> = None;
     let mut before: HashSet<String> = HashSet::new();
-    let run_dir = py::join(&ctx.runtime_dir(), "labyrinth-sarina");
     if !a.conversation.is_empty() && a.conversation.chars().all(|c| py::is_alnum(c) || c == '-' || c == '_') {
-        py::makedirs(&run_dir, 0o700).map_err(|e| Crash::new(format!("OSError: {}", e)))?;
-        let st = py::join(&run_dir, &format!("conv-{}.session", a.conversation));
         // not the Python's: the marker Heimdall waits on is there before the first question is passed on (empty until the
         // first turn has made a session) and its time is made now at every later turn (Heimdall counts a marker for 10
-        // minutes after its last answer); one that is not this account's own regular file is neither followed nor
-        // written: the question is then asked as one without a conversation
-        let mine = match convmark::read_and_touch(&st) {
-            convmark::Found::Mine(t) => {
-                let sid = py::strip(&t);
-                if !sid.is_empty() && sid.chars().all(py::is_alnum) {
-                    resume = Some(s(sid));
-                }
-                true
-            }
-            convmark::Found::Missing => convmark::create(&st),
-            convmark::Found::NotMine => false,
-        };
-        if mine {
-            if resume.is_none() {
+        // minutes after its last answer); one that is not this account's own regular file, or whose folder is a link or
+        // another account's, is neither followed nor written: the question is then asked as one without a conversation
+        if let Some((conversation, held)) = convmark::Conversation::open(&ctx.runtime_folder(), &a.conversation) {
+            let sid = py::strip(&held);
+            if !sid.is_empty() && sid.chars().all(py::is_alnum) {
+                resume = Some(s(sid));
+            } else {
                 before = py::listdir(&ctx.sessions()).map(|v| v.into_iter().collect()).unwrap_or_default();
             }
-            state = Some(st);
+            state = Some(conversation);
         }
     }
     // not the Python's: a question without a conversation (typed, or spoken by the crash watch or the evals) is marked too,
@@ -2128,10 +2096,7 @@ fn run(ctx: &Ctx, prog: &str, args: &[String], timing: &mut Timing) -> PyResult<
         let said = spoken(&question);
         // Sarina's own voice coming back through the microphone is no question: nothing is looked up for it and no note is
         // written about it (the Python checked this after the lookups and after the laugh note)
-        let prev = match &state {
-            Some(st) => last_turn(st)?,
-            None => None,
-        };
+        let prev = state.as_ref().and_then(convmark::Conversation::last_turn);
         if prev.as_ref().is_some_and(|(_, ans)| is_echo(&said, ans)) {
             py::print_flush("I did not catch that: it sounded like my own voice.");
             return Ok(Some(3));
@@ -2196,11 +2161,11 @@ fn run(ctx: &Ctx, prog: &str, args: &[String], timing: &mut Timing) -> PyResult<
                 log_talk(&joined, &answer, &env)?;
             }
             if let Some(st) = &state {
-                save_turn(st, &said_q, &answer);
+                st.save_turn(&said_q, &answer);
             }
             if let (Some(st), None) = (&state, &resume) {
-                if let Some(sid) = new_session(ctx, &before, state.as_deref()) {
-                    convmark::note_session(st, &sid);
+                if let Some(sid) = new_session(ctx, &before) {
+                    st.note_session(&sid);
                 }
             }
             return Ok(Some(if !answer.is_empty() || code != 0 { code } else { 4 }));
@@ -2217,7 +2182,7 @@ fn run(ctx: &Ctx, prog: &str, args: &[String], timing: &mut Timing) -> PyResult<
                 );
                 let sid = match &resume {
                     Some(r) => Some(r.clone()),
-                    None => new_session(ctx, &before, state.as_deref()),
+                    None => state.as_ref().and_then(|_| new_session(ctx, &before)),
                 };
                 let c2 = match &sid {
                     Some(sid) => command(ctx, &again, &a.cwd, false, false, true, Some(sid), &rules)?,
@@ -2251,14 +2216,14 @@ fn run(ctx: &Ctx, prog: &str, args: &[String], timing: &mut Timing) -> PyResult<
             log_talk(&joined, &answer, &env)?;
         }
         if let Some(st) = &state {
-            save_turn(st, &said_q, &answer);
+            st.save_turn(&said_q, &answer);
         }
     } else {
         rc = proc::run_inherit(&cmd, Some(&env)).map_err(|_| Crash::new("OSError: sarina could not be started"))?;
     }
     if let (Some(st), None) = (&state, &resume) {
-        if let Some(sid) = new_session(ctx, &before, state.as_deref()) {
-            convmark::note_session(st, &sid);
+        if let Some(sid) = new_session(ctx, &before) {
+            st.note_session(&sid);
         }
     }
     Ok(Some(rc))

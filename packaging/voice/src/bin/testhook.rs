@@ -7,6 +7,7 @@
 
 use sarina_voice::ask::{self, Ctx, Streamer};
 use sarina_voice::checkup;
+use sarina_voice::convmark::Conversation;
 use sarina_voice::json::{self, Value};
 use sarina_voice::py::{self, Env, LocalTime, PyResult};
 use std::collections::HashMap;
@@ -80,10 +81,12 @@ fn call(f: &str, a: &[Value], streamers: &mut HashMap<i64, Streamer>, next: &mut
             Value::Null
         }
         "save_turn" => {
-            ask::save_turn(&arg_str(a, 0), &arg_str(a, 1), &arg_str(a, 2));
+            if let Some(c) = Conversation::at(&arg_str(a, 0)) {
+                c.save_turn(&arg_str(a, 1), &arg_str(a, 2));
+            }
             Value::Null
         }
-        "last_turn" => match ask::last_turn(&arg_str(a, 0))? {
+        "last_turn" => match Conversation::at(&arg_str(a, 0)).and_then(|c| c.last_turn()) {
             Some((q, ans)) => Value::Arr(vec![json::s(&q), json::s(&ans)]),
             None => Value::Null,
         },

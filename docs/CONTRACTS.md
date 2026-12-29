@@ -375,7 +375,9 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   typed or spoken, has `conv-once-PID-N.session` there while it runs, removed when it ends (left behind only when the
   program is killed). Typed and spoken questions are marked the same way. The program never removes a conversation's
   marker (the panel does when the conversation ends) and does not make one again that was removed while it answered; a
-  marker that is a link, or not this account's own regular file, is neither followed nor written. Heimdall reads the
+  marker that is a link, or not this account's own regular file, is neither followed nor written, and nothing is read or
+  written in the folder when it or `$XDG_RUNTIME_DIR` is a link or not this account's (since 2026-12-28 for a conversation
+  too: its question is then answered as one without a conversation). Heimdall reads the
   markers' names and times to hold its advisories while someone is talking to Sarina. The core keeps markers of its own
   in the same folder, by the same rules (since 2026-12-11): `sarina app-host` keeps `conv-app.session` (section "The app
   host"), and the interactive `sarina chat` (and `sarina resume` without a prompt, the same loop) keeps
