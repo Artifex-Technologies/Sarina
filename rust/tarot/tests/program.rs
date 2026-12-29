@@ -5,6 +5,10 @@
 //! Every test runs a copy of the program in a folder of its own, with made-up home, state, data and config folders and an
 //! emptied environment. Nothing here reaches a real home folder, a network, a model or a screen.
 
+/// The made-up home of the core's tests, made before `main` (`sarina/tests/home_guard.rs` looks for this).
+#[path = "../../sarina/tests/common/home.rs"]
+mod made_up_home;
+
 use sarina::goany::Any;
 use sarina::goctx::Ctx;
 use sarina::gojson::{self, Value};
@@ -32,7 +36,7 @@ struct Home {
 
 impl Home {
     fn new(name: &str) -> Home {
-        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("tarot-{name}-{}", std::process::id()));
+        let root = made_up_home::top().join(format!("tarot-{name}"));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("bin")).unwrap();
         std::fs::create_dir_all(root.join("home")).unwrap();
@@ -162,6 +166,16 @@ fn chosen(home: &Home, said: &str) -> bool {
 
 fn near(got: Option<i64>, want: i64) -> bool {
     got.is_some_and(|t| (want - 5..=want + 5).contains(&t))
+}
+
+/// The tests themselves, not only the programs they start, see made-up folders: a store opened in this process with the
+/// environment as it is must not be the account's own.
+#[test]
+fn these_tests_run_under_the_made_up_home() {
+    for (var, dir) in made_up_home::env() {
+        assert_eq!(std::env::var_os(var).map(PathBuf::from), Some(dir.clone()), "{var}");
+        assert!(dir.starts_with(made_up_home::top()) && dir.is_dir(), "{var}: {}", dir.display());
+    }
 }
 
 #[test]

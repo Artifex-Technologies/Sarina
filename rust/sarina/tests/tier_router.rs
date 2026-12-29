@@ -575,6 +575,7 @@ const CLAUDE_OK: &str = r#"{"type":"message","content":[{"type":"text","text":"f
 
 #[test]
 fn an_approval_for_one_session_counts_in_that_session_only() {
+    common::alone::alone!();
     // the one test here that lets a grant request be filed: with a stand-in Heimdall, never the real one
     let approve = || answer("200 OK", r#"{"id":"cd34","approve":"sudo heimdalld grant approve cd34"}"#);
     let heimdall = common::raw_seq((0..8).map(|_| approve()).collect(), None);
@@ -674,5 +675,4 @@ fn an_approval_for_one_session_counts_in_that_session_only() {
         assert!(r.complete(&Ctx::background(), &ask("hi"), None).is_ok(), "{session:?}");
         assert_eq!(sent(&srv), 1);
     }
-    std::env::remove_var("HEIMDALL_REVIEW_URL");
 }

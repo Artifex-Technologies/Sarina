@@ -5,7 +5,7 @@
 mod common;
 
 use std::os::unix::fs::PermissionsExt;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::{names, shown, Top};
@@ -328,12 +328,9 @@ fn same(got: &str, want: &str) {
     }
 }
 
-/// SARINA_VAULT belongs to the whole process.
-static VAULT_ENV: Mutex<()> = Mutex::new(());
-
 #[test]
 fn vault_read_reads_a_long_note_whole_with_offset() {
-    let _env = VAULT_ENV.lock().unwrap_or_else(|p| p.into_inner());
+    common::alone::alone!(); // SARINA_VAULT belongs to the whole process
     let top = Top::new("vault-read");
     let root = top.dir("vault");
     // as long as one vault_write may make a note

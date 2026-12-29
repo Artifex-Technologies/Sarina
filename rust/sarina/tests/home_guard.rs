@@ -66,6 +66,60 @@ fn no_test_reads_home_or_leaves_the_memory_home_empty() {
     }
 }
 
+/// The environment is one for all threads of a process: a test file with several tests sets a variable before `main`
+/// (`before_main!`) or in a test that has a process of its own (`alone!`), the function that sets it saying so. A file
+/// with one test has one thread that reads and sets.
+#[test]
+fn no_test_sets_a_variable_beside_another_test() {
+    let sets = regex::Regex::new(r"env::(set_var|remove_var)\(").unwrap();
+    let starts = regex::Regex::new(r"^\s*(pub(\(\w+\))? )?fn \w+").unwrap();
+    let mut seen = 0;
+    for (name, text) in files().into_iter().chain(tarot_files()) {
+        if name.starts_with("common/") || text.lines().filter(|l| l.trim() == "#[test]").count() < 2 {
+            continue;
+        }
+        let mut alone = false;
+        for (n, line) in text.lines().enumerate() {
+            if starts.is_match(line) {
+                alone = false;
+            }
+            alone |= line.contains("alone::alone!();") || line.contains("assert!(common::alone::is_alone(),");
+            if sets.is_match(line) && !line.contains("let sets = ") {
+                seen += 1;
+                assert!(alone, "{name}:{} sets a variable other tests may be reading: see tests/common/alone.rs", n + 1);
+            }
+        }
+    }
+    assert!(seen > 10, "only {seen} places found: the scan is not looking at the tests");
+}
+
+/// The tarot program's tests, which are another crate's: they bring the same made-up home in.
+fn tarot_files() -> Vec<(String, String)> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tarot/tests");
+    let mut paths = Vec::new();
+    walk(&dir, &mut paths);
+    assert!(!paths.is_empty(), "no tests under {}", dir.display());
+    paths.iter().map(|p| (p.strip_prefix(&dir).unwrap().to_string_lossy().into_owned(), std::fs::read_to_string(p).unwrap())).collect()
+}
+
+#[test]
+fn the_tarot_tests_run_under_the_made_up_home_too() {
+    for (name, text) in tarot_files() {
+        assert!(text.contains("#[path = \"../../sarina/tests/common/home.rs\"]\nmod made_up_home;"), "tarot/tests/{name}");
+    }
+}
+
+#[test]
+fn a_test_alone_has_a_process_and_a_home_of_its_own() {
+    let outside = common::home::top().to_owned();
+    if !common::alone::is_alone() {
+        std::fs::write(outside.join("seen"), "").unwrap();
+    }
+    common::alone::alone!();
+    std::env::set_var("SARINA_VAULT", "/made-up"); // no other test of this process could see it
+    assert!(!common::home::top().join("seen").exists());
+}
+
 #[test]
 fn this_binary_runs_under_the_made_up_home() {
     let top = common::home::top();
