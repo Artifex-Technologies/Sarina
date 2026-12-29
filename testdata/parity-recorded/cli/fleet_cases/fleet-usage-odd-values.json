@@ -1,6 +1,7 @@
 {
  "case": "fleet-usage odd values",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-184: sums of tokens stop at the most there can be instead of turning negative",
  "result": {
   "stdout": {
    "@json": {
@@ -10,10 +11,10 @@
     "updatedAt": "NOW",
     "ready": true,
     "hasLocalStats": true,
-    "todayPrompts": -9223372036854775788,
+    "todayPrompts": 9223372036854775807,
     "todaySessions": 11,
-    "todayTotalTokens": 10897,
-    "todayTokensByModel": {"42": 1557, "local-model": 1555, "unknown": 4671, "map[a:true b:[1 <nil> x]]": 1557, "[1.5 1e+21 1e-07]": 1557},
+    "todayTotalTokens": 9223372036854775807,
+    "todayTokensByModel": {"42": 1557, "local-model": 9223372036854775807, "unknown": 4671, "map[a:true b:[1 <nil> x]]": 1557, "[1.5 1e+21 1e-07]": 1557},
     "recentDays": [
      {"date": "{DAY-6}", "messageCount": 0},
      {"date": "{DAY-5}", "messageCount": 0},
@@ -21,15 +22,15 @@
      {"date": "{DAY-3}", "messageCount": 0},
      {"date": "{DAY-2}", "messageCount": 0},
      {"date": "{DAY-1}", "messageCount": 0},
-     {"date": "{DAY}", "messageCount": 10897}
+     {"date": "{DAY}", "messageCount": 9223372036854775807}
     ],
-    "totalPrompts": -9223372036854775788,
+    "totalPrompts": 9223372036854775807,
     "totalSessions": 11,
     "activeDays": 1,
     "activeDates": ["{DAY}"],
     "modelUsage": {
      "42": {"inputTokens": 1200, "outputTokens": 300, "cacheReadInputTokens": 50, "cacheCreationInputTokens": 7},
-     "local-model": {"inputTokens": -9223372036854774609, "outputTokens": -9223372036854775509, "cacheReadInputTokens": 50, "cacheCreationInputTokens": 7},
+     "local-model": {"inputTokens": 9223372036854775807, "outputTokens": 9223372036854775807, "cacheReadInputTokens": 50, "cacheCreationInputTokens": 7},
      "unknown": {"inputTokens": 3600, "outputTokens": 900, "cacheReadInputTokens": 150, "cacheCreationInputTokens": 21},
      "map[a:true b:[1 <nil> x]]": {"inputTokens": 1200, "outputTokens": 300, "cacheReadInputTokens": 50, "cacheCreationInputTokens": 7},
      "[1.5 1e+21 1e-07]": {"inputTokens": 1200, "outputTokens": 300, "cacheReadInputTokens": 50, "cacheCreationInputTokens": 7}

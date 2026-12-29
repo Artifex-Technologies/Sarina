@@ -29,7 +29,7 @@ struct SessionUsage {
 
 impl SessionUsage {
     fn total(&self) -> i64 {
-        self.input.wrapping_add(self.output).wrapping_add(self.cache_read).wrapping_add(self.cache_write)
+        self.input.saturating_add(self.output).saturating_add(self.cache_read).saturating_add(self.cache_write)
     }
 }
 
@@ -228,7 +228,7 @@ fn build_record(sessions: &[SessionUsage]) -> String {
     let (mut today_prompts, mut today_total, mut total_prompts) = (0i64, 0i64, 0i64);
     for s in sessions {
         let total = s.total();
-        total_prompts = total_prompts.wrapping_add(s.prompts);
+        total_prompts = total_prompts.saturating_add(s.prompts);
         total_sessions.insert(s.id.clone());
         active_days.insert(s.day.clone());
         let i = match models.iter().position(|(k, _)| *k == s.model) {
@@ -239,19 +239,19 @@ fn build_record(sessions: &[SessionUsage]) -> String {
             }
         };
         let b = &mut models[i].1;
-        b.input = b.input.wrapping_add(s.input);
-        b.output = b.output.wrapping_add(s.output);
-        b.cache_read = b.cache_read.wrapping_add(s.cache_read);
-        b.cache_write = b.cache_write.wrapping_add(s.cache_write);
+        b.input = b.input.saturating_add(s.input);
+        b.output = b.output.saturating_add(s.output);
+        b.cache_read = b.cache_read.saturating_add(s.cache_read);
+        b.cache_write = b.cache_write.saturating_add(s.cache_write);
         if let Some(n) = recent.get_mut(&s.day) {
-            *n = n.wrapping_add(total);
+            *n = n.saturating_add(total);
         }
         if s.day == today {
-            today_prompts = today_prompts.wrapping_add(s.prompts);
+            today_prompts = today_prompts.saturating_add(s.prompts);
             today_sessions.insert(s.id.clone());
-            today_total = today_total.wrapping_add(total);
+            today_total = today_total.saturating_add(total);
             match today_by_model.iter_mut().find(|(k, _)| *k == s.model) {
-                Some((_, n)) => *n = n.wrapping_add(total),
+                Some((_, n)) => *n = n.saturating_add(total),
                 None => today_by_model.push((s.model.clone(), total)),
             }
         }

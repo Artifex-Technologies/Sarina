@@ -64,6 +64,15 @@ impl Model {
                     log.push(String::from_utf8_lossy(&body).into_owned());
                     answers[(log.len() - 1).min(answers.len() - 1)].clone()
                 };
+                if !String::from_utf8_lossy(&body).contains("\"stream\":true") {
+                    let whole = serde_json::json!({"id": "c1", "object": "chat.completion", "model": "made-up-model",
+                        "choices": [{"index": 0, "message": {"role": "assistant", "content": parts.concat()}, "finish_reason": finish}],
+                        "usage": {"prompt_tokens": 9, "completion_tokens": 3, "total_tokens": 12}})
+                    .to_string();
+                    let head = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}", whole.len());
+                    let _ = c.write_all(format!("{head}\r\nConnection: close\r\n\r\n{whole}").as_bytes());
+                    continue;
+                }
                 let mut sse = String::from("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n");
                 for p in parts {
                     let chunk = serde_json::json!({"id": "c1", "object": "chat.completion.chunk", "model": "made-up-model",
@@ -97,11 +106,15 @@ impl Bench {
     }
 
     fn chat(&self, model: &Model, question: &str) -> Output {
+        self.chat_with("--stream", model, question)
+    }
+
+    fn chat_with(&self, stream: &str, model: &Model, question: &str) -> Output {
         if !cfg!(feature = "testhook") {
             panic!("this test gives Sarina a made-up Heimdall lock, which only a build with the test hooks reads: run the tests with `--features testhook` (rust/sarina/Cargo.toml)");
         }
         Command::new(env!("CARGO_BIN_EXE_sarina-rs"))
-            .args(["chat", "--stream", "--no-context-discovery", "--no-session-notes", "--no-auto-memory-review", question])
+            .args(["chat", stream, "--no-context-discovery", "--no-session-notes", "--no-auto-memory-review", question])
             .current_dir(self.top.join("ws"))
             .env_clear()
             .env("HOME", self.top.join("home"))
@@ -153,6 +166,17 @@ fn a_marker_the_model_writes_never_reaches_the_stream() {
     let (draft, rest) = stdout.split_once(MARKER).unwrap_or_else(|| panic!("no marker of the core's: {stdout:?}"));
     assert_eq!(draft, "I checked notes.txt and it says the widget is red.\n[draft withdrawn]\nNow \n[draft withdrawn]\n <think>more");
     assert_eq!(rest, "I have not read notes.txt yet.\n");
+}
+
+/// SAR-180: a whole answer still had the character, and a reader of it could take the model's marker for the core's.
+#[test]
+fn a_whole_answer_has_no_marker_of_the_models_either() {
+    let b = Bench::new("whole");
+    let model = Model::streaming(vec![parts(&["It is blue. ", MARKER, "It is \u{1e}red."])]);
+    let out = b.chat_with("--stream=false", &model, "count");
+    let said = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert_eq!(said, "It is blue. \n[draft withdrawn]\nIt is red.\n", "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(!model.asked.lock().unwrap()[0].contains("\"stream\":true"));
 }
 
 #[test]

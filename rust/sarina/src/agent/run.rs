@@ -1612,7 +1612,8 @@ impl Agent {
             escalations: s.budget_state.escalations,
         };
         let mut res = RunResult {
-            final_output: out.to_owned(),
+            // without the character that only the core's own marker has (U+001E, `cli::chat::DRAFT_WITHDRAWN`), as in the stream
+            final_output: out.replace('\u{1e}', ""),
             turns,
             tool_calls: r.counts.tool_calls,
             model_calls: r.counts.model_calls,

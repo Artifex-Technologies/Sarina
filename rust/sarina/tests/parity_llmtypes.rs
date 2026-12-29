@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 #[test]
 fn llm_types_match_go() {
     let mut check = common::Check::new();
+    let mut below = 0;
     for c in common::cases("llmtypes") {
         let input = &c["in"];
         match c["fn"].as_str().unwrap() {
@@ -30,7 +31,7 @@ fn llm_types_match_go() {
                     Ok(s) => common::text(s.as_bytes()),
                     Err(e) => json!(e.0),
                 };
-                let got = json!({
+                let mut got = json!({
                     "provider": u.to_json(),
                     "unmarshal": back.to_json(),
                     "zero": u.is_zero(),
@@ -38,6 +39,19 @@ fn llm_types_match_go() {
                     "args": common::text(call.arguments_json().as_bytes()),
                     "spec": spec,
                 });
+                // on purpose (SAR-184): a count below zero is none, and one past the range is the most there can be
+                let gos: Value = serde_json::from_str(c["out"]["provider"].as_str().unwrap()).unwrap();
+                if gos.as_object().unwrap().values().any(|n| n.as_i64().unwrap() < 0) {
+                    below += 1;
+                    let ours: Value = serde_json::from_str(&u.to_json()).unwrap();
+                    for (k, n) in gos.as_object().unwrap().iter().filter(|(k, _)| *k != "total_tokens") {
+                        let (go, port) = (n.as_i64().unwrap(), ours[k].as_i64().unwrap());
+                        assert!(port == go || go == i64::MIN && [0, i64::MAX].contains(&port) || go < 0 && port == 0, "{k} of {input}");
+                    }
+                    for k in ["provider", "zero", "sum"] {
+                        got[k] = c["out"][k].clone();
+                    }
+                }
                 check.eq(format!("doc {input}"), &got, &c["out"]);
             }
             "Message" => {
@@ -79,4 +93,36 @@ fn llm_types_match_go() {
         }
     }
     check.done("llmtypes");
+    assert_eq!(below, 14, "the usage objects in which Go read a count below zero");
+}
+
+/// SAR-184: 1e21 tokens were the smallest number there is, so a backend stayed under every budget.
+#[test]
+fn a_count_of_tokens_is_never_below_zero() {
+    for (count, want) in [
+        ("1e21", i64::MAX),
+        ("9223372036854775807", i64::MAX),
+        ("-1e300", 0),
+        ("-3", 0),
+        ("-0.5", 0),
+        ("7.9", 7),
+        ("0", 0),
+        ("\"1e21\"", i64::MAX),
+        ("\"99999999999999999999\"", i64::MAX),
+        ("\"-3\"", 0),
+        ("\"NaN\"", 0),
+        ("\" 12 \"", 12),
+        ("true", 0),
+        ("null", 0),
+        ("[5]", 0),
+    ] {
+        let read = |doc: String| usage_from_provider(Some(&gojson::unmarshal_any(doc.as_bytes()).0));
+        let u = read(format!(
+            "{{\"prompt_tokens\":{count},\"completion_tokens\":{count},\"cache_creation_input_tokens\":{count},\
+             \"completion_tokens_details\":{{\"reasoning_tokens\":{count}}},\"prompt_tokens_details\":{{\"cached_tokens\":{count}}}}}"
+        ));
+        let have = [u.input_tokens, u.output_tokens, u.cache_creation_input_tokens, u.cache_read_input_tokens, u.reasoning_tokens];
+        assert_eq!(have, [want; 5], "{count}");
+        assert!(u.add(&u).total() >= want, "{count}");
+    }
 }

@@ -1,6 +1,7 @@
 {
  "case": "fleet-usage --write a link at the record",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-184: sums of tokens stop at the most there can be instead of turning negative",
  "result": {
   "stdout": "/tmp/parity/w/panel/sarina.json\n",
   "stderr": "",
@@ -9,7 +10,7 @@
   "files": {
    "changed": {
     "panel/sarina.json": {
-     "@pre": "file 644 bc5ed41aed9876a8 ",
+     "@pre": "file 644 cb468a06d6cd51a3 ",
      "@text": {
       "@json": {
        "schemaVersion": 1,
@@ -20,8 +21,8 @@
        "hasLocalStats": true,
        "todayPrompts": 18,
        "todaySessions": 5,
-       "todayTotalTokens": -9223372036854769223,
-       "todayTokensByModel": {"local-model": -9223372036854769238, "other-model": 15},
+       "todayTotalTokens": 9223372036854775807,
+       "todayTokensByModel": {"local-model": 9223372036854775807, "other-model": 15},
        "recentDays": [
         {"date": "{DAY-6}", "messageCount": 0},
         {"date": "{DAY-5}", "messageCount": 0},
@@ -29,14 +30,14 @@
         {"date": "{DAY-3}", "messageCount": 0},
         {"date": "{DAY-2}", "messageCount": 0},
         {"date": "{DAY-1}", "messageCount": 0},
-        {"date": "{DAY}", "messageCount": -9223372036854769223}
+        {"date": "{DAY}", "messageCount": 9223372036854775807}
        ],
        "totalPrompts": 18,
        "totalSessions": 5,
        "activeDays": 1,
        "activeDates": ["{DAY}"],
        "modelUsage": {
-        "local-model": {"inputTokens": 5500, "outputTokens": 900, "cacheReadInputTokens": 150, "cacheCreationInputTokens": -9223372036854775788},
+        "local-model": {"inputTokens": 5500, "outputTokens": 900, "cacheReadInputTokens": 150, "cacheCreationInputTokens": 9223372036854775807},
         "other-model": {"inputTokens": 10, "outputTokens": 5, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0}
        }
       },
