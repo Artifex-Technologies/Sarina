@@ -1429,6 +1429,8 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
     left out), the earliest of equals; when no line holds one, Go's choice as before. The heading rule and the
     200-character cut are Go's. A hit found by meaning shows the paragraph that was close (unchanged). Five rows of
     the fixture `vault.json` (`search`) changed by hand, 13 snippets and nothing else; `tests/vault_snippet.rs`.
+    Since 2026-12-28 the rarest words decide between lines that hold equally many, and only then the earliest: a word
+    that stands in few notes says more about the question. Two more snippets of the fixture changed by hand.
 - **The day's note is saved under a lock, through a name of its own (2026-12-09).** Go's `daily-report` read the note,
   probed the computer for some seconds and wrote the note it had read, through the one name `<note>.tmp`: a check-up
   line added meanwhile was lost, and two reports at once could rename each other's half-written copy into place. Now

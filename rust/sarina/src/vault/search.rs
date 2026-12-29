@@ -5,6 +5,7 @@
 use super::{Note, Resolver};
 use crate::gomath;
 use crate::gotext;
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
 /// A note that has more links than this (or a fifth of the vault) is an index: its links say nothing about relatedness.
@@ -143,7 +144,7 @@ pub fn search(notes: &[Note], query: &str, limit: usize) -> Vec<Hit> {
             path: notes[i].path.clone(),
             title: notes[i].title.clone(),
             score: score[&i],
-            snippet: snippet(&notes[i].body, &q),
+            snippet: snippet(&notes[i].body, &q, &df),
             why: ["keywords", "linked", "recent"].into_iter().filter(|w| why[&i].contains(w)).collect(),
         })
         .collect()
@@ -157,13 +158,15 @@ fn rank(scores: &[f64]) -> Vec<usize> {
 }
 
 /// The line shown for a keyword hit, not blank and not a heading, cut to 200 characters: the line holding the most of
-/// the query's terms as whole words (by [`terms`], so the stop words count for nothing), the earliest of equals. A line
+/// the query's terms as whole words (by [`terms`], so the stop words count for nothing); of equals the one with the rarest
+/// of them, by how many notes hold each (`df`), then the earliest. A line
 /// that only holds a term inside a word ("me" in "meeting") is not it: Go took the first line holding a term anywhere,
 /// so for a talk log the line shown was often not the one the query was about. When no line holds a whole term, Go's
 /// choice: the first line holding a term anywhere, else the first line.
-fn snippet(body: &str, q: &[String]) -> String {
+fn snippet(body: &str, q: &[String], df: &HashMap<String, usize>) -> String {
     let want: HashSet<&str> = q.iter().map(String::as_str).collect();
-    let (mut first, mut inside, mut best, mut most) = ("", "", "", 0);
+    let (mut first, mut inside, mut best) = ("", "", "");
+    let mut most = (0, Reverse(Vec::new()));
     for l in body.split('\n') {
         let l = gotext::trim_space(l);
         if l.is_empty() || l.starts_with("# ") {
@@ -179,12 +182,14 @@ fn snippet(body: &str, q: &[String]) -> String {
             }
         }
         let have: HashSet<String> = terms(l).into_iter().collect();
-        let n = want.iter().filter(|t| have.contains(**t)).count();
-        if n > most {
-            (best, most) = (l, n);
+        let mut found: Vec<usize> = want.iter().filter(|t| have.contains(**t)).map(|t| df.get(*t).copied().unwrap_or(usize::MAX)).collect();
+        found.sort_unstable();
+        let held = (found.len(), Reverse(found));
+        if held > most {
+            (best, most) = (l, held);
         }
     }
-    let pick = if most > 0 {
+    let pick = if most.0 > 0 {
         best
     } else if !inside.is_empty() {
         inside

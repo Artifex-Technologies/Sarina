@@ -73,6 +73,14 @@ fn of_lines_holding_as_many_words_the_earliest_is_shown() {
     // a line holding both words is shown before either
     let v = vault(&top, &[("Pets.md", &format!("{note}the cat and the dog played\n"))]);
     assert_eq!(snippet(&v, "cat dog", "Pets.md"), "the cat and the dog played");
+    // of as many words the one that fewer notes hold tells more, wherever its line stands
+    let others = [("Pets.md", note), ("Cats.md", "a cat\n"), ("More.md", "one more cat\n")];
+    let v = vault(&top, &others);
+    assert_eq!(snippet(&v, "cat dog", "Pets.md"), "the dog barked at noon");
+    let v = vault(&top, &[("Pets.md", "# Pets\nthe dog and the cat\nthe dog and the parrot\n"), others[1], others[2]]);
+    assert_eq!(snippet(&v, "cat dog parrot", "Pets.md"), "the dog and the parrot");
+    std::fs::remove_file(top.0.join("vault/Cats.md")).unwrap();
+    std::fs::remove_file(top.0.join("vault/More.md")).unwrap();
     // a word counts once however often a line holds it
     let note = "# Pets\ncat cat cat\nthe dog and the cat\n";
     let v = vault(&top, &[("Pets.md", note)]);

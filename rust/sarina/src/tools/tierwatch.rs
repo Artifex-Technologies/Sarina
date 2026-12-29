@@ -612,14 +612,26 @@ fn plain_tier(line: &[u8]) -> Option<char> {
     }
 }
 
-/// Puts the lines of these variables back as they were, and leaves every other line. False when only the whole file can go
-/// back.
+/// The end of a text that is the beginning of one of the new lines about these variables: what a command leaves that was
+/// stopped in the middle of writing one more.
+fn half_line<'a>(now: &[&'a [u8]], was: &[&[u8]], text: &[u8], vars: &[&str]) -> Option<&'a [u8]> {
+    let (half, before) = now.split_last().filter(|_| !text.ends_with(b"\n"))?;
+    let of = |line: &&[u8]| names(line, vars) && !was.contains(line) && line.starts_with(half);
+    (!was.contains(half) && before.iter().any(of)).then_some(*half)
+}
+
+/// Puts the lines of these variables back as they were, with what a stopped command wrote of one more, and leaves every other
+/// line. False when only the whole file can go back.
 fn lines_back(was: &Seen, now: &Seen, vars: &[&str]) -> Result<bool> {
     let mut now = now.clone();
     for _ in 0..ROUNDS {
         let mut old = was.lines().into_iter().filter(|line| names(line, vars));
         let mut text = Vec::new();
-        for line in now.lines() {
+        let mut lines = now.lines();
+        if half_line(&lines, &was.lines(), now.text.as_deref().unwrap_or_default(), vars).is_some_and(|half| !names(half, vars)) {
+            lines.pop();
+        }
+        for line in lines {
             let ours = names(line, vars);
             if ours && line.contains(&b'\n') {
                 // its quotes may have taken in lines that are none of these

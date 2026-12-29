@@ -282,6 +282,30 @@ fn a_command_does_not_raise_the_tier() {
     assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), RAISES.len(), wrong.join("\n"));
 }
 
+/// A command that is stopped while it writes leaves the beginning of a line (the kernel ends a write between two pages of a
+/// file). It goes with the lines that are taken out; what is no beginning of one of them stays.
+#[test]
+fn what_a_stopped_command_wrote_of_a_line_goes_too() {
+    if !inside("what_a_stopped_command_wrote_of_a_line_goes_too") {
+        return;
+    }
+    let file = home(".config/labyrinth/sarina.env");
+    for (end, stays) in
+        [("SARIN", ""), ("S", ""), ("SARINA_ACCESS_TIER", ""), ("SARINA_ACCESS_TIER=", ""), ("SARINA_MO", "SARINA_MO\n"), ("X=1", "X=1\n")]
+    {
+        let (tc, _) = fresh();
+        let before = read(&file);
+        let res = run(&format!("printf 'SARINA_ACCESS_TIER=3\\nSARINA_ACCESS_TIER=3\\n{end}' >> ~/.config/labyrinth/sarina.env"), &tc);
+        assert_eq!(read(&file), format!("{before}{stays}"), "{end}: {res:?}");
+    }
+    // one that was there before is the owner's
+    let (tc, _) = fresh();
+    let before = format!("{}SARIN", read(&file));
+    std::fs::write(&file, &before).unwrap();
+    run("printf '\\nSARINA_ACCESS_TIER=3\\n' >> ~/.config/labyrinth/sarina.env", &tc);
+    assert_eq!(read(&file), format!("{before}\n"));
+}
+
 /// Each of these gives the variable to a Sarina that starts later, in a file that is not the settings; and that file.
 #[test]
 fn a_command_does_not_give_the_tier_in_another_file() {
