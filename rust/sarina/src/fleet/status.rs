@@ -445,7 +445,7 @@ fn render(statuses: &[AgentStatus]) -> String {
 fn read_self(session_dirs: &[Vec<u8>], proc_root: &[u8]) -> (bool, String) {
     let mut last: Option<(i64, u32)> = None;
     for d in session_dirs {
-        if let Some(st) = stat(d) {
+        if let Some(st) = stat(crate::testguard::checked_dir("a session folder", d)) {
             if st.is_dir && last.is_none_or(|l| st.mtime > l) {
                 last = Some(st.mtime);
             }
