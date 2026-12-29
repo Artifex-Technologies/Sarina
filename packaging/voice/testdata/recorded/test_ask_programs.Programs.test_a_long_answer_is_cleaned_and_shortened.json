@@ -1,13 +1,13 @@
 {
  "case": "test_ask_programs.Programs.test_a_long_answer_is_cleaned_and_shortened",
  "from": "sarina-voice",
- "changed": "SAR-115: the spoken brief asks for one or two short sentences, about 30 words (changed on purpose after the switch, commit 6c3221e, 2026-11-11); the Python original asks for at most three, about 60",
+ "changed": "SAR-115: the spoken brief asks for one or two short sentences, about 30 words (changed on purpose after the switch, commit 6c3221e, 2026-11-11); the Python original asks for at most three, about 60 | SAR-222: a heading without a full stop gets one, so it is spoken as a sentence of its own; the Python original ran it into the line after it",
  "exchanges": [
   {
    "from": "sarina-voice",
    "result": [
     0,
-    "Plan Check the tyres [gentle]. Pump them to 4 bar. Oil the chain. Sentence number 0 is here. Sentence number 1 is here. Sentence number 2 is here. Sentence number 3 is here. Sentence number 4 is here. Sentence number 5 is here. Sentence number 6 is here. Sentence number 7 is here. Sentence number 8 is here. Sentence number 9 is here. Sentence number 10 is here. Sentence number 11 is here.\n",
+    "Plan. Check the tyres [gentle]. Pump them to 4 bar. Oil the chain. Sentence number 0 is here. Sentence number 1 is here. Sentence number 2 is here. Sentence number 3 is here. Sentence number 4 is here. Sentence number 5 is here. Sentence number 6 is here. Sentence number 7 is here. Sentence number 8 is here. Sentence number 9 is here. Sentence number 10 is here. Sentence number 11 is here.\n",
     "",
     {
      "changed": [

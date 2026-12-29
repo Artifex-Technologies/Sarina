@@ -96,13 +96,23 @@ fn sum_input(n: usize, kind: u32, seed: u64) -> Vec<f32> {
         .collect()
 }
 
+/// Whether the port cuts `text` otherwise than the Python on purpose (SAR-221): a word such as "Mr." stands before a space.
+fn has_short(text: &str) -> bool {
+    text.char_indices().any(|(i, c)| sarina_voice::py::is_space(c) && sarina_voice::rx::is_short(&text[..i]))
+}
+
+/// What these sentences say, wherever they are cut (a cut may add a full stop, or fall at a comma).
+fn words<'a>(sentences: impl Iterator<Item = &'a String>) -> String {
+    sentences.flat_map(|s| s.chars()).filter(|c| !sarina_voice::py::is_space(*c) && *c != '.').collect()
+}
+
 #[test]
 fn the_text_functions_answer_as_the_python_service_did() {
     let rec = recorded("text.json");
     let table = pairs(get(&rec, "table"));
     let texts = arr(get(&rec, "texts"));
     assert_eq!(texts.len(), 400);
-    let mut hangs = 0;
+    let (mut hangs, mut short) = (0, 0);
     for (i, c) in texts.iter().enumerate() {
         let t = st(get(c, "text"));
         assert_eq!(text::mark_delivery(t), st(get(c, "mark")), "mark_delivery, text {i}: {t:?}");
@@ -115,15 +125,31 @@ fn the_text_functions_answer_as_the_python_service_did() {
         let split = text::split_sentences(t);
         match get(c, "split") {
             Value::Str(s) if s == "python-hangs" => hangs += 1,
+            want if has_short(t) && split != strs(want) => {
+                short += 1;
+                assert_eq!(words(split.iter()), words(strs(want).iter()), "split_sentences, the words of text {i}: {t:?}");
+            }
             want => assert_eq!(split, strs(want), "split_sentences, text {i}: {t:?}"),
         }
         let sentences = text::sentences(t, &table);
         match get(c, "sentences") {
             Value::Str(s) if s == "python-hangs" => hangs += 1,
+            want if has_short(&text::clean(&text::mark_delivery(t), &table)) && sentences != pairs(want) => {
+                short += 1;
+                let want = pairs(want);
+                let told = |s: &[(String, String)]| s.iter().map(|(name, _)| name.clone()).filter(|n| !n.is_empty()).collect::<Vec<_>>();
+                assert_eq!(told(&sentences), told(&want), "sentences, the deliveries of text {i}: {t:?}");
+                assert_eq!(
+                    words(sentences.iter().map(|(_, s)| s)),
+                    words(want.iter().map(|(_, s)| s)),
+                    "sentences, the words of text {i}: {t:?}"
+                );
+            }
             want => assert_eq!(sentences, pairs(want), "sentences, text {i}: {t:?}"),
         }
     }
     assert_eq!(hangs, 8, "the texts on which the Python hung");
+    assert_eq!(short, 75, "the answers that differ because an abbreviation ends no sentence");
 }
 
 #[test]

@@ -427,7 +427,7 @@ impl Mapped {
     }
 }
 
-fn is_line_break(c: char) -> bool {
+pub fn is_line_break(c: char) -> bool {
     matches!(c, '\n' | '\r' | '\x0b' | '\x0c' | '\x1c' | '\x1d' | '\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}')
 }
 
@@ -496,7 +496,7 @@ enum Part {
     Add(&'static str, usize),
 }
 
-/// One line as it is spoken: a heading's marks dropped; a list item without its marker, a full stop after it when it ends
+/// One line as it is spoken: a heading without its marks and a list item without its marker, a full stop after either when it ends
 /// without one; a table's row as its cells (", " between them), its line under the heading row dropped, and a rule (---)
 /// dropped. A marker with nothing after it is dropped with its line, so it is never a sentence of its own. `whole`: the
 /// line has ended (until it has, no full stop is put after it). A marker is the line's first thing, after spaces: a
@@ -552,7 +552,13 @@ fn line_parts(line: &str, whole: bool) -> Vec<Part> {
         parts.push(Part::Keep(end, line.len()));
         return parts;
     }
-    vec![Part::Keep(0, lead), Part::Keep(start, line.len())]
+    if start == lead || start == end {
+        return vec![Part::Keep(0, lead), Part::Keep(start, line.len())];
+    }
+    let mut parts = vec![Part::Keep(0, lead), Part::Keep(start, end)];
+    full_stop(&mut parts, body, end);
+    parts.push(Part::Keep(end, line.len()));
+    parts
 }
 
 /// Where what follows the list marker at `at` of `line` starts (after the spaces behind it), if a marker stands there.
@@ -1695,7 +1701,12 @@ impl Streamer {
             let live = self.live().0;
             let mut open = R_OPEN.find(live).map_or(live.len(), |m| m.start());
             self.settled += loop {
-                let place = live[..open].rfind(py::is_space).unwrap_or(0);
+                let mut place = live[..open].rfind(py::is_space).unwrap_or(0);
+                // "etc. " ends no sentence, but a line's end right after it does
+                let word = py::rstrip(&live[..open]);
+                if word.len() < open && rx::is_short(word) {
+                    place = word.rfind(py::is_space).unwrap_or(0);
+                }
                 // where the next bracket closes, the place is inside a link's text: a link stays whole
                 let inside = live[place..].find(['[', ']']).is_some_and(|i| live[place + i..].starts_with(']'));
                 match live[..place].rfind('[') {

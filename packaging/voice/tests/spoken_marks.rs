@@ -83,17 +83,19 @@ fn bullets_headings_and_marks_are_not_said() {
     speaks(
         reply,
         &[
-            "What you need Flour, two cups.",
+            "What you need.",
+            "Flour, two cups.",
             "Sugar, one cup.",
             "butter.",
             "Read the recipe and the picture first.",
             "Keep calm and bake.",
-            "Steps Stir it.",
+            "Steps.",
+            "Stir it.",
         ],
     );
     assert_eq!(
         flatten(reply),
-        "What you need\nFlour, two cups. Sugar, one cup. butter.\nRead the recipe and the picture first. Keep calm and bake.\n\nSteps Stir it."
+        "What you need.\nFlour, two cups. Sugar, one cup. butter.\nRead the recipe and the picture first. Keep calm and bake.\n\nSteps. Stir it."
     );
 }
 
@@ -125,12 +127,6 @@ fn numbers_and_marks_that_belong_to_a_sentence_stay() {
         }
         assert_eq!(flatten(text), want.join(" "), "{text:?} as a whole answer");
     }
-    // abbreviations were cut after their full stop before (the cut knows none) and still are; nothing of them is lost
-    for text in ["Ask Dr. Smith about it.", "Bring tools, e.g. a hammer."] {
-        for way in ways(text) {
-            assert_eq!(spoken_in(&way).join(" "), text, "cut as {way:?}");
-        }
-    }
     // a number in the middle of a line is no marker: inline steps keep the words they had
     assert_eq!(spoken_in(&["Steps: 1. Mix it. 2. Bake it."]), ["Steps: 1. Mix it.", "Bake it."]);
     // the rest of a line after a sentence is not a line of its own: what follows " 2. " ends no sentence at the line's end,
@@ -138,6 +134,34 @@ fn numbers_and_marks_that_belong_to_a_sentence_stay() {
     for way in ways("Mix it. 2. Bake it\nServe it.") {
         assert_eq!(spoken_in(&way), ["Mix it.", "Bake it. Serve it."], "cut as {way:?}");
     }
+}
+
+/// "Dr." and "e.g." were the end of a sentence, so the voice stopped after them and began anew.
+#[test]
+fn an_abbreviation_does_not_end_a_sentence() {
+    for short in [
+        "Dr.", "Mr.", "Mrs.", "Ms.", "Prof.", "St.", "Mt.", "Jr.", "Sr.", "Sgt.", "Lt.", "Capt.", "Inc.", "Ltd.", "Dept.", "e.g.", "i.e.",
+        "etc.", "vs.", "approx.", "ca.", "cf.", "p.m.", "a.m.", "U.S.", "tbsp.", "tsp.", "oz.", "lb.", "(e.g.", "E.G.", "DR.",
+    ] {
+        speaks(&format!("Take {short} Smith along. Then go."), &[&format!("Take {short} Smith along."), "Then go."]);
+    }
+    speaks("Ask **Dr.** Smith, e.g. *Mr.* Jones, etc. first. Done.", &["Ask Dr. Smith, e.g. Mr. Jones, etc. first.", "Done."]);
+    // the end of a line or of the answer is a sentence's end, whatever word stands there
+    speaks("Bring nails, etc.\nThen start.", &["Bring nails, etc.", "Then start."]);
+    speaks("Bring nails, etc. \nThen start.", &["Bring nails, etc.", "Then start."]);
+    speaks("- Flour, 2 tbsp.\n- Milk, 3 oz.\n", &["Flour, 2 tbsp.", "Milk, 3 oz."]);
+    speaks("Be there at 5 p.m.", &["Be there at 5 p.m."]);
+    // words that only look like one, and other ends
+    speaks("Is it on? No. It is off. Plan B. Go! Mr? Yes.", &["Is it on?", "No.", "It is off.", "Plan B.", "Go!", "Mr?", "Yes."]);
+}
+
+/// A heading without a full stop ran into the line after it ("Steps Stir it.").
+#[test]
+fn a_heading_is_a_sentence_of_its_own() {
+    speaks("## Steps\nStir it.", &["Steps.", "Stir it."]);
+    speaks("# What now?\n\nStir it.\n### Notes: \nServe it.", &["What now?", "Stir it.", "Notes: Serve it."]);
+    speaks("Stir it.\n## **Done**", &["Stir it.", "Done."]);
+    speaks("##\nStir it.", &["Stir it."]);
 }
 
 #[test]
