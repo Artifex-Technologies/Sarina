@@ -1167,6 +1167,15 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   run's tokens past the top turned negative, under every token budget. The port's sums stop at the top (and at the
   bottom). `llmtypes.json`'s six cases of numbers past the range changed by hand: a sum of two smallest integers is the
   smallest, not 0 (and such a usage is no longer "zero").
+- **A count of tokens is never below zero (2026-12-28, SAR-184).** Go's conversion made the smallest integer of a count past
+  the range (1e21), and took a negative one as it was: a backend stayed under every token budget with either. In a usage
+  object (`usage_from_provider`, a session file's too) a count below zero is none now, and one past the range is the most
+  there can be. `llmtypes.json` keeps Go's answers; `parity_llmtypes.rs` holds the port to this rule where Go's have a count
+  below zero, and `parity_session.rs` where a session's counts differ by it; the number of both is fixed. `fleet-usage`'s
+  sums stop at the top too: 17 of its recordings had a negative total and are regenerated.
+- **A whole answer has no marker character (2026-12-28, SAR-180).** The stream leaves out the model's U+001E since SAR-164,
+  so that the draft-withdrawn marker is only ever the core's. A run's final output (`chat` without `--stream`, the app host, the
+  service, `--json`) leaves it out too. The saved conversation keeps the reply as it came.
 - **A session file's counts cannot wrap (2026-12-09).** `turns`, `tool_calls` and `budget_state.model_calls` come
   from a file. At the top of the range the next turn's number (`base + turn`) stopped a debug build and wrapped below
   zero in a release one, which put the session under every budget; and a count at the top, written back as the number

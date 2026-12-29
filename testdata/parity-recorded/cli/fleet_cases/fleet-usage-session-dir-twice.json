@@ -1,5 +1,6 @@
 {
  "case": "fleet-usage --session-dir twice",
- "from": "go",
- "result": {"stdout": {"@shared": "text:a593d83e626ae422"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-184: sums of tokens stop at the most there can be instead of turning negative",
+ "result": {"stdout": {"@shared": "text:23fddd66b6f96c1d"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

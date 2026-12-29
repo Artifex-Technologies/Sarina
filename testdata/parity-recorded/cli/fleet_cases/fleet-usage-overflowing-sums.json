@@ -1,6 +1,7 @@
 {
  "case": "fleet-usage overflowing sums",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-184: the sums of the usage record stop at the top; Go's wrapped below zero",
  "result": {
   "stdout": {
    "@json": {
@@ -10,10 +11,10 @@
     "updatedAt": "NOW",
     "ready": true,
     "hasLocalStats": true,
-    "todayPrompts": 9223372036854775805,
+    "todayPrompts": 9223372036854775807,
     "todaySessions": 3,
-    "todayTotalTokens": -6,
-    "todayTokensByModel": {"local-model": -6},
+    "todayTotalTokens": 9223372036854775807,
+    "todayTokensByModel": {"local-model": 9223372036854775807},
     "recentDays": [
      {"date": "{DAY-6}", "messageCount": 0},
      {"date": "{DAY-5}", "messageCount": 0},
@@ -21,13 +22,13 @@
      {"date": "{DAY-3}", "messageCount": 0},
      {"date": "{DAY-2}", "messageCount": 0},
      {"date": "{DAY-1}", "messageCount": 0},
-     {"date": "{DAY}", "messageCount": -6}
+     {"date": "{DAY}", "messageCount": 9223372036854775807}
     ],
-    "totalPrompts": 9223372036854775805,
+    "totalPrompts": 9223372036854775807,
     "totalSessions": 3,
     "activeDays": 1,
     "activeDates": ["{DAY}"],
-    "modelUsage": {"local-model": {"inputTokens": 9223372036854775805, "outputTokens": 9223372036854775805, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0}}
+    "modelUsage": {"local-model": {"inputTokens": 9223372036854775807, "outputTokens": 9223372036854775807, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0}}
    },
    "@style": "go+newline"
   },

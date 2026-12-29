@@ -72,13 +72,25 @@ impl Usage {
     }
 }
 
+/// A count of tokens as a backend or a file gives it: never below zero, and one past the range is the most there can be. (In Go's
+/// conversion 1e21 was the smallest number there is, which stays under every budget; SAR-184.)
+fn count(v: Option<&Any>) -> i64 {
+    let of = |f: f64| f.max(0.0) as i64; // (which stops at the top, and makes NaN nothing)
+    match v {
+        Some(Any::Number(f)) => of(*f),
+        Some(Any::Int(n)) => (*n).max(0),
+        Some(Any::String(s)) => {
+            let s = crate::gotext::trim_space(s);
+            crate::gotext::atoi(s.as_bytes()).map_or_else(|| crate::gotext::parse_float(s).map_or(0, of), |n| n.max(0))
+        }
+        _ => 0,
+    }
+}
+
 /// Go's `UsageFromProvider`: a provider's "usage" object (OpenAI, Ollama or Anthropic names); anything else is zeros.
 pub fn usage_from_provider(v: Option<&Any>) -> Usage {
     let Some(Any::Object(m)) = v else { return Usage::default() };
-    let num = |k: &str| match m.get(k) {
-        Some(Any::Bool(_)) => 0,
-        x => as_int(x).unwrap_or(0),
-    };
+    let num = |k: &str| count(m.get(k));
     let first = |keys: &[&str]| keys.iter().map(|k| num(k)).find(|&n| n != 0).unwrap_or(0);
     let mut u = Usage {
         input_tokens: first(&["input_tokens", "prompt_tokens", "prompt_eval_count"]),
@@ -88,10 +100,10 @@ pub fn usage_from_provider(v: Option<&Any>) -> Usage {
         reasoning_tokens: num("reasoning_tokens"),
     };
     if let (Some(Any::Object(d)), 0) = (m.get("completion_tokens_details"), u.reasoning_tokens) {
-        u.reasoning_tokens = as_int(d.get("reasoning_tokens")).unwrap_or(0);
+        u.reasoning_tokens = count(d.get("reasoning_tokens"));
     }
     if let (Some(Any::Object(d)), 0) = (m.get("prompt_tokens_details"), u.cache_read_input_tokens) {
-        u.cache_read_input_tokens = as_int(d.get("cached_tokens")).unwrap_or(0);
+        u.cache_read_input_tokens = count(d.get("cached_tokens"));
     }
     u
 }
