@@ -321,3 +321,68 @@ fn a_missing_markers_folder_is_made_private_for_a_question_without_a_conversatio
     assert_eq!(m.permissions().mode() & 0o7777, 0o700);
     assert!(markers(&w).is_empty(), "the marker was not removed");
 }
+
+/// A conversation in a folder that is reached through a link (labyrinth-sarina, or the run-time folder itself) is asked as a
+/// question without one: nothing there is read, written or made, and the question is answered (SAR-238).
+#[test]
+fn a_conversation_follows_no_linked_folder() {
+    for voice in [false, true] {
+        for runtime in [false, true] {
+            let w = World::new(&format!("conv-dirlink-{voice}-{runtime}"));
+            answering(&w, true);
+            // what is there would be resumed, and the last turn would make the question an echo (exit 3)
+            let echo = "you named the router bob again";
+            let (env, there) = if runtime {
+                std::os::unix::fs::symlink(w.root.join("run"), w.root.join("runlink")).unwrap();
+                (vec![("XDG_RUNTIME_DIR", w.path("runlink"))], RUN.to_string())
+            } else {
+                std::fs::remove_dir(w.root.join(RUN)).unwrap();
+                std::fs::create_dir_all(w.root.join("elsewhere/dir")).unwrap();
+                std::os::unix::fs::symlink(w.root.join("elsewhere/dir"), w.root.join(RUN)).unwrap();
+                (vec![], "elsewhere/dir".to_string())
+            };
+            w.write(&format!("{there}/conv-d1.session"), "abc123");
+            w.write(&format!("{there}/conv-d1.session.last"), &format!("q\nHa, {echo}."));
+            aged(&w, &format!("{there}/conv-d1.session"), 660);
+            let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+            for id in ["d1", "d2"] {
+                let mut args = vec!["--conversation", id];
+                if voice {
+                    args.push("--voice");
+                }
+                args.push(echo);
+                let (code, out) = w.ask(&args, &env);
+                assert_eq!((code, out.as_str()), (0, "Hi there.\n"), "voice {voice}, runtime {runtime}, {id}");
+                let _ = std::fs::remove_file(w.root.join("sessions/s01.json"));
+            }
+            assert!(w.sarina_calls("resume").is_empty(), "voice {voice}, runtime {runtime}: {:?}", w.calls());
+            assert_eq!(markers_in(&w, &there), ["conv-d1.session", "conv-d1.session.last"], "voice {voice}, runtime {runtime}");
+            assert_eq!(w.read(&format!("{there}/conv-d1.session")).as_deref(), Some("abc123"));
+            assert_eq!(w.read(&format!("{there}/conv-d1.session.last")).as_deref(), Some(format!("q\nHa, {echo}.").as_str()));
+            let age = std::fs::metadata(w.root.join(&there).join("conv-d1.session")).unwrap().modified().unwrap().elapsed().unwrap();
+            assert!(age > Duration::from_secs(600), "voice {voice}, runtime {runtime}: its time was made now");
+        }
+    }
+}
+
+/// The folder a conversation began in is the one it ends in: one put in its place while the answer was written gets nothing.
+#[test]
+fn a_folder_that_changes_hands_during_the_answer_is_not_written_to() {
+    let w = World::new("conv-swap");
+    let (run, sessions) = (w.path(RUN), support::quoted(&w.path("sessions")));
+    std::fs::create_dir_all(w.root.join("elsewhere/dir")).unwrap();
+    w.write("elsewhere/dir/conv-s1.session", "");
+    let elsewhere = support::quoted(&w.path("elsewhere/dir"));
+    w.sarina(&format!(
+        "chat) {bin}/mv {run} {run_old}; {bin}/ln -s {elsewhere} {run}; : > {sessions}/s01.json; printf 'Hi.\\n' ;;",
+        bin = bin_dir(),
+        run_old = support::quoted(&format!("{run}.old")),
+        run = support::quoted(&run),
+    ));
+    let (code, _) = w.ask(&["--voice", "--conversation", "s1", "hello"], &[]);
+    assert_eq!(code, 0);
+    assert_eq!(markers_in(&w, "elsewhere/dir"), ["conv-s1.session"]);
+    assert_eq!(w.read("elsewhere/dir/conv-s1.session").as_deref(), Some(""));
+    assert_eq!(w.read(&format!("{RUN}.old/conv-s1.session")).as_deref(), Some("s01"));
+    assert_eq!(markers_in(&w, &format!("{RUN}.old")), ["conv-s1.session", "conv-s1.session.last"]);
+}

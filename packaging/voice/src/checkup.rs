@@ -419,16 +419,13 @@ pub fn note(c: &Checkup, vault: &str, text: &str) -> PyResult<()> {
     let today = now.date_iso();
     let name = format!("{}.md", today);
     let line = format!("- {} check-up: {}\n", now.hm(), text);
-    // a Daily that is a link leading out of the vault gets no line, as the core refuses to write the day's note there;
-    // one that cannot be opened (a file in its place, a folder this account may not enter) is left alone and the line
-    // is kept outside the vault, as the security review is: an error here would end the check-up before it keeps its
-    // state, every day until the name was cleared
+    // a Daily that is a link leading out of the vault gets nothing, as the core refuses to write the day's note there, and
+    // one that cannot be opened (a file in its place, a folder this account may not enter) is left alone: the line is then
+    // kept outside the vault, as the security review is. An error here would end the check-up before it keeps its state,
+    // every day until the name was cleared
     let d = match vaultdir::open(vault, "Daily") {
         Ok(Some(d)) => d,
-        Ok(None) => {
-            eprintln!("Daily is a link that leads out of the vault: the check-up's line is not written");
-            return Ok(());
-        }
+        Ok(None) => return keep_line_outside(c, &name, &line, "Daily is a link that leads out of the vault"),
         Err(e) => return keep_line_outside(c, &name, &line, &format!("Daily cannot be opened ({})", e)),
     };
     // `sarina daily-report` rewrites the same note: one of us at a time, from reading it to putting the new one in place

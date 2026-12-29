@@ -161,7 +161,7 @@ fn a_check_up_line_goes_into_a_daily_folder_of_the_vaults_own() {
 }
 
 #[test]
-fn a_daily_link_that_leads_out_of_the_vault_gets_no_check_up_line() {
+fn the_line_of_a_daily_that_leads_out_of_the_vault_is_kept_outside() {
     let top = Top::new("daily-out");
     let away = top.0.join("away");
     std::fs::create_dir_all(&away).unwrap();
@@ -177,7 +177,11 @@ fn a_daily_link_that_leads_out_of_the_vault_gets_no_check_up_line() {
     symlink(top.0.join("not-there"), top.0.join("vault/Daily")).unwrap();
     note_at(&top.0, &top.vault(), "all fine").unwrap();
     assert!(!top.0.join("not-there").exists(), "the link's target was made");
-    assert_eq!(names(&top.0), ["away", "vault"]);
+    // each line is where it goes without a vault, as the security review is (SAR-241)
+    let kept = only_file(&top.0.join("data/sarina/daily"));
+    assert_eq!(kept.lines().filter(|l| l.starts_with("- ") && l.ends_with(" check-up: all fine")).count(), 3, "{kept}");
+    assert_eq!(kept.lines().count(), 3, "{kept}");
+    assert_eq!(names(&top.0), ["away", "data", "vault"]);
 }
 
 #[test]
