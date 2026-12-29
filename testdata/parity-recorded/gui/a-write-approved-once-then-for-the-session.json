@@ -1,6 +1,7 @@
 {
  "case": "a write approved once, then for the session",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-143: the console is told when an answer is sent back, withdrawn or replaced, and its page takes the draft away",
  "result": {
   "responses": [
    [
@@ -360,7 +361,7 @@
        ""
       ]
      },
-     "@text": {"@shared": "text:f86b8bf5be72fe85"}
+     "@text": {"@shared": "text:4ac9bb293ba930e9"}
     }
    ],
    [

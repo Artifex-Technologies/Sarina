@@ -553,8 +553,17 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   two events carry the hidden text, every reply the session keeps is hidden when the run ends, however it ends, and
   the plan is hidden (and a script of the kind below cut out of it) where it is submitted. One value of
   `agentrun.json` changed by hand for it: the `assistant_message` event of `streamed with a secret`, which Go's
-  listener got with the password in it. A value that compaction has folded into a summary is in no tool message any
-  more and is not found.
+  listener got with the password in it.
+- **A value stays hidden after its result has left the session (SAR-143, 2026-12-29).** The values were looked for in the
+  tool messages each time they were needed, three to four times a turn, so once a result was cleared to one line, snipped
+  or folded into a digest its values were forgotten, though the model had read them. Now a run reads each result once and
+  keeps what it held until the run ends (`agent::secrets::Known`; in memory only). What outlives a result does not carry
+  the value: the previews and digests are hidden before they are cut to length, the model that writes notes or a summary
+  is not shown it, and notes from before are given on without it. When the run ends, a value no result shows as a secret
+  any more is blanked in everything the session file keeps but the person's own messages (a call's arguments, a result
+  that shows it without a name, the record of commands), since the next prompt's run could not know it for one. A session
+  whose history an earlier version folded away may still hold a value in its digest. `tests/agent_loop.rs`,
+  `tests/hiding.rs`.
 
 - **The name decides what is a secret, not three letters in it** (2026-12-09): Go's pattern took every setting whose
   name holds `pass`, `token` or `auth` anywhere, so after a `git log` the answer said "by [hidden] Doe" (`Author:
@@ -590,9 +599,19 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   session file too (event `exfil_removed`); an answer that still suggests turning a security piece off is delivered
   whole with a caution after it (event `security_caution`), because the words alone do not tell advice from what was
   asked for. `answer_replaced` carries the answer as it leaves, and the chat prints it after a withdrawn draft.
-  Known limits: with streaming on, the draft was already shown when the check runs; a script outside a closed code
-  fence is not seen, and neither is one whose fence the length limit split over two stored replies (the answer
-  handed out is joined first and is clean).
+  Known limits: with streaming on, the draft was already shown when the check runs; a script whose fence the length
+  limit split over two stored replies is not seen in them (the answer handed out is joined first and is clean).
+- **Code in an answer is found however it is written (SAR-143, 2026-12-29).** Go's pattern for a block takes one word after
+  the opening "```": a block opened as "```sh title=x" was none, so its closing fence opened the next and the script after
+  it was never judged; nor was one whose fence is never closed, or one without a fence. `agent::code_parts` pairs fences
+  line by line (longer fences, tildes, quotes and lists too) and also reads code in backticks and runs of lines that are
+  commands or a program by their look; a sentence that speaks of keys and `curl` is no script. The look of a line is a
+  guess, so a script written to pass for prose still can. `inventedCode` keeps Go's pattern.
+- **The console and the scrubber (SAR-143, 2026-12-29).** The web console is told of `claim_check`, `nudge_withdrawn` and
+  `answer_replaced`, as the app host's clients are, and takes the draft away; it went on showing it, a script that had been
+  cut out included (four recordings of the GUI differential hold the new events and the page). `runkit::scrubber` had its own list of names: it now finds `pass`, `pwd`, `auth`, private keys and
+  credentials too and lets `secret_name` decide, so `max_tokens: 100000` stays, `author: password=...` does not shield the
+  password, and the value of `Authorization: Basic ...` goes.
 
 - **The draft-withdrawn marker in a streamed chat is the core's alone** (2026-12-10): `sarina chat --stream` writes
   `\n[` U+001E `draft withdrawn` U+001E `]\n` between a draft a check sent back and the next one. Go printed the

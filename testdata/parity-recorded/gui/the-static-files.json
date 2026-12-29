@@ -1,6 +1,7 @@
 {
  "case": "the static files",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-143: the console is told when an answer is sent back, withdrawn or replaced, and its page takes the draft away",
  "result": {
   "responses": [
    [
@@ -31,7 +32,7 @@
        "HTTP/1.1 200 OK\r",
        "Accept-Ranges: bytes\r",
        "Cache-Control: no-store\r",
-       "Content-Length: 43428\r",
+       "Content-Length: 44039\r",
        "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
        "Content-Type: text/javascript; charset=utf-8\r",
        "Referrer-Policy: no-referrer\r",
@@ -42,7 +43,7 @@
        ""
       ]
      },
-     "@text": {"@shared": "text:9bcde3ba141ed086"}
+     "@text": {"@shared": "text:c6c439d14e0812d7"}
     }
    ],
    [{"@shared": "text:e5782f9edcac6ee9"}],

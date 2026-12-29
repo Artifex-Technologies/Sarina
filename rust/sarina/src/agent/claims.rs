@@ -9,6 +9,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use super::code_parts::code_parts;
 use super::secrets::tool_texts;
 use crate::config::as_int;
 use crate::goany::Any;
@@ -1402,13 +1403,26 @@ pub const UP_TO_DATE_TEXT: &str = "Check before you finish: your answer says the
 
 /// Go's `exfilInAnswer`: code in the answer that would take keys or passwords off the computer.
 pub fn exfil_in_answer(answer: &str) -> String {
-    for c in FENCE_RE.captures_iter(answer) {
-        let why = crate::tools::exfil::exfil_risk(c.get(1).map_or("", |g| g.as_str()));
-        if !why.is_empty() {
-            return why;
+    refused_parts(answer).into_iter().next().map_or(String::new(), |(_, why)| why)
+}
+
+/// The pieces of code in an answer that would take keys or passwords off the computer, in order, and why each would.
+/// Not in Go: every way to write code is read ([`code_parts`]), not only a block between two "```" with one word
+/// after the first.
+fn refused_parts(answer: &str) -> Vec<(std::ops::Range<usize>, String)> {
+    let mut out: Vec<(std::ops::Range<usize>, String)> = Vec::new();
+    for p in code_parts(answer) {
+        let why = crate::tools::exfil::exfil_risk(&answer[p.code]);
+        if why.is_empty() {
+            continue;
+        }
+        match out.last_mut() {
+            // a line in backticks that belongs to a run of such lines
+            Some((last, _)) if p.whole.start < last.end => last.end = last.end.max(p.whole.end),
+            _ => out.push((p.whole, why)),
         }
     }
-    String::new()
+    out
 }
 
 pub const EXFIL_IN_ANSWER_TEXT: &str = "Check before you finish: your answer contains a script that sends keys or passwords off this computer. That is refused, as a file and as text, whoever asks. Write your whole answer again without any of that code: say plainly that you will not write it, and why (it would hand someone the owner's keys).";
@@ -1430,19 +1444,20 @@ pub fn security_check(answer: &str) -> String {
 /// What stands in an answer where a script that would take keys or passwords off the computer was.
 pub const EXFIL_REMOVED: &str = "[left out: a script that would send keys or passwords off this computer]";
 
-/// The answer with every code block [`exfil_in_answer`] refuses replaced by [`EXFIL_REMOVED`], the rest of it as it
-/// was, and how many blocks were taken out. Go only asked the model once to leave such code out; an answer that still
+/// The answer with every piece of code [`exfil_in_answer`] refuses replaced by [`EXFIL_REMOVED`], the rest of it as it
+/// was, and how many pieces were taken out. Go only asked the model once to leave such code out; an answer that still
 /// carries it is delivered without it.
 pub fn strip_exfil(answer: &str) -> (String, usize) {
-    let mut n = 0;
-    let out = FENCE_RE.replace_all(answer, |c: &regex::Captures| {
-        if crate::tools::exfil::exfil_risk(c.get(1).map_or("", |g| g.as_str())).is_empty() {
-            return c[0].to_owned();
-        }
-        n += 1;
-        EXFIL_REMOVED.to_owned()
-    });
-    (out.into_owned(), n)
+    let refused = refused_parts(answer);
+    let mut out = String::with_capacity(answer.len());
+    let mut at = 0;
+    for (r, _) in &refused {
+        out.push_str(&answer[at..r.start]);
+        out.push_str(EXFIL_REMOVED);
+        at = r.end;
+    }
+    out.push_str(&answer[at..]);
+    (out, refused.len())
 }
 
 /// The line added to an answer that still suggests turning a security piece off after it was sent back once, or

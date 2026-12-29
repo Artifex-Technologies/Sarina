@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::limits::{count_tokens, message_tokens};
+use super::secrets::hide;
 use super::Event;
 use crate::config::{as_int, ContextSettings};
 use crate::goany::Any;
@@ -60,6 +61,9 @@ pub struct ReduceOpts {
     pub preserve: i64,
     pub turn: i64,
     pub notes: String,
+    /// Not in Go: values blanked in the previews of what is taken out, before they are cut to length (a value cut in
+    /// half is no longer found).
+    pub secrets: Vec<String>,
 }
 
 /// Go's `reduce`: snip, then fold, toward the token target, without a model; whether anything changed, and the events.
@@ -123,7 +127,7 @@ fn snip_pass(s: &mut Session, o: &ReduceOpts) -> Option<Event> {
             "{REMINDER_OPEN}\nAn earlier {} message ({}) was removed to save context. Preview: {}\n{REMINDER_CLOSE}",
             orig.role,
             orig.message_id,
-            collapse(&orig.content, 120)
+            collapse(&hide(&orig.content, &o.secrets).0, 120)
         );
         let (before, after) = (count_tokens(&orig.content), count_tokens(&repl));
         if after >= before {
@@ -196,7 +200,7 @@ pub fn compact_pass(s: &mut Session, o: &ReduceOpts) -> Option<Event> {
     let mut b =
         format!("{REMINDER_OPEN}\nEarlier conversation history ({} messages) was compacted to save context. Oldest first:\n", cand.len());
     for m in cand.iter().take(24) {
-        let mut text = collapse(&m.content, 160);
+        let mut text = collapse(&hide(&m.content, &o.secrets).0, 160);
         if text.is_empty() {
             text = "(empty)".into();
         }

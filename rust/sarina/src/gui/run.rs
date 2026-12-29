@@ -200,6 +200,12 @@ impl Server {
                     ],
                 );
             }
+            // not in Go: the answer shown so far is replaced (a check rewrote it) or withdrawn, or is asked for again; the
+            // page went on showing the draft
+            "answer_replaced" | "nudge_withdrawn" => {
+                self.emit(&r.id, typ, vec![("turn", raw("turn_index")), ("answer", sc(&str("answer")))])
+            }
+            "claim_check" => self.emit(&r.id, typ, vec![("turn", raw("turn_index"))]),
             "tier_escalation" | "tier_refused" | "tier_redaction" | "tier_wake" | "tier_notice" => {
                 self.emit(&r.id, "info", vec![("name", json_str(typ)), ("text", sc(&str("line")))])
             }
@@ -743,6 +749,38 @@ mod tests {
         assert_eq!(sscan_int(" -3x"), -3);
         assert_eq!(sscan_int("1_0"), 0);
         assert_eq!(sscan_int(""), 0);
+    }
+
+    /// The console hears of an answer that is replaced, withdrawn or asked for again: it went on showing the draft that
+    /// streamed, with the script a check had cut out of the answer. What it is sent is scrubbed like every text.
+    #[test]
+    fn the_console_is_told_when_a_draft_is_not_the_answer() {
+        let server = Server::new(super::super::Config {
+            initial: Default::default(),
+            token: String::new(),
+            home: String::new(),
+            getenv: Arc::new(|_: &str| String::new()),
+            discover: false,
+            approval_timeout: Duration::ZERO,
+            escalation: None,
+        });
+        let run = Run {
+            id: "r1".into(),
+            ctx: Ctx::background(),
+            started: SystemTime::now(),
+            scrub: runkit::scrubber(&["key-of-this-process"]),
+            m: Mutex::new(RunState::default()),
+            done: Condvar::new(),
+        };
+        let watch = crate::agent::run::RegistryWatch::default();
+        for typ in ["claim_check", "nudge_withdrawn", "answer_replaced"] {
+            let event = [("type", s(typ)), ("turn_index", Any::Int(2)), ("answer", s("Use key-of-this-process."))];
+            server.on_agent_event(&run, &watch, &event.map(|(k, v)| (k.to_owned(), v)).into());
+        }
+        let sent: Vec<serde_json::Value> = server.lock().events.iter().map(|e| serde_json::from_str(&e.json).unwrap()).collect();
+        let short: Vec<(&str, i64, &str)> =
+            sent.iter().map(|e| (e["type"].as_str().unwrap(), e["turn"].as_i64().unwrap(), e["answer"].as_str().unwrap_or("-"))).collect();
+        assert_eq!(short, [("claim_check", 2, "-"), ("nudge_withdrawn", 2, "Use [REDACTED]."), ("answer_replaced", 2, "Use [REDACTED].")]);
     }
 
     /// A run that takes up another conversation than the one the console has open (here a new one) stops what that
