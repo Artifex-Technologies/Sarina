@@ -1728,7 +1728,11 @@ def fleet_cases():
     })
     times = {"sessions/e.json": 40 * 86400, "sessions/f.json": 3 * 86400, "sessions/d.json": 5}
     add("fleet-usage", ["fleet-usage"], files=sess, mtimes=times)
-    add("fleet-usage time zone", ["fleet-usage"], files=sess, mtimes=times, env={"TZ": "Pacific/Kiritimati"})
+    # without the older record of one session (d.json): a file dated seconds back lies on the day before in the seconds
+    # after that zone's midnight (10:00 UTC), and which of the two records counts is the case above's to show
+    now_there = {k: v for k, v in sess.items() if k != "sessions/d.json"}
+    add("fleet-usage time zone", ["fleet-usage"], files=now_there, mtimes={k: v for k, v in times.items() if k in now_there},
+        env={"TZ": "Pacific/Kiritimati"})
     add("fleet-usage nothing", ["fleet-usage"])
     add("fleet-usage session folder missing", ["fleet-usage"], env={"SARINA_SESSION_DIRS": "{W}/none"})
     add("fleet-usage --session-dir twice", ["fleet-usage", "--session-dir", "{W}/sessions", "--session-dir={W}/more"],
