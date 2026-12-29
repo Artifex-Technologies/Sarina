@@ -103,7 +103,8 @@ pub fn checked_home<T: AsRef<[u8]>>(home: T) -> T {
 
 /// A folder of Sarina's found without the home (an XDG folder, $XDG_RUNTIME_DIR, the vault, a session folder); `what`
 /// names where it came from. In a build for tests it panics when the folder lies in the account's real home (outside the
-/// temporary folder, SARINA_TEST_ROOT and the source tree the build came from) or in its runtime folder (/run/user/UID).
+/// temporary folder, SARINA_TEST_ROOT and the source tree the build came from), in its runtime folder (/run/user/UID), or in
+/// the voice path's /var/lib/sarina, unless /var/lib is a tmpfs as in the made-up view the differentials run in.
 #[inline(always)]
 pub fn checked_dir<T: AsRef<[u8]>>(what: &str, dir: T) -> T {
     #[cfg(any(test, feature = "testhook"))]
@@ -154,6 +155,17 @@ mod real {
         None
     }
 
+    /// Whether /var/lib/sarina would be the computer's own: the differentials give each case an empty tmpfs over /var/lib
+    /// (parity/cli-differential.py), and no computer keeps its state in one.
+    fn real_var_lib() -> bool {
+        // SAFETY: a zeroed statfs is a valid value to fill in, and the path is NUL-terminated.
+        let tmpfs = unsafe {
+            let mut s: libc::statfs = std::mem::zeroed();
+            libc::statfs(c"/var/lib".as_ptr(), &mut s) == 0 && s.f_type == libc::TMPFS_MAGIC
+        };
+        !tmpfs
+    }
+
     fn within(p: &[u8], root: &[u8]) -> bool {
         p == root || root == b"/" || p.len() > root.len() && p.starts_with(root) && p[root.len()] == b'/'
     }
@@ -183,6 +195,9 @@ mod real {
         let run = format!("/run/user/{}", unsafe { libc::getuid() });
         let real_place =
             within(&p, run.as_bytes()) || real_home().is_some_and(|h| within(&p, h) && !test_folders().iter().any(|t| within(&p, t)));
+        if within(&p, b"/var/lib/sarina") && real_var_lib() {
+            panic!("{RULE}, and a session folder where it would use {} ({what})", lossy(dir));
+        }
         if real_place {
             panic!("{RULE} ({what} is {}, a real folder of this account)", lossy(dir));
         }

@@ -105,6 +105,8 @@ fn the_guard_refuses_the_real_home_and_not_the_made_up_one() {
     refused(&|| drop(checked_dir("the vault", format!("{real}/notes"))));
     // SAFETY: getuid has no preconditions.
     refused(&|| drop(checked_dir("XDG_RUNTIME_DIR", format!("/run/user/{}", unsafe { libc::getuid() }))));
+    // the voice path's sessions, which are the computer's own here
+    refused(&|| _ = checked_dir("the session folder", "/var/lib/sarina/sessions"));
     // the made-up home, and a memory runtime that falls back to it
     let home = common::home::top().join("home");
     assert_eq!(checked_home(home.to_str().unwrap()), home.to_str().unwrap());

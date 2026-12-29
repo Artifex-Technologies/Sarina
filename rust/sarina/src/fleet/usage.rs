@@ -161,7 +161,7 @@ fn read_sessions(dirs: &[Vec<u8>]) -> Vec<SessionUsage> {
     let mut newest: BTreeMap<String, ((i64, u32), SessionUsage)> = BTreeMap::new();
     let mut order: Vec<String> = Vec::new();
     for dir in dirs {
-        let Some(all) = names(dir) else { continue };
+        let Some(all) = names(crate::testguard::checked_dir("a session folder", dir)) else { continue };
         for name in all.into_iter().filter(|n| n.ends_with(b".json")) {
             let path = super::join(&[dir, &name]);
             let Some(st) = stat(&path) else { continue };
@@ -361,5 +361,15 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
             env.println(&format!("fleet-usage: {e}"));
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// A test that names no session folder must not count the computer's own sessions.
+    #[test]
+    #[should_panic(expected = "tests never touch the real Sarina")]
+    fn a_test_cannot_read_the_voice_path_sessions() {
+        super::read_sessions(&[super::SERVICE_SESSION_DIR.into()]);
     }
 }
