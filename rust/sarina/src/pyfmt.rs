@@ -2,7 +2,7 @@
 //! stays byte-compatible with the original Python (str(True) is "True", repr of a string uses single quotes, ...). A float64
 //! is written as Go writes it (`1`, not Python's `1.0`): the Go code does that, and the port follows the Go code.
 
-use crate::goany::Any;
+use crate::goany::{Any, Style};
 use crate::gotext::{float_v, parse_float};
 
 /// Python's bool(v) for JSON-decoded values.
@@ -30,20 +30,32 @@ pub fn str(v: &Any) -> String {
 
 /// Python's repr(v) for JSON-decoded values.
 pub fn repr(v: &Any) -> String {
+    v.write_nested(&REPR)
+}
+
+fn repr_leaf(out: &mut String, v: &Any) {
     match v {
-        Any::Null => "None".into(),
-        Any::Bool(true) => "True".into(),
-        Any::Bool(false) => "False".into(),
-        Any::String(s) => repr_string(s),
-        Any::Num(n) => n.clone(),
-        Any::Number(f) => float_v(*f),
-        Any::Int(i) => i.to_string(), // Go: fmt.Sprint
-        Any::Array(a) => format!("[{}]", a.iter().map(repr).collect::<Vec<_>>().join(", ")),
-        Any::Object(m) => {
-            format!("{{{}}}", m.iter().map(|(k, x)| format!("{}: {}", repr_string(k), repr(x))).collect::<Vec<_>>().join(", "))
-        }
+        Any::Null => out.push_str("None"),
+        Any::Bool(true) => out.push_str("True"),
+        Any::Bool(false) => out.push_str("False"),
+        Any::String(s) => out.push_str(&repr_string(s)),
+        Any::Num(n) => out.push_str(n),
+        Any::Number(f) => out.push_str(&float_v(*f)),
+        Any::Int(i) => out.push_str(&i.to_string()), // Go: fmt.Sprint
+        Any::Array(_) | Any::Object(_) => {}         // written part by part (`REPR`)
     }
 }
+
+static REPR: Style = Style {
+    list: ("[", "]"),
+    map: ("{", "}"),
+    between: ", ",
+    key: |out, k| {
+        out.push_str(&repr_string(k));
+        out.push_str(": ");
+    },
+    leaf: repr_leaf,
+};
 
 /// Python's type(v).__name__ for JSON-decoded values. A float64 is "object", as the Go code has no case for it.
 pub fn type_name(v: &Any) -> &'static str {
@@ -80,4 +92,29 @@ pub fn repr_string(s: &str) -> String {
     }
     b.push(quote);
     b
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As deep as the JSON reader lets a document be, on a thread with a small stack.
+    #[test]
+    fn a_value_of_any_depth_is_written_without_a_deep_stack() {
+        let run = || {
+            let text = format!("{}{}", "[1,{\"a'b\":".repeat(4_999), "[]".to_string() + &"},null]".repeat(4_999));
+            let (v, e) = crate::gojson::unmarshal_any(text.as_bytes());
+            assert!(e.is_none(), "{e:?}");
+            let got = repr(&v);
+            assert!(
+                got.starts_with("[1, {\"a'b\": [1, {") && got.ends_with("}, None], }, None]".replace("], }", "]}").as_str()),
+                "{}",
+                &got[got.len() - 40..]
+            );
+            assert_eq!(got.matches("[]").count(), 1);
+        };
+        std::thread::Builder::new().stack_size(256 << 10).spawn(run).unwrap().join().unwrap();
+        let (v, _) = crate::gojson::unmarshal_any(br#"{"b":[],"a":{},"c":[true,"x",[1.5]],"d":[[],[]]}"#);
+        assert_eq!(repr(&v), "{'a': {}, 'b': [], 'c': [True, 'x', [1.5]], 'd': [[], []]}");
+    }
 }

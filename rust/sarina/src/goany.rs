@@ -37,6 +37,72 @@ impl Drop for Any {
     }
 }
 
+/// How `Any::write_nested` writes a value: the brackets of a list and of a map, what stands between two parts, a key with
+/// what follows it, and every other value.
+pub(crate) struct Style {
+    pub list: (&'static str, &'static str),
+    pub map: (&'static str, &'static str),
+    pub between: &'static str,
+    pub key: fn(&mut String, &str),
+    pub leaf: fn(&mut String, &Any),
+}
+
+impl Any {
+    /// The value as text in the given style, without recursion: a model's tool arguments may be 10,000 levels deep.
+    pub(crate) fn write_nested(&self, style: &Style) -> String {
+        enum Rest<'a> {
+            List(std::slice::Iter<'a, Any>),
+            Map(std::collections::btree_map::Iter<'a, String, Any>),
+        }
+        let mut out = String::new();
+        // the lists and maps that are open, each with its parts still to write
+        let mut open: Vec<Rest> = Vec::new();
+        let mut next = Some(self);
+        while let Some(v) = next {
+            // whether the part to come is its list's or map's first
+            let mut first = match v {
+                Any::Array(a) => {
+                    out.push_str(style.list.0);
+                    open.push(Rest::List(a.iter()));
+                    true
+                }
+                Any::Object(m) => {
+                    out.push_str(style.map.0);
+                    open.push(Rest::Map(m.iter()));
+                    true
+                }
+                _ => {
+                    (style.leaf)(&mut out, v);
+                    false
+                }
+            };
+            next = loop {
+                let Some(top) = open.last_mut() else { break None };
+                let (key, part, end) = match top {
+                    Rest::List(parts) => (None, parts.next(), style.list.1),
+                    Rest::Map(parts) => match parts.next() {
+                        Some((k, x)) => (Some(k), Some(x), style.map.1),
+                        None => (None, None, style.map.1),
+                    },
+                };
+                if part.is_some() {
+                    if !first {
+                        out.push_str(style.between);
+                    }
+                    if let Some(k) = key {
+                        (style.key)(&mut out, k);
+                    }
+                    break part;
+                }
+                out.push_str(end);
+                open.pop();
+                first = false;
+            };
+        }
+        out
+    }
+}
+
 impl PartialEq for Any {
     /// Without recursion, as the drop and the copy: two values decoded from documents 10,000 levels deep are compared
     /// pair by pair from a list of the pairs still to look at.

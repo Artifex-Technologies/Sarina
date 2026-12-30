@@ -187,12 +187,14 @@ fn a_streamed_tool_call_and_a_streamed_error() {
     assert_eq!(calls[0], (0, "toolu_1".to_string(), "read_file".to_string(), String::new()));
     assert_eq!(calls[3], (1, "toolu_2".to_string(), "list_dir".to_string(), String::new()));
 
-    // an error the server sends as an event, the key it quotes scrubbed
-    let script = vec![
-        send(SSE_HEAD),
-        send(event("error", &format!(r#"{{"type":"error","error":{{"type":"overloaded_error","message":"busy, {KEY}"}}}}"#))),
-    ];
-    let srv = common::raw_seq(vec![script], None);
+    // an error the server sends as an event (twice: an overload is asked once more), the key it quotes scrubbed
+    let script = || {
+        vec![
+            send(SSE_HEAD),
+            send(event("error", &format!(r#"{{"type":"error","error":{{"type":"overloaded_error","message":"busy, {KEY}"}}}}"#))),
+        ]
+    };
+    let srv = common::raw_seq(vec![script(), script()], None);
     let err = claude(&srv.addr, 2.0).complete(&Ctx::background(), &ask(true, 0), None).expect_err("an error event");
     assert_eq!(message(&err), "backend error: busy, [redacted-key]");
 }

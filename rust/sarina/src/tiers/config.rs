@@ -141,13 +141,16 @@ pub struct Tier {
 }
 
 impl Tier {
-    /// The claude CLI's arguments: `-p <prompt> --output-format json --safe-mode`, then `--add-dir` per extra folder, the
+    /// The claude CLI's arguments: `-p --output-format json --safe-mode`, then `--add-dir` per extra folder, the
     /// permission flag, the extra arguments. Never a bypass-permissions mode. Every flag is one `claude --help` lists:
     /// the folder is the child's own working folder (the CLI has no flag for it), and `--safe-mode` keeps a workspace's
     /// hooks, plugins, MCP servers and CLAUDE.md out of the hand-off while the CLI still signs in with its own login
     /// (`--bare`, which Go passed, reads only an API key, and the child is never given one).
-    pub fn command(&self, prompt: &str) -> Vec<String> {
-        let mut args: Vec<String> = ["-p", prompt, "--output-format", "json", "--safe-mode"].iter().map(|s| s.to_string()).collect();
+    ///
+    /// The task goes in on standard input: one argument holds at most 128 KiB, and the process list shows arguments to
+    /// every account of the computer.
+    pub fn command(&self) -> Vec<String> {
+        let mut args: Vec<String> = ["-p", "--output-format", "json", "--safe-mode"].iter().map(|s| s.to_string()).collect();
         for d in self.extra_dirs.iter().flatten() {
             args.push("--add-dir".into());
             args.push(d.clone());

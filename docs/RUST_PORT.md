@@ -1073,7 +1073,7 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
 - **The claude CLI is run with arguments it has (2026-12-09).** Go ran `claude -p PROMPT --output-format json --cwd DIR
   --bare`. The CLI has no `--cwd` (it answers "unknown option" and exits 1), so no hand-off could run, and `--bare` reads
   only an API key, never the CLI's own login, which is the only credential the hand-off's environment leaves. The
-  arguments are now `-p PROMPT --output-format json --safe-mode`, then `--add-dir` and the permission mode as before; the
+  arguments are now `-p --output-format json --safe-mode` (the task on standard input since 2026-12-29, see below), then `--add-dir` and the permission mode as before; the
   folder is the process's working directory, as it always was. `--safe-mode` keeps what I wanted from `--bare`: the
   workspace's CLAUDE.md, hooks, plugins, skills and MCP servers are not loaded, and the login works. The CLI's help says
   its permissions work as usual in that mode, so a permission rule in a settings file is still read: the hand-off is no
@@ -1086,6 +1086,27 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   --version` (10 s at most, in the hand-off's environment) instead of only finding the file, so `sarina tiers` and the
   check-up show a CLI that does not run. `tests/tier_router.rs` holds the arguments and the environment's names against
   a stand-in, and with `SARINA_CLAUDE_HELP=1` reads the installed CLI's `--help` for every flag used.
+- **The task reaches the claude CLI on standard input (2026-12-29).** Go passed it as an argument. One argument holds at
+  most 128 KiB, so a longer task ended in "argument list too long", and the process list shows arguments to every
+  account of the computer. It is now a file in memory that no other program finds by a name.
+- **A hand-off that would not be made runs no health check (2026-12-29).** Go ran the CLI's check first and looked at the
+  tier's triggers and its cap afterwards; the refusal's words are the same.
+- **What the operator allowed or declined counts in that conversation only (2026-12-29).** Go kept the answer for as long
+  as the program ran, so a yes for one conversation sent the next one off this computer unasked. `/tier up` typed before a
+  conversation's first turn still counts for it. The hand-offs made are still counted together: a new conversation is no
+  way round `max_escalations`.
+- **An early overload is asked once more (2026-12-29, the Messages API's stream).** An `error` event of the kinds the API
+  otherwise answers with a 5xx or a 429 (`overloaded_error`, `api_error`, `timeout_error`, `rate_limit_error`) that comes
+  before any content is retried once, as such an answer is. Any other error, or one after content began, is not.
+- **A streamed answer has at most 1,024 content blocks or tool calls (2026-12-29)**, and the events kept as they came
+  (block starts, message deltas) together at most 16 MiB: 32 MiB of tiny ones held 316 MiB of memory.
+- **No time limit for a whole streamed answer (decided 2026-12-29).** The timeout is for silence, so a server that sends a
+  line now and then can keep a call open until its 256 MiB are used up. A limit in the client would cut a slow model on a
+  small computer off in the middle of an honest answer. Someone is there to stop a chat, the console or a service call
+  (Ctrl-C, Stop, hanging up), and the work nobody watches has its own end: reading new notes 30 minutes, the reflection
+  over them 20, the review after a conversation 5. New work of that kind has to bring its own (`Ctx::with_deadline`).
+- **A remote council member with `allow_data: []` is warned about as one with `"all"` is (2026-12-29)**: both hold nothing
+  back.
 - **An unknown `allow_data` class refuses the tiers file (2026-12-09).** Go dropped a class it did not know with a
   warning, and a list left with nothing restricted nothing: `["no_secret"]`, one letter short, sent secrets to a tier
   off this computer unredacted. Now `tiers.json` and `council.json` are refused with `unknown allow_data class "x"`,

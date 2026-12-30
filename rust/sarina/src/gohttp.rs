@@ -553,14 +553,14 @@ type Connect = dyn Fn(&SocketAddr, Duration) -> std::io::Result<TcpStream> + Sen
 
 /// How a name becomes addresses and an address a connection: the system's way, or a test's.
 #[derive(Clone)]
-struct Dialer {
-    resolve: Arc<Resolve>,
-    connect: Arc<Connect>,
-    cap: Duration,
+pub(crate) struct Dialer {
+    pub(crate) resolve: Arc<Resolve>,
+    pub(crate) connect: Arc<Connect>,
+    pub(crate) cap: Duration,
 }
 
 impl Dialer {
-    fn system() -> Dialer {
+    pub(crate) fn system() -> Dialer {
         Dialer {
             resolve: Arc::new(|hp| hp.to_socket_addrs().map(Iterator::collect)),
             connect: Arc::new(TcpStream::connect_timeout),
@@ -616,7 +616,7 @@ fn dial_tcp(host_port: &str, ctx: &Ctx, deadline: &Deadline) -> Result<TcpStream
     dial_with(host_port, ctx, deadline, &Dialer::system())
 }
 
-fn dial_with(host_port: &str, ctx: &Ctx, deadline: &Deadline, d: &Dialer) -> Result<TcpStream, Fail> {
+pub(crate) fn dial_with(host_port: &str, ctx: &Ctx, deadline: &Deadline, d: &Dialer) -> Result<TcpStream, Fail> {
     let (tx, rx) = std::sync::mpsc::channel();
     let hp = host_port.to_string();
     let mut request_by = deadline.get();

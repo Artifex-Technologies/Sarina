@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use crate::goany::Any;
+use crate::goany::{Any, Style};
 use crate::gostruct::{self, Field, Ty, Val};
 use crate::gotext::{self, trim_space};
 use crate::tools::files::{arg_bool, arg_int, arg_str, fail, ok, sha256_hex};
@@ -124,15 +124,24 @@ fn rand_hex(n: usize) -> String {
 
 /// Go's `%v` of a JSON value.
 fn fmt_v(v: &Any) -> String {
-    match v {
-        Any::Null => "<nil>".into(),
-        Any::Bool(b) => b.to_string(),
-        Any::Number(f) => gotext::float_v(*f),
-        Any::Int(i) => i.to_string(),
-        Any::Num(s) | Any::String(s) => s.clone(),
-        Any::Array(a) => format!("[{}]", a.iter().map(fmt_v).collect::<Vec<_>>().join(" ")),
-        Any::Object(m) => format!("map[{}]", m.iter().map(|(k, v)| format!("{k}:{}", fmt_v(v))).collect::<Vec<_>>().join(" ")),
-    }
+    static GO: Style = Style {
+        list: ("[", "]"),
+        map: ("map[", "]"),
+        between: " ",
+        key: |out, k| {
+            out.push_str(k);
+            out.push(':');
+        },
+        leaf: |out, v| match v {
+            Any::Null => out.push_str("<nil>"),
+            Any::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+            Any::Number(f) => out.push_str(&gotext::float_v(*f)),
+            Any::Int(i) => out.push_str(&i.to_string()),
+            Any::Num(s) | Any::String(s) => out.push_str(s),
+            Any::Array(_) | Any::Object(_) => {} // written part by part
+        },
+    };
+    v.write_nested(&GO)
 }
 
 // ---- storage ---------------------------------------------------------------------------------------------------------------
@@ -1260,4 +1269,21 @@ pub fn todo_tools() -> Vec<Tool> {
         tool("plan_get", Arc::new(plan_get)),
         tool("update_plan", Arc::new(update_plan)),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_value_is_written_as_go_writes_it_however_deep_it_is() {
+        let (v, _) = crate::gojson::unmarshal_any(br#"{"b":[],"a":{},"c":[true,"x",[1.5,null]]}"#);
+        assert_eq!(fmt_v(&v), "map[a:map[] b:[] c:[true x [1.5 <nil>]]]");
+        let run = || {
+            let (v, e) = crate::gojson::unmarshal_any(format!("{}{}", "[".repeat(9_999), "]".repeat(9_999)).as_bytes());
+            assert!(e.is_none(), "{e:?}");
+            assert_eq!(fmt_v(&v).len(), 2 * 9_999);
+        };
+        std::thread::Builder::new().stack_size(256 << 10).spawn(run).unwrap().join().unwrap();
+    }
 }

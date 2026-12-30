@@ -290,9 +290,11 @@ pub fn parse(data: &[u8]) -> Result<Config, String> {
             _ => Any::Null,
         };
         let allow = crate::tiers::config::parse_allow(&raw, &def).map_err(|e| format!("member {}: {e}", quote(&m.name)))?;
-        if !m.local && allow.all {
+        if !m.local && (allow.all || allow.classes.is_empty()) {
+            // an empty list holds nothing back either
+            let how = if allow.all { "\"all\"" } else { "empty" };
             cfg.warnings
-                .push(format!("member {} is remote and allow_data is \"all\": secrets and captures will be sent to it", quote(&m.name)));
+                .push(format!("member {} is remote and allow_data is {how}: secrets and captures will be sent to it", quote(&m.name)));
         }
         m.allow_data = allow;
         if let Some(b) = val_bool_ptr(&mf[6]) {
@@ -1090,4 +1092,23 @@ fn status(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     env.stdout.extend_from_slice(out.as_bytes());
     env.flush();
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_remote_member_that_holds_nothing_back_is_warned_about() {
+        let warned = |url: &str, allow: &str| {
+            let doc = format!(r#"{{"members":[{{"name":"m","model":"made-up","base_url":"{url}","allow_data":{allow}}}]}}"#);
+            parse(doc.as_bytes()).unwrap().warnings
+        };
+        let far = "https://made-up.example/v1";
+        let said = |how: &str| vec![format!("member \"m\" is remote and allow_data is {how}: secrets and captures will be sent to it")];
+        assert_eq!(warned(far, r#""all""#), said(r#""all""#));
+        assert_eq!(warned(far, "[]"), said("empty"));
+        assert!(warned(far, "null").is_empty() && warned(far, r#"["no_secrets"]"#).is_empty());
+        assert!(warned("http://127.0.0.1:1/v1", "[]").is_empty());
+    }
 }

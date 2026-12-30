@@ -356,7 +356,7 @@ fn tiers_match_go() {
                     extra_args: opt_strs(&input[2]),
                     ..Tier::default()
                 };
-                json!(t.command("do it\nnow"))
+                json!(t.command())
             }
             "childEnv" => {
                 let c = CliClient {

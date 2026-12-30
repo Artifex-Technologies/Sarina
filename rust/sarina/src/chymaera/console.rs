@@ -4,10 +4,14 @@
 //! `Ping`, `Help`, `LogTail` and `SessionStart` are used by nothing but Go's tests.
 
 use crate::goany::Any;
+use crate::goctx::Ctx;
+use crate::gohttp::{self, Dialer, Fail};
 use crate::pyfmt;
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::net::TcpStream;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 pub const DEFAULT_PORT: i64 = 44700;
@@ -61,33 +65,23 @@ impl Client {
         Client { host: DEFAULT_HOST.into(), port: DEFAULT_PORT, token: String::new(), timeout: DEFAULT_TIMEOUT, conn: None, next_id: 0 }
     }
 
-    /// Go's `net.DialTimeout("tcp", ...)`, with Go's error texts for what can happen on loopback.
-    fn dial(&self) -> Result<TcpStream, String> {
+    /// Go's `net.DialTimeout("tcp", ...)`, with Go's error texts for what can happen on loopback. A name's addresses are
+    /// tried by the HTTP client's rule: a silent one costs its share of the time, not all of it.
+    fn dial(&self, d: &Dialer) -> Result<TcpStream, String> {
         let hp = join_host_port(&self.host, self.port);
         if !(0..=65535).contains(&self.port) {
             return Err(format!("dial tcp: address {}: invalid port", self.port));
         }
         // an empty host is this machine (Go's dialer); the error names it as given
         let target = if self.host.is_empty() { join_host_port("127.0.0.1", self.port) } else { hp.clone() };
-        let addrs: Vec<SocketAddr> = match target.to_socket_addrs() {
-            Ok(a) => a.collect(),
-            Err(_) => return Err(format!("dial tcp: lookup {}: no such host", self.host)),
-        };
-        let by = Instant::now() + self.timeout;
-        let mut last = format!("dial tcp {hp}: connect: no address");
-        for a in addrs {
-            let shown = if self.host.is_empty() { hp.clone() } else { a.to_string() };
-            let left = by.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Err(format!("dial tcp {shown}: i/o timeout"));
-            }
-            match TcpStream::connect_timeout(&a, left) {
-                Ok(s) => return Ok(s),
-                Err(e) if e.kind() == std::io::ErrorKind::TimedOut => return Err(format!("dial tcp {shown}: i/o timeout")),
-                Err(e) => last = format!("dial tcp {shown}: connect: {}", crate::goerr::text(&e)),
-            }
+        let by: gohttp::Deadline = Rc::new(Cell::new(Instant::now() + self.timeout));
+        match gohttp::dial_with(&target, &Ctx::background(), &by, d) {
+            Ok(s) => Ok(s),
+            Err(Fail::Other(e)) if e.starts_with("dial tcp: lookup ") => Err(format!("dial tcp: lookup {}: no such host", self.host)),
+            Err(Fail::Other(e)) if self.host.is_empty() => Err(e.replace(&target, &hp)),
+            Err(Fail::Other(e)) => Err(e),
+            Err(Fail::Deadline | Fail::Ctx) => Err(format!("dial tcp {hp}: i/o timeout")),
         }
-        Err(last)
     }
 
     /// Go's `Connect`: the connection opened unless it is open.
@@ -95,7 +89,7 @@ impl Client {
         if self.conn.is_some() {
             return Ok(());
         }
-        match self.dial() {
+        match self.dial(&Dialer::system()) {
             Ok(s) => {
                 let r = s.try_clone().map_err(|e| e.to_string())?;
                 self.conn = Some((BufReader::new(r), s));
@@ -290,4 +284,39 @@ pub fn render_status(status: &BTreeMap<String, Any>, captures: &[BTreeMap<String
         lines.push(format!("- [{}] {} ({} bytes)", get("type"), get("name"), get("size")));
     }
     lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{SocketAddr, TcpListener};
+    use std::sync::Arc;
+
+    /// A name with two addresses, the first of which never answers: the console behind the second is still reached.
+    #[test]
+    fn a_silent_address_does_not_use_up_the_time_of_the_next_one() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let there = l.local_addr().unwrap();
+        let silent: SocketAddr = "192.0.2.1:9".parse().unwrap();
+        let d = Dialer {
+            resolve: Arc::new(move |_| Ok(vec![silent, there])),
+            connect: Arc::new(move |a, share| {
+                if *a == silent {
+                    std::thread::sleep(share);
+                    return Err(std::io::ErrorKind::TimedOut.into());
+                }
+                TcpStream::connect_timeout(a, share)
+            }),
+            cap: Duration::from_secs(30),
+        };
+        let mut c = Client::new();
+        c.host = "made-up.example".into();
+        c.timeout = Duration::from_secs(5);
+        assert_eq!(c.dial(&d).unwrap().peer_addr().unwrap(), there);
+        // nobody answers: the time given is the time taken
+        c.timeout = Duration::from_millis(200);
+        let d = Dialer { resolve: Arc::new(move |_| Ok(vec![silent])), ..d };
+        let e = c.dial(&d).unwrap_err();
+        assert!(e.starts_with("dial tcp ") && e.ends_with(": i/o timeout"), "{e}");
+    }
 }

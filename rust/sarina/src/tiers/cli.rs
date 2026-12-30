@@ -15,7 +15,7 @@ use crate::gojson;
 use crate::gotext;
 use crate::llm::openai::{Request, StreamEvent};
 use crate::llm::types::{Message, Turn};
-use crate::tools::exec::{run_group, GroupKill};
+use crate::tools::exec::{run_group, run_group_with, GroupKill};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -182,7 +182,11 @@ impl CliClient {
         let started = Instant::now();
         let deadline = started + Duration::from_nanos(nanos.max(0) as u64);
         let env: Vec<Vec<u8>> = self.child_env(std::slice::from_ref(&self.tier.api_key_env)).into_iter().map(String::into_bytes).collect();
-        let args = self.tier.command(&prompt);
+        let args = self.tier.command();
+        let task = match crate::tools::exec::input_file(prompt.as_bytes()) {
+            Ok(f) => f,
+            Err(e) => return fail(&mut self.last, format!("Failed to launch claude CLI: {e}")),
+        };
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let mut over = false;
         let mut sink = |stream: &'static str, b: &[u8]| {
@@ -193,7 +197,7 @@ impl CliClient {
             }
             buf.extend_from_slice(&b[..b.len().min(room)]);
         };
-        let run = run_group(self.path(), &args, &env, Some(&cwd), deadline, ctx, GroupKill::Group, &mut sink);
+        let run = run_group_with(Some(task), self.path(), &args, &env, Some(&cwd), deadline, ctx, GroupKill::Group, &mut sink);
         let preview = |b: &[u8]| String::from_utf8_lossy(&b[..b.len().min(CLI_PREVIEW_CHARS)]).into_owned();
         self.last.stdout = redact_secrets(&preview(&out), &self.secrets).0;
         self.last.stderr = redact_secrets(&preview(&err), &self.secrets).0;
