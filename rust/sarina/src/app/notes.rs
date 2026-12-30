@@ -1,6 +1,6 @@
 //! Not in Go (SAR-264): the vault as a window on this machine is told of it: every note's name, folder, tags, date and
 //! links, and one note's text when it is asked for. It only reads, and only what [`Vault::files`] finds: nothing hidden,
-//! nothing outside the vault. No note's text is kept here, put into an event or written to a log.
+//! nothing outside the vault (what a person changed is saved by [`crate::vault::edit`]). No note's text is kept here, put into an event or written to a log.
 //!
 //! Every change has a number, counted up for the index's life: a note gets the next one when it is new, when its file
 //! changed, and when what it links to did (another note came, went or was renamed); a removed note leaves its path under
@@ -160,18 +160,22 @@ impl Index {
         raw_obj(&m)
     }
 
+    pub fn has(&self, path: &str) -> bool {
+        self.rows.contains_key(path)
+    }
+
     /// One note with its text as it is on the disk now; None when there is none under exactly this path.
     pub fn note(&self, vault: &Vault, path: &str, scrub: &dyn Fn(&str) -> String) -> Option<String> {
         let row = self.rows.get(path)?;
         // walked and found inside the vault a moment ago; a link put in its place since is not followed out of it
-        let abs = crate::gopath::join(&[vault.root.as_bytes(), path.as_bytes()]);
-        let led = crate::gopath::eval_symlinks(&abs).ok()?;
-        let rel = crate::gopath::rel(vault.root.as_bytes(), &led).ok()?;
-        if rel == b".." || rel.starts_with(b"../") {
-            return None;
-        }
-        let text = crate::gotext::lossy(&crate::session::readfile::read_regular(&led, MAX_NOTE_BYTES).ok()?);
+        let led = vault.note_file(path)?;
+        let bytes = crate::session::readfile::read_regular(&led, MAX_NOTE_BYTES).ok()?;
+        let text = crate::gotext::lossy(&bytes);
         let shown = scrub(&text);
+        // what is shown must be all there is, or saving it would lose the rest
+        let whole = shown == text && text.as_bytes() == bytes;
+        let protected = vault.is_protected(path, &led);
+        let file = crate::gotext::lossy(&crate::gopath::join(&[vault.root.as_bytes(), path.as_bytes()]));
         let means: Vec<String> =
             row.means.iter().take(MOST_LINKS).map(|(l, to)| format!("{}:{}", json_str(&scrub(l)), json_str(to))).collect();
         let by = self.rows.iter().filter(|(_, r)| r.links.iter().any(|l| l == path));
@@ -180,6 +184,11 @@ impl Index {
             row,
             Some(vec![
                 ("redacted", (shown != text).to_string()),
+                ("protected", protected.to_string()),
+                ("editable", (whole && !protected).to_string()),
+                // (of a note with a key none: it would tell a good guess at the key from a bad one)
+                ("version", json_str(&if whole { crate::vault::edit::version(&bytes) } else { String::new() })),
+                ("file", json_str(if scrub(&file) == file { &file } else { "" })),
                 ("text", json_str(&shown)),
                 ("targets", format!("{{{}}}", means.join(","))),
                 ("linked_from", format!("[{}]", by.join(","))),

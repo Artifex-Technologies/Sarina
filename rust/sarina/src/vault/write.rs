@@ -9,6 +9,12 @@ use crate::gotext::{self, lossy};
 /// Go's `Protected`: the owner's notes and folders (a name ending in "/" protects the whole folder).
 pub const PROTECTED: [&str; 3] = ["Persona.md", "Home.md", "Playbooks/"];
 
+/// Whether the note `name` (its path in the vault) is one of [`PROTECTED`].
+pub fn protected(name: &str) -> bool {
+    let low = gotext::to_lower(name);
+    PROTECTED.iter().any(|p| gotext::equal_fold(name, p) || (p.ends_with('/') && low.starts_with(&gotext::to_lower(p))))
+}
+
 /// Go's `MaxNoteChars`.
 pub const MAX_NOTE_CHARS: usize = 12000;
 
@@ -67,11 +73,8 @@ impl Vault {
             return Err(super::ERR_OUTSIDE.into());
         }
         for name in [&rel, &real] {
-            let low = gotext::to_lower(name);
-            for p in PROTECTED {
-                if gotext::equal_fold(name, p) || (p.ends_with('/') && low.starts_with(&gotext::to_lower(p))) {
-                    return Err(format!("{rel} belongs to the owner: you cannot change it (suggest a change to them instead)"));
-                }
+            if protected(name) {
+                return Err(format!("{rel} belongs to the owner: you cannot change it (suggest a change to them instead)"));
             }
         }
         if gotext::trim_space(content).is_empty() {
@@ -249,7 +252,7 @@ impl Vault {
 }
 
 /// Go's `exec.Command(...).Run() == nil` with no output kept (standard streams on the null device).
-fn run_quiet(prog: &str, args: &[&str]) -> bool {
+pub(super) fn run_quiet(prog: &str, args: &[&str]) -> bool {
     use std::process::Stdio;
     let mut cmd = crate::tools::exec::command(prog);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());

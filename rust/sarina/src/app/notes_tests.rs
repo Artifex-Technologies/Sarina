@@ -219,6 +219,8 @@ fn keys_do_not_leave() {
     let one = i.note(&v, "a.md", &scrub).unwrap();
     assert!(!format!("{part}{one}").to_lowercase().contains("key"), "{part}\n{one}");
     assert_eq!(text(&parse(&one), "redacted"), "true", "a window must not write this text back");
+    // nor is there anything a guess at the key could be held against
+    assert_eq!((text(&parse(&one), "editable"), text(&parse(&one), "version")), ("false".into(), "".into()));
     assert_eq!(paths(&parse(&part)), ["a.md"]);
 }
 

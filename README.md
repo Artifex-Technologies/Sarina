@@ -42,8 +42,8 @@ What she does today:
 - **Studies programs without running them.** Static analysis with REA and Ghidra in a sandbox (no network,
   no home folder); an installed program is copied read-only into the analysis folder first. On Labyrinth OS the tools
   this needs (Java for Ghidra, Node for REA, bubblewrap, binutils) come with Sarina's install (since 2026-11-05).
-- **Remembers in a vault of notes** (an Obsidian folder): she searches it by words and by meaning and
-  writes lessons into it through a safety gate.
+- **Remembers in a vault of notes** (a folder of Markdown files, which Obsidian can open too): she searches it
+  by words and by meaning and writes lessons into it through a safety gate.
 - **Writes her own small programs ("agents")** and runs them only inside Limbo's disposable virtual
   machines; you approve an agent at a terminal, and any change voids the approval (see
   [docs/AGENT_FORGE.md](docs/AGENT_FORGE.md)).

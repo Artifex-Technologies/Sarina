@@ -1406,7 +1406,7 @@ fn a_window_is_told_of_the_notes_and_of_a_change_on_the_disk() {
         c.getenv = Arc::new(move |k: &str| if k == "SARINA_VAULT" { at.clone() } else { String::new() });
     });
     let mut raw = Client::raw(&w.sock);
-    assert!(raw.line().contains(r#""tiers","notes","note"]"#));
+    assert!(raw.line().contains(r#""tiers","notes","note","note_save"]"#));
     drop(raw);
     let mut c = w.client();
     c.ask("events", "", &mut seen);
@@ -1432,6 +1432,28 @@ fn a_window_is_told_of_the_notes_and_of_a_change_on_the_disk() {
     let one = c.ask("note", r#""path":"a.md""#, &mut seen);
     assert_eq!(gs(&one, &["result", "text"]), "# A\n[[b]] only-for-the-window");
     assert_eq!(gs(&one, &["result", "targets", "b"]), "Sub/b.md");
+    // SAR-267: changed by the person at the window, against the version that was shown
+    assert_eq!((gs(&one, &["result", "editable"]), gs(&one, &["result", "protected"])), ("true".into(), "false".into()));
+    assert_eq!(gs(&one, &["result", "file"]), vault.join("a.md").to_str().unwrap());
+    let was = gs(&one, &["result", "version"]);
+    let save = |path: &str, was: &str, text: &str| format!(r#""path":"{path}","version":"{was}","text":"{text}""#);
+    let kept = c.ask("note_save", &save("a.md", &was, "# A\\n[[c]] mine"), &mut seen);
+    assert_eq!(
+        (gs(&kept, &["result", "text"]), gs(&kept, &["result", "targets", "c"])),
+        ("# A\n[[c]] mine".into(), "New/Deep/c.md".into())
+    );
+    assert_ne!(gs(&kept, &["result", "version"]), was);
+    assert_eq!(std::fs::read_to_string(vault.join("a.md")).unwrap(), "# A\n[[c]] mine");
+    let old = c.ask("note_save", &save("a.md", &was, "from the old one"), &mut seen);
+    assert_eq!(gs(&old, &["error", "code"]), "conflict");
+    std::fs::write(vault.join("Persona.md"), "the owner's").unwrap();
+    let hers = c.ask("note", r#""path":"Persona.md""#, &mut seen);
+    assert_eq!((gs(&hers, &["result", "editable"]), gs(&hers, &["result", "protected"])), ("false".into(), "true".into()));
+    let no = c.ask("note_save", &save("Persona.md", &gs(&hers, &["result", "version"]), "x"), &mut seen);
+    assert_eq!(gs(&no, &["error", "code"]), "refused");
+    assert_eq!(gs(&c.ask("note_save", &save("new.md", "", "x"), &mut seen), &["error", "code"]), "not_found");
+    assert_eq!(gs(&c.ask("note_save", r#""path":"a.md""#, &mut seen), &["error", "code"]), "bad_request");
+    assert!(!vault.join("new.md").exists());
     for no in ["../a.md", "none.md", "/etc/passwd"] {
         assert_eq!(gs(&c.ask("note", &format!(r#""path":"{no}""#), &mut seen), &["error", "code"]), "not_found", "{no}");
     }

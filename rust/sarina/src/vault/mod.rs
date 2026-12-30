@@ -4,6 +4,7 @@
 //! ([`search`], [`backlinks`], [`suggest`]), lessons and lint. A note's bytes that are not UTF-8 read as U+FFFD, one per
 //! byte, as the model is shown them by Go too.
 
+pub mod edit;
 pub mod search;
 pub mod semantic;
 pub mod tools;
