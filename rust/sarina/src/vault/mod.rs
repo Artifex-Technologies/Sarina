@@ -32,6 +32,29 @@ pub struct Note {
     pub modified: i128,
 }
 
+/// A note's file as the walk finds it, not read yet.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NoteFile {
+    /// the note's path, as [`Note::path`]
+    pub path: String,
+    abs: Vec<u8>,
+    /// [`Note::modified`]
+    modified: i128,
+    /// what the file it leads to had: device, inode, length, and the times of the last write and the last change of any kind
+    stamp: (u64, u64, u64, i128, i128),
+}
+
+impl NoteFile {
+    /// The note; None when it cannot be read (any more).
+    pub fn read(&self) -> Option<Note> {
+        let b = crate::session::readfile::read_regular(&self.abs, MAX_NOTE_BYTES).ok()?;
+        Some(parse_note(&self.path, &lossy(&b), self.modified))
+    }
+}
+
+/// The largest file that counts as a note.
+pub const MAX_NOTE_BYTES: u64 = 512 * 1024;
+
 /// Go's `Vault`.
 #[derive(Clone, Debug)]
 pub struct Vault {
@@ -71,8 +94,15 @@ impl Vault {
     /// Go's `Notes`: every Markdown file of at most 512 KiB (not in hidden folders, not hidden), newest first; a link only
     /// when it leads to a note inside the vault, a named pipe or device under a note's name never waited on.
     pub fn notes(&self) -> Vec<Note> {
+        let mut out: Vec<Note> = self.files().0.iter().filter_map(NoteFile::read).collect();
+        newest_first(&mut out);
+        out
+    }
+
+    /// The files [`Vault::notes`] reads, in the walk's order, and the folders they can be in (the vault's own first).
+    pub fn files(&self) -> (Vec<NoteFile>, Vec<Vec<u8>>) {
         let root = self.root.as_bytes().to_vec();
-        let mut out = Vec::new();
+        let (mut out, mut dirs) = (Vec::new(), Vec::new());
         let _ = gopath::walk_dir(&root, &mut |p, d, err| {
             let Some(d) = d else { return gopath::Walk::Continue };
             if err.is_some() {
@@ -82,13 +112,14 @@ impl Vault {
                 if p != root.as_slice() && d.name.starts_with(b".") {
                     return gopath::Walk::SkipDir;
                 }
+                dirs.push(p.to_vec());
                 return gopath::Walk::Continue;
             }
             if !d.name.ends_with(b".md") || d.name.starts_with(b".") {
                 return gopath::Walk::Continue;
             }
             let Ok(info) = std::fs::symlink_metadata(gopath::os_path(p)) else { return gopath::Walk::Continue };
-            if info.len() > 512 * 1024 {
+            if info.len() > MAX_NOTE_BYTES {
                 return gopath::Walk::Continue;
             }
             if d.kind == gopath::Kind::Symlink {
@@ -98,17 +129,18 @@ impl Vault {
                     _ => return gopath::Walk::Continue,
                 }
             }
-            let Ok(b) = crate::session::readfile::read_regular(p, 512 * 1024) else { return gopath::Walk::Continue };
-            let rel = gopath::rel(&root, p).unwrap_or_default();
-            let modified = {
-                use std::os::unix::fs::MetadataExt;
-                i128::from(info.mtime()) * 1_000_000_000 + i128::from(info.mtime_nsec())
-            };
-            out.push(parse_note(&lossy(&rel), &lossy(&b), modified));
+            let Ok(led) = std::fs::metadata(gopath::os_path(p)) else { return gopath::Walk::Continue };
+            use std::os::unix::fs::MetadataExt;
+            let nanos = |s: i64, n: i64| i128::from(s) * 1_000_000_000 + i128::from(n);
+            out.push(NoteFile {
+                path: lossy(&gopath::rel(&root, p).unwrap_or_default()),
+                abs: p.to_vec(),
+                modified: nanos(info.mtime(), info.mtime_nsec()),
+                stamp: (led.dev(), led.ino(), led.len(), nanos(led.mtime(), led.mtime_nsec()), nanos(led.ctime(), led.ctime_nsec())),
+            });
             gopath::Walk::Continue
         });
-        crate::gosort::slice(&mut out, |a, b| a.modified > b.modified);
-        out
+        (out, dirs)
     }
 
     /// Go's `SafePath`: a note name as a path inside the vault, ".md" added; hidden files and folders, "..", absolute
@@ -169,6 +201,11 @@ impl Vault {
         out.sort_by(|a, b| a.note.cmp(&b.note));
         out
     }
+}
+
+/// Notes as [`Vault::notes`] orders them, which decides what a link means that several could be.
+pub fn newest_first(notes: &mut [Note]) {
+    crate::gosort::slice(notes, |a, b| a.modified > b.modified);
 }
 
 /// Go's `ParseNote`: a note's structure from its text (rel: its path inside the vault).

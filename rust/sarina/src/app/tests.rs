@@ -1386,3 +1386,59 @@ fn the_conversation_marker_follows_no_link() {
     drop(c);
     w.end();
 }
+
+/// SAR-264: a host with a vault offers `notes` and `note`; one without has never heard of them.
+#[test]
+fn a_window_is_told_of_the_notes_and_of_a_change_on_the_disk() {
+    let bare = World::new("no-vault", |_| {});
+    let mut c = bare.client();
+    let mut seen = Vec::new();
+    assert_eq!(gs(&c.ask("notes", "", &mut seen), &["error", "code"]), "unknown_op");
+    assert_eq!(gs(&c.ask("note", r#""path":"a.md""#, &mut seen), &["error", "code"]), "unknown_op");
+    bare.end();
+
+    let vault = std::env::temp_dir().join(format!("sarina-made-up-notes-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&vault);
+    std::fs::create_dir_all(vault.join("Sub")).unwrap();
+    std::fs::write(vault.join("a.md"), "# A\n[[b]] only-for-the-window").unwrap();
+    let at = vault.to_string_lossy().into_owned();
+    let w = World::new("vault", |c| {
+        c.getenv = Arc::new(move |k: &str| if k == "SARINA_VAULT" { at.clone() } else { String::new() });
+    });
+    let mut raw = Client::raw(&w.sock);
+    assert!(raw.line().contains(r#""tiers","notes","note"]"#));
+    drop(raw);
+    let mut c = w.client();
+    c.ask("events", "", &mut seen);
+    let all = c.ask("notes", "", &mut seen);
+    assert_eq!((gs(&all, &["result", "total"]), gs(&all, &["result", "reset"])), ("1".into(), "true".into()));
+    let (index, last) = (gs(&all, &["result", "index"]), gs(&all, &["result", "last"]));
+    assert!(!format!("{all:?}").contains("only-for-the-window"));
+    // a new note in a folder that was there, then in one that was not
+    for (n, name) in ["Sub/b.md", "New/Deep/c.md"].iter().enumerate() {
+        std::fs::create_dir_all(vault.join(name).parent().unwrap()).unwrap();
+        std::fs::write(vault.join(name), "text of a new note").unwrap();
+        let mut total = 0;
+        while total < 2 + n {
+            let ev = c.until("notes_changed", &mut seen).pop().unwrap();
+            assert!(!format!("{ev:?}").contains("text of a new note"));
+            assert_eq!(gs(&ev, &["index"]), index);
+            let more = c.ask("notes", &format!(r#""index":"{index}","after":{last}"#), &mut seen);
+            assert_eq!(gs(&more, &["result", "reset"]), "false");
+            assert!(format!("{more:?}").contains("Sub/b.md"), "{more:?}");
+            total = gs(&more, &["result", "total"]).parse().unwrap();
+        }
+    }
+    let one = c.ask("note", r#""path":"a.md""#, &mut seen);
+    assert_eq!(gs(&one, &["result", "text"]), "# A\n[[b]] only-for-the-window");
+    assert_eq!(gs(&one, &["result", "targets", "b"]), "Sub/b.md");
+    for no in ["../a.md", "none.md", "/etc/passwd"] {
+        assert_eq!(gs(&c.ask("note", &format!(r#""path":"{no}""#), &mut seen), &["error", "code"]), "not_found", "{no}");
+    }
+    assert_eq!(gs(&c.ask("notes", r#""after":"x""#, &mut seen), &["error", "code"]), "bad_request");
+    // the conversations' list is another matter
+    assert!(!seen.iter().any(|e| gs(e, &["event"]) == "sessions_changed"), "{seen:?}");
+    std::fs::remove_dir_all(&vault).unwrap();
+    assert_eq!(gs(&c.ask("notes", "", &mut seen), &["error", "code"]), "failed");
+    w.end();
+}
