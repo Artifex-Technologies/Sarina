@@ -704,12 +704,42 @@ pub(crate) fn run_group(
     kill: GroupKill,
     sink: &mut dyn FnMut(&'static str, &[u8]),
 ) -> Result<RunEnd, String> {
+    run_group_with(None, path, args, env, cwd, deadline, ctx, kill, sink)
+}
+
+/// A file in memory, open at its start, that holds `data`: a program's standard input which needs nobody to feed it while
+/// its output is read, and which no other program finds by a name.
+pub(crate) fn input_file(data: &[u8]) -> Result<std::fs::File, String> {
+    use std::io::{Seek, Write};
+    use std::os::fd::FromRawFd;
+    let fd = unsafe { libc::memfd_create(c"input".as_ptr(), libc::MFD_CLOEXEC) };
+    if fd < 0 {
+        return Err(goerr::text(&std::io::Error::last_os_error()));
+    }
+    let mut f = unsafe { std::fs::File::from_raw_fd(fd) };
+    f.write_all(data).and_then(|()| f.rewind()).map_err(|e| goerr::text(&e))?;
+    Ok(f)
+}
+
+/// `run_group` with the program's standard input: a file, or none (the null device).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_group_with(
+    input: Option<std::fs::File>,
+    path: &str,
+    args: &[String],
+    env: &[Vec<u8>],
+    cwd: Option<&str>,
+    deadline: Instant,
+    ctx: &crate::goctx::Ctx,
+    kill: GroupKill,
+    sink: &mut dyn FnMut(&'static str, &[u8]),
+) -> Result<RunEnd, String> {
     use std::os::unix::ffi::OsStrExt;
     let path = if path.contains('/') { path.to_string() } else { look_path_go(path)? };
     // a folder that cannot be entered fails the start as Go's does: "fork/exec <program>: ..."
     let mut cmd = command(&path);
     let mut combined = None;
-    cmd.args(args).env_clear().stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.args(args).env_clear().stdin(input.map_or_else(Stdio::null, Stdio::from)).stdout(Stdio::piped()).stderr(Stdio::piped());
     match kill {
         GroupKill::Group | GroupKill::Process => {
             cmd.process_group(0);

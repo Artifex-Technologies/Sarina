@@ -30,6 +30,9 @@ const LOCAL_KEY: &str = "local-key-0123456789";
 const CLAUDE_KEY: &str = "sk-ant-api03-TESTKEY-do-not-leak-0123456789";
 
 const CLAUDE_STAND_IN: &str = r#"#!BASH
+# the task comes on standard input; it is written down where Go passed it, after -p
+IFS= read -r -d '' task
+[ "$1" = -p ] && set -- -p "$task" "${@:2}"
 { printf '[%s]\n' "$@"; export -p; } > .standin-call
 case "$STANDIN_MODE" in
   ok) printf '{"type":"result","is_error":false,"result":"done by claude","session_id":"cli-1","total_cost_usd":0.25}'; printf 'a warning\n' >&2;;

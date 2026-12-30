@@ -117,6 +117,7 @@ if [ "$1" = "--version" ]; then
   if [ "$mode" = "broken" ]; then echo "claude: cannot execute: required file not found" >&2; exit 126; fi
   echo "9.9.9 (stand-in)"; exit 0
 fi
+cat > "$here/task"
 n=$(cat "$here/runs" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$here/runs"
 printf '%s\n' "$@" > "$here/args"
 env | sed 's/=.*//' | sort > "$here/env-names"
@@ -200,7 +201,7 @@ fn the_claude_cli_gets_arguments_it_lists_and_its_own_login() {
 
     let args = cli.lines("args");
     assert_eq!(args[0], "-p");
-    assert!(args[1].starts_with("A local coding agent was working on the task below"), "{}", args[1]);
+    assert!(cli.lines("task")[0].starts_with("A local coding agent was working on the task below"), "{:?}", cli.lines("task"));
     let flags: Vec<&str> = args.iter().skip_while(|a| *a != "--output-format").map(String::as_str).collect();
     assert_eq!(
         flags,
@@ -225,7 +226,7 @@ fn the_claude_cli_gets_arguments_it_lists_and_its_own_login() {
 #[test]
 fn the_built_arguments_are_pinned() {
     let t = Tier::default();
-    assert_eq!(t.command("do it"), ["-p", "do it", "--output-format", "json", "--safe-mode"]);
+    assert_eq!(t.command(), ["-p", "--output-format", "json", "--safe-mode"]);
     let t = Tier {
         extra_dirs: Some(vec!["/a".into(), "b c".into()]),
         accept_edits: true,
@@ -233,10 +234,9 @@ fn the_built_arguments_are_pinned() {
         ..Tier::default()
     };
     assert_eq!(
-        t.command("do it"),
+        t.command(),
         [
             "-p",
-            "do it",
             "--output-format",
             "json",
             "--safe-mode",
@@ -275,7 +275,7 @@ fn the_installed_cli_lists_every_flag_of_a_hand_off() {
     // a flag is listed at the start of a line, alone or after its short form, followed by a space or a comma
     let listed = |flag: &str| help.lines().any(|l| l.trim_start().split([' ', ',']).filter(|w| !w.is_empty()).take(2).any(|w| w == flag));
     let t = Tier { extra_dirs: Some(vec!["/a".into()]), accept_edits: true, ..Tier::default() };
-    for flag in t.command("x").iter().filter(|a| a.starts_with('-')) {
+    for flag in t.command().iter().filter(|a| a.starts_with('-')) {
         assert!(listed(flag), "claude --help does not list {flag}");
     }
     assert!(!listed("--no-such-flag-of-sarina"), "the check finds flags the help does not list");
@@ -338,6 +338,81 @@ fn a_hand_off_that_never_started_is_not_counted_and_says_why() {
         shown.contains("the claude CLI hand-off failed: claude CLI exited 1 or returned no parseable JSON output: error: unknown option"),
         "{shown}"
     );
+}
+
+/// One argument of a program holds at most 128 KiB, and the process list shows it: the task goes in on standard input.
+#[test]
+fn a_long_task_reaches_the_cli_whole_and_not_as_an_argument() {
+    let cli = StandIn::new("long");
+    let r = router(&cli.doc(""), base(""), &clock(), |o| o.environ = Some(cli.environ()));
+    r.begin_turn("s", None);
+    let task = "refactor the parser, all of it. ".repeat(10_000);
+    let t = r.complete(&Ctx::background(), &ask(&task), None).expect("the hand-off");
+    assert_eq!(t.content, "done by the stand-in");
+    assert_eq!(cli.lines("args"), ["-p", "--output-format", "json", "--safe-mode"]);
+    let got = std::fs::read_to_string(format!("{}/task", cli.dir)).unwrap();
+    assert!(got.contains(task.trim_end()), "{} bytes arrived", got.len());
+}
+
+#[test]
+fn a_hand_off_that_would_not_be_made_runs_no_health_check() {
+    let clock = clock();
+    // its triggers do not hold the one there is
+    let cli = StandIn::new("no-trigger");
+    let r = router(&cli.doc(r#","trigger_stop_reasons":["resource_exhausted"]"#), base(""), &clock, |o| o.environ = Some(cli.environ()));
+    r.begin_turn("s", None);
+    let e = failure(r.complete(&Ctx::background(), &ask("one"), None));
+    assert!(e.contains("cli: backend_error is not one of its escalation triggers"), "{e}");
+    assert_eq!(cli.lines("version-calls").len(), 0, "the CLI was run");
+    // its hand-offs are used up; a new conversation is no way round that
+    let cli = StandIn::new("capped");
+    let r = router(&cli.doc(r#","max_escalations":1"#), base(""), &clock, |o| o.environ = Some(cli.environ()));
+    r.begin_turn("s", None);
+    r.complete(&Ctx::background(), &ask("one"), None).expect("the hand-off");
+    assert_eq!(cli.lines("version-calls").len(), 1);
+    clock.set(clock.get() + 60);
+    for session in ["s", "another"] {
+        r.begin_turn(session, None);
+        let e = failure(r.complete(&Ctx::background(), &ask("two"), None));
+        assert!(e.contains("cli: escalation cap reached"), "{e}");
+    }
+    assert_eq!((cli.lines("version-calls").len(), cli.runs()), (1, 1));
+}
+
+#[test]
+fn what_the_operator_allowed_counts_in_that_conversation_only() {
+    let cli = StandIn::new("allowed");
+    let clock = clock();
+    let asked: Rc<Cell<usize>> = Rc::default();
+    let say: Rc<Cell<bool>> = Rc::new(Cell::new(true));
+    let r = router(&cli.doc(r#","auto":false,"max_escalations":9"#), base(""), &clock, |o| {
+        o.environ = Some(cli.environ());
+        let (asked, say) = (asked.clone(), say.clone());
+        o.confirm = Some(Box::new(move |_: &str| {
+            asked.set(asked.get() + 1);
+            say.get()
+        }));
+    });
+    let turn = |session: &str| {
+        r.begin_turn(session, None);
+        r.complete(&Ctx::background(), &ask("go on"), None).is_ok()
+    };
+    // yes, once for the conversation
+    assert!(turn("one") && turn("one"));
+    assert_eq!(asked.get(), 1);
+    // another conversation is asked about anew, and a no is about that one only
+    say.set(false);
+    assert!(!turn("two") && !turn("two"));
+    assert_eq!(asked.get(), 2);
+    say.set(true);
+    assert!(turn("three"));
+    assert_eq!(asked.get(), 3);
+    // /tier up before a conversation's first turn is the consent for it
+    say.set(false);
+    r.request_down();
+    r.request_up().unwrap();
+    assert!(turn("four"));
+    assert_eq!(asked.get(), 3);
 }
 
 #[test]

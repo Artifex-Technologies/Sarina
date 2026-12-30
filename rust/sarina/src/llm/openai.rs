@@ -22,6 +22,9 @@ pub const MAX_ANSWER_BYTES: usize = 16 << 20;
 /// A streamed line's bound (16 MiB; a line is one small chunk of the answer), and the bound of what a stream hands the
 /// JSON reader in one piece: an event's data lines together, and the arguments of the answer's tool calls together.
 pub const MAX_STREAM_LINE: usize = 16 << 20;
+/// How many tool calls, or content blocks, one streamed answer may have. Each costs far more memory than the few bytes
+/// that announce it (32 MiB of tiny ones held 316 MiB), and a real answer has a handful.
+pub const MAX_STREAM_PARTS: usize = 1024;
 
 /// Go's `BackendError`: the single error type for backend problems.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -322,6 +325,9 @@ impl StreamAcc {
         let p = match pos {
             Some(p) => p,
             None => {
+                if self.slots.len() >= MAX_STREAM_PARTS {
+                    return Err(too_many_parts("tool calls"));
+                }
                 self.slots.push(FragCall::default());
                 self.by_index.insert(index, self.slots.len() - 1);
                 self.slots.len() - 1
@@ -446,6 +452,11 @@ fn read_line(r: &mut impl BufRead, max: usize, line: &mut Vec<u8>) -> LineEnd {
 /// The refusal of tool-call arguments past their bound (they would be read as one JSON document).
 pub(super) fn args_too_long(max: usize) -> BackendError {
     be(format!("the tool-call arguments in the model's streamed answer are longer than {max} bytes; not read"))
+}
+
+/// The refusal of a streamed answer with more parts ("tool calls", "content blocks") than `MAX_STREAM_PARTS`.
+pub(super) fn too_many_parts(what: &str) -> BackendError {
+    be(format!("the model's streamed answer has more than {MAX_STREAM_PARTS} {what}; not read"))
 }
 
 /// A stream of server-sent events with its bounds: each event's data (its `data:` lines joined, trimmed) goes to

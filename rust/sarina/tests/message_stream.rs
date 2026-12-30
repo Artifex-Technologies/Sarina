@@ -5,9 +5,12 @@
 
 mod common;
 
+use sarina::config::ModelConfig;
+use sarina::goctx::Ctx;
+use sarina::llm::anthropic::AnthropicClient;
 use sarina::llm::anthropic::{parse_anthropic, read_message_stream};
-use sarina::llm::openai::StreamEvent;
-use sarina::llm::types::Turn;
+use sarina::llm::openai::{read_stream, Request, StreamEvent, MAX_STREAM_PARTS};
+use sarina::llm::types::{Message, Turn};
 use std::io::Read;
 
 /// The answer as the API sends it when it is not streamed.
@@ -400,4 +403,104 @@ fn an_event_nested_as_deep_as_the_reader_allows_needs_no_stack() {
             .unwrap();
         assert_eq!(calls, 2);
     }
+}
+
+/// Each block or tool call costs many times the few bytes that announce it, so their number has a bound of its own.
+#[test]
+fn an_answer_has_at_most_so_many_blocks_and_tool_calls() {
+    let blocks = |n: usize| {
+        let mut evs = vec![("message_start", r#"{"type":"message_start","message":{}}"#.to_string())];
+        evs.extend((0..n).map(|i| {
+            ("x", format!(r#"{{"type":"content_block_start","index":{i},"content_block":{{"type":"tool_use","id":"t{i}","name":"f"}}}}"#))
+        }));
+        evs.push(("x", r#"{"type":"message_delta","delta":{"stop_reason":"tool_use"}}"#.into()));
+        whole(&wire(&evs, 0))
+    };
+    assert_eq!(blocks(MAX_STREAM_PARTS).unwrap().tool_calls.len(), MAX_STREAM_PARTS);
+    let e = blocks(MAX_STREAM_PARTS + 1).unwrap_err();
+    assert_eq!(e, format!("the model's streamed answer has more than {MAX_STREAM_PARTS} content blocks; not read"));
+
+    let calls = |n: usize| {
+        let mut out = String::new();
+        for i in 0..n {
+            out += &format!(
+                "data: {{\"choices\":[{{\"delta\":{{\"tool_calls\":[{{\"index\":{i},\"id\":\"c{i}\",\"function\":{{\"name\":\"f\"}}}}]}}}}]}}\n\n"
+            );
+        }
+        out += "data: [DONE]\n\n";
+        read_stream(out.as_bytes(), 1 << 20, 1 << 20, &mut || {}, &mut |_| {}).map_err(|e| e.message().to_string())
+    };
+    assert_eq!(calls(MAX_STREAM_PARTS).unwrap().tool_calls.len(), MAX_STREAM_PARTS);
+    let e = calls(MAX_STREAM_PARTS + 1).unwrap_err();
+    assert_eq!(e, format!("the model's streamed answer has more than {MAX_STREAM_PARTS} tool calls; not read"));
+}
+
+/// A block's start is kept as it came, so all of them together keep to the bound of one document.
+#[test]
+fn the_starts_of_all_blocks_together_have_a_bound() {
+    let evs: Vec<(&str, String)> = (0..4)
+        .map(|i| {
+            let filling = "0,".repeat(500);
+            ("x", format!(r#"{{"type":"content_block_start","index":{i},"content_block":{{"type":"text","x":[{filling}0]}}}}"#))
+        })
+        .chain([("x", r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"}}"#.to_string())])
+        .collect();
+    let bytes: usize = evs.iter().map(|(_, d)| d.len()).sum();
+    let data = wire(&evs, 0);
+    assert!(read(&data, vec![4096], 1 << 20, bytes).0.is_ok());
+    let e = read(&data, vec![4096], 1 << 20, bytes - 1).0.unwrap_err();
+    assert_eq!(e, format!("the block starts in the model's streamed answer are longer than {} bytes; not read", bytes - 1));
+}
+
+fn sent(evs: &[(&str, String)]) -> Vec<common::Step> {
+    let body = String::from_utf8(wire(evs, 0)).unwrap();
+    let head = format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\n\r\n", body.len());
+    vec![common::Step::Send((head + &body).into_bytes())]
+}
+
+/// What the client makes of the answers in turn: the turn's text or the error, the kinds of the events shown, and how
+/// many requests the server got.
+fn asked(answers: Vec<Vec<common::Step>>) -> (Result<String, String>, Vec<String>, usize) {
+    let srv = common::raw_seq(answers, None);
+    let mut c = AnthropicClient::new(ModelConfig {
+        model: "made-up".into(),
+        base_url: format!("http://{}", srv.addr),
+        api_key: "sk-ant-made-up-key-0123456789".into(),
+        timeout_seconds: 5.0,
+        ..ModelConfig::default()
+    });
+    c.retry_delay = std::time::Duration::from_millis(1);
+    let req = Request {
+        messages: vec![Message { role: "user".into(), content: "hello".into(), ..Message::default() }],
+        stream: true,
+        ..Request::default()
+    };
+    let mut kinds = Vec::new();
+    let r = c.complete(&Ctx::background(), &req, Some(&mut |e: StreamEvent| kinds.push(e.kind)));
+    let n = common::settle(&srv.seen).len();
+    (r.map(|t| t.content).map_err(|e| e.text().to_string()), kinds, n)
+}
+
+/// An overload the API reports in the stream before any content is one it could have answered with a 529: asked once more.
+#[test]
+fn an_error_before_any_content_is_asked_once_more() {
+    let all = events();
+    let error = |kind: &str| ("error", format!(r#"{{"type":"error","error":{{"type":"{kind}","message":"busy"}}}}"#));
+    let good = whole(&wire(&all, 0)).unwrap().content;
+    let starts = |kinds: &[String]| kinds.iter().filter(|k| *k == "message_start").count();
+
+    // before the message's start, and right after it: the listener sees one start
+    for early in [vec![error("overloaded_error")], vec![all[0].clone(), error("api_error")]] {
+        let (r, kinds, n) = asked(vec![sent(&early), sent(&all)]);
+        assert_eq!((r, starts(&kinds), n), (Ok(good.clone()), 1, 2));
+    }
+    // once, not for ever
+    let early = || sent(&[error("overloaded_error")]);
+    let (r, _, n) = asked(vec![early(), early(), sent(&all)]);
+    assert_eq!((r, n), (Err("backend error: busy".into()), 2));
+    // a refusal stays one, and so does an error in the middle of the answer
+    let (r, _, n) = asked(vec![sent(&[error("invalid_request_error")]), sent(&all)]);
+    assert_eq!((r, n), (Err("backend error: busy".into()), 1));
+    let (r, _, n) = asked(vec![sent(&[all[0].clone(), all[1].clone(), error("overloaded_error")]), sent(&all)]);
+    assert_eq!((r, n), (Err("backend error: busy".into()), 1));
 }

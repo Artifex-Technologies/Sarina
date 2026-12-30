@@ -9,7 +9,7 @@
 //! scrubbed from every error text, the server's own included.
 
 use super::client::{bad_header, deadline_after, error_body, read_bounded, timeout_nanos, Error, Failure, DEFAULT_RETRY_DELAY};
-use super::openai::{args_too_long, read_events, BackendError, Request, StreamError, StreamEvent};
+use super::openai::{args_too_long, read_events, too_many_parts, BackendError, Request, StreamError, StreamEvent, MAX_STREAM_PARTS};
 use super::openai::{MAX_ANSWER_BYTES, MAX_RESPONSE_BYTES, MAX_STREAM_LINE};
 use super::repair::parse_arguments;
 use super::types::{compact_ascii, usage_from_provider, ToolCall, Turn};
@@ -150,6 +150,16 @@ struct Streamed {
     /// the bytes of tool-call input so far, all calls together, and their bound
     args: usize,
     max_args: usize,
+    /// the bytes of the events kept as they came (block starts, message deltas), under the same bound
+    kept: usize,
+    /// the API reported a passing failure of its own before any content: the request may be sent once more
+    early: bool,
+}
+
+/// The `error` events that a later try can cure: what the API answers with a 5xx or 429 when it knows before it starts.
+fn passing(error: Option<&Any>) -> bool {
+    let Some(Any::Object(e)) = error else { return false };
+    matches!(text_of(e.get("type")), "overloaded_error" | "api_error" | "timeout_error" | "rate_limit_error")
 }
 
 fn text_of(v: Option<&Any>) -> &str {
@@ -165,6 +175,16 @@ impl Streamed {
         self.by_index.get(&index).map(|&p| &mut self.blocks[p])
     }
 
+    /// Counts an event that is kept as it came against its bound.
+    fn keep(&mut self, payload: &str) -> Result<(), BackendError> {
+        self.kept = self.kept.saturating_add(payload.len());
+        if self.kept > self.max_args {
+            let message = format!("the block starts in the model's streamed answer are longer than {} bytes; not read", self.max_args);
+            return Err(BackendError { message, status: 0 });
+        }
+        Ok(())
+    }
+
     /// One event's data. Ok(true): the message is complete.
     fn event(&mut self, payload: &str, on: &mut dyn FnMut(StreamEvent)) -> Result<bool, BackendError> {
         let bad = |m: &str| BackendError { message: m.into(), status: 0 };
@@ -175,7 +195,10 @@ impl Streamed {
         self.events += 1;
         let kind = text_of(m.get("type")).to_string();
         match kind.as_str() {
-            "error" => return Err(bad(&format!("backend error: {}", error_text(m.get("error").unwrap_or(&Any::Null))))),
+            "error" => {
+                self.early = self.blocks.is_empty() && passing(m.get("error"));
+                return Err(bad(&format!("backend error: {}", error_text(m.get("error").unwrap_or(&Any::Null)))));
+            }
             "message_start" => {
                 if let Some(msg) = m.remove("message").and_then(|v| v.into_object().ok()) {
                     self.message = msg;
@@ -185,6 +208,10 @@ impl Streamed {
                 }
             }
             "content_block_start" => {
+                if self.blocks.len() >= MAX_STREAM_PARTS {
+                    return Err(too_many_parts("content blocks"));
+                }
+                self.keep(payload)?;
                 let index = crate::config::as_int(m.get("index")).unwrap_or(0);
                 let start = m.remove("content_block").and_then(|v| v.into_object().ok()).unwrap_or_default();
                 let mut b = Block { start, ..Block::default() };
@@ -238,6 +265,7 @@ impl Streamed {
                 }
             }
             "message_delta" => {
+                self.keep(payload)?;
                 if let Some(Any::Object(d)) = m.get("delta") {
                     for key in ["stop_reason", "stop_sequence"] {
                         if let Some(v) = d.get(key) {
@@ -341,9 +369,22 @@ pub fn read_message_stream(
     touch: &mut dyn FnMut(),
     on: &mut dyn FnMut(StreamEvent),
 ) -> Result<Turn, StreamError> {
+    read_message(r, max_response, max_line, touch, on).0
+}
+
+/// `read_message_stream`, and whether a refused answer is worth asking for once more (`Streamed::early`).
+fn read_message(
+    r: impl Read,
+    max_response: usize,
+    max_line: usize,
+    touch: &mut dyn FnMut(),
+    on: &mut dyn FnMut(StreamEvent),
+) -> (Result<Turn, StreamError>, bool) {
     let mut st = Streamed { max_args: max_line, ..Streamed::default() };
-    read_events(r, max_response, max_line, touch, &mut |payload| st.event(payload, on))?;
-    st.turn(on)
+    match read_events(r, max_response, max_line, touch, &mut |payload| st.event(payload, on)) {
+        Ok(()) => (st.turn(on), false),
+        Err(e) => (Err(e), st.early),
+    }
 }
 
 /// The bytes read ahead of a body to see what it is, then the rest of it.
@@ -596,6 +637,13 @@ impl AnthropicClient {
             Some(f) => *f,
             None => &mut none,
         };
+        // an answer that failed at its start and is asked for again starts once for whoever listens
+        let mut begun = false;
+        let on = &mut |e: StreamEvent| {
+            if e.kind != "message_start" || !std::mem::replace(&mut begun, true) {
+                on(e)
+            }
+        };
         let mut last = None;
         for _attempt in 0..2 {
             let (r, retryable) = self.once(ctx, body.as_bytes(), req, on);
@@ -698,10 +746,11 @@ impl AnthropicClient {
             };
         }
         let mut touch = || deadline.set(deadline_after(timeout));
-        match read_message_stream(&mut whole, self.max_response, self.max_line, &mut touch, on) {
+        let (r, again) = read_message(&mut whole, self.max_response, self.max_line, &mut touch, on);
+        match r {
             Ok(t) => (Ok(t), false),
             Err(StreamError::Backend(b)) => {
-                fail(Failure::Backend(BackendError { message: self.scrub(&b.message), status: b.status }), false)
+                fail(Failure::Backend(BackendError { message: self.scrub(&b.message), status: b.status }), again)
             }
             Err(StreamError::Read(s)) => fail(Failure::Transport(s), false),
         }

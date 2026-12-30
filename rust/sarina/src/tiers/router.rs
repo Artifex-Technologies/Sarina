@@ -374,13 +374,19 @@ impl Router {
     /// which applies to this turn only.
     ///
     /// `session_id` is the session the turn belongs to: the owner's approvals in Heimdall are checked against it, and a
-    /// grant request names it. With another session than the last turn's, a request is filed anew.
+    /// grant request names it. With another session than the last turn's, a request is filed anew and the operator is
+    /// asked again before a tier whose auto is false is used.
     pub fn begin_turn(&self, session_id: &str, emit: Option<Box<dyn FnMut(Event)>>) {
         let mut st = self.lock();
         st.emit = emit;
         if st.session_id != session_id {
             st.session_id = session_id.to_string();
             st.asked.clear();
+            // what the operator allowed or declined was about the other conversation; /tier up typed for this turn stays.
+            // The hand-offs made still count: a new conversation is no way round their cap
+            let State { approved, denied, pending, .. } = &mut *st;
+            approved.retain(|i| Some(*i) == *pending);
+            denied.clear();
         }
         if let Some(target) = st.pending.take() {
             if target != st.cur {
@@ -932,6 +938,16 @@ impl Router {
         let from = st.cur;
         let mut i = st.cur;
         while i < tiers.len() {
+            // a hand-off that would not be made needs no health check: that one runs the CLI
+            let trigger = if soft.is_some() { TRIGGER_RESOURCE_EXHAUSTED } else { TRIGGER_BACKEND_ERROR };
+            if tiers[i].enabled && tiers[i].kind == KIND_CLAUDE_CLI {
+                let why = self.cli_gate(st, i, trigger);
+                if !why.is_empty() {
+                    reasons.insert(i, why);
+                    i += 1;
+                    continue;
+                }
+            }
             match self.usable(st, ctx, i, req) {
                 Verdict::Unusable(why) => {
                     reasons.insert(i, why);
@@ -945,15 +961,6 @@ impl Router {
                     continue;
                 }
                 Verdict::Ok => {}
-            }
-            let trigger = if soft.is_some() { TRIGGER_RESOURCE_EXHAUSTED } else { TRIGGER_BACKEND_ERROR };
-            if tiers[i].kind == KIND_CLAUDE_CLI {
-                let why = self.cli_gate(st, i, trigger);
-                if !why.is_empty() {
-                    reasons.insert(i, why);
-                    i += 1;
-                    continue;
-                }
             }
             let mut reason = "operator asked for this tier".to_string();
             if i > st.cur {
