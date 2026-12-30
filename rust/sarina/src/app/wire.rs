@@ -25,8 +25,8 @@ pub const PROTOCOL: &str = "1.0";
 /// here, never answered "unavailable" (add-ons are not an op yet).
 pub const OPS: [&str; 11] =
     ["state", "sessions", "session", "session_delete", "start", "cancel", "approve", "events", "memory", "memory_review", "tiers"];
-/// The ops of a host that has a vault (SAR-264), after the others.
-pub const VAULT_OPS: [&str; 2] = ["notes", "note"];
+/// The ops of a host that has a vault (SAR-264, SAR-267), after the others.
+pub const VAULT_OPS: [&str; 3] = ["notes", "note", "note_save"];
 const MAJOR: &str = "1";
 /// The most events written to a client in one go.
 const EVENT_BATCH: usize = 256;
@@ -205,6 +205,9 @@ fn dispatch(host: &Arc<Host>, op: &str, v: &Value) -> Op {
             host.notes(opt_str(v, "index")?.as_deref(), after)
         })()),
         "note" if host.has_vault() => Op::Answer(need_str(v, "path").and_then(|p| host.note(&p))),
+        "note_save" if host.has_vault() => {
+            Op::Answer((|| host.note_save(&need_str(v, "path")?, &need_str(v, "version")?, &need_str(v, "text")?))())
+        }
         "hello" => Op::Answer(Err(req_err("bad_request", "hello is only the first line"))),
         _ => Op::Answer(Err(req_err("unknown_op", "no such op"))),
     }

@@ -1194,6 +1194,22 @@ impl Host {
         self.with_notes(|i, v| i.note(v, path, &*self.scrub))?.ok_or_else(|| req_err("not_found", "no such note"))
     }
 
+    /// A note as a person changed it: saved when its file still has the version they began with, and answered as `note` does.
+    pub fn note_save(&self, path: &str, was: &str, text: &str) -> Result<String, ReqErr> {
+        use crate::vault::edit::NotSaved;
+        // only what `notes` lists; the index is free again before the folder's lock and git are waited for
+        if !self.with_notes(|i, _| i.has(path))? {
+            return Err(req_err("not_found", "no such note"));
+        }
+        let key = |t: &str| ((self.scrub)(t) != t).then(|| "it holds what looks like a key or a password".to_owned());
+        self.vault()?.save_edit(&key, path, was, text).map_err(|e| match e {
+            NotSaved::Changed => req_err("conflict", "the note was changed meanwhile"),
+            NotSaved::Refused(why) => req_err("refused", why),
+            NotSaved::Failed(why) => req_err("failed", (self.scrub)(&why)),
+        })?;
+        self.note(path)
+    }
+
     pub fn tiers(&self) -> Any {
         let (st, _) = self.run_settings();
         readers::tiers(&self.cfg.home, &self.cfg.getenv, None, &st, &*self.scrub)

@@ -1,7 +1,8 @@
 # The vault
 
-Sarina's notes are an Obsidian vault (`SARINA_VAULT`, on Labyrinth `~/Documents/Obsidian/Sarina`), a git repository: every
-change she makes is a commit. Nothing here needs Obsidian; the owner may open it there. This is the map: what each folder is
+Sarina's notes (the vault) are a folder of plain Markdown files with `[[links]]` between them (`SARINA_VAULT`, on Labyrinth
+`~/Documents/Obsidian/Sarina`), a git repository: every change she makes is a commit, and so is one made in her window
+(Memory, on Yggdrasil). Any text editor can change them, and Obsidian can open the folder. This is the map: what each folder is
 for, who writes it, who reads it. Audited 2026-10-25.
 
 ## Folders
@@ -20,7 +21,7 @@ for, who writes it, who reads it. Audited 2026-10-25.
 | `Daily/YYYY-MM-DD.md` | `labyrinth-sarina-checkup` (one `- HH:MM check-up:` line per run), `sarina daily-report` (the `## Status` and `## Numbers` sections) | `sarina daily-report --max-age` (a status question reads it when fresh), `sarina trends` | format below |
 | `Security/YYYY-MM-DD.md` | `labyrinth-sarina-checkup` (the security-advisor skill's proposal for Heimdall's new findings) | the owner (one notification names the note) | she never runs the commands in it |
 | `Lessons/`, `Decisions/`, `Projects/`, `Reflections/` | her vault tools while she works (`vault_write`), the lessons import, homework | `vault-search` (keywords, links, recency, meaning), `vault_read`; a lesson's `rule:` line when its `status:` is `active`: every session (below) | `Reflections/Lessons index.md` lists every lesson |
-| `Homework/` | Claude or the owner, after walking her through a failed test (by day, with the owner; not at night yet) | the owner, in Obsidian (each homework links the lesson it taught) | `Homework index.md` lists them |
+| `Homework/` | Claude or the owner, after walking her through a failed test (by day, with the owner; not at night yet) | the owner (each homework links the lesson it taught) | `Homework index.md` lists them |
 | `Study/` | Claude for the owner; her learning log | `vault-search` | |
 | `Inbox/` | the owner (any file) | `sarina vault-ingest` (daily, after reflect) → `Sources/` | originals untouched |
 | `Sources/` | `sarina vault-ingest` | `vault-search` | |
@@ -116,5 +117,5 @@ A lesson note can carry two front-matter keys: `rule:` (one sentence, general, n
 are installed root-owned at `/usr/local/share/sarina/lessons.md`
 (`sarina lessons --path ~/Documents/Obsidian/Sarina digest > /tmp/l.md && sudo install -m 644 /tmp/l.md /usr/local/share/sarina/lessons.md`).
 Every session puts them in the fixed part of her system prompt (`rust/sarina/src/agent/prompt.rs`, Go's `go/agent/lessons.go`): at most 20 rules. The owner approves a
-proposed lesson by setting `status: active` in Obsidian, then the digest is installed again. Why: on 2026-11-04 she broke a
+proposed lesson by setting `status: active` in the note, then the digest is installed again. Why: on 2026-11-04 she broke a
 lesson she already had (decompile-explain), because lessons were only reached through `vault-search`.
