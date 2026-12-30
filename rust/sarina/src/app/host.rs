@@ -155,6 +155,8 @@ pub struct Host {
     scrub: Scrub,
     /// the session folder's watch, made again after a run when the folder was not there yet
     pub watch: std::sync::OnceLock<Arc<super::watch::Watch>>,
+    /// the notes as a client is told of them; None until one asks (SAR-264)
+    notes: Mutex<Option<super::notes::Index>>,
     /// the conversation marker, as last kept
     marker: Mutex<Marker>,
 }
@@ -345,6 +347,7 @@ impl Host {
             wake: Condvar::new(),
             scrub,
             watch: std::sync::OnceLock::new(),
+            notes: Mutex::default(),
             marker: Mutex::new(Marker { maybe_there: true, kept: None }),
         }
     }
@@ -1143,6 +1146,52 @@ impl Host {
             readers::ReviewErr::BadDecision => req_err("bad_request", "decision must be approve or reject"),
             readers::ReviewErr::Refused(m) => req_err("conflict", m),
         })
+    }
+
+    /// Whether this host has a vault: `notes` and `note` are among its ops only then.
+    pub(crate) fn has_vault(&self) -> bool {
+        !(self.cfg.getenv)(crate::vault::tools::ENV_VAR).is_empty()
+    }
+
+    fn vault(&self) -> Result<crate::vault::Vault, ReqErr> {
+        crate::vault::Vault::open(&(self.cfg.getenv)(crate::vault::tools::ENV_VAR)).map_err(|e| req_err("failed", (self.scrub)(&e)))
+    }
+
+    /// The index brought up to date with the disk, made when there is none, and handed to `f`; its folders are watched.
+    fn with_notes<T>(&self, f: impl FnOnce(&mut super::notes::Index, &crate::vault::Vault) -> T) -> Result<T, ReqErr> {
+        let vault = self.vault()?;
+        let mut g = self.notes.lock().unwrap_or_else(|p| p.into_inner());
+        let first = g.is_none();
+        let index = g.get_or_insert_with(super::notes::Index::new);
+        let (mut files, dirs) = vault.files();
+        // what came into a folder before it was watched is seen by looking once more after
+        if self.watch.get().is_some_and(|w| w.vault_dirs(&dirs)) {
+            files = vault.files().0;
+        }
+        index.look(&files, &*self.scrub);
+        if first {
+            // nobody has an older one to bring up to date
+            index.untold();
+        }
+        Ok(f(index, &vault))
+    }
+
+    /// The vault changed on the disk: clients are told when a note did, also when one of them asked meanwhile and has it.
+    pub(crate) fn look_at_notes(&self) {
+        // the vault gone altogether is said when a client asks
+        if let Ok(Some((id, last))) = self.with_notes(|i, _| i.untold()) {
+            self.emit("", "notes_changed", vec![("index", json_str(&id)), ("last", last.to_string())]);
+        }
+    }
+
+    /// The notes after `after` of the index `index`, one part of them.
+    pub fn notes(&self, index: Option<&str>, after: u64) -> Result<String, ReqErr> {
+        self.with_notes(|i, _| i.part(index, after))
+    }
+
+    /// One note with its text.
+    pub fn note(&self, path: &str) -> Result<String, ReqErr> {
+        self.with_notes(|i, v| i.note(v, path, &*self.scrub))?.ok_or_else(|| req_err("not_found", "no such note"))
     }
 
     pub fn tiers(&self) -> Any {

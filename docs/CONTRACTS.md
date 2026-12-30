@@ -162,7 +162,8 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   - **`ops`.** The hello lists every op this host answers, and a client shows only what is in it. An op a host cannot
     do is left out of `ops`; no op answers "not available" at run time. An op not in `ops` is answered `unknown_op`,
     like any made-up name. This host lists `state`, `sessions`, `session`, `session_delete`, `start`, `cancel`,
-    `approve`, `events`, `memory`, `memory_review` and `tiers`; installed add-ons are not an op yet.
+    `approve`, `events`, `memory`, `memory_review` and `tiers`, and, when it has a vault (`SARINA_VAULT` is set), `notes` and
+    `note` (since 2026-12-30); installed add-ons are not an op yet.
   - **Requests.** `{"id":N,"op":"<op>",...}`, `N` a whole number from 0 to 2^53. The answer is
     `{"id":N,"ok":true,"result":{...}}` or `{"id":N,"ok":false,"error":{"code":"<code>","message":"<text>"}}`; a line that
     is not a JSON object, or has no usable `id`, is answered with `"id":null`. Every other answer carries its request's
@@ -181,6 +182,8 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     | `events` | `after` (optional: the last `seq` the client saw; none: from now) | `first_seq`, `last_seq`, `missed` (events after `after` already left the ring); the events follow |
     | `memory` | | `scopes` (`agent`, `user`: `entries`, `error`), `pending_review` (`entry_id`, `session_id`, `scope`, `action` (`add`, `replace` or `remove`), `old_text` (null when the action has none, as for `add`), `content` (null when it has none, as for `remove`), `rationale`, `created_at`), `limits`, `pending_review_error` when the queue cannot be read |
     | `memory_review` | `entry_id`, `decision` (`approve` or `reject`) | `entry_id`, `status`, and for an approval `scope`, `action` |
+    | `notes` | `index` and `after` (optional: the `index` and `last` of the answer before) | which notes the vault has, and what changed: `index` (the made-up id of this host's list), `reset` (true: drop every note you have, this list begins anew), `last` (send it as `after` next time), `more` (ask again at once), `total` (how many notes there are), `notes` (at most 500 and about 1 MiB in one answer) and `removed` (paths). Each note has `path` (inside the vault, with `.md`), `folder` ("" at the top), `title`, `tags`, `modified_at` (Unix seconds) and `links` (the paths of the notes it links to, each once, as her own vault tools read a `[[link]]`; at most 1,000, `more_links` says how many more). No text of a note. See "The notes" below |
+    | `note` | `path` (as in `notes`) | that note's keys, and `text` (the whole file, as it is now), `redacted` (true: the scrubber took something out of `text`, so it must not be written back), `targets` (each link as it is written, without heading and alias, and the path it means; a link to no note is left out) and `linked_from` (paths); `not_found` for anything that `notes` does not list |
     | `tiers` | | `configured`, `config_path`, `tiers` (`name`, `kind`, `base_url`, `model`, `api_key_env`, `api_key_set`, `allow_data`, `max_context`, `enabled`, `auto`, `healthy`, `why`, `current`), `warnings`, `pressure`, `error`; probing may take up to 15 seconds |
 
     Error codes: `bad_request`, `unknown_op`, `not_found`, `busy`, `conflict` (a card already answered, timed out or
@@ -219,9 +222,21 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     | `done` | `result` (`final_output`, `session_id`, `stop_reason`, `turns`, `tool_calls`, `total_cost_usd`; null when the run failed), `session_id`, `ok`, `cancelled` |
 
     And of the host: `sessions_changed` (`run_id` empty): a conversation was saved, renamed or removed, by a run or by the
-    voice path; the client asks `sessions` again. The names `ask` and every name beginning `voice_` are reserved.
+    voice path; the client asks `sessions` again. And `notes_changed` (`index`, `last`; "The notes", below). The names `ask` and every name beginning `voice_` are reserved.
     **A client ignores any event, any field and any `result` key it does not know**; new ones are added within a major
     version.
+  - **The notes.** Every change of the vault gets the next number: a note that is new, whose file changed, or whose links
+    mean something else because another note came, went or was renamed; and a path that is gone. `notes` answers with the
+    changes after `after`, oldest first, so loading everything and catching up are the same: ask with nothing, then with
+    `index` and `last` while `more` is true. A note that changed in the middle of a load comes once more at its end, and
+    a path in `removed` may be one the client never had. After an `index` of another host, or when more than 4,096
+    removals were missed, the answer has `reset` true and begins at the start. The first `notes` begins a watch on the
+    vault's folders; from then on the host's event `notes_changed` (`run_id` empty; `index`, `last`) says that there is
+    more to ask for, at most four times a second. The host only reads, and only what the vault tools read: Markdown
+    files of at most 512 KiB, nothing in a hidden folder or with a hidden name, a link only when it leads to a note inside
+    the vault. A note's text is in the answer to `note` and nowhere else: not in an event, not in the log, not sent to a
+    model. A note whose path holds a key the scrubber would take out is not listed. `failed` when the vault's folder is
+    not there.
   - **Cards.** `approval_id`, `kind` (`tool` or `plan`), `run_id`, `session_id`, `summary`, `risk`, `created_at`,
     `choices`, `timeout_seconds`; a tool card adds `tool_name`, `tool_call_id`, `effect` and `arguments`, a plan card
     `plan`. `tool_call_id` (since 2026-12-11; an older host sends none) is the id the `tool_call` event of the call the
@@ -259,7 +274,7 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     still be written. Every text that leaves the host goes through the run's scrubber (keys and tokens removed).
 - **Who uses it:** Yggdrasil's Sarina app (`yggdrasil-sarina`).
 - **Where:** `rust/sarina/src/app/` (`wire.rs` the protocol, `host.rs` the conversation and the cards, `cards.rs` what a
-  card offers, `socket.rs` the socket and the peer check, `workspace.rs` the workspace), `rust/sarina/src/convmark.rs` (the
+  card offers, `notes.rs` the vault's notes and `watch.rs` the folders watched, `socket.rs` the socket and the peer check, `workspace.rs` the workspace), `rust/sarina/src/convmark.rs` (the
   conversation marker), `rust/sarina/src/cli/apphostcmd.rs`,
   `packaging/arch/sarina-app-host.socket` and `.service`; tests `rust/sarina/src/app/tests.rs`,
   `rust/sarina/tests/app_host.rs`. ECOSYSTEM.md section 10.

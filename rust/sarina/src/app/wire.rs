@@ -25,6 +25,8 @@ pub const PROTOCOL: &str = "1.0";
 /// here, never answered "unavailable" (add-ons are not an op yet).
 pub const OPS: [&str; 11] =
     ["state", "sessions", "session", "session_delete", "start", "cancel", "approve", "events", "memory", "memory_review", "tiers"];
+/// The ops of a host that has a vault (SAR-264), after the others.
+pub const VAULT_OPS: [&str; 2] = ["notes", "note"];
 const MAJOR: &str = "1";
 /// The most events written to a client in one go.
 const EVENT_BATCH: usize = 256;
@@ -195,6 +197,14 @@ fn dispatch(host: &Arc<Host>, op: &str, v: &Value) -> Op {
         "memory" => ok(host.memory()),
         "memory_review" => res((|| host.memory_review(&need_str(v, "entry_id")?, &need_str(v, "decision")?))()),
         "tiers" => ok(host.tiers()),
+        "notes" if host.has_vault() => Op::Answer((|| {
+            let after = match field(v, "after") {
+                None | Some(Value::Null) => 0,
+                Some(a) => whole(a).ok_or_else(|| req_err("bad_request", "after must be a whole number"))?,
+            };
+            host.notes(opt_str(v, "index")?.as_deref(), after)
+        })()),
+        "note" if host.has_vault() => Op::Answer(need_str(v, "path").and_then(|p| host.note(&p))),
         "hello" => Op::Answer(Err(req_err("bad_request", "hello is only the first line"))),
         _ => Op::Answer(Err(req_err("unknown_op", "no such op"))),
     }
@@ -226,7 +236,7 @@ fn closing_line(why: &str) -> String {
 fn hello_line(host: &Host) -> String {
     let g = host.lock();
     let (first, last) = Host::ring_bounds(&g);
-    let ops: Vec<String> = OPS.iter().map(|o| json_str(o)).collect();
+    let ops: Vec<String> = OPS.iter().chain(VAULT_OPS.iter().filter(|_| host.has_vault())).map(|o| json_str(o)).collect();
     format!(
         "{{\"hello\":\"sarina\",\"protocol\":{},\"ops\":[{}],\"first_seq\":{first},\"last_seq\":{last}}}",
         json_str(PROTOCOL),
