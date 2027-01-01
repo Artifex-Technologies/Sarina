@@ -717,6 +717,7 @@ class ParityCase(unittest.TestCase):
 
 SAID = "SARINA_SAID"
 ROUTE = "SARINA_SPOKEN_ROUTE"
+AGAIN = "SARINA_SAID_AGAIN"
 
 
 def python_order(args):
@@ -752,6 +753,9 @@ def without_declared_difference(files, impl):
     `computer`; the core orders its system prompt by it). It is checked the same way: never set by the Python, set by the
     port on exactly the calls that get SARINA_SAID, and one of the two values.
 
+    Since 2026-12-31 the port says so when it asks once more for the same words, in SARINA_SAID_AGAIN=1 (the core then runs
+    no add-on's prefetch again): on the call for another joke after one told before, and on no other.
+
     Only those variables leave the log, and only on those calls: the rest of each line is written back as the fake wrote
     it."""
     out = []
@@ -782,7 +786,13 @@ def without_declared_difference(files, impl):
                 kind = c["env"].pop(ROUTE, None)
                 if kind not in ("chat", "computer"):
                     raise AssertionError("the port set %s to %r for a spoken turn: %r" % (ROUTE, kind, c["args"][:2]))
+                again = c["env"].pop(AGAIN, None)
+                retold = c["args"][1 if sub == "chat" else 2].startswith("You told that one before (")
+                if again != ("1" if retold else None):
+                    raise AssertionError("the port set %s to %r for a spoken turn: %r" % (AGAIN, again, c["args"][:3]))
                 line = json.dumps(c)
+            elif AGAIN in c["env"]:
+                raise AssertionError("%s set by the %s program for %s %r" % (AGAIN, impl, c["prog"], c["args"][:1]))
             elif SAID in c["env"]:
                 raise AssertionError("%s set by the %s program for %s %r" % (SAID, impl, c["prog"], c["args"][:1]))
             elif ROUTE in c["env"]:

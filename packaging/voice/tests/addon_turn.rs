@@ -56,7 +56,12 @@ fn the_voice_program_runs_no_add_on_program_and_passes_what_was_said() {
     w.sarina(&format!("route) printf 'chat\\n' ;;\nchat|resume) /usr/bin/env > {env_file}; printf 'The Tower is change.' ;;"));
     let (code, out) = w.ask(
         &["--voice", "(Style hint, never mention it: be brief.) a tarot reading please"],
-        &[("SARINA_ADDONS_DIR", "<D>/addons"), ("LABYRINTH_VOICE_PREFETCH", ""), ("LABYRINTH_VOICE_EXTRA_TOOLS", "")],
+        &[
+            ("SARINA_ADDONS_DIR", "<D>/addons"),
+            ("LABYRINTH_VOICE_PREFETCH", ""),
+            ("LABYRINTH_VOICE_EXTRA_TOOLS", ""),
+            ("SARINA_SAID_AGAIN", "1"),
+        ],
     );
     assert_eq!((code, out.as_str()), (0, "The Tower is change.\n"));
     // the add-on's prefetch is never run by the voice program (only the core runs it, and here the core is a stand-in)
@@ -68,6 +73,8 @@ fn the_voice_program_runs_no_add_on_program_and_passes_what_was_said() {
     assert_eq!(tools, VOICE_TOOLS);
     let env = w.read("chat-env").unwrap();
     assert!(env.lines().any(|l| l == "SARINA_SAID=a tarot reading please"), "{env}");
+    // one from outside never stands: this is not asked again
+    assert!(!env.contains("SARINA_SAID_AGAIN"), "{env}");
     // the add-on folder is passed on as the environment names it, for the core to read
     assert!(env.lines().any(|l| l == format!("SARINA_ADDONS_DIR={}", w.path("addons"))), "{env}");
 }
@@ -108,6 +115,30 @@ fn ask_as_root(w: &World, args: &[&str], env: &[(&str, &str)]) -> (i32, String, 
     (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
 }
 
+/// The settings of a turn on the real core: nothing of the machine's, no tier, no notes, no tone.
+const ENV: [(&str, &str); 8] = [
+    ("SARINA_CONTAINED_PATH", "<D>/no-lock"),
+    ("SARINA_TRUST_DIR", "<D>/no-trust"),
+    ("SARINA_ADDONS_DIR", "<D>/addons"),
+    ("SARINA_HELPERS_BIN", "<D>/bin/sarina-helpers"),
+    ("SARINA_ACCESS_TIER", "0"),
+    ("SARINA_SESSION_NOTES", "0"),
+    ("SARINA_CONTEXT_DISCOVERY", "0"),
+    ("LABYRINTH_TONE", "0"),
+];
+
+/// The real core as `sarina`, the shell copy, the add-on and the stand-in `model` in the made-up home.
+fn with_core(w: &World, core: &std::path::Path, model: &Model) {
+    std::os::unix::fs::symlink(core, w.root.join("bin/sarina")).unwrap();
+    std::fs::copy(shell(), w.root.join("shell")).unwrap();
+    std::fs::set_permissions(w.root.join("shell"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    add_on(w);
+    w.write(
+        "home/.config/labyrinth/sarina.env",
+        &format!("OPENAI_BASE_URL={}\nOPENAI_MODEL=made-up-model\nOPENAI_API_KEY=sk-made-up\n", model.url),
+    );
+}
+
 #[test]
 fn a_spoken_turn_gets_the_add_on_s_prefetch_from_the_core_once() {
     let Some(core) = core() else { return };
@@ -115,25 +146,9 @@ fn a_spoken_turn_gets_the_add_on_s_prefetch_from_the_core_once() {
     if !namespaces(&w) {
         return;
     }
-    std::os::unix::fs::symlink(&core, w.root.join("bin/sarina")).unwrap();
-    std::fs::copy(shell(), w.root.join("shell")).unwrap();
-    std::fs::set_permissions(w.root.join("shell"), std::fs::Permissions::from_mode(0o755)).unwrap();
-    add_on(&w);
     let model = Model::answering("The Tower, reversed, asks you to slow down.");
-    w.write(
-        "home/.config/labyrinth/sarina.env",
-        &format!("OPENAI_BASE_URL={}\nOPENAI_MODEL=made-up-model\nOPENAI_API_KEY=sk-made-up\n", model.url),
-    );
-    let env = [
-        ("SARINA_CONTAINED_PATH", "<D>/no-lock"),
-        ("SARINA_TRUST_DIR", "<D>/no-trust"),
-        ("SARINA_ADDONS_DIR", "<D>/addons"),
-        ("SARINA_HELPERS_BIN", "<D>/bin/sarina-helpers"),
-        ("SARINA_ACCESS_TIER", "0"),
-        ("SARINA_SESSION_NOTES", "0"),
-        ("SARINA_CONTEXT_DISCOVERY", "0"),
-        ("LABYRINTH_TONE", "0"),
-    ];
+    with_core(&w, &core, &model);
+    let env = ENV;
 
     // the add-on's turn: the prefetch ran once, by the core, with what was said; its answer framed before the message
     let (code, out, err) = ask_as_root(&w, &["--voice", "a tarot reading please"], &env);
@@ -158,4 +173,29 @@ fn a_spoken_turn_gets_the_add_on_s_prefetch_from_the_core_once() {
     assert!(asked.len() > before);
     let last = asked.last().unwrap();
     assert!(!last.contains("already ran") && !last.contains("Name the card first.") && !last.contains("mcp__tarot__echo"), "{last}");
+}
+
+/// A joke told before is asked for once more; the add-on's prefetch is not run for that second question.
+#[test]
+fn another_joke_after_one_told_before_runs_the_prefetch_once() {
+    let Some(core) = core() else { return };
+    let w = World::new("addon-joke-again");
+    if !namespaces(&w) {
+        return;
+    }
+    let old = "Why did the tarot reader quit? She never saw a future in the cards.";
+    let new = "The Tower walks into a bar. The bar falls down.";
+    let model = Model::replying(&[(old, "stop"), (new, "stop")]);
+    with_core(&w, &core, &model);
+    w.write("vault/Jokes/2026-11.md", &format!("# Jokes\n\n- 2026-11-02 10:00 | they said: a tarot joke | I said: {old}\n"));
+    let env: Vec<(&str, &str)> = ENV.iter().copied().chain([("SARINA_VAULT", "<D>/vault")]).collect();
+    let (code, out, err) = ask_as_root(&w, &["--voice", "tell me a joke about tarot"], &env);
+    assert_eq!((code, out.trim_end(), err.as_str()), (0, new, ""));
+    let asked = model.asked();
+    let again = asked.last().unwrap();
+    assert!(again.contains("You told that one before"), "it was not asked again: {again}");
+    assert!(asked.iter().any(|a| a.contains("Card 1 of 3: The Tower, reversed.")), "the prefetch's answer reached no request");
+    assert_eq!(w.read("prefetch-runs").as_deref(), Some("run\n"), "the prefetch ran again");
+    // still the add-on's turn: its rule and its tool
+    assert!(again.contains("Name the card first.") && again.contains(r#""name":"mcp__tarot__echo""#), "{again}");
 }

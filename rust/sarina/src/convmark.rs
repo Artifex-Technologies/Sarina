@@ -4,7 +4,8 @@
 //! is less than ten minutes old, so they do not load the model while someone talks to Sarina. The app host
 //! (`sarina app-host`) keeps one while a run is in progress or a window has a conversation open; the interactive
 //! `sarina chat` keeps one while it runs ([`Once`]). Both are made empty and kept fresh by making their time now every
-//! [`REFRESH`]; Heimdall never reads what they hold.
+//! [`REFRESH`]; Heimdall never reads what they hold. A program that is in one saved conversation writes its session's id
+//! into its marker, as the voice program does, so the app host deletes none that another program is in ([`elsewhere`]).
 //!
 //! The voice crate's module is not shared: that crate depends on no part of the core, and the core on none of it. The
 //! rules are the same and stricter in one place: nothing here follows a link, waits on a named pipe or writes a file that
@@ -22,6 +23,12 @@ use std::time::Duration;
 pub const DIR: &str = "labyrinth-sarina";
 /// How often a marker kept open has its time made now: well inside Heimdall's ten minutes.
 pub const REFRESH: Duration = Duration::from_secs(60);
+/// How long a marker counts after its time, or that of its `.last` (Heimdall's rule).
+pub const FRESH: Duration = Duration::from_secs(600);
+/// What a marker holds while its program is in no saved conversation and is making none ("": it may be making one).
+pub const NONE: &str = "-";
+/// The most of a marker that is read: a session's id has at most 64 characters.
+const MOST: u64 = 256;
 /// The app host's marker. A dot cannot be in the voice program's conversation ids (letters, digits, `-`, `_`), so no
 /// spoken conversation shares the name, and Yggdrasil's panel, which removes `conv-ID.session` of its own ids, never
 /// removes it.
@@ -145,6 +152,63 @@ pub fn remove(runtime: &str, name: &str) {
     }
 }
 
+/// What the other programs' markers say about one saved conversation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Elsewhere {
+    /// none of them is in it
+    Free,
+    /// one is in it
+    InUse,
+    /// one is in a conversation it does not name (a new one), or what is there cannot be read: it may be this one
+    Unknown,
+}
+
+/// Whether another program is in the conversation saved as `id`, by the fresh markers in `RUNTIME/labyrinth-sarina` (all
+/// but the app host's own, [`HOST`]). Only this account's own regular files are read, never through a link: the programs
+/// keep no marker under a name that is something else, nor in a folder that is a link or another account's.
+pub fn elsewhere(runtime: &str, id: &str) -> Elsewhere {
+    let Some(dir) = folder(runtime, false) else { return Elsewhere::Free };
+    let Ok(entries) = std::fs::read_dir(format!("/proc/self/fd/{}", dir.as_raw_fd())) else { return Elsewhere::Unknown };
+    let mut out = Elsewhere::Free;
+    for e in entries {
+        let Ok(e) = e else { return Elsewhere::Unknown };
+        let name = e.file_name();
+        let Some(name) = name.to_str().filter(|n| marker_name(n) && *n != HOST) else { continue };
+        let fd = match open_at(Some(&dir), name, libc::O_RDONLY | NOT_A_FILE_SAFE, 0) {
+            Ok(fd) => fd,
+            Err(libc::ENOENT | libc::ELOOP) => continue,
+            Err(_) => {
+                out = Elsewhere::Unknown;
+                continue;
+            }
+        };
+        let file = std::fs::File::from(fd);
+        let Some(at) = own_time(&file) else { continue };
+        let last = open_at(Some(&dir), &format!("{name}.last"), libc::O_RDONLY | NOT_A_FILE_SAFE, 0).ok();
+        let at = at.max(last.and_then(|fd| own_time(&std::fs::File::from(fd))).unwrap_or(at));
+        // a time ahead of the clock counts as now
+        if at.elapsed().is_ok_and(|age| age >= FRESH) {
+            continue;
+        }
+        let mut held = String::new();
+        let read = std::io::Read::read_to_string(&mut std::io::Read::take(file, MOST), &mut held);
+        let held = held.trim();
+        if held == id {
+            return Elsewhere::InUse;
+        }
+        if read.is_err() || (held != NONE && !crate::session::valid_id(held)) {
+            out = Elsewhere::Unknown;
+        }
+    }
+    out
+}
+
+/// When this account's own regular file last changed; None for anything else.
+fn own_time(f: &std::fs::File) -> Option<std::time::SystemTime> {
+    let m = f.metadata().ok()?;
+    (m.is_file() && std::os::unix::fs::MetadataExt::uid(&m) == euid()).then(|| m.modified().ok()).flatten()
+}
+
 /// The marker of a program that is a conversation for as long as it runs (the interactive `sarina chat`):
 /// `conv-KIND.PID-NANOS.session`, made at the start, its time made now every `refresh` by a thread of its own, removed
 /// when this is dropped. Left behind only when the program is killed (SIGKILL, or a SIGTERM it does not take); then it
@@ -181,6 +245,17 @@ impl Once {
             })
             .ok();
         Some(Once { runtime: runtime.to_owned(), name, stop: Some(tx), keeper })
+    }
+
+    /// Writes which saved conversation the program is in into the marker (its session's id, [`NONE`], or "" while it may
+    /// be making one), when that is still this account's own regular file.
+    pub fn note(&self, id: &str) {
+        let Some(dir) = folder(&self.runtime, false) else { return };
+        let Ok(fd) = open_at(Some(&dir), &self.name, libc::O_WRONLY | NOT_A_FILE_SAFE, 0) else { return };
+        let mut f = std::fs::File::from(fd);
+        if own_time(&f).is_some() && f.set_len(0).is_ok() {
+            let _ = std::io::Write::write_all(&mut f, id.as_bytes());
+        }
     }
 
     /// The marker's name in the folder.

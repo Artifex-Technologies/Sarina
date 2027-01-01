@@ -1,14 +1,15 @@
 {
  "case": "hang-up mid-turn and turns at once",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-170: a request that was sent and not answered (timed out, hung up, cancelled, an answer that could not be read) is a model call of the session and what it sent is in the usage",
  "result": {
   "responses": [
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID0\",\"tools\":12}\n"}],
    "DROPPED",
-   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:35c1160d9d69a462"}}],
+   [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:6fbcf6c5c8a98bd6"}}],
    [
-    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:578053c0e5570e86"}}],
-    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:299f5e2c6a4b0345"}}]
+    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:5d5ae98d7fe32d91"}}],
+    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:1fe5e7331f0f6779"}}]
    ],
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":1,\"status\":\"ok\"}\n"}]
   ],
@@ -130,7 +131,7 @@
   "files": {
    "changed": {
     "ws/.port_sessions/agent/ID1.json": {
-     "@pre": "file 600 15187 ",
+     "@pre": "file 600 15191 ",
      "@text": {
       "@json": {
        "session_id": "ID1",
@@ -184,10 +185,10 @@
        ],
        "turns": 3,
        "tool_calls": 0,
-       "usage": {"input_tokens": 36, "output_tokens": 15, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 51},
+       "usage": {"input_tokens": 1838, "output_tokens": 15, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 1853},
        "total_cost_usd": 0,
        "file_history": [],
-       "budget_state": {"model_calls": 3, "session_turns": 3, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
+       "budget_state": {"model_calls": 4, "session_turns": 3, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
        "plugin_state": {},
        "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/ID1"
       },

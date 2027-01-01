@@ -1994,6 +1994,8 @@ pub fn command(
 pub const SAID: &str = "SARINA_SAID";
 /// The variable that tells them whether it is about the computer (`computer`) or talk (`chat`), as decided here.
 pub const ROUTE: &str = "SARINA_SPOKEN_ROUTE";
+/// The variable that tells them the same words are asked for once more: no add-on's prefetch runs again.
+pub const AGAIN: &str = "SARINA_SAID_AGAIN";
 
 /// LABYRINTH_VOICE_PREFETCH: the owner's own commands (';'-separated, absolute programs), each run with what was said as the
 /// last argument; what they print replaces the usual notes. An add-on file's `voice.prefetch` is not one of them: the core
@@ -2150,6 +2152,7 @@ fn run(ctx: &Ctx, prog: &str, args: &[String], timing: &mut Timing) -> PyResult<
         // not the Python's: and what it is about, this program's own decision above; the core orders its system prompt
         // by it (the persona first), and decides nothing else by it
         env.set(ROUTE, if chat { "chat" } else { "computer" });
+        env.vars.retain(|(k, _)| k != AGAIN);
         let joke = chat && hit(&R_JOKE_ASK, &said_q);
         if !joke && env.get_or("LABYRINTH_VOICE_STREAM", "1") != "0" {
             let mut streamer = Streamer::new(&said_q, chat);
@@ -2188,6 +2191,7 @@ fn run(ctx: &Ctx, prog: &str, args: &[String], timing: &mut Timing) -> PyResult<
                     Some(sid) => command(ctx, &again, &a.cwd, false, false, true, Some(sid), &rules)?,
                     None => command(ctx, &format!("{} The request was: {}", again, said_q), &a.cwd, false, false, true, None, &rules)?,
                 };
+                env.set(AGAIN, "1");
                 let p2 = proc::run_stdout(&c2, Some(&env), None).map_err(|_| Crash::new("OSError: sarina could not be started"))?;
                 let o2 = py::universal_newlines(py::decode_replace(&p2.stdout));
                 if p2.code == 0 && !py::strip(&o2).is_empty() {

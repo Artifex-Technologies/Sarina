@@ -1,7 +1,7 @@
 {
  "case": "council_ask local",
  "from": "sarina-rs",
- "changed": "SAR-159: council_ask's requests to its members and for the comparison are now model calls of the session, so the session file's budget_state.model_calls counts them",
+ "changed": "SAR-170: the tokens of council_ask's members and comparison are in the session's usage, and since SAR-159 their requests are model calls of the session (budget_state.model_calls)",
  "result": {
   "stdout": "Asked.\n",
   "stderr": "[tool] council_ask\n",
@@ -181,7 +181,7 @@
   "files": {
    "changed": {
     "ws/.port_sessions/agent/SESSIONID.json": {
-     "@pre": "file 600 1f22cf6f116a0689 ",
+     "@pre": "file 600 842084e3c3198f03 ",
      "@text": {
       "@json": {
        "session_id": "SESSIONID",
@@ -235,7 +235,7 @@
        ],
        "turns": 2,
        "tool_calls": 1,
-       "usage": {"input_tokens": 24, "output_tokens": 10, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 34},
+       "usage": {"input_tokens": 60, "output_tokens": 25, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 85},
        "total_cost_usd": 0,
        "file_history": [],
        "budget_state": {"model_calls": 5, "session_turns": 2, "tool_calls": 1, "delegated_tasks": 0, "escalations": 0},

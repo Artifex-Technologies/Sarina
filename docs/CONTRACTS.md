@@ -71,6 +71,12 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   and before anything is sent or written for a file that holds another id (`sarina: cannot load session demo: the file
   holds the session id "other", not "demo": a session file names only itself`); the service and the console answer 404
   as for a session that is not there. A reader that copies or renames session files keeps the name and the id the same.
+- **A link is no session (since 2026-12-31):** a symbolic link under a session's name is not followed when one session is
+  read by its id: `sarina resume`, `sarina memory-review`, the service and the console answer as for a file that cannot be
+  loaded (`<path> is a link, not a session file`), and the app host does not list it and answers `not_found`. Deletion
+  refuses one too. The session folder itself may be reached through a link. The search over all sessions
+  (`session_search`) and `sarina doctor` only look at the files and still read through one, and so does a conversation that
+  reads its own notes (`<id>.notes.md`).
 - **Not the model's to write (since 2026-12-09):** `write_file` and `edit_file` refuse a path in the run's session
   folder (by its path, under another name of the folder, and a hard link elsewhere to a file in it), `stego_clean`
   writes no cleaned copy there, and the bash tool refuses a redirection or `tee` into it (unless `--unsafe` allows
@@ -175,7 +181,7 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     | `state` | | `run` (null, or `run_id`, `state`: `running`, `waiting_approval` or `finished`, `started_at`, `session_id`), `session_id` (the current conversation, "" none yet; a run, or a slash command the host answers itself such as `/help`, makes the conversation its `run_start` names the current one), `pending_approvals` (cards, below), `model`, `base_url`, `access_tier` (0 to 3), `permissions` (`write`, `shell`), `workspace`, `session_directory`, `approval_timeout_seconds`, `first_seq`, `last_seq` |
     | `sessions` | `query` (optional: words in what was said, or in the id, without case) | `sessions`: newest first, at most 500, each `session_id`, `turns`, `tool_calls`, `preview`, `modified_at` (Unix seconds), `model`, `origin` (`voice` when the conversation's last turn was spoken, else `app`), `current` |
     | `session` | `session_id` | the transcript: `session_id`, `turns`, `tool_calls`, `messages` (role, content, and `name`, `tool_call_id`, `tool_calls`, `metadata`, `message_id` when set), `usage`, `total_cost_usd`, `model`, `file_history`, `plan` (`mode`, `pending`, `note`), `origin` |
-    | `session_delete` | `session_id` | `deleted` (the id), `notes_deleted` (whether it had a notes file), `was_current`. Removes `<id>.json` and its notes `<id>.notes.md` from the session folder (a folder of this account; links to it followed as when the conversations are listed), the notes first, through the folder's descriptor; the id must be one a session is resumed under (1 to 64 letters, digits, `_` or `-`), else `not_found`, before any file is looked at. Each name must be this account's own regular file (the notes may be missing): a link (never followed), a folder or another account's file under either name is `conflict` and nothing is removed. `busy` while a run is in progress in that conversation, or in one whose id is not known yet (a new conversation, a run still starting), or a card of that conversation waits. Deleting the current conversation leaves it: `state`'s `session_id` becomes "", what it left running in the background is stopped, and the next `start` without `session_id` begins a new conversation |
+    | `session_delete` | `session_id` | `deleted` (the id), `notes_deleted` (whether it had a notes file), `was_current`. Removes `<id>.json` and its notes `<id>.notes.md` from the session folder (a folder of this account; links to it followed as when the conversations are listed), the notes first, through the folder's descriptor; the id must be one a session is resumed under (1 to 64 letters, digits, `_` or `-`), else `not_found`, before any file is looked at. Each name must be this account's own regular file (the notes may be missing): a link (never followed), a folder or another account's file under either name is `conflict` and nothing is removed. `busy` while a run is in progress in that conversation, or in one whose id is not known yet (a new conversation, a run still starting), or a card of that conversation waits. Also `busy` (since 2026-12-31) while a fresh `conv-*.session` marker of another program ("The spoken-question programs"; its time or its `.last`'s less than ten minutes old) names that conversation, or names none or cannot be read, since it may then be this one; only this account's own regular files are read, never through a link. Deleting the current conversation leaves it: `state`'s `session_id` becomes "", what it left running in the background is stopped, and the next `start` without `session_id` begins a new conversation |
     | `start` | `prompt` (required), `session_id` (continue that one) or `new: true` (begin one), `pasted` (optional: `{"1": "text"}` fills `[Pasted text #1 ...]` in the prompt) | `run_id`, `session_id` ("" for a new conversation), `resumed`. Without `session_id` and `new` the current conversation goes on; with none yet, the newest saved one (a new one when the current one was deleted); with none saved, a new one. One run at a time: a second is refused `busy` |
     | `cancel` | | `cancelled`, `run_id` |
     | `approve` | `approval_id`, `decision` (one of the card's `choices`), `reason` (optional; required to send a plan back) | `approval_id`, `decision` |
@@ -310,7 +316,10 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   `--trust-workspace-mcp`. A file holds `{"mcpServers":{"NAME":{...}}}` or `{"servers":[{"name":"NAME",...}]}`; each server
   has `command` (required), `args`, `env`, `cwd` (relative to the file's folder; `~` allowed), `description`, `read_only`,
   `read_only_tools` or `tools: {"TOOL":{"read_only":true}}`, `timeout_seconds`; `transport` may only be `stdio`. The first
-  file to name a server wins; every tool is treated as changing things unless marked read-only, and its output is untrusted
+  file to name a server wins, and since 2026-12-31 a later server whose tools could have the names of an earlier one's is
+  left out as a second definition is, with a fixed reason (written as in a tool's name and without case, the names
+  are the same, or one is the other with `_` at its end, or starts with the other and `__`: `srv one` and `srv.one`, `a` and
+  `a_`, `a` and `a__b`); every tool is treated as changing things unless marked read-only, and its output is untrusted
   data. `sarina mcp list` shows what was loaded and every problem. A conversation starts a server only when it can use it
   (since 2026-12-08): with no tool list (`--tools`) every server starts; with one, a server starts when the list names one
   of its tools, `mcp__<server>__<tool>` (the server's name with every character outside `A-Za-z0-9_-` written as `_`), or
@@ -373,7 +382,10 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   appends first (the persona, the spoken rules, a chosen add-on's rule), then "How you operate", the care with actions,
   the restriction (and the no-tools line) word for word, then the owner's lessons; `computer`: the appended part first,
   then every other part but the identity line, in the usual order. Unset, any other value, or no `SARINA_SAID`: the
-  prompt is the one before, byte for byte. The voice program runs no
+  prompt is the one before, byte for byte. Since 2026-12-31 a third variable, `SARINA_SAID_AGAIN=1`, is set beside them on
+  one call alone: the second `sarina chat` or `sarina resume` for the same words, when the answer was a joke told before.
+  The core takes it out of its environment with the others and then runs no add-on's prefetch for that call (the first
+  one had it); the add-on's rule and tools are there as before. One set from outside is removed. The voice program runs no
   add-on's program and names no add-on tool in its `--tools`: an add-on's spoken part is the core's.
   Stopping speech (since 2026-12-09): `labyrinth-sarina-speak-voiced` is stopped with SIGTERM (SIGINT and SIGHUP do the
   same). It ends the player, which runs in a process group of its own (what has not ended after two seconds is
@@ -401,13 +413,16 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   in the same folder, by the same rules (since 2026-12-11): `sarina app-host` keeps `conv-app.session` (section "The app
   host"), and the interactive `sarina chat` (and `sarina resume` without a prompt, the same loop) keeps
   `conv-chat.PID-N.session` from its first prompt until it ends, its time made now every minute, removed at `/exit`, the
-  end of input and Ctrl-C at the prompt; left only when the program is killed (SIGKILL, SIGTERM), and then counted by
+  end of input and Ctrl-C at the prompt. Since 2026-12-31 that marker holds the id of the saved session the chat is in, `-`
+  while it is in none, and nothing while its first question is being answered (the app host's `session_delete` reads
+  it). It is left only when the program is killed (SIGKILL, SIGTERM), and then counted by
   Heimdall for at most ten minutes after its last refresh. A one-turn `sarina chat PROMPT` or `sarina resume ID PROMPT`
   keeps none: its caller does (`labyrinth-ask-sarina` marks every question it asks).
 - **Who uses it:** Labyrinth_OS's image (its `/usr/local/bin` names link to `/usr/bin/sarina-voice`), Yggdrasil's talk key
-  (through the panel and `labyrinth-sarina-ask`); the core (`SARINA_SAID`, `SARINA_SPOKEN_ROUTE`); the conversation marker: Yggdrasil's panel
-  (removes it) and Heimdall (reads it).
-- **Where:** `packaging/voice/src/` (`ask.rs`: `SAID`, `ROUTE`; `convmark.rs`: the marker); the core's markers
+  (through the panel and `labyrinth-sarina-ask`); the core (`SARINA_SAID`, `SARINA_SPOKEN_ROUTE`,
+  `SARINA_SAID_AGAIN`); the conversation marker: Yggdrasil's panel (removes it), Heimdall (reads its name and time) and the
+  app host (reads which conversation it names, before it deletes one).
+- **Where:** `packaging/voice/src/` (`ask.rs`: `SAID`, `ROUTE`, `AGAIN`; `convmark.rs`: the marker); the core's markers
   `rust/sarina/src/convmark.rs` (tests `rust/sarina/tests/conversation_marker.rs`); `rust/sarina/src/trachtenberg.rs`
   (`auto_decisions`), `rust/sarina/src/spoken.rs` (`take_said`, `route_of`), `rust/sarina/src/agent/prompt.rs`
   (`SpokenRoute`); `docs/VOICE_RUST_PORT.md`.
@@ -519,14 +534,17 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   `prefetch` and `rule`, none required, nothing else (below, "The spoken part"). Any other
   field, a field given twice, or any field that is not as above: the whole file is skipped. A server name the
   operator's MCP files (`~/.sarina/mcp.json`, `SARINA_MCP_FILE`) or an earlier add-on file already use skips the later
-  add-on; a workspace definition of an add-on's server name is left out.
+  add-on; a workspace definition of an add-on's server name is left out. Since 2026-12-31 the same goes for a name whose
+  tools could have the names of the other server's tools: one is the other with `_` at its end, or starts with the other
+  and `__` (`a` and `a_` both make `mcp__a___x`). Two such names in one file skip that file.
 - **The servers:** after the operator's definitions and before the workspace's, with the source `addon`; `sarina mcp
   list` shows them with their `read_only_tools`. On `SARINA_TOOLSETS=all` they start like the operator's; on `auto`
   each is a set (`mcp__<server>`) that starts only when it is loaded.
 - **Choosing an add-on (`auto`):** its sets (its servers' and `reverse` when it enables it) are loaded for a message
   when one of its `words` is in what was said, or while its live marker holds, and they count as used then. The marker
   is `$XDG_STATE_HOME/sarina-<id>/active` (`~/.local/state` when the variable is unset or not absolute): a regular file
-  (no link) of the account's in a real folder (no link), not writable by its group or others, holding decimal
+  (no link) of the account's in a real folder (no link) that is the account's too (since 2026-12-31), not writable by its
+  group or others, holding decimal
   digits only (white space around them allowed): a Unix time that is ahead of now by at most 24 hours. Otherwise, when
   one of its sets exists and is not loaded, its `ask` goes to Norn in the same request as the sets' questions, named
   `addon:<id>`, as the checked text; a P(yes) of 0.7 or more loads its sets. A file that was skipped is not in the
@@ -546,9 +564,12 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     tool list a spoken turn gives (`--tools`) is widened by the `voice.tools` of every add-on, so that its words, Norn
     or `load_tools` can reach them; on `all` only by those of an add-on chosen by its words or marker, so an add-on
     that is not chosen is neither offered nor started. Without `SARINA_SAID` nothing of `voice` is used, and
-    `SARINA_TOOLSETS=all` without add-ons is as before.
+    `SARINA_TOOLSETS=all` without add-ons is as before. Where the policy says `trusted=false` no server starts, so no
+    add-on is chosen; since 2026-12-31 the notice about it is not written on a spoken turn's standard error (a typed
+    question has it, and `sarina mcp list` says it).
   - For a chosen add-on its `rule` is added to the system prompt after the appended rules (an override prompt drops it),
-    for that message's requests. Its `prefetch` is run by the core, once, before the first request: what was said on
+    for that message's requests. Its `prefetch` is run by the core, once, before the first request (and not for a second
+    call with the same words, `SARINA_SAID_AGAIN`): what was said on
     standard input (at most 65,536 bytes, else no run), the environment the core gives any tool (names that look like
     secrets left out), the working folder `/`, standard error discarded, a process group of its own that is killed
     whole when it ends or at the deadline, and its output read up to 64 KiB (more, a failure or no exit in time: nothing

@@ -203,6 +203,14 @@ pub fn set_name(server: &str) -> String {
     format!("{TOOL_PREFIX}{}", sanitize(server))
 }
 
+/// Whether a tool of one of two servers can have the name of a tool of the other: the servers' names, in the characters
+/// [`exposed_name`] keeps and without case, are the same, or one is the other with `_` at its end, or starts with the
+/// other and `__` (`a` and `a_`, `a` and `a__b`: `mcp__a___x`, `mcp__a__b__x`).
+pub fn names_meet(a: &str, b: &str) -> bool {
+    let (a, b) = (set_name(a).to_lowercase() + "__", set_name(b).to_lowercase() + "__");
+    a.starts_with(&b) || b.starts_with(&a)
+}
+
 /// What every exposed name of a server's tools starts with: `mcp__<server>__` in the characters [`exposed_name`] keeps,
 /// cut where it cuts an over-long name (so two servers with one long start share it).
 pub fn exposed_start(server: &str) -> String {
@@ -777,6 +785,18 @@ mod tests {
         // a resource tool reads from every server
         assert_eq!(pick(&two, Some(&["mcp_list_resources"]), &[], &[]), [true, true]);
         assert_eq!(pick(&two, Some(&["read_file", "mcp_read_resource"]), &[], &[]), [true, true]);
+    }
+
+    /// SAR-206: two servers whose tools' names can be one another's: `a`'s tool `_x` and `a_`'s tool `x` are both
+    /// `mcp__a___x`.
+    #[test]
+    fn names_that_meet() {
+        for (a, b) in [("a", "a_"), ("a", "a__b"), ("a", "A_"), ("srv one", "srv.one"), ("a", "a"), ("a_", "a__")] {
+            assert!(names_meet(a, b) && names_meet(b, a), "{a} {b}");
+        }
+        for (a, b) in [("a", "b"), ("a", "ab"), ("a", "a_b"), ("files", "files2"), ("_a", "a")] {
+            assert!(!names_meet(a, b) && !names_meet(b, a), "{a} {b}");
+        }
     }
 
     #[test]

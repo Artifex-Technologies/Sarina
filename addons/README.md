@@ -53,8 +53,8 @@ An add-on that is in the middle of something (an open reading, a quiz question w
 file: `$XDG_STATE_HOME/sarina-<id>/active`, or `~/.local/state/sarina-<id>/active` when the variable is unset. It holds
 a Unix time as decimal digits and nothing else: until then, the next thing said belongs to the add-on even when none of
 its words are in it ("another one", "that's all"). A time that has passed, or one more than 24 hours ahead, counts for
-nothing. The add-on's program writes the file from every way in: each tool call that is not read-only, the prefetch when
-it acted, and any command its window runs.
+nothing. The folder and the file must be the account's own, neither of them a link. The add-on's program writes the file
+from every way in: each tool call that is not read-only, the prefetch when it acted, and any command its window runs.
 
 Tarot writes a day from the start of a reading while one is open, and ten minutes from now after anything else.
 
@@ -94,8 +94,8 @@ $CAP rust/scripts/nicecargo.sh test -j4 --locked -p sarina-tarot
 
 ## Known limitations
 
-The prefetch runs for the first message of a spoken question only; a typed question never runs it. When the voice
-program asks again with the same words (its retry of a joke), the prefetch may run a second time. The rule and the
+The prefetch runs for the first message of a spoken question only; a typed question never runs it, and neither does the
+voice program's second try with the same words (when a joke had been told before). The rule and the
 prefetch come with an add-on chosen at the message's start: a set that `load_tools` loads later in the turn brings its
 tools, not its rule or prefetch.
 

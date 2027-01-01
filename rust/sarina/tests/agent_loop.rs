@@ -25,6 +25,7 @@ struct Bench {
     top: PathBuf,
     ws: String,
     srv: common::SeqServer,
+    pricing: sarina::config::Pricing,
 }
 
 impl Drop for Bench {
@@ -84,7 +85,7 @@ impl Bench {
         {
             std::fs::write(format!("{ws}/{f}"), body).unwrap();
         }
-        Bench { top, ws, srv: common::raw_seq(script, None) }
+        Bench { top, ws, srv: common::raw_seq(script, None), pricing: Default::default() }
     }
 
     fn runtime(&self) -> RuntimeConfig {
@@ -113,6 +114,7 @@ impl Bench {
             base_url: format!("http://{}", self.srv.addr),
             api_key: "not-a-real-key".into(),
             timeout_seconds: 5.0,
+            pricing: self.pricing.clone(),
             ..Default::default()
         };
         let mut client = Client::new(model.clone());
@@ -820,6 +822,186 @@ fn a_councils_requests_count_against_the_sessions_budget() {
     let b = Bench::new("council-no-budget", script());
     let res = run(&mut b.agent(b.runtime(), vec![three(&b)], false), "Ask the council.");
     assert_eq!((res.final_output.as_str(), res.model_calls, b.requests()), ("nor this", 6, 6));
+}
+
+/// An answer that reports `input` and `output` tokens.
+fn used(text: &str, input: i64, output: i64) -> Vec<Step> {
+    let body = json!({"id": "c1", "object": "chat.completion", "model": "made-up-model",
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": input, "completion_tokens": output, "total_tokens": input + output}});
+    http("application/json", &body.to_string())
+}
+
+/// [`council`] with settings of the test's own in the file (`more`), the first member comparing.
+fn council_with(b: &Bench, members: Value, more: Value) -> Tool {
+    let first = members[0]["name"].as_str().unwrap().to_owned();
+    let tool = council(b, &[(&first, format!("http://{}", b.srv.addr))], &first);
+    let mut file = json!({"members": members, "synthesizer": first, "timeout_seconds": 5, "max_tokens": 100});
+    for (k, v) in more.as_object().unwrap() {
+        file[k] = v.clone();
+    }
+    std::fs::write(format!("{}/council.json", b.ws), file.to_string()).unwrap();
+    tool
+}
+
+fn member(name: &str, url: &str) -> Value {
+    json!({"name": name, "base_url": url, "model": "made-up", "auto": true})
+}
+
+/// The tokens of a council's members are the session's own: past `max_total_tokens` the run ends there, without
+/// another request, and the session's file holds them. They used to be in the tool's text alone (SAR-170).
+#[test]
+fn a_councils_tokens_count_against_the_sessions_token_budget() {
+    let b = Bench::new(
+        "council-tokens",
+        vec![ask_council("c1"), used("merge sort", 3000, 20), used("timsort", 3000, 20), say("no comparison"), say("no second turn")],
+    );
+    let mut rt = b.runtime();
+    rt.budget_config = BudgetConfig { max_total_tokens: Some(5000), ..BudgetConfig::default() };
+    let url = format!("http://{}", b.srv.addr);
+    let two = || council_with(&b, json!([member("one", &url), member("two", &url)]), json!({}));
+    let res = run(&mut b.agent(rt.clone(), vec![two()], false), "Ask the council.");
+    assert_eq!(res.stop_reason, STOP_BUDGET_EXCEEDED);
+    assert_eq!(res.final_output, "token (total) budget exceeded: 6057 used, limit 5000");
+    assert_eq!(b.requests(), 3, "the session's first and the two members");
+    let got = results(&res.transcript);
+    assert!(got[0].content.contains("timsort"), "{}", got[0].content);
+    assert!(got[0].content.contains("(no comparison: the session's token budget has no room"), "{}", got[0].content);
+    assert_eq!((res.usage.input_tokens, res.usage.output_tokens), (6012, 45));
+    let file = b.stored(&rt, &res.session_id);
+    assert_eq!((file.usage.input_tokens, file.usage.output_tokens, file.budget_state.model_calls), (6012, 45, 3));
+    // resumed from it, no request is made
+    let (res, err) = b.agent(rt.clone(), vec![two()], false).resume(&Ctx::background(), "Go on.", file);
+    assert_eq!(res.unwrap_or_else(|| panic!("{err:?}")).stop_reason, STOP_BUDGET_EXCEEDED);
+    assert_eq!(b.requests(), 3);
+
+    // a member whose question and longest answer do not fit in what is left is not asked
+    let b = Bench::new("council-tokens-no-room", vec![ask_council("c1"), say("done without them"), say("never asked")]);
+    let mut rt = b.runtime();
+    rt.budget_config = BudgetConfig { max_total_tokens: Some(100), ..BudgetConfig::default() };
+    let tool = council_with(&b, json!([member("one", &format!("http://{}", b.srv.addr))]), json!({}));
+    let res = run(&mut b.agent(rt, vec![tool], false), "Ask the council.");
+    assert_eq!((res.final_output.as_str(), b.requests(), res.usage.total()), ("done without them", 2, 34));
+    let got = results(&res.transcript);
+    assert!(got[0].content.contains("(not asked: the session's token budget has no room"), "{}", got[0].content);
+}
+
+/// A member on another computer costs money: under a cost budget it is asked only when the session has prices to count
+/// its answer with, and then it is counted. (0.0.0.0 is no loopback address to the council, and reaches the stand-in.)
+#[test]
+fn a_remote_member_is_asked_only_under_a_cost_budget_that_can_count_it() {
+    let ask = |name: &str, per_million: f64, limit: f64, asked: bool| {
+        let mut script = vec![ask_council("c1"), used("timsort", 1000, 50), say("done")];
+        if !asked {
+            script.remove(1);
+        }
+        let mut b = Bench::new(name, script);
+        b.pricing = sarina::config::Pricing { input_per_million: per_million, output_per_million: per_million, ..Default::default() };
+        let mut rt = b.runtime();
+        rt.budget_config = BudgetConfig { max_total_cost_usd: Some(limit), ..BudgetConfig::default() };
+        let port = b.srv.addr.rsplit(':').next().unwrap().to_owned();
+        let far = member("far", &format!("http://0.0.0.0:{port}"));
+        let near = json!({"name": "near", "base_url": format!("http://{}", b.srv.addr), "model": "made-up", "enabled": false});
+        let tool = council_with(&b, json!([near, far]), json!({}));
+        let mut a = b.agent(rt, vec![tool], false);
+        a.set_confirm(Some(Arc::new(|_: &str| true)));
+        let res = run(&mut a, "Ask the council.");
+        (results(&res.transcript)[0].content.clone(), res.final_output, b.requests())
+    };
+    let (text, end, n) = ask("council-no-price", 0.0, 1.0, false);
+    assert!(text.contains("(not asked: the session has a cost budget and no prices"), "{text}");
+    assert_eq!((end.as_str(), n), ("done", 2), "the session's own two");
+    let (text, end, n) = ask("council-no-money", 1_000_000.0, 50.0, false);
+    assert!(text.contains("(not asked: the session's cost budget has no room"), "{text}");
+    assert_eq!((end.as_str(), n), ("done", 2));
+    // asked: what it used is the session's, at the session's prices
+    let (text, end, n) = ask("council-money", 1_000_000.0, 1000.0, true);
+    assert!(text.contains("timsort"), "{text}");
+    assert_eq!((end.as_str(), n), ("cost budget exceeded: $1067.000000 spent, limit $1000.000000", 2));
+}
+
+/// A request a model had without an answer coming back (the connection closed, the time ran out) may have been billed:
+/// it is one of the session's model calls, its own and a council member's, and is not tried again past the budget. One
+/// that was refused, or reached nobody, is not.
+#[test]
+fn a_request_that_was_sent_and_not_answered_is_a_model_call() {
+    // the session's own: the connection closes after the request, and the retry would be the second call
+    let hung_up = Vec::new;
+    let b = Bench::new("unanswered", vec![hung_up(), say("never asked")]);
+    let mut rt = b.runtime();
+    rt.budget_config = budget(Some(1), None);
+    let (res, _) = b.agent(rt, vec![], false).run(&Ctx::background(), "Hello.");
+    assert_eq!(b.requests(), 1, "tried again past the budget");
+    assert_eq!(res.unwrap().model_calls, 1);
+    // with room it is tried again, and both count
+    let b = Bench::new("unanswered-again", vec![hung_up(), say("hello")]);
+    let res = run(&mut b.agent(b.runtime(), vec![], false), "Hello.");
+    assert_eq!((res.final_output.as_str(), res.model_calls, b.requests()), ("hello", 2, 2));
+    assert!(res.usage.input_tokens > 12, "what the first one sent is counted too: {:?}", res.usage);
+    // an answer that says no is no model call
+    let busy = b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec();
+    let b = Bench::new("refused", vec![vec![Step::Send(busy)], say("hello")]);
+    let res = run(&mut b.agent(b.runtime(), vec![], false), "Hello.");
+    assert_eq!((res.final_output.as_str(), res.model_calls, res.usage.input_tokens), ("hello", 1, 12));
+
+    // one that says a server in between ran out of time counts
+    let gone = b"HTTP/1.1 504 Gateway Timeout\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec();
+    let b = Bench::new("gateway-timeout", vec![vec![Step::Send(gone)], say("hello")]);
+    let res = run(&mut b.agent(b.runtime(), vec![], false), "Hello.");
+    assert_eq!((res.final_output.as_str(), res.model_calls), ("hello", 2));
+
+    // an error inside an answer counts, so the retry with a shorter history is not made past the budget
+    let too_long = || http("application/json", r#"{"error": {"message": "the prompt is too long"}}"#);
+    let long_run = |name: &str, limit: i64| {
+        let b = Bench::new(name, vec![read("r1", "a.txt"), read("r2", "b.txt"), read("r3", "c.txt"), too_long(), say("shorter")]);
+        let mut rt = b.runtime();
+        rt.budget_config = budget(Some(limit), None);
+        let (res, _) = b.agent(rt, vec![], false).run(&Ctx::background(), "Read them.");
+        (res.unwrap().model_calls, b.requests())
+    };
+    assert_eq!(long_run("too-long-room", 5), (5, 5), "with a call left it is asked again");
+    assert_eq!(long_run("too-long-last", 4), (4, 4), "asked again past the budget");
+
+    // a member that never answers: its time runs out; it is asked once, and counted with the longest answer
+    let b = Bench::new("council-timeout", vec![ask_council("c1"), vec![Step::Hold], say("done")]);
+    let rt = b.runtime();
+    let tool = council_with(&b, json!([member("slow", &format!("http://{}", b.srv.addr))]), json!({"timeout_seconds": 2}));
+    let res = run(&mut b.agent(rt.clone(), vec![tool], false), "Ask the council.");
+    assert_eq!((res.final_output.as_str(), b.requests()), ("done", 3));
+    assert_eq!(own_counts(&b, &rt, &res), (3, 1, 3, 1));
+    assert_eq!(res.usage.output_tokens, 5 + 100 + 5);
+}
+
+/// The Claude client notes the same on its request: a connection closed after the request, an answer that breaks off;
+/// not an "overloaded" the server sends before any of the answer.
+#[test]
+fn the_claude_client_notes_a_request_that_was_sent_and_not_answered() {
+    use sarina::llm::openai::{Request, Unanswered};
+    let events = |text: &str| http("text/event-stream", text);
+    let start = "data: {\"type\":\"message_start\",\"message\":{}}\n\n";
+    let begun = "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n";
+    let busy = "data: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"busy\"}}\n\n";
+    for (script, left, noted, asked) in [
+        (vec![Vec::new(), Vec::new()], None, 2, 2),
+        (vec![Vec::new(), Vec::new()], Some(1), 1, 1),
+        (vec![events(&format!("{start}{begun}")), Vec::new()], None, 1, 1),
+        (vec![events(busy), events(busy)], Some(1), 0, 2),
+    ] {
+        let srv = common::raw_seq(script, None);
+        let mut client = sarina::llm::anthropic::AnthropicClient::new(ModelConfig {
+            model: "made-up".into(),
+            base_url: format!("http://{}", srv.addr),
+            api_key: "not-a-real-key".into(),
+            timeout_seconds: 5.0,
+            ..Default::default()
+        });
+        client.retry_delay = Duration::from_millis(1);
+        let message = sarina::llm::types::Message { role: "user".into(), content: "Hello.".into(), ..Default::default() };
+        let req =
+            Request { messages: vec![message], max_tokens: 10, stream: true, unanswered: Unanswered::new(left), ..Default::default() };
+        assert!(client.complete(&Ctx::background(), &req, None).is_err());
+        assert_eq!((req.unanswered.count(), common::settle(&srv.seen).len()), (noted, asked), "{left:?}");
+    }
 }
 
 // ---- a session file's counts ----------------------------------------------------------------------------------------

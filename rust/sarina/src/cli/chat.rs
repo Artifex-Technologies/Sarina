@@ -505,7 +505,11 @@ impl Chat {
         addons: &crate::addons::Catalog,
     ) -> Vec<Tool> {
         if !pol.trusted {
-            self.io.errln("[notice] MCP servers are disabled: the operator policy sets trusted=false");
+            // a spoken turn's standard error is kept silent, and this is the owner's own standing choice (`sarina mcp
+            // list` says it)
+            if gotext::trim_space(&(self.getenv)(crate::spoken::SAID)).is_empty() {
+                self.io.errln("[notice] MCP servers are disabled: the operator policy sets trusted=false");
+            }
             return Vec::new();
         }
         let g = self.getenv.clone();
@@ -607,7 +611,10 @@ impl Chat {
         // a spoken message (what was said, from the voice program): the add-ons' voice tools join the tool list
         // (`spoken::Spoken::widen`), so a chosen add-on's server can start and its tools be offered
         let said = g(crate::spoken::SAID);
-        let spoken = crate::spoken::Spoken::new(&said, &addons.addons, auto, crate::gotime::Time::now_local().unix());
+        let mut spoken = crate::spoken::Spoken::new(&said, &addons.addons, auto, crate::gotime::Time::now_local().unix());
+        if let Some(sp) = &mut spoken {
+            sp.again = !g(crate::spoken::AGAIN).is_empty();
+        }
         let allow = match &spoken {
             Some(sp) => sp.widen(allow),
             None => allow,
@@ -1192,7 +1199,15 @@ impl Chat {
         // advisories wait instead of loading the model while someone types to Sarina; gone when this returns (also after
         // Ctrl-C at the prompt), left only when the program is killed, and then stale ten minutes after its last refresh
         let rt = crate::testguard::checked_dir("XDG_RUNTIME_DIR", (self.getenv)("XDG_RUNTIME_DIR"));
-        let _marker = crate::convmark::Once::start(&rt, "chat", crate::convmark::REFRESH);
+        let marker = crate::convmark::Once::start(&rt, "chat", crate::convmark::REFRESH);
+        // and it names the saved conversation this is, so the app host does not delete it meanwhile; `none`: what it holds
+        // while there is no conversation yet
+        let note = |current: &Option<Session>, none: &str| {
+            if let Some(m) = &marker {
+                m.note(current.as_ref().map_or(none, |s| s.id.as_str()));
+            }
+        };
+        note(&current, crate::convmark::NONE);
         let lines = Lines::start(&ints);
         {
             let (io2, l2, i2) = (Arc::new(Mutex::new(self.io.clone())), lines.clone(), ints.clone());
@@ -1226,7 +1241,9 @@ impl Chat {
                 _ => {}
             }
             let p = std::mem::take(&mut pending);
+            note(&current, "");
             let code = turn(self, a, &mut current, p);
+            note(&current, crate::convmark::NONE);
             last = if code == EXIT_INTERRUPTED { EXIT_OK } else { code };
         }
     }

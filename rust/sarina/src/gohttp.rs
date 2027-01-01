@@ -375,6 +375,12 @@ pub type Deadline = Rc<Cell<Instant>>;
 /// Opens the request: connects (TLS for https), sends it, reads the head. Every wait ends at `deadline` (as it is when the
 /// wait starts) or when `ctx` ends; a cancel shuts the connection.
 pub fn open(o: &Opts, ctx: &Ctx, deadline: &Deadline) -> Result<Response, Fail> {
+    open_noting(o, ctx, deadline, &mut false)
+}
+
+/// [`open`], and `sent` is set once the whole request has gone out: from then on the server may have done the work,
+/// whatever comes back.
+pub fn open_noting(o: &Opts, ctx: &Ctx, deadline: &Deadline, sent: &mut bool) -> Result<Response, Fail> {
     let t = target(o.url).map_err(Fail::Other)?;
     let left = || -> Result<Duration, Fail> {
         if ctx.err().is_some() {
@@ -440,6 +446,7 @@ pub fn open(o: &Opts, ctx: &Ctx, deadline: &Deadline) -> Result<Response, Fail> 
     }
     conn.timeouts(left()?);
     conn.write_all(&req).and_then(|_| conn.flush()).map_err(|e| io_fail(&e, ctx, &t.host, false))?;
+    *sent = true;
     // the head: lines end in \n (a \r before it is dropped), and an empty line ends it (Go's textproto); informational
     // answers (1xx but 101) are skipped as Go's transport skips them, their heads counting toward its 10 MiB
     let mut raw: Vec<u8> = Vec::new();

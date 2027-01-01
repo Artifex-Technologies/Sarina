@@ -22,7 +22,7 @@ use crate::gopath;
 use crate::gotext::{self, trim_space};
 use crate::gotime::Time;
 use crate::llm::client::Error as LlmError;
-use crate::llm::openai::{Request, StreamEvent};
+use crate::llm::openai::{Request, StreamEvent, Unanswered};
 use crate::llm::types::{self as llm, ToolCall, ToolSpec, Turn, Usage};
 use crate::llm::Completer;
 use crate::runkit::scrub_any;
@@ -34,7 +34,7 @@ use crate::session::redact::redact;
 use crate::session::{Message, OrderedMap, PlanState, Session, PLAN_ACTIVE, PLAN_NORMAL};
 use crate::tools::fsutil::state_dir;
 use crate::tools::registry::{
-    ApprovalRequest, Approver, Builder, Class, Confirm, Context, ModelCalls, Output, Permission, Registry, Tool, ToolResult,
+    ApprovalRequest, Approver, Builder, Class, Confirm, Context, ModelCalls, Output, Permission, Registry, Room, Tool, ToolResult,
 };
 
 /// Go's `maxNotesBytes`: a session's notes are read back up to 1 MiB.
@@ -430,7 +430,10 @@ impl Agent {
         }
         let rules = crate::spoken::rules(&chosen);
         let env = crate::tools::exec::child_env(&self.tool_ctx);
-        let notes = crate::spoken::prefetches(&chosen, sp.said(), &env, &|t: &str| reg.offers(t), &*self.opts.getenv);
+        let notes = match sp.again {
+            true => Vec::new(),
+            false => crate::spoken::prefetches(&chosen, sp.said(), &env, &|t: &str| reg.offers(t), &*self.opts.getenv),
+        };
         if !rules.is_empty() && sess.messages.first().is_some_and(|m| m.role == "system") {
             let mut po = self.opts.prompt.clone();
             po.append = if trim_space(&po.append).is_empty() { rules } else { format!("{}\n\n{rules}", po.append) };
@@ -1075,14 +1078,41 @@ impl Agent {
     /// and its helpers may make, so it is asked before each one (a turn of the loop, a notes update, a summary): Go
     /// counted after the answer and stopped only once the count was past the limit, so a session made one call more
     /// than allowed and a helper given what was left, even nothing, made one more again. A tool's requests to other
-    /// models (council_ask) are the session's own and counted with them; the memory review when a conversation ends is
-    /// not part of the run and not counted.
+    /// models (council_ask) are the session's own and counted with them, and so is a request that a model may have had
+    /// without an answer coming back ([`Agent::count_unanswered`]); the memory review when a conversation ends is not
+    /// part of the run and not counted.
     fn model_call_refused(&self, r: &Run) -> String {
         let used = r.counts.model_calls.saturating_add(r.child_model_calls);
         match self.opts.runtime.budget_config.max_model_calls {
             Some(l) if used >= l => format!("model-call budget reached: {used} used, limit {l}"),
             _ => String::new(),
         }
+    }
+
+    /// Not in Go: what the token and cost budgets have left for a tool call that asks other models (council_ask).
+    fn room(&self, r: &Run) -> Room {
+        let b = &self.opts.runtime.budget_config;
+        let left = |limit: Option<i64>, have: i64| limit.map(|l| l.saturating_sub(have));
+        Room {
+            total: left(b.max_total_tokens, r.usage.total()),
+            input: left(b.max_input_tokens, r.usage.input_tokens),
+            output: left(b.max_output_tokens, r.usage.output_tokens),
+            cost: b.max_total_cost_usd.map(|l| l - r.cost),
+            pricing: self.opts.model.pricing.clone(),
+        }
+    }
+
+    /// Not in Go: the tries of `req` that a model may have had though no answer came ([`Unanswered`]) are model calls of
+    /// the session: each may have been billed. What each sent is added to the usage (estimated); what the model wrote
+    /// meanwhile is not known and not counted.
+    fn count_unanswered(&self, r: &mut Run, req: &Request) {
+        let n = req.unanswered.count();
+        if n == 0 {
+            return;
+        }
+        r.counts.model_calls = r.counts.model_calls.saturating_add(n);
+        r.usage = r.usage.add(&Usage { input_tokens: request_tokens(req).saturating_mul(n), ..Usage::default() });
+        r.cost = cost(&self.opts.model.pricing, &r.usage);
     }
 
     /// Not in Go: why the loop may not begin another turn, or "": the model-call budget ([`Agent::model_call_refused`]),
@@ -1773,6 +1803,7 @@ impl Agent {
             stream: rt.stream_model_responses,
             no_think: r.no_think,
             max_tokens: 0,
+            unanswered: Unanswered::new(self.model_calls_left(r)),
         };
         if let Some(n) = rt.budget_config.max_output_tokens.filter(|n| *n > 0) {
             req.max_tokens = n;
@@ -1844,6 +1875,7 @@ impl Agent {
                 client.complete(ctx, &req, None)
             };
             a.take_tier_events(r);
+            a.count_unanswered(r, &req);
             if result.is_err() {
                 if let Some(idx) = stream_idx {
                     if idx + 1 == r.sess.messages.len() {
@@ -1867,7 +1899,8 @@ impl Agent {
                     changed = c;
                     self.emit_all(r, evs);
                 }
-                if changed {
+                // an error inside an answer is a model call too, and may have been the last one the budgets allow
+                if changed && self.model_call_refused(r).is_empty() && self.budget_text(r).is_empty() {
                     (result, req, stream_idx) = attempt(self, r);
                     if result.is_ok() {
                         self.emit(r, ev(vec![("type", s("reactive_compact_retry")), ("turn_index", i(turn))]));
@@ -2008,8 +2041,8 @@ impl Agent {
                 .then(|| self.registry.get(&call.name).map(|t| t.set.clone()))
                 .flatten();
             // the requests to models the call may make for the session (council_ask's) are taken off what is left
-            let calls_left = self.model_calls_left(r);
-            self.tool_ctx.model_calls = Some(Arc::new(ModelCalls::new(calls_left)));
+            self.tool_ctx.model_calls = Some(Arc::new(ModelCalls::new(self.model_calls_left(r), self.room(r))));
+            let usage_before = r.usage;
             // the approver's card names the call it is for, as `tool_start` did
             self.tool_ctx.tool_call_id.clone_from(&call.id);
             let mut res = if !call.parse_error.is_empty() {
@@ -2041,7 +2074,10 @@ impl Agent {
                 self.registry.execute(&call.name, call.arguments.clone(), &self.tool_ctx)
             };
             if let Some(m) = self.tool_ctx.model_calls.take() {
-                r.counts.model_calls = r.counts.model_calls.saturating_add(m.made());
+                let (calls, used) = m.made();
+                r.counts.model_calls = r.counts.model_calls.saturating_add(calls);
+                r.usage = r.usage.add(&used);
+                r.cost = cost(&self.opts.model.pricing, &r.usage);
             }
             let helpers_before = (r.child_model_calls, r.child_tool_calls);
             if res.metadata.get(SUBAGENT_MARKER) == Some(&Any::Bool(true)) {
@@ -2155,6 +2191,15 @@ impl Agent {
             if !plan_pending.is_empty() {
                 answer_pending(r, &calls[ci + 1..], "not run: the plan is waiting for the operator's decision");
                 return (STOP_PLAN_PENDING.into(), plan_pending);
+            }
+            // not in Go: a call that spent tokens (council_ask's members, a helper) may have been past a budget; Go looked
+            // only after the model's next answer, one more request
+            if r.usage != usage_before {
+                let why = self.budget_text(r);
+                if !why.is_empty() {
+                    answer_pending(r, &calls[ci + 1..], &format!("not run: {why}"));
+                    return (STOP_BUDGET_EXCEEDED.into(), why);
+                }
             }
         }
         (String::new(), String::new())
@@ -2320,9 +2365,11 @@ impl Agent {
             schema: None,
             stream: false,
             no_think: false,
+            unanswered: Unanswered::new(self.model_calls_left(r)),
         };
         let got = self.opts.client.complete(ctx, &req, None);
         self.take_tier_events(r);
+        self.count_unanswered(r, &req);
         let t = got.map_err(|e| format!("notes model call failed: {}", e.text()))?;
         let u = self.charge(r, &t, &req);
         let text = normalise_notes(&hide(&t.content, &secrets).0).ok_or("notes reply had no usable sections")?;
@@ -2476,6 +2523,7 @@ impl Agent {
                 schema: None,
                 stream: false,
                 no_think: false,
+                unanswered: Unanswered::new(self.model_calls_left(r)),
             };
             let why = self.model_call_refused(r);
             if !why.is_empty() {
@@ -2484,6 +2532,7 @@ impl Agent {
             let mut too_long = false;
             let got = self.opts.client.complete(ctx, &req, None);
             self.take_tier_events(r);
+            self.count_unanswered(r, &req);
             let reply = match got {
                 Err(e) => {
                     if ctx.err().is_some() {

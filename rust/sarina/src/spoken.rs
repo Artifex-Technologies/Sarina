@@ -19,6 +19,9 @@
 //!     `{"ran": T, "result": R}`, with T one of its voice tools that is offered and R a checked text, or nothing is
 //!     used. The core writes the sentence around R itself and puts it before the message, as untrusted data.
 //!
+//! - **Asked again.** When the voice program asks once more for the same words (the answer was a joke told before), it
+//!   sets [`AGAIN`] beside [`SAID`]: the turn is as above, but no prefetch runs, since the turn before had it.
+//!
 //! - **What it is about.** With [`SAID`] the voice program also sets [`ROUTE`] to `chat` or `computer`, its own decision
 //!   whether what was said is about the computer. [`take_said`] takes it out of the environment as it takes [`SAID`];
 //!   [`route_of`] reads it only while [`SAID`] is set and not blank, and any other value is none. It orders the system
@@ -47,6 +50,8 @@ use crate::gojson::{self, Value};
 pub const SAID: &str = "SARINA_SAID";
 /// Whether what was said is about the computer, as the voice program decided it: `chat` or `computer`.
 pub const ROUTE: &str = "SARINA_SPOKEN_ROUTE";
+/// Set (to `1`) when the voice program asks once more for words it has asked for already.
+pub const AGAIN: &str = "SARINA_SAID_AGAIN";
 /// The time all the prefetches of one turn have together.
 pub const PREFETCH_BOUND: Duration = Duration::from_secs(5);
 /// How many times the processes the prefetches left behind are looked for and ended, their children after them.
@@ -65,16 +70,18 @@ const CLOSE: &str = "add-on output>>>";
 
 static TAKEN: OnceLock<String> = OnceLock::new();
 static TAKEN_ROUTE: OnceLock<String> = OnceLock::new();
+static TAKEN_AGAIN: OnceLock<String> = OnceLock::new();
 
 /// The environment's value of `k` ("" when unset).
 fn env_text(k: &str) -> String {
     std::env::var_os(k).map(|v| crate::gotext::lossy(std::os::unix::ffi::OsStrExt::as_bytes(v.as_os_str()))).unwrap_or_default()
 }
 
-/// Takes [`SAID`] and [`ROUTE`] out of this process's environment and keeps their values for [`said`] and [`route`].
+/// Takes [`SAID`], [`ROUTE`] and [`AGAIN`] out of this process's environment and keeps their values for [`said`],
+/// [`route`] and [`again`].
 /// For `main`, before any thread is started (the environment is the process's).
 pub fn take_said() {
-    for (k, kept) in [(SAID, &TAKEN), (ROUTE, &TAKEN_ROUTE)] {
+    for (k, kept) in [(SAID, &TAKEN), (ROUTE, &TAKEN_ROUTE), (AGAIN, &TAKEN_AGAIN)] {
         let text = env_text(k);
         if std::env::var_os(k).is_some() {
             std::env::remove_var(k);
@@ -91,6 +98,11 @@ pub fn said() -> String {
 /// [`ROUTE`]'s value as [`said`] reads [`SAID`].
 pub fn route() -> String {
     TAKEN_ROUTE.get().cloned().unwrap_or_else(|| env_text(ROUTE))
+}
+
+/// [`AGAIN`]'s value as [`said`] reads [`SAID`].
+pub fn again() -> String {
+    TAKEN_AGAIN.get().cloned().unwrap_or_else(|| env_text(AGAIN))
 }
 
 /// The kind of a spoken message: [`ROUTE`]'s value `chat` or `computer` (exactly), and only while what was said is
@@ -116,6 +128,8 @@ pub struct Spoken {
     auto: bool,
     /// the add-ons whose words are in what was said or whose live marker holds, when the session was made
     by_rules: BTreeSet<String>,
+    /// asked once more for the same words ([`AGAIN`]): no prefetch
+    pub again: bool,
 }
 
 impl Spoken {
@@ -126,7 +140,7 @@ impl Spoken {
             return None;
         }
         let by_rules = addons.iter().filter(|a| a.words_match(said) || a.marker_live(now)).map(|a| a.id.clone()).collect();
-        Some(Spoken { said: said.to_owned(), addons, auto, by_rules })
+        Some(Spoken { said: said.to_owned(), addons, auto, by_rules, again: false })
     }
 
     /// What was said.

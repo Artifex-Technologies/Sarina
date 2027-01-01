@@ -7,7 +7,7 @@
 //! gives them to the first tier only.
 
 use super::normalize::normalize;
-use super::openai::{build_body, parse_response, read_stream, BackendError, Request, StreamError, StreamEvent};
+use super::openai::{build_body, parse_response, ran_out_of_time, read_stream, BackendError, Request, StreamError, StreamEvent};
 use super::openai::{MAX_ANSWER_BYTES, MAX_RESPONSE_BYTES, MAX_STREAM_LINE};
 use super::types::Turn;
 use crate::config::{go_int, ModelConfig, DEFAULT_TIMEOUT_SECONDS};
@@ -147,6 +147,9 @@ impl Client {
             return r;
         }
         for m in &self.config.fallbacks {
+            if !req.unanswered.room() {
+                break;
+            }
             let (r2, fb) = self.complete_with(ctx, m, req, on);
             match r2 {
                 Ok(mut t) => {
@@ -179,7 +182,7 @@ impl Client {
                 }
                 Err(e) => last = Some(e),
             }
-            if !retryable || ctx.err().is_some() {
+            if !retryable || ctx.err().is_some() || !req.unanswered.room() {
                 break;
             }
             let delay = if self.retry_delay.is_zero() { DEFAULT_RETRY_DELAY } else { self.retry_delay };
@@ -198,7 +201,26 @@ impl Client {
         (Err(last), retryable || missing || timed_out)
     }
 
+    /// One try; the bool says whether another may do better. One that failed after the server had the whole request is
+    /// noted on the request.
     fn once(&self, ctx: &Ctx, body: &[u8], req: &Request, on: &mut dyn FnMut(StreamEvent)) -> (Result<Turn, Error>, bool) {
+        let mut taken = false;
+        let out = self.try_once(ctx, body, req, on, &mut taken);
+        if taken && out.0.is_err() {
+            req.unanswered.note();
+        }
+        out
+    }
+
+    /// `taken`: whether the server had the whole request and did not refuse it.
+    fn try_once(
+        &self,
+        ctx: &Ctx,
+        body: &[u8],
+        req: &Request,
+        on: &mut dyn FnMut(StreamEvent),
+        taken: &mut bool,
+    ) -> (Result<Turn, Error>, bool) {
         let mut timeout = timeout_nanos(self.config.timeout_seconds);
         if !req.stream && req.max_tokens > 0 {
             // a non-streamed reply arrives all at once: a second per 40 tokens allowed on top (Go's comment has the numbers)
@@ -225,7 +247,7 @@ impl Client {
             return fail(Failure::Transport(gohttp::go_url_error("POST", &endpoint, &e)), true);
         }
         let o = Opts { dial: Dial::Tcp, method: "POST", url: &endpoint, headers: &headers, body: Some(body), tls: self.tls.clone() };
-        let mut resp = match gohttp::open(&o, ctx, &deadline) {
+        let mut resp = match gohttp::open_noting(&o, ctx, &deadline, taken) {
             Ok(r) => r,
             Err(f) => {
                 let what = match f {
@@ -236,6 +258,7 @@ impl Client {
             }
         };
         if !(200..=299).contains(&resp.status) {
+            *taken = ran_out_of_time(resp.status);
             let b = error_body(&mut resp.body);
             let status = i64::from(resp.status);
             let message = format!("backend returned HTTP {status}: {}", crate::gotext::to_valid_utf8(&b));
