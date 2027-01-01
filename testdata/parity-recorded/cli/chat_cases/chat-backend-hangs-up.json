@@ -1,6 +1,7 @@
 {
  "case": "chat backend hangs up",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-170: a request that was sent and not answered (timed out, hung up, cancelled, an answer that could not be read) is a model call of the session and what it sent is in the usage",
  "result": {
   "stdout": "cannot reach backend at http://127.0.0.1:39001/v1: Post \"http://127.0.0.1:39001/v1/chat/completions\": EOF\n",
   "stderr": "[stopped: backend_error]\n",
@@ -99,7 +100,7 @@
   "files": {
    "changed": {
     "ws/.port_sessions/agent/SESSIONID.json": {
-     "@pre": "file 600 c51759d5410acda6 ",
+     "@pre": "file 600 17dcd76a734d0a91 ",
      "@text": {
       "@json": {
        "session_id": "SESSIONID",
@@ -126,10 +127,10 @@
        ],
        "turns": 0,
        "tool_calls": 0,
-       "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0},
+       "usage": {"input_tokens": 4030, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 4030},
        "total_cost_usd": 0,
        "file_history": [],
-       "budget_state": {"model_calls": 0, "session_turns": 0, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
+       "budget_state": {"model_calls": 2, "session_turns": 0, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
        "plugin_state": {},
        "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/SESSIONID"
       },

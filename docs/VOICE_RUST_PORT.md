@@ -203,6 +203,11 @@ side-by-side tests pass again, except the one that checks the old wording):
   side-by-side tests check it beside `SARINA_SAID` (set on exactly the same calls, one of the two values) and take it out
   of the comparison (`tests/parity.py`, `without_declared_difference`); no recording changed. `tests/test_ask_said.py`
   (7 tests now) checks its values on the port alone.
+- **Asked again, for the core** (2026-12-31). When the answer to a request for a joke is one told before, the program asks
+  once more for the same words. That second call alone also gets `SARINA_SAID_AGAIN=1`, and the core then runs no add-on's
+  prefetch a second time (docs/CONTRACTS.md, "The spoken-question programs"). The Python never set it; the side-by-side
+  tests check it (on that call and no other) and take it out of the comparison; no recording changed.
+  `tests/addon_turn.rs` runs it with the real core.
 - **A note the model saved is still said** (2026-12-11). When the model of a spoken question saves a note and its
   answer leaves out what it saved, the core adds a short form of it after the answer, with where it was saved or that
   saving failed (docs/CONTRACTS.md, "The spoken-question programs"). The port reads it as more of the streamed answer;

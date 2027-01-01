@@ -1,6 +1,7 @@
 {
  "case": "SIGTERM during a turn",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-170: a request that was sent and not answered (timed out, hung up, cancelled, an answer that could not be read) is a model call of the session and what it sent is in the usage",
  "result": {
   "responses": [
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID0\",\"tools\":12}\n"}],
@@ -46,7 +47,7 @@
   "files": {
    "changed": {
     "ws/.port_sessions/agent/ID1.json": {
-     "@pre": "file 600 13209 ",
+     "@pre": "file 600 13215 ",
      "@text": {
       "@json": {
        "session_id": "ID1",
@@ -73,10 +74,10 @@
        ],
        "turns": 0,
        "tool_calls": 0,
-       "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0},
+       "usage": {"input_tokens": 1801, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 1801},
        "total_cost_usd": 0,
        "file_history": [],
-       "budget_state": {"model_calls": 0, "session_turns": 0, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
+       "budget_state": {"model_calls": 1, "session_turns": 0, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
        "plugin_state": {},
        "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/ID1"
       },

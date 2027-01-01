@@ -13,6 +13,8 @@ use crate::goany::Any;
 use crate::gojson;
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Read};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::Arc;
 
 /// A streamed answer's bound, all its lines together (256 MiB; its text is kept as it comes, byte for byte).
 pub const MAX_RESPONSE_BYTES: usize = 256 << 20;
@@ -71,6 +73,49 @@ pub struct Request {
     pub stream: bool,
     /// a reasoning model's hidden thinking off for this request
     pub no_think: bool,
+    /// not sent: which tries of it brought no answer
+    pub unanswered: Unanswered,
+}
+
+/// Not in Go: the tries of one request that reached a server whole and brought no usable answer (it timed out, hung up,
+/// broke off, or the run was stopped meanwhile). Each may have been billed, so whoever counts model calls counts them.
+/// An HTTP status that refuses the request is an answer, except one that says the time ran out. Clones share the count.
+#[derive(Clone, Debug, Default)]
+pub struct Unanswered {
+    left: Option<i64>,
+    n: Arc<AtomicI64>,
+}
+
+impl Unanswered {
+    /// At most `left` tries may end this way (None: no limit); after that the request is not tried again anywhere.
+    pub fn new(left: Option<i64>) -> Unanswered {
+        Unanswered { left, n: Arc::default() }
+    }
+
+    pub fn note(&self) {
+        self.n.fetch_add(1, Ordering::SeqCst);
+    }
+
+    pub fn count(&self) -> i64 {
+        self.n.load(Ordering::SeqCst)
+    }
+
+    /// Whether the request may be tried once more.
+    pub fn room(&self) -> bool {
+        self.left.is_none_or(|l| self.count() < l)
+    }
+}
+
+/// It is no part of what is asked: two requests that ask the same are equal.
+impl PartialEq for Unanswered {
+    fn eq(&self, _: &Unanswered) -> bool {
+        true
+    }
+}
+
+/// Whether an HTTP status says that the server, or one behind it, ran out of time over a request it had taken.
+pub(super) fn ran_out_of_time(status: u16) -> bool {
+    matches!(status, 408 | 504 | 524)
 }
 
 /// One event of a streamed answer (Go's `StreamEvent`).

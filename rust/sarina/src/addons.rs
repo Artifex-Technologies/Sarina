@@ -122,6 +122,8 @@ pub const R_VOICE_PROGRAM: &str = "its voice.prefetch program is not the exact p
 pub const R_VOICE_PREFETCH_TOOLS: &str = "its voice.prefetch is given while its voice.tools are empty (the prefetch must name one of them)";
 pub const R_VOICE_RULE: &str = "its voice.rule is longer than 200 characters, or holds hidden characters or text the security scan refuses";
 pub const R_TAKEN: &str = "a server name is already taken (by the operator's MCP files or an earlier add-on)";
+pub const R_MEET: &str =
+    "a server's tools could have the names of another server's tools (the operator's, an earlier add-on's or its own): one name is the other with _ at its end, or starts with the other and __";
 
 /// A file (or the folder) that was not used, and why.
 #[derive(Clone, Debug, PartialEq)]
@@ -607,7 +609,7 @@ pub fn load(getenv: &dyn Fn(&str) -> String, workspace: &str, trust: Option<&dyn
         .collect();
     names.sort();
     let state = state_dir(getenv);
-    let mut taken: BTreeSet<String> = BTreeSet::new();
+    let mut taken: Vec<String> = Vec::new();
     for (i, name) in names.iter().enumerate() {
         let stem = std::str::from_utf8(&name[..name.len() - 5]).ok().filter(|s| is_id(s));
         let file = stem.map(|s| format!("{s}.json")).unwrap_or_else(|| "(a file whose name is not an add-on id)".into());
@@ -639,16 +641,27 @@ pub fn load(getenv: &dyn Fn(&str) -> String, workspace: &str, trust: Option<&dyn
                 continue;
             }
         };
-        if a.servers.iter().any(|s| taken.contains(&s.name.to_lowercase())) {
-            fail(R_TAKEN);
+        if let Some(why) = clash(&a, &taken) {
+            fail(why);
             continue;
         }
-        taken.extend(a.servers.iter().map(|s| s.name.to_lowercase()));
+        taken.extend(a.servers.iter().map(|s| s.name.clone()));
         a.path = path;
         a.marker = state.as_ref().map(|s| PathBuf::from(format!("{s}/sarina-{}/active", a.id)));
         c.addons.push(a);
     }
     c
+}
+
+/// Why an add-on's servers cannot stand beside the servers named `taken`, or beside each other; None when they can.
+fn clash(a: &Addon, taken: &[String]) -> Option<&'static str> {
+    use crate::mcp::manager::names_meet;
+    let own = || a.servers.iter().map(|s| s.name.as_str());
+    if own().any(|n| taken.iter().any(|t| t.to_lowercase() == n.to_lowercase())) {
+        return Some(R_TAKEN);
+    }
+    let meets = own().enumerate().any(|(i, n)| taken.iter().any(|t| names_meet(t, n)) || own().skip(i + 1).any(|o| names_meet(o, n)));
+    meets.then_some(R_MEET)
 }
 
 /// [`load`] with [`ROOT`] as the owner, settled against the operator's MCP files (read only when an add-on brings a
@@ -671,14 +684,17 @@ pub fn for_run(getenv: &dyn Fn(&str) -> String, home: &str, workspace: &str, tru
 }
 
 impl Catalog {
-    /// Leaves out each add-on with a server whose name the operator's definitions (`operator`) already use, as a problem.
+    /// Leaves out each add-on with a server whose name the operator's definitions (`operator`) already use, or whose
+    /// tools' names could be one of theirs, as a problem.
     pub fn settle(&mut self, operator: &[ServerDef]) {
-        let taken: BTreeSet<String> =
-            operator.iter().filter(|s| s.source == crate::mcp::config::SOURCE_OPERATOR).map(|s| s.name.to_lowercase()).collect();
-        let (keep, gone): (Vec<Addon>, Vec<Addon>) =
-            std::mem::take(&mut self.addons).into_iter().partition(|a| !a.servers.iter().any(|s| taken.contains(&s.name.to_lowercase())));
-        self.addons = keep;
-        self.problems.extend(gone.into_iter().map(|a| Problem { file: format!("{}.json", a.id), reason: R_TAKEN }));
+        let taken: Vec<String> =
+            operator.iter().filter(|s| s.source == crate::mcp::config::SOURCE_OPERATOR).map(|s| s.name.clone()).collect();
+        for a in std::mem::take(&mut self.addons) {
+            match clash(&a, &taken) {
+                Some(reason) => self.problems.push(Problem { file: format!("{}.json", a.id), reason }),
+                None => self.addons.push(a),
+            }
+        }
     }
 
     /// The compiled-in sets the add-ons switch on.
@@ -727,31 +743,24 @@ impl Addon {
         self.marker_live_as(now, euid())
     }
 
-    /// Whether its live marker holds at `now` for the account `uid`: the marker's folder a real folder (not a link), the
-    /// marker a regular file of that account (no link) that no one else may write, holding a Unix time that is ahead of
-    /// `now` by at most 24 hours.
+    /// Whether its live marker holds at `now` for the account `uid`: the marker's folder a real folder (not a link) of
+    /// that account, the marker a regular file of that account (no link) that no one else may write, holding a Unix time
+    /// that is ahead of `now` by at most 24 hours.
     pub fn marker_live_as(&self, now: i64, uid: u32) -> bool {
         let Some(path) = &self.marker else { return false };
-        let Some(dir) = path.parent() else { return false };
-        if !std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()) {
-            return false;
-        }
-        let Ok(c) = CString::new(path.as_os_str().as_bytes()) else { return false };
+        let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else { return false };
+        let Ok(c) = CString::new(dir.as_os_str().as_bytes()) else { return false };
         // SAFETY: a NUL-terminated path; the new descriptor is owned below.
-        let fd = unsafe { libc::open(c.as_ptr(), libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC | libc::O_NOCTTY) };
+        let fd = unsafe { libc::open(c.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC) };
         if fd < 0 {
             return false;
         }
         // SAFETY: `fd` is a new descriptor nothing else owns.
-        let file = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
-        let Ok(m) = file.metadata() else { return false };
-        if !m.is_file() || m.uid() != uid || m.mode() & 0o022 != 0 || m.len() > MAX_MARKER_BYTES {
+        let dir = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+        if !dir.metadata().is_ok_and(|m| m.uid() == uid) {
             return false;
         }
-        let mut raw = Vec::new();
-        if file.take(MAX_MARKER_BYTES + 1).read_to_end(&mut raw).is_err() {
-            return false;
-        }
+        let Ok(raw) = read_at(&OwnedFd::from(dir), name.as_bytes(), uid, MAX_MARKER_BYTES) else { return false };
         let t = crate::gotext::trim_space_bytes(&raw);
         if t.is_empty() || t.len() > 19 || !t.iter().all(u8::is_ascii_digit) {
             return false;
@@ -1263,6 +1272,33 @@ mod tests {
         let order: Vec<(&str, &str)> = cfg.servers.iter().map(|s| (s.name.as_str(), s.source.as_str())).collect();
         assert_eq!(order, [("one", "operator"), ("deck", SOURCE)]);
         assert_eq!(cfg.problems.len(), 1, "{:?}", cfg.problems);
+    }
+
+    /// SAR-206: of `a` and `a_`, whose tools' names can be one another's, the first stays and the other is refused.
+    #[test]
+    fn a_server_whose_tools_names_could_be_anothers_is_refused() {
+        let d = Dir::new("meet");
+        d.write("aa.json", &good("aa", "a").to_string());
+        d.write("bb.json", &good("bb", "a_").to_string());
+        d.write("cc.json", &good("cc", "c__d").to_string());
+        let mut both = good("dd", "d");
+        both["mcpServers"]["d_"] = both["mcpServers"]["d"].clone();
+        d.write("dd.json", &both.to_string());
+        let mut c = d.load();
+        let meets = |file: &str| Problem { file: file.into(), reason: R_MEET };
+        assert_eq!(c.addons.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["aa", "cc"]);
+        assert_eq!(c.problems, [meets("bb.json"), meets("dd.json")]);
+        // the operator's `c` keeps cc's `c__d` out
+        let def = |name: &str, source: &str| ServerDef { name: name.into(), source: source.into(), ..ServerDef::default() };
+        let (operator, workspace) = (crate::mcp::config::SOURCE_OPERATOR, crate::mcp::config::SOURCE_WORKSPACE);
+        c.settle(&[def("c", operator), def("a_", workspace)]);
+        assert_eq!(c.addons.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["aa"]);
+        assert_eq!(c.problems[2], meets("cc.json"));
+        // and the add-on's `a` keeps the workspace's `a_` out
+        let mut cfg = crate::mcp::config::Config { servers: vec![def("c", operator), def("a_", workspace)], ..Default::default() };
+        crate::mcp::config::add_addons(&mut cfg, &c);
+        assert_eq!(cfg.servers.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["c", "a"]);
+        assert!(cfg.problems.len() == 1 && cfg.problems[0].ends_with(crate::mcp::config::R_MEET), "{:?}", cfg.problems);
     }
 
     #[test]

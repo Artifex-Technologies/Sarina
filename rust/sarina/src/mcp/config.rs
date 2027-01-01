@@ -8,6 +8,7 @@ use std::io::Read;
 use std::sync::Arc;
 
 use super::client::ServerDef;
+use super::manager::names_meet;
 use crate::goany::Any;
 use crate::gostruct::{self, Ty, Val};
 use crate::gotext::{self, trim_space};
@@ -23,6 +24,9 @@ pub const SOURCE_WORKSPACE: &str = "workspace";
 pub type Trust = Arc<dyn Fn(&str) -> String + Send + Sync>;
 /// Reads an environment variable.
 pub type Getenv = Arc<dyn Fn(&str) -> String + Send + Sync>;
+
+/// Why a server's definition is left out beside an earlier one ([`names_meet`]).
+pub const R_MEET: &str = "its tools could have the names of that server's tools";
 
 /// Where definitions may come from (Go's `LoadOptions`).
 #[derive(Clone, Default)]
@@ -102,27 +106,36 @@ pub fn load(o: &LoadOptions) -> Config {
 }
 
 /// Not in Go: the add-ons' servers ([`crate::addons`]), read after the operator's files and before the workspace's. An
-/// add-on server whose name the operator's files use is not added (the catalog was settled against them already); a
-/// workspace server whose name an add-on's server has is left out, as a second definition of a name always is.
+/// add-on server whose name the operator's files use, or whose tools' names could be one of theirs, is not added (the
+/// catalog was settled against them already); a workspace server that meets an add-on's that way is left out, as a
+/// second definition of a name always is.
 pub fn add_addons(c: &mut Config, addons: &crate::addons::Catalog) {
-    let operator: HashSet<String> = c.servers.iter().filter(|s| s.source == SOURCE_OPERATOR).map(|s| s.name.to_lowercase()).collect();
-    let mine: Vec<ServerDef> = addons.servers().into_iter().filter(|s| !operator.contains(&s.name.to_lowercase())).collect();
+    let operator: Vec<String> = c.servers.iter().filter(|s| s.source == SOURCE_OPERATOR).map(|s| s.name.clone()).collect();
+    let mine: Vec<ServerDef> = addons.servers().into_iter().filter(|s| !operator.iter().any(|o| names_meet(o, &s.name))).collect();
     if mine.is_empty() {
         return;
     }
-    let names: HashMap<String, String> = mine.iter().map(|s| (s.name.to_lowercase(), s.file.clone())).collect();
     let mut kept = Vec::new();
     for s in std::mem::take(&mut c.servers) {
-        match names.get(&s.name.to_lowercase()) {
-            Some(first) if s.source != SOURCE_OPERATOR => {
-                c.problems.push(format!("{}: server {} is already defined in {first}; this one is ignored", s.file, gotext::quote(&s.name)))
-            }
-            _ => kept.push(s),
+        match mine.iter().find(|m| s.source != SOURCE_OPERATOR && names_meet(&m.name, &s.name)) {
+            Some(m) if m.name.to_lowercase() == s.name.to_lowercase() => c.problems.push(format!(
+                "{}: server {} is already defined in {}; this one is ignored",
+                s.file,
+                gotext::quote(&s.name),
+                m.file
+            )),
+            Some(m) => c.problems.push(meeting(&s, m)),
+            None => kept.push(s),
         }
     }
     let at = kept.iter().rposition(|s| s.source == SOURCE_OPERATOR).map_or(0, |i| i + 1);
     kept.splice(at..at, mine);
     c.servers = kept;
+}
+
+/// The problem of a server left out for [`R_MEET`].
+fn meeting(s: &ServerDef, other: &ServerDef) -> String {
+    format!("{}: server {} is ignored beside {} ({}): {R_MEET}", s.file, gotext::quote(&s.name), gotext::quote(&other.name), other.file)
 }
 
 fn load_file(c: &mut Config, path: &str, source: &str, by_name: &mut HashMap<String, String>) {
@@ -192,6 +205,11 @@ fn load_file(c: &mut Config, path: &str, source: &str, by_name: &mut HashMap<Str
         let key = def.name.to_lowercase();
         if let Some(first) = by_name.get(&key) {
             c.problems.push(format!("{path}: server {} is already defined in {first}; this one is ignored", gotext::quote(&def.name)));
+            continue;
+        }
+        // not in Go: it took both, and a rule about one server's tool could then be about the other's
+        if let Some(other) = c.servers.iter().find(|s| names_meet(&s.name, &def.name)) {
+            c.problems.push(meeting(&def, other));
             continue;
         }
         by_name.insert(key, path.to_owned());
@@ -276,4 +294,27 @@ fn parse_server(m: &BTreeMap<String, Any>, base_dir: &str) -> Result<ServerDef, 
         }
     }
     Ok(d)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// SAR-206: `a` and `a_` in one file: a tool of either could have the name of one of the other's, so the first stays
+    /// and the other is refused.
+    #[test]
+    fn of_two_servers_whose_tools_names_could_meet_the_first_stays() {
+        let d = std::env::temp_dir().join(format!("sarina-mcp-meet-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let file = d.join("mcp.json");
+        std::fs::write(&file, r#"{"mcpServers": {"a": {"command": "/usr/bin/true"}, "a_": {"command": "/usr/bin/true"}}}"#).unwrap();
+        let path = file.to_str().unwrap().to_owned();
+        let p2 = path.clone();
+        let getenv: Getenv = Arc::new(move |k: &str| if k == ENV_FILE { p2.clone() } else { String::new() });
+        let c = load(&LoadOptions { getenv: Some(getenv), ..LoadOptions::default() });
+        let _ = std::fs::remove_dir_all(&d);
+        assert_eq!(c.servers.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["a"]);
+        assert_eq!(c.problems, [format!("{path}: server \"a_\" is ignored beside \"a\" ({path}): {R_MEET}")]);
+    }
 }

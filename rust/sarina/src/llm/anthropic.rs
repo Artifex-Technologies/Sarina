@@ -9,7 +9,9 @@
 //! scrubbed from every error text, the server's own included.
 
 use super::client::{bad_header, deadline_after, error_body, read_bounded, timeout_nanos, Error, Failure, DEFAULT_RETRY_DELAY};
-use super::openai::{args_too_long, read_events, too_many_parts, BackendError, Request, StreamError, StreamEvent, MAX_STREAM_PARTS};
+use super::openai::{
+    args_too_long, ran_out_of_time, read_events, too_many_parts, BackendError, Request, StreamError, StreamEvent, MAX_STREAM_PARTS,
+};
 use super::openai::{MAX_ANSWER_BYTES, MAX_RESPONSE_BYTES, MAX_STREAM_LINE};
 use super::repair::parse_arguments;
 use super::types::{compact_ascii, usage_from_provider, ToolCall, Turn};
@@ -651,7 +653,7 @@ impl AnthropicClient {
                 Ok(t) => return Ok(t),
                 Err(e) => last = Some(e),
             }
-            if !retryable || ctx.err().is_some() {
+            if !retryable || ctx.err().is_some() || !req.unanswered.room() {
                 break;
             }
             let delay = if self.retry_delay.is_zero() { DEFAULT_RETRY_DELAY } else { self.retry_delay };
@@ -662,7 +664,26 @@ impl AnthropicClient {
         Err(last.unwrap_or(Error::Ctx(CANCELED)))
     }
 
+    /// One try; the bool says whether another may do better. One that failed after the server had the whole request is
+    /// noted on the request.
     fn once(&self, ctx: &Ctx, body: &[u8], req: &Request, on: &mut dyn FnMut(StreamEvent)) -> (Result<Turn, Error>, bool) {
+        let mut taken = false;
+        let out = self.try_once(ctx, body, req, on, &mut taken);
+        if taken && out.0.is_err() {
+            req.unanswered.note();
+        }
+        out
+    }
+
+    /// `taken`: whether the server had the whole request and did not refuse it.
+    fn try_once(
+        &self,
+        ctx: &Ctx,
+        body: &[u8],
+        req: &Request,
+        on: &mut dyn FnMut(StreamEvent),
+        taken: &mut bool,
+    ) -> (Result<Turn, Error>, bool) {
         let mut timeout = timeout_nanos(self.config.timeout_seconds);
         if !req.stream {
             // nothing comes before the answer is whole: longer by the allowance for every 40 tokens it may have
@@ -693,7 +714,7 @@ impl AnthropicClient {
             return fail(Failure::Transport(gohttp::go_url_error("POST", &endpoint, &e)), true);
         }
         let o = Opts { dial: Dial::Tcp, method: "POST", url: &endpoint, headers: &headers, body: Some(body), tls: self.tls.clone() };
-        let mut resp = match gohttp::open(&o, ctx, &deadline) {
+        let mut resp = match gohttp::open_noting(&o, ctx, &deadline, taken) {
             Ok(r) => r,
             Err(f) => {
                 let what = match f {
@@ -704,6 +725,7 @@ impl AnthropicClient {
             }
         };
         if !(200..=299).contains(&resp.status) {
+            *taken = ran_out_of_time(resp.status);
             let b = error_body(&mut resp.body);
             let status = i64::from(resp.status);
             let message = format!("backend returned HTTP {status}: {}", crate::gotext::to_valid_utf8(&b));
@@ -747,6 +769,8 @@ impl AnthropicClient {
         }
         let mut touch = || deadline.set(deadline_after(timeout));
         let (r, again) = read_message(&mut whole, self.max_response, self.max_line, &mut touch, on);
+        // "overloaded" and its like before any of the answer is a refusal, as an HTTP status would be
+        *taken &= !again;
         match r {
             Ok(t) => (Ok(t), false),
             Err(StreamError::Backend(b)) => {

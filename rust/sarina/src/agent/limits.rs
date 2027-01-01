@@ -2,6 +2,7 @@
 //! pre-flight arithmetic of one request, the price of the usage and the budgets.
 
 use crate::config::{BudgetConfig, Pricing, RuntimeConfig};
+use crate::llm::openai::Request;
 use crate::llm::types::{ToolSpec, Usage, WireToolCall};
 use crate::session::Message;
 
@@ -81,6 +82,13 @@ pub fn message_tokens(msgs: &[Message]) -> i64 {
 /// Go's `toolSpecTokens`.
 pub fn tool_spec_tokens(specs: &[ToolSpec]) -> i64 {
     specs.iter().filter_map(|s| s.to_json().ok()).map(|b| count_tokens(&b)).sum()
+}
+
+/// Not in Go: the tokens a request sends, estimated as [`count_tokens`] does: its messages and its tools.
+pub fn request_tokens(req: &Request) -> i64 {
+    let messages: i64 =
+        req.messages.iter().map(|m| count_tokens(&m.content) + m.tool_calls.iter().map(wire_call_tokens).sum::<i64>()).sum();
+    messages + tool_spec_tokens(&req.tools)
 }
 
 const DEFAULT_OUTPUT_RESERVE: i64 = 4096;

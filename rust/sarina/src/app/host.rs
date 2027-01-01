@@ -1042,7 +1042,8 @@ impl Host {
     /// A saved conversation deleted (SAR-169): `<id>.json` in the session folder and its notes `<id>.notes.md`, as the
     /// console deleted them. The id is checked as one a session is resumed under, before any file is looked at. Refused
     /// while a run is in progress whose conversation is that one or not known yet (a new conversation gets its id only
-    /// when it is saved, and a starting run has not chosen yet), and while a card of that conversation waits. Decided and
+    /// when it is saved, and a starting run has not chosen yet), while a card of that conversation waits, and while another
+    /// program's marker says it is in that conversation or does not say in which ([`crate::convmark::elsewhere`]). Decided and
     /// done under the host's lock, so no `start` takes the conversation up in between. Deleting the current conversation
     /// leaves it: what it left running in the background is stopped, and the next `start` that names no conversation
     /// begins a new one.
@@ -1060,6 +1061,22 @@ impl Host {
         }
         if g.approvals.values().any(|a| a.session_id == id) {
             return Err(req_err("busy", "a card of that conversation is waiting"));
+        }
+        use crate::convmark::Elsewhere;
+        match crate::convmark::elsewhere(&self.cfg.runtime_dir, id) {
+            Elsewhere::Free => {}
+            Elsewhere::InUse => {
+                return Err(req_err(
+                    "busy",
+                    "that conversation is in use outside this window, by voice or in a terminal; end it there first",
+                ))
+            }
+            Elsewhere::Unknown => {
+                return Err(req_err(
+                    "busy",
+                    "someone is talking to Sarina by voice or in a terminal, perhaps in that conversation; try again when they are done",
+                ))
+            }
         }
         let notes = Host::remove_session_files(&self.st.session_dir, id)?;
         let was_current = g.current == id;

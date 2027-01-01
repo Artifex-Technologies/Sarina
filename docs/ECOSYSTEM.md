@@ -224,7 +224,10 @@ Rules that hold on every side:
   (never the voice program) on a spoken turn that is tarot's, writes the sentence around it and treats `result` as
   untrusted data (docs/CONTRACTS.md "Add-on files", "The spoken part").
 - The live marker (`active` in the state folder) is how words without "tarot" in them ("another one", "that's all")
-  still reach tarot: it holds the Unix time until which they do.
+  still reach tarot: it holds the Unix time until which they do. It counts only as the account's own file in the
+  account's own folder.
+- No other MCP server may have a name whose tools could be taken for tarot's (`tarot_`, `tarot__x`): the operator's keeps
+  the add-on out, and the add-on keeps a workspace's out (docs/CONTRACTS.md "MCP server definitions").
 - The add-on file marks one tool read-only, `tarot_state`, because it is the only one that writes nothing.
 - The core reads the add-on file only when it and its folder are root's and no one else may write them, and skips the
   whole file for one field out of shape (docs/CONTRACTS.md "Add-on files"): the package installs it mode 0644, owned by
@@ -552,7 +555,9 @@ An advisory that is not for a critical alert waits while a conversation with Sar
 open: a fresh `conv-*.session` marker in `$XDG_RUNTIME_DIR/labyrinth-sarina`, kept by the
 voice program, by `sarina app-host` during a run or while the window has a conversation
 open, and by the interactive `sarina chat` (docs/CONTRACTS.md "The spoken-question
-programs" and "The app host"). Heimdall reads only the markers' names and times.
+programs" and "The app host"). Heimdall reads only the markers' names and times. What a marker
+holds (the session's id) is for Sarina's own programs: the app host deletes no conversation that
+a fresh one names, nor any while one names none (since 2026-12-31).
 
 This is Heimdall initiating contact with Sarina, which Heimdall's contract had not
 allowed before; recorded in both repos. It needed one additive Sarina change,
@@ -783,7 +788,7 @@ Ways to use it:
 | Keys are env-var **names** in the config | A pasted key is rejected; keys are scrubbed from error text. |
 | Answers are **untrusted text** | Control characters and terminal escapes stripped, length capped, every answer labelled; nothing is run or applied. |
 | The comparison is done by a **local** member only | The synthesizer reads every answer, so an online synthesizer is a config error. Answers are fenced and the model is told they are data. It lists agreement, disagreement and what to verify; it does not vote. |
-| Budget | At most `max_remote_members` online members per run (default 3), `max_tokens` per answer, and the token total is printed. The operator's yes is the real cost control; there is no price table. |
+| Budget | At most `max_remote_members` online members per run (default 3), `max_tokens` per answer, and the token total is printed. Asked by a session (`council_ask`), the members' requests and tokens are the session's own: one that does not fit in what its budgets have left is not asked, one that timed out counts with its longest answer, and under `max_total_cost_usd` an online member is asked only when the session has prices (they are used for every member; there is no price table). Without budgets the operator's yes is the cost control. |
 | Local members share the GPU | `local_concurrency` (default 1) local members run at once, so a 2080 Ti is not asked to hold several models. |
 | Only the entry points reach the council | In Rust only the command table and the chat's tool list name `council`; in Go only `cmd/sarina` imports the package (checked by a test). No other code path can reach the members. |
 

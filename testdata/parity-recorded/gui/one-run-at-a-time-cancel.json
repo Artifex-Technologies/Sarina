@@ -1,6 +1,7 @@
 {
  "case": "one run at a time, cancel",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-170: a request that was sent and not answered (timed out, hung up, cancelled, an answer that could not be read) is a model call of the session and what it sent is in the usage",
  "result": {
   "responses": [
    "MODEL CALLED",
@@ -161,7 +162,7 @@
         ""
        ]
       },
-      "@text": {"@shared": "text:862f845e656256b6"}
+      "@text": {"@shared": "text:b4ef86d6467821a7"}
      }
     ]
    ],
@@ -223,7 +224,7 @@
        ""
       ]
      },
-     "@text": {"@shared": "text:b3e2208c306cbdb7"}
+     "@text": {"@shared": "text:c2b64753cd11da4a"}
     }
    ],
    "MODEL CALLED",
@@ -266,7 +267,7 @@
         ""
        ]
       },
-      "@text": {"@shared": "text:bdf177c90bb50a0f"}
+      "@text": {"@shared": "text:8e9853b32f8cc5a7"}
      }
     ]
    ],
@@ -360,7 +361,7 @@
   "files": {
    "changed": {
     "ws/.port_sessions/agent/ID0.json": {
-     "@pre": "file 600 13217 ",
+     "@pre": "file 600 13223 ",
      "@text": {
       "@json": {
        "session_id": "ID0",
@@ -387,10 +388,10 @@
        ],
        "turns": 0,
        "tool_calls": 0,
-       "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0},
+       "usage": {"input_tokens": 2016, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 2016},
        "total_cost_usd": 0,
        "file_history": [],
-       "budget_state": {"model_calls": 0, "session_turns": 0, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
+       "budget_state": {"model_calls": 1, "session_turns": 0, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
        "plugin_state": {},
        "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/ID0"
       },
@@ -398,7 +399,7 @@
      }
     },
     "ws/.port_sessions/agent/ID1.json": {
-     "@pre": "file 600 13217 ",
+     "@pre": "file 600 13223 ",
      "@text": {
       "@json": {
        "session_id": "ID1",
@@ -425,10 +426,10 @@
        ],
        "turns": 0,
        "tool_calls": 0,
-       "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0},
+       "usage": {"input_tokens": 2016, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 2016},
        "total_cost_usd": 0,
        "file_history": [],
-       "budget_state": {"model_calls": 0, "session_turns": 0, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
+       "budget_state": {"model_calls": 1, "session_turns": 0, "tool_calls": 0, "delegated_tasks": 0, "escalations": 0},
        "plugin_state": {},
        "scratchpad_directory": "/tmp/parity/w/ws/.port_sessions/scratchpad/ID1"
       },

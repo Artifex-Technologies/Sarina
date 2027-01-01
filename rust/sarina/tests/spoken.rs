@@ -127,6 +127,8 @@ const NOTES: &str = "(Style hint, never mention it: be brief.) ";
 struct World {
     top: PathBuf,
     model: Model,
+    /// more mounts for the binary's mount namespace: pairs of (what, over what)
+    mounts: std::cell::RefCell<Vec<(PathBuf, PathBuf)>>,
 }
 
 impl Drop for World {
@@ -147,7 +149,7 @@ impl World {
         let top = top.canonicalize().unwrap();
         std::fs::copy(shell(), top.join("shell")).unwrap();
         std::fs::set_permissions(top.join("shell"), std::fs::Permissions::from_mode(0o755)).unwrap();
-        let w = World { top, model: Model::start() };
+        let w = World { top, model: Model::start(), mounts: Default::default() };
         let script = common::cases("mcp").into_iter().find(|c| c["fn"] == "script").unwrap()["in"].as_str().unwrap().to_owned();
         w.write("fake-mcp", &script);
         // the server: its environment written down first, then the fixture's stand-in
@@ -224,24 +226,32 @@ impl World {
         if net {
             cmd.arg("-n");
         }
-        cmd.args(["--", "/usr/bin/sh", "-c", "mount --bind \"$1\" \"$2\" && shift 2 && exec \"$@\"", "sh"])
-            .arg(self.top.join("shell"))
-            .arg(shell())
-            .arg(env!("CARGO_BIN_EXE_sarina-rs"))
-            .args(args)
-            .current_dir(self.top.join("ws"))
-            .env_clear()
-            .env("PATH", "/usr/bin:/bin")
-            .env("HOME", self.top.join("home"))
-            .env("XDG_RUNTIME_DIR", self.top.join("run"))
-            .env("XDG_STATE_HOME", self.top.join("state"))
-            .env("SARINA_ADDONS_DIR", self.top.join("addons"))
-            .env("OPENAI_BASE_URL", format!("http://{}/v1", self.model.addr))
-            .env("OPENAI_MODEL", "made-up-model")
-            .env("SARINA_CONTEXT_DISCOVERY", "0")
-            .env("SARINA_CONTAINED_PATH", self.top.join("no-lock"))
-            .env("SARINA_TRUST_DIR", self.top.join("no-trust"))
-            .envs(more.iter().copied());
+        cmd.args([
+            "--",
+            "/usr/bin/sh",
+            "-c",
+            "while [ \"$1\" != -- ]; do mount --bind \"$1\" \"$2\" || exit 99; shift 2; done; shift; exec \"$@\"",
+            "sh",
+        ])
+        .arg(self.top.join("shell"))
+        .arg(shell())
+        .args(self.mounts.borrow().iter().flat_map(|(what, over)| [what, over]))
+        .arg("--")
+        .arg(env!("CARGO_BIN_EXE_sarina-rs"))
+        .args(args)
+        .current_dir(self.top.join("ws"))
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", self.top.join("home"))
+        .env("XDG_RUNTIME_DIR", self.top.join("run"))
+        .env("XDG_STATE_HOME", self.top.join("state"))
+        .env("SARINA_ADDONS_DIR", self.top.join("addons"))
+        .env("OPENAI_BASE_URL", format!("http://{}/v1", self.model.addr))
+        .env("OPENAI_MODEL", "made-up-model")
+        .env("SARINA_CONTEXT_DISCOVERY", "0")
+        .env("SARINA_CONTAINED_PATH", self.top.join("no-lock"))
+        .env("SARINA_TRUST_DIR", self.top.join("no-trust"))
+        .envs(more.iter().copied());
         cmd.output().unwrap()
     }
 
@@ -344,6 +354,70 @@ fn a_chosen_add_on_brings_its_voice_tools_rule_and_prefetch_to_a_spoken_turn() {
     assert!(env.lines().any(|l| l.starts_with("HOME=")) && !env.contains("SARINA_SAID") && !env.contains("SARINA_SECRET_TOKEN_X"), "{env}");
 }
 
+/// A folder that holds a file `active` and, in the binary's user namespace, belongs to another account: root's there is
+/// this account (or the machine's root, when that runs the tests, and then a folder is given away).
+fn another_accounts_folder(w: &World) -> Option<PathBuf> {
+    // SAFETY: geteuid has no preconditions.
+    if unsafe { libc::geteuid() } == 0 {
+        w.write("given-away/active", "");
+        let dir = w.top.join("given-away");
+        std::os::unix::fs::chown(&dir, Some(12345), None).ok()?;
+        return Some(dir);
+    }
+    // the machine's root has one in /sys, for the console in use
+    let dir = std::fs::canonicalize("/sys/class/tty/tty0").ok()?;
+    dir.join("active").exists().then_some(dir)
+}
+
+/// A live marker counts only in a folder of this account (SAR-200): the same file in another account's folder chooses
+/// nothing.
+#[test]
+fn a_live_marker_in_another_accounts_folder_chooses_no_add_on() {
+    if !namespaces() {
+        return;
+    }
+    let w = World::new("marker-folder");
+    let Some(other) = another_accounts_folder(&w) else {
+        eprintln!("SKIPPED: no folder of another account with a file `active` here");
+        return;
+    };
+    w.write("addons/tarot.json", &w.tarot().to_string());
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+    w.write("live", &(now + 600).to_string());
+    w.write("own/active", "");
+    let folder = w.top.join("state/sarina-tarot");
+    std::fs::create_dir_all(&folder).unwrap();
+    for (dir, chosen) in [(w.top.join("own"), true), (other, false)] {
+        *w.mounts.borrow_mut() = vec![(dir, folder.clone()), (w.top.join("live"), folder.join("active"))];
+        w.ask(Some("another one"), "another one", &AUTO);
+        match chosen {
+            true => w.assert_chosen("another one"),
+            false => w.assert_not_chosen("another one"),
+        }
+    }
+}
+
+/// Asked once more for the same words (`SARINA_SAID_AGAIN`, a joke told before): the turn is the add-on's, without its
+/// prefetch, and no program the core starts sees the variable (SAR-204).
+#[test]
+fn a_question_asked_again_runs_no_prefetch() {
+    if !namespaces() {
+        return;
+    }
+    let w = World::new("again");
+    w.write("addons/tarot.json", &w.tarot().to_string());
+    for mode in ["all", "auto"] {
+        w.ask(Some("a tarot joke"), "a tarot joke", &[("SARINA_TOOLSETS", mode), ("SARINA_SAID_AGAIN", "1")]);
+        assert!(!w.prefetched(), "{mode}: the prefetch ran again");
+        assert!(w.started() && w.model.offered().contains(&"mcp__tarot__echo".to_owned()), "{mode}: {:?}", w.model.offered());
+        let (system, message) = w.model.messages();
+        assert!(system.contains(RULE), "{system}");
+        assert_eq!(message, format!("{NOTES}a tarot joke"));
+        let env = w.read("srv/tarot/environ").unwrap();
+        assert!(!env.contains("SARINA_SAID"), "{env}");
+    }
+}
+
 /// A program the prefetch starts that leaves its process group and its session (setsid) is gone when the turn is over,
 /// and the prefetch's answer is still used; a process the add-on's server started before the prefetches, orphaned to
 /// the core while they run, is left alone.
@@ -409,11 +483,13 @@ fn neither_trusted_false_nor_the_containment_lock_runs_an_add_on_s_prefetch() {
         w.reset();
         let out = w.run(false, &args, &[("SARINA_TOOLSETS", mode), ("SARINA_SAID", said)]);
         assert_eq!(out.status.code(), Some(0), "{mode}: {}", String::from_utf8_lossy(&out.stderr));
-        // the operator's own notice, as for any MCP server under trusted=false; nothing of the add-on's
-        assert_eq!(String::from_utf8_lossy(&out.stderr), "[notice] MCP servers are disabled: the operator policy sets trusted=false\n");
+        assert_eq!(String::from_utf8_lossy(&out.stderr), "", "{mode}: the voice path's standard error");
         w.assert_not_chosen(said);
         assert!(!w.started(), "{mode}: its server started under trusted=false");
     }
+    // a typed question is told, as before
+    let typed = w.run(false, &["chat", "--tools", "read_file,mcp__tarot__echo", "--", "hello"], &[]);
+    assert_eq!(String::from_utf8_lossy(&typed.stderr), "[notice] MCP servers are disabled: the operator policy sets trusted=false\n");
     std::fs::remove_file(w.top.join("home/.sarina/policy.json")).unwrap();
     w.reset();
     w.write("lock", r#"{"reason":"made up"}"#);

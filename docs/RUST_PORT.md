@@ -385,8 +385,8 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
     `session::check_stored_id` is the one rule for an id a session is loaded or continued under (the service's and the
     console's `idRe`: 1 to 64 letters, digits, `_` or `-`; no dot, so nothing but `<id>.json` and `<id>.notes.md` is
     ever named); `load_by_id` applies it to the id it is given before the folder is looked at and then refuses a file
-    that holds another id, and `Agent::resume` applies it to the session it is handed. `resume` checks the id on its
-    command line before it looks at who owns the file. So `resume`, `memory-review`, the service's
+    that holds another id (since 2026-12-31 a link too, SAR-237), and `Agent::resume` applies it to the session it is
+    handed. `resume` checks the id on its command line before it looks at who owns the file. So `resume`, `memory-review`, the service's
     `resume_session_id` and the console (its resume, its session view and its two lists) all load a session only under
     its own name. `save::check_id` stays Go's but for `.` and `..`, refused since 2026-12-08 (what can name a file at
     all: `save.json` pins it for ids such as `dots..`), since every id a run saves under was made here or passed
@@ -1194,9 +1194,19 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   used the limit: the run ends with `model-call budget reached: 4 used, limit 4` (Go's text said "exceeded" for a
   count past the limit, which no longer happens), a notes update is left out, a summary falls back to the one made
   without the model. An answer that a check would send back when no call is left for the second try leaves as the
-  last turn's does, with what an answer may not carry taken out on the way. A request that fails is not a model call,
-  as in Go: the client's one retry and the one retry after a prompt that was too long are requests the count does not
-  hold. The other budgets are checked as before, except `max_session_turns` (below).
+  last turn's does, with what an answer may not carry taken out on the way. A request that was refused (an error status)
+  or reached nobody is not a model call, as in Go; one that a model may have had is, though no answer came (next
+  entry). The other budgets are checked as before, except `max_session_turns` (below).
+- **A request that timed out is a model call (2026-12-31, SAR-170).** A server can go on with a request after the client
+  gave up, and bill it. So a request that was sent whole and not answered counts as one of `max_model_calls`: the time
+  ran out, the connection ended, the run was cancelled, an answer broke off or could not be read, or a server in between said so itself (status
+  408, 504 or 524); a compute tier's command that started and failed too. Its usage is an estimate: what was sent, a token
+  for every four characters. What the model wrote meanwhile cannot be known and is not counted for the session's own
+  requests; for a council member the longest answer it was allowed is (below). The client's retry and the change to
+  another model or tier after such a request are made only while a call is left, and so is the one retry after a prompt that was too long. A connection that was never made, a
+  request that was not sent whole and any other error status count as nothing. Proved by `tests/agent_loop.rs`
+  (`a_request_that_was_sent_and_not_answered_is_a_model_call`); 11 recordings of the three differentials in which a request
+  ends so are regenerated from sarina-rs: their `model_calls` and input tokens, nothing else.
 - **`max_session_turns` is how many turns a session has (2026-12-10).** Go checked it after a turn and stopped once
   the count was past the limit, so a session got one turn more than allowed. The port asks before each turn and
   begins none once the session's turns (its earlier prompts' with this run's) are at the limit: the run ends with
@@ -1229,13 +1239,24 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   where the budgets are checked and where a helper's allowance is worked out. The numbers a session reports as its
   own (`tool_calls`, `budget_state`) are as before; a delegation's entry in `file_history` now holds the helper's
   `child_model_calls` and `child_tool_calls`, which a resumed session adds up again (a count below zero is none).
+- **council_ask's tokens are the session's (2026-12-31, SAR-170).** The members' tokens were only in the tool's text, so a
+  council could go past `max_total_tokens` or `max_total_cost_usd` without the run knowing. They are now added to the
+  session's usage and cost (its file's too), and a run they take past a budget ends there, before another request. Before
+  a member is asked, its question (estimated) and the longest answer it may give (`max_tokens`) must fit in what every
+  token budget and the cost budget have left, beside the members already asked; else it is not asked and the answer
+  says why. A member asked that did not answer in time is counted with that longest answer, and is not tried again. The
+  cost is worked out with the session's own prices, for every member: there is no price per member, so for a dearer online
+  member give the session that member's prices. Under `max_total_cost_usd` an online member is not asked at all while the
+  session has no price for what goes in or what comes out. `sarina council` has no session and no such budget. Proved by
+  `tests/agent_loop.rs` (`a_councils_tokens_count_against_the_sessions_token_budget`,
+  `a_remote_member_is_asked_only_under_a_cost_budget_that_can_count_it`).
 - **council_ask's requests are model calls of the session (2026-12-10).** Go's `max_model_calls` counted only the
   session's own requests and its helpers': a council asked from a chat sent one request to each member and one for the
   comparison, none of them counted, so a run held to N requests could make many more. The port gives each tool call
   what is left of the budget: the council asks a member, and has the answers compared, only while a request is left
   (one that is not asked says `the session's model-call budget is used up`), and the requests it made are added to the
-  session's own count (`budget_state.model_calls`, a resumed session's too). A member's request that fails is not
-  counted, as a failed request of the session's own is not. With four allowed, a chat that asks a council of three
+  session's own count (`budget_state.model_calls`, a resumed session's too). A member's request that was refused is not
+  counted, as one of the session's own is not. With four allowed, a chat that asks a council of three
   ends with `model-call budget reached: 4 used, limit 4` after the members answer, without the comparison and without
   a second turn. Left out on purpose: the memory review when an interactive conversation ends (`sarina chat` without
   `--no-auto-memory-review`) asks the model once more after the run, and that request is not one of the budget's.

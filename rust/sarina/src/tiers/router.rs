@@ -867,7 +867,7 @@ impl Router {
                 }
                 Err(e) => e,
             };
-            if ctx.err().is_some() || started.get() {
+            if ctx.err().is_some() || started.get() || !sent.unanswered.room() {
                 break Some(Err(err));
             }
             let Error::Backend(be) = &err else { break Some(Err(err)) };
@@ -892,6 +892,9 @@ impl Router {
         };
         if let Tc::Cli(c) = &tc {
             if c.last.started {
+                if !c.last.ok {
+                    sent.unanswered.note();
+                }
                 *st.cli_runs.entry(i).or_insert(0) += 1;
             } else {
                 // the CLI never took the task: that is no hand-off to count against the tier's cap, and the tier is

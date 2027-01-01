@@ -971,6 +971,72 @@ fn session_delete_refuses_the_running_conversation() {
     w.end();
 }
 
+/// A conversation another program is in, by its marker (the voice program's, a terminal's), is not deleted, nor any while
+/// such a program does not say which one it is in; another conversation is, and an old marker or a link counts for
+/// nothing (SAR-236).
+#[test]
+fn session_delete_refuses_a_conversation_another_program_is_in() {
+    let w = World::new("delete-elsewhere", |_| {});
+    let mut c = w.client();
+    let mut seen = Vec::new();
+    c.ask("events", "", &mut seen);
+    let spoken = new_conversation(&mut c, &mut seen, "SCRIPT-PLAIN spoken");
+    let other = new_conversation(&mut c, &mut seen, "SCRIPT-PLAIN other");
+    let file = w.top.join("sessions").join(format!("{spoken}.json"));
+    let before = std::fs::read(&file).unwrap();
+    let dir = w.top.join("run").join(crate::convmark::DIR);
+    std::fs::create_dir_all(&dir).unwrap();
+    let marker = dir.join("conv-voice.session");
+    std::fs::write(&marker, &spoken).unwrap();
+    let mut code = |id: &str| {
+        let r = c.ask("session_delete", &format!(r#""session_id":"{id}""#), &mut seen);
+        match gs(&r, &["ok"]).as_str() {
+            "true" => "deleted".to_owned(),
+            _ => gs(&r, &["error", "code"]),
+        }
+    };
+    assert_eq!(code(&spoken), "busy");
+    // a first turn that has named no conversation yet
+    std::fs::write(&marker, "").unwrap();
+    assert_eq!((code(&spoken), code(&other)), ("busy".into(), "busy".into()));
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    std::fs::write(&marker, &spoken).unwrap();
+    assert_eq!(code(&other), "deleted", "another conversation is refused");
+    // a link is no marker, whatever it points at
+    let kept = w.top.join("kept");
+    std::fs::rename(&marker, &kept).unwrap();
+    std::os::unix::fs::symlink(&kept, &marker).unwrap();
+    assert_eq!(code(&spoken), "deleted");
+    assert!(!file.exists());
+    w.end();
+}
+
+/// A link under a conversation's name is no conversation (SAR-237): not listed, not read, not resumed and not deleted;
+/// the file it points at stays as it is.
+#[test]
+fn a_linked_conversation_is_not_read() {
+    let w = World::new("linked", |_| {});
+    let mut c = w.client();
+    let mut seen = Vec::new();
+    c.ask("events", "", &mut seen);
+    let id = new_conversation(&mut c, &mut seen, "SCRIPT-PLAIN linked");
+    let file = w.top.join("sessions").join(format!("{id}.json"));
+    let moved = w.top.join("moved.json");
+    std::fs::rename(&file, &moved).unwrap();
+    std::os::unix::fs::symlink(&moved, &file).unwrap();
+    let before = std::fs::read(&moved).unwrap();
+    let listed = format!("{:?}", c.ask("sessions", "", &mut seen));
+    assert!(!listed.contains(&id), "{listed}");
+    let start = r#","prompt":"SCRIPT-PLAIN again""#;
+    for (op, more, code) in [("session", "", "not_found"), ("start", start, "not_found"), ("session_delete", "", "conflict")] {
+        let r = c.ask(op, &format!(r#""session_id":"{id}"{more}"#), &mut seen);
+        assert_eq!(gs(&r, &["error", "code"]), code, "{op}: {r:?}");
+    }
+    assert_eq!(std::fs::read(&moved).unwrap(), before);
+    assert!(std::fs::symlink_metadata(&file).unwrap().file_type().is_symlink());
+    w.end();
+}
+
 /// An id that is a path, holds a NUL, is empty or a dot name, and an id no conversation has: `not_found`, and the files
 /// such a path would reach are untouched. A missing or non-string id is `bad_request`.
 #[test]

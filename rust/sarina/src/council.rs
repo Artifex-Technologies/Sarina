@@ -8,16 +8,18 @@
 //! time), the answers' cleaning, the comparison, the report and its JSON, the probe.
 //!
 //! Not in Go: asked by a session (council_ask), each request to a member and the comparison's is one of the session's
-//! `max_model_calls`, and one that no request is left for is not made.
+//! `max_model_calls`, and its tokens are the session's too. One that no request is left for, or whose question and
+//! longest answer do not fit in what the token and cost budgets have left, is not made. A request a member may have
+//! had without answering counts as if it had answered at full length, and is not tried again.
 
+use crate::agent::limits::{count_tokens, request_tokens};
 use crate::config::ModelConfig;
 use crate::goany::Any;
 use crate::goctx::Ctx;
 use crate::gostruct::{Field, Ty, Val};
 use crate::gotext::{self, quote};
-use crate::llm::openai::Request;
-use crate::llm::types::Message;
-use crate::llm::types::Usage;
+use crate::llm::openai::{Request, Unanswered};
+use crate::llm::types::{Message, Turn, Usage};
 use crate::tiers::config::AllowData;
 use crate::tools::registry::{Context, ModelCalls, Output, Tool};
 use std::collections::BTreeMap;
@@ -369,7 +371,7 @@ pub struct Options {
     pub only: Vec<String>,
     pub local_only: bool,
     pub no_synthesis: bool,
-    /// Not in Go: the session's allowance of model requests when a session asks (council_ask); None: not counted
+    /// Not in Go: the session's allowance when a session asks (council_ask); None: not counted
     pub calls: Option<Arc<ModelCalls>>,
 }
 
@@ -381,21 +383,31 @@ impl Options {
         }
     }
 
-    /// Whether one more request may be made: always, unless a session's allowance is used up.
-    fn take_call(&self) -> bool {
-        self.calls.as_ref().is_none_or(|c| c.take())
+    /// Takes `req` off the session's allowance, or says why it may not be made; always allowed without a session.
+    fn take(&self, req: &mut Request, remote: bool) -> Result<(), &'static str> {
+        let Some(c) = &self.calls else { return Ok(()) };
+        c.take(&most(req), remote)?;
+        req.unanswered = Unanswered::new(Some(1));
+        Ok(())
     }
 
-    /// A request that failed is not one of the session's model calls.
-    fn give_back_call(&self) {
-        if let Some(c) = &self.calls {
-            c.give_back();
+    /// What became of a request that was taken, counted for the session.
+    fn book(&self, req: &Request, turn: Option<&Turn>) {
+        let Some(c) = &self.calls else { return };
+        let most = most(req);
+        match turn {
+            Some(t) if t.usage_reported => c.settle(&most, &t.usage),
+            Some(t) => c.settle(&most, &Usage { output_tokens: count_tokens(&t.content), ..most }),
+            None if req.unanswered.count() > 0 => c.settle(&most, &most),
+            None => c.give_back(&most),
         }
     }
 }
 
-/// Why a member or the comparison was not asked when a session's `max_model_calls` has no request left.
-const NO_CALLS_LEFT: &str = "the session's model-call budget is used up";
+/// The most a request may use: what it sends (estimated) and the longest answer it allows.
+fn most(req: &Request) -> Usage {
+    Usage { input_tokens: request_tokens(req), output_tokens: req.max_tokens, ..Usage::default() }
+}
 
 fn contains(list: &[String], s: &str) -> bool {
     list.iter().any(|x| gotext::equal_fold(gotext::trim_space(x), s))
@@ -447,7 +459,7 @@ fn clean(s: &str) -> String {
     b
 }
 
-fn complete(ctx: &Ctx, opt: &Options, m: &Member, req: &Request) -> Result<crate::llm::types::Turn, String> {
+fn complete(ctx: &Ctx, opt: &Options, m: &Member, req: &Request) -> Result<Turn, String> {
     let cfg = ModelConfig {
         model: m.model.clone(),
         base_url: m.base_url.clone(),
@@ -528,9 +540,9 @@ pub fn ask(ctx: &Ctx, opt: &Options, question: &str) -> CouncilResult {
         }
         match crate::tiers::guard::sanitize(&req, &m.allow_data, &known) {
             Err(e) => answers[i].skipped = format!("refused: {e}"),
-            Ok((safe, n)) => {
-                if !opt.take_call() {
-                    answers[i].skipped = NO_CALLS_LEFT.into();
+            Ok((mut safe, n)) => {
+                if let Err(why) = opt.take(&mut safe, !m.local) {
+                    answers[i].skipped = why.into();
                     continue;
                 }
                 answers[i].redactions = n as i64;
@@ -575,11 +587,11 @@ pub fn ask(ctx: &Ctx, opt: &Options, question: &str) -> CouncilResult {
                 Err(e) => (Err(format!("cannot start a thread: {e}")), Duration::ZERO),
             };
             answers[i].elapsed = elapsed;
+            if let Some(r) = &send[i] {
+                opt.book(r, out.as_ref().ok());
+            }
             match out {
-                Err(e) => {
-                    opt.give_back_call();
-                    answers[i].err = e;
-                }
+                Err(e) => answers[i].err = e,
                 Ok(turn) => {
                     answers[i].usage = turn.usage;
                     answers[i].text = clean(&turn.content);
@@ -621,16 +633,15 @@ fn synthesize(ctx: &Ctx, opt: &Options, res: &mut CouncilResult) {
         res.synth_skip = "fewer than two answers to compare".into();
         return;
     }
-    if !opt.take_call() {
-        res.synth_skip = NO_CALLS_LEFT.into();
+    let mut req = system_user(SYNTH_SYSTEM, &format!("Question:\n{}\n\nAnswers:\n{b}", res.question), opt.config.max_tokens);
+    if let Err(why) = opt.take(&mut req, false) {
+        res.synth_skip = why.into();
         return;
     }
-    let req = system_user(SYNTH_SYSTEM, &format!("Question:\n{}\n\nAnswers:\n{b}", res.question), opt.config.max_tokens);
-    match complete(ctx, opt, synth, &req) {
-        Err(e) => {
-            opt.give_back_call();
-            res.synth_skip = format!("the comparison failed: {e}");
-        }
+    let out = complete(ctx, opt, synth, &req);
+    opt.book(&req, out.as_ref().ok());
+    match out {
+        Err(e) => res.synth_skip = format!("the comparison failed: {e}"),
         Ok(turn) => {
             res.usage = res.usage.add(&turn.usage);
             res.synthesis = clean(&turn.content);

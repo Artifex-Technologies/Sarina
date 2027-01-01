@@ -114,13 +114,15 @@ fn a_file_that_holds_another_sessions_id_is_not_loaded() {
         );
         assert!(err.chars().all(|c| !c.is_control()) && err.len() < 400, "{inner:?}: {err:?}");
     }
-    // a link is followed as before, to a file that holds the link's own name as its id; a link to another session is not
+    // a link is not followed (SAR-237), whether the file it points at holds the link's own name as its id or another
     std::fs::create_dir_all(dir.join("far")).unwrap();
     std::fs::write(dir.join("far/linked.json"), session_text("linked")).unwrap();
     std::os::unix::fs::symlink(dir.join("far/linked.json"), dir.join("linked.json")).unwrap();
     std::os::unix::fs::symlink(dir.join("other.json"), dir.join("alias.json")).unwrap();
-    assert_eq!(load_by_id(&d, "linked").unwrap().id, "linked");
-    assert!(load_by_id(&d, "alias").is_err());
+    for link in ["linked", "alias"] {
+        let err = load_by_id(&d, link).err().unwrap_or_else(|| panic!("{link}: a link was followed"));
+        assert!(err.ends_with(&format!("/{link}.json is a link, not a session file")), "{err}");
+    }
     assert_eq!(load_by_id(&d, "other").unwrap().id, "other");
     let _ = std::fs::remove_dir_all(&dir);
 }
