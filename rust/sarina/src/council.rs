@@ -9,11 +9,12 @@
 //!
 //! Not in Go: asked by a session (council_ask), each request to a member and the comparison's is one of the session's
 //! `max_model_calls`, and its tokens are the session's too. One that no request is left for, or whose question and
-//! longest answer do not fit in what the token and cost budgets have left, is not made. A request a member may have
+//! longest answer do not fit in what the token and cost budgets have left, is not made. A member with a `pricing` is
+//! counted with its own prices, any other (and a price that is missing) with the session's. A request a member may have
 //! had without answering counts as if it had answered at full length, and is not tried again.
 
 use crate::agent::limits::{count_tokens, request_tokens};
-use crate::config::ModelConfig;
+use crate::config::{ModelConfig, Pricing, PRICE_KEYS};
 use crate::goany::Any;
 use crate::goctx::Ctx;
 use crate::gostruct::{Field, Ty, Val};
@@ -57,6 +58,43 @@ pub struct Member {
     /// false: the operator is asked before it is used
     pub auto: bool,
     pub enabled: bool,
+    /// Not in Go: its own prices, in the order of [`PRICE_KEYS`]; None: the session's
+    pub prices: [Option<f64>; 4],
+}
+
+impl Member {
+    /// Its prices where the session's are `session`; None when it has none of its own.
+    fn own_prices(&self, session: &Pricing) -> Option<Pricing> {
+        let [input, output, creation, read] = self.prices;
+        self.prices.iter().any(Option::is_some).then(|| Pricing {
+            input_per_million: input.unwrap_or(session.input_per_million),
+            output_per_million: output.unwrap_or(session.output_per_million),
+            cache_creation_per_million: creation.unwrap_or(session.cache_creation_per_million),
+            cache_read_per_million: read.unwrap_or(session.cache_read_per_million),
+        })
+    }
+}
+
+/// A member's `pricing`: an object with any of [`PRICE_KEYS`], each a number of at least 0 (null: as if it were not
+/// there). Anything else is an error, a misspelled name too: it would leave the member counted with other prices.
+fn parse_prices(v: &Any) -> Result<[Option<f64>; 4], String> {
+    let bad = || format!("pricing must be an object with any of {}, each a number of at least 0", PRICE_KEYS.join(", "));
+    let mut out = [None; 4];
+    match v {
+        Any::Null => {}
+        Any::Object(m) => {
+            for (k, v) in m {
+                let i = PRICE_KEYS.iter().position(|p| p == k).ok_or_else(bad)?;
+                out[i] = match v {
+                    Any::Null => None,
+                    Any::Number(n) if *n >= 0.0 => Some(*n),
+                    _ => return Err(bad()),
+                };
+            }
+        }
+        _ => return Err(bad()),
+    }
+    Ok(out)
 }
 
 /// The council's config (Go's `Config`).
@@ -151,6 +189,7 @@ static MEMBER_FILE: Ty = Ty::Struct(
         Field("allow_data", &Ty::Any),
         Field("enabled", &Ty::Ptr(&Ty::Bool)),
         Field("auto", &Ty::Ptr(&Ty::Bool)),
+        Field("pricing", &Ty::Any),
     ],
 );
 static CONFIG_FILE: Ty = Ty::Struct(
@@ -287,11 +326,12 @@ pub fn parse(data: &[u8]) -> Result<Config, String> {
             def = AllowData::of(&["no_secrets", "no_captures"]);
             m.auto = false;
         }
-        let raw = match &mf[5] {
+        let any = |k: usize| match &mf[k] {
             Val::Any(a) => a.clone(),
             _ => Any::Null,
         };
-        let allow = crate::tiers::config::parse_allow(&raw, &def).map_err(|e| format!("member {}: {e}", quote(&m.name)))?;
+        m.prices = parse_prices(&any(8)).map_err(|e| format!("member {}: {e}", quote(&m.name)))?;
+        let allow = crate::tiers::config::parse_allow(&any(5), &def).map_err(|e| format!("member {}: {e}", quote(&m.name)))?;
         if !m.local && (allow.all || allow.classes.is_empty()) {
             // an empty list holds nothing back either
             let how = if allow.all { "\"all\"" } else { "empty" };
@@ -383,23 +423,25 @@ impl Options {
         }
     }
 
-    /// Takes `req` off the session's allowance, or says why it may not be made; always allowed without a session.
-    fn take(&self, req: &mut Request, remote: bool) -> Result<(), &'static str> {
+    /// Takes `req`, which is for `m`, off the session's allowance, or says why it may not be made; always allowed without a
+    /// session.
+    fn take(&self, req: &mut Request, m: &Member) -> Result<(), &'static str> {
         let Some(c) = &self.calls else { return Ok(()) };
-        c.take(&most(req), remote)?;
+        c.take(&most(req), !m.local, m.own_prices(c.prices()).as_ref())?;
         req.unanswered = Unanswered::new(Some(1));
         Ok(())
     }
 
     /// What became of a request that was taken, counted for the session.
-    fn book(&self, req: &Request, turn: Option<&Turn>) {
+    fn book(&self, req: &Request, m: &Member, turn: Option<&Turn>) {
         let Some(c) = &self.calls else { return };
-        let most = most(req);
+        let (most, own) = (most(req), m.own_prices(c.prices()));
+        let own = own.as_ref();
         match turn {
-            Some(t) if t.usage_reported => c.settle(&most, &t.usage),
-            Some(t) => c.settle(&most, &Usage { output_tokens: count_tokens(&t.content), ..most }),
-            None if req.unanswered.count() > 0 => c.settle(&most, &most),
-            None => c.give_back(&most),
+            Some(t) if t.usage_reported => c.settle(&most, &t.usage, own),
+            Some(t) => c.settle(&most, &Usage { output_tokens: count_tokens(&t.content), ..most }, own),
+            None if req.unanswered.count() > 0 => c.settle(&most, &most, own),
+            None => c.give_back(&most, own),
         }
     }
 }
@@ -541,7 +583,7 @@ pub fn ask(ctx: &Ctx, opt: &Options, question: &str) -> CouncilResult {
         match crate::tiers::guard::sanitize(&req, &m.allow_data, &known) {
             Err(e) => answers[i].skipped = format!("refused: {e}"),
             Ok((mut safe, n)) => {
-                if let Err(why) = opt.take(&mut safe, !m.local) {
+                if let Err(why) = opt.take(&mut safe, m) {
                     answers[i].skipped = why.into();
                     continue;
                 }
@@ -588,7 +630,7 @@ pub fn ask(ctx: &Ctx, opt: &Options, question: &str) -> CouncilResult {
             };
             answers[i].elapsed = elapsed;
             if let Some(r) = &send[i] {
-                opt.book(r, out.as_ref().ok());
+                opt.book(r, &picked[i], out.as_ref().ok());
             }
             match out {
                 Err(e) => answers[i].err = e,
@@ -634,12 +676,12 @@ fn synthesize(ctx: &Ctx, opt: &Options, res: &mut CouncilResult) {
         return;
     }
     let mut req = system_user(SYNTH_SYSTEM, &format!("Question:\n{}\n\nAnswers:\n{b}", res.question), opt.config.max_tokens);
-    if let Err(why) = opt.take(&mut req, false) {
+    if let Err(why) = opt.take(&mut req, synth) {
         res.synth_skip = why.into();
         return;
     }
     let out = complete(ctx, opt, synth, &req);
-    opt.book(&req, out.as_ref().ok());
+    opt.book(&req, synth, out.as_ref().ok());
     match out {
         Err(e) => res.synth_skip = format!("the comparison failed: {e}"),
         Ok(turn) => {
@@ -1121,5 +1163,45 @@ mod tests {
         assert_eq!(warned(far, "[]"), said("empty"));
         assert!(warned(far, "null").is_empty() && warned(far, r#"["no_secrets"]"#).is_empty());
         assert!(warned("http://127.0.0.1:1/v1", "[]").is_empty());
+    }
+
+    /// A member's own prices (SAR-268): any of the four, the session's for one that is missing; anything that is not a
+    /// price, a misspelled name too, is an error that does not repeat what the file holds.
+    #[test]
+    fn a_members_prices_are_read_or_refused() {
+        let read = |pricing: &str| {
+            let doc = format!(r#"{{"members":[{{"name":"m","model":"made-up","base_url":"http://127.0.0.1:1/v1"{pricing}}}]}}"#);
+            parse(doc.as_bytes()).map(|c| c.members[0].prices)
+        };
+        for none in ["", r#","pricing":null"#, r#","pricing":{}"#, r#","pricing":{"input_cost_per_million_tokens_usd":null}"#] {
+            assert_eq!(read(none), Ok([None; 4]), "{none}");
+        }
+        let all = r#","pricing":{"input_cost_per_million_tokens_usd":3,"output_cost_per_million_tokens_usd":15.5,
+            "cache_creation_input_cost_per_million_tokens_usd":3.75,"cache_read_input_cost_per_million_tokens_usd":0}"#;
+        assert_eq!(read(all), Ok([Some(3.0), Some(15.5), Some(3.75), Some(0.0)]));
+        let fixed = "member \"m\": pricing must be an object with any of input_cost_per_million_tokens_usd, output_cost_per_million_tokens_usd, cache_creation_input_cost_per_million_tokens_usd, cache_read_input_cost_per_million_tokens_usd, each a number of at least 0";
+        for bad in [
+            r#"{"input_cost_per_million_tokens_usd":-1}"#,
+            r#"{"input_cost_per_million_tokens_usd":"3"}"#,
+            r#"{"output_cost_per_million_tokens_usd":true}"#,
+            r#"{"output_cost_per_million_tokens_usd":[3]}"#,
+            r#"{"input_cost_per_million_tokens_usd":3,"output_cost_per_million":15}"#,
+            "[]",
+            "3",
+            r#""3""#,
+        ] {
+            assert_eq!(read(&format!(r#","pricing":{bad}"#)).unwrap_err(), fixed, "{bad}");
+        }
+        // no number at all for the file's reader: an error too, never a member without its price
+        let huge = read(r#","pricing":{"input_cost_per_million_tokens_usd":1e999}"#).unwrap_err();
+        assert!(huge.starts_with("invalid JSON"), "{huge}");
+        let session =
+            Pricing { input_per_million: 1.0, output_per_million: 2.0, cache_creation_per_million: 3.0, cache_read_per_million: 4.0 };
+        let m = |prices| Member { prices, ..Member::default() }.own_prices(&session);
+        assert_eq!(m([None; 4]), None);
+        assert_eq!(
+            m([None, Some(9.0), None, Some(0.0)]),
+            Some(Pricing { output_per_million: 9.0, cache_read_per_million: 0.0, ..session.clone() })
+        );
     }
 }

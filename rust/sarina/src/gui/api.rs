@@ -163,25 +163,33 @@ impl Server {
         write_raw(w, 200, raw_obj(&readers::session_view(&sess, &*scrub)));
     }
 
+    /// A saved conversation deleted. Not in Go: refused as the app host refuses it (`Host::session_delete`): also while
+    /// the run in progress has not named its conversation yet, while another program is in it by its marker, and when a
+    /// file of it is a link or another account's. Decided and done under the lock, so no run starts in between.
     pub(super) fn delete_session(&self, w: &mut Response, id: &str) {
         if !valid_id(id) {
             return detail(w, 404, "session not found");
         }
-        let busy = self.lock().run.as_ref().is_some_and(|r| r.running() && r.current_session() == id);
-        if busy {
-            return detail(w, 409, "that session is running; stop the run first");
+        let mut g = self.lock();
+        match g.run.as_ref().filter(|r| r.running()).map(|r| r.current_session()) {
+            Some(s) if s == id => return detail(w, 409, "that session is running; stop the run first"),
+            Some(s) if s.is_empty() => return detail(w, 409, "a run is in progress that has not named its session yet; stop it first"),
+            _ => {}
         }
-        let st = self.settings();
-        if !go_remove(&crate::session::path(&st.session_dir, id)) {
-            return detail(w, 404, "session not found");
+        let removed = crate::app::host::free_elsewhere(&self.runtime_dir(), id, None)
+            .and_then(|()| crate::app::host::remove_session_files(&g.st.session_dir, id));
+        if let Err(e) = removed {
+            let status = match e.code {
+                "not_found" => 404,
+                "failed" => 500,
+                _ => 409,
+            };
+            return detail(w, status, &e.msg);
         }
-        go_remove(&join(&st.session_dir, &format!("{id}.notes.md")));
-        {
-            let mut g = self.lock();
-            if g.st.active_session_id == id {
-                g.st.active_session_id.clear();
-            }
+        if g.st.active_session_id == id {
+            g.st.active_session_id.clear();
         }
+        drop(g);
         write_json(w, 200, &obj(vec![("deleted", s(id))]));
     }
 

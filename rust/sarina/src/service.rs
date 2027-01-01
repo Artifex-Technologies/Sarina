@@ -354,6 +354,7 @@ impl Server {
             discover: self.cfg.discover,
             escalation: self.cfg.escalation.clone(),
             session_dir,
+            runtime_dir: crate::testguard::checked_dir("XDG_RUNTIME_DIR", (self.cfg.getenv)("XDG_RUNTIME_DIR")),
             live: self.live.clone(),
             build_scrub: runkit::scrubber(&[&api_key, &self.cfg.token]),
             scrub: runkit::scrubber(&[&api_key, &self.cfg.api_key, &self.cfg.token]),
@@ -435,6 +436,8 @@ struct WorkerSpec {
     discover: bool,
     escalation: Option<EscalationOptions>,
     session_dir: String,
+    /// `$XDG_RUNTIME_DIR`, where the conversation markers are (`crate::convmark`)
+    runtime_dir: String,
     live: Arc<Live>,
     build_scrub: runkit::Scrub,
     scrub: runkit::Scrub,
@@ -477,7 +480,7 @@ fn start_worker(spec: WorkerSpec) -> Result<(usize, Sender<Job>), String> {
         };
         let _ = ready_tx.send(Ok(agent.tool_count()));
         let mut last = String::new();
-        turns(&mut agent, rx, &spec.session_dir, &spec.scrub, &mut last);
+        turns(&mut agent, rx, (&spec.session_dir, &spec.runtime_dir), &spec.scrub, &mut last);
     });
     if let Err(e) = spawned {
         return Err(format!("cannot start the session: {e}"));
@@ -490,18 +493,27 @@ fn start_worker(spec: WorkerSpec) -> Result<(usize, Sender<Job>), String> {
 }
 
 /// Go's `chat` after the session's lock: the session to resume, a local slash command, the run.
-fn turns(agent: &mut crate::agent::run::Agent, rx: Receiver<Job>, session_dir: &str, scrub: &runkit::Scrub, last: &mut String) {
+fn turns(
+    agent: &mut crate::agent::run::Agent,
+    rx: Receiver<Job>,
+    (session_dir, runtime_dir): (&str, &str),
+    scrub: &runkit::Scrub,
+    last: &mut String,
+) {
     for job in rx {
         let mut resume_id = last.clone();
         if let Some(r) = job.resume.as_deref().filter(|r| !r.is_empty()) {
             resume_id = r.to_owned();
         }
         let mut stored = None;
+        // not in Go: marked before the file is read, so the conversation is not deleted while it is answered
+        let mut marker = None;
         if !resume_id.is_empty() {
             if !valid_id(&resume_id) {
                 let _ = job.reply.send(detail(404, "session to resume not found"));
                 continue;
             }
+            marker = crate::convmark::Once::turn(runtime_dir, "service", &resume_id);
             match crate::session::readfile::load_by_id(session_dir, &resume_id) {
                 Ok(s) => stored = Some(s),
                 Err(_) => {
@@ -551,6 +563,7 @@ fn turns(agent: &mut crate::agent::run::Agent, rx: Receiver<Job>, session_dir: &
             }
             (None, None) => run_failed("the run produced no result"),
         };
+        drop(marker);
         let _ = job.reply.send(resp);
     }
 }
@@ -953,6 +966,7 @@ mod tests {
             discover: false,
             escalation: None,
             session_dir: format!("{d}/sessions"),
+            runtime_dir: String::new(),
             live: server.live.clone(),
             build_scrub: runkit::scrubber(&[]),
             scrub: runkit::scrubber(&[]),

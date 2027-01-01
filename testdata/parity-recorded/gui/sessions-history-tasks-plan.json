@@ -1,6 +1,7 @@
 {
  "case": "sessions, history, tasks, plan",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-269: the console deletes only a conversation's own file, as the app host does; an empty folder named like one (dir.json) is refused with 409 and stays, where Go removed it",
  "result": {
   "responses": [
    [
@@ -759,7 +760,7 @@
     {
      "@pre": {
       "@lines": [
-       "HTTP/1.1 200 OK\r",
+       "HTTP/1.1 409 Conflict\r",
        "Cache-Control: no-store\r",
        "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
        "Content-Type: application/json\r",
@@ -767,12 +768,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 18\r",
+       "Content-Length: 121\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"deleted\":\"dir\"}\n"
+     "@text": "{\"detail\":\"the conversation's file is not a file of this account's own (a link is never followed); nothing was deleted\"}\n"
     }
    ],
    [
@@ -843,6 +844,6 @@
   "exit": 0,
   "requests": [],
   "limbo": [],
-  "files": {"changed": {}, "removed": ["ws/.port_sessions/agent/dir.json", "ws/.port_sessions/agent/s1.json", "ws/.port_sessions/agent/s1.notes.md"]}
+  "files": {"changed": {}, "removed": ["ws/.port_sessions/agent/s1.json", "ws/.port_sessions/agent/s1.notes.md"]}
  }
 }

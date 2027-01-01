@@ -382,11 +382,14 @@ impl Server {
             }
         };
         let mut stored = None;
+        // not in Go: marked before the file is read, so no other program deletes the conversation while it is answered
+        let mut marker = None;
         if let Some(id) = &resume {
             if !crate::session::valid_id(id) {
                 release(self);
                 return Err(ApiErr { code: 404, msg: "session to resume not found".into() });
             }
+            marker = crate::convmark::Once::turn(&self.runtime_dir(), "console", id);
             match crate::session::readfile::load_by_id(&st.session_dir, id) {
                 Ok(s) => stored = Some(s),
                 Err(_) => {
@@ -406,7 +409,7 @@ impl Server {
         let srv = self.clone();
         let run = r.clone();
         let spawned = std::thread::Builder::new().name("gui-run".into()).stack_size(8 << 20).spawn(move || {
-            srv.run_thread(run, st, stored, prompt, ready_tx);
+            srv.run_thread(run, st, (stored, marker), prompt, ready_tx);
         });
         if let Err(e) = spawned {
             release(self);
@@ -431,7 +434,7 @@ impl Server {
         self: Arc<Self>,
         r: Arc<Run>,
         st: super::state::State,
-        stored: Option<crate::session::Session>,
+        (stored, marker): (Option<crate::session::Session>, Option<crate::convmark::Once>),
         prompt: String,
         ready: std::sync::mpsc::Sender<Result<(), String>>,
     ) {
@@ -518,6 +521,7 @@ impl Server {
         if let Some(e) = &failure {
             r.st().err = Some(((r.scrub)(e), runkit::error_type(e).to_owned()));
         }
+        drop(marker);
         r.finish();
         r.ctx.cancel();
         if let Some(e) = failure {

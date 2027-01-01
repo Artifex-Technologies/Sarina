@@ -147,6 +147,25 @@ pub fn cost(p: &Pricing, u: &Usage) -> f64 {
         + u.cache_read_input_tokens as f64 / 1e6 * p.cache_read_per_million
 }
 
+/// Not in Go: the part of a session's usage that models with prices of their own had (council members with a `pricing`),
+/// and what it cost at those prices.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PricedApart {
+    pub usage: Usage,
+    pub cost: f64,
+}
+
+impl PricedApart {
+    pub fn add(&self, o: &PricedApart) -> PricedApart {
+        PricedApart { usage: self.usage.add(&o.usage), cost: self.cost + o.cost }
+    }
+}
+
+/// Not in Go: [`cost`] of a usage, `apart` of which has its own price already.
+pub fn cost_with(p: &Pricing, u: &Usage, apart: &PricedApart) -> f64 {
+    cost(p, &u.less(&apart.usage)) + apart.cost
+}
+
 /// Go's `checkBudget`: the first budget breached (strictly over), in Go's order, or "".
 pub fn check_budget(b: &BudgetConfig, c: &Counters) -> String {
     let over = |limit: Option<i64>, have: i64, what: &str| match limit {

@@ -1431,6 +1431,10 @@ pub fn resume_command(env: &mut Env, args: &[String]) -> i32 {
         c.io.errln(&format!("sarina: cannot resume: {e}"));
         return c.finish(env, EXIT_FAILURE);
     }
+    // Not in Go: marked before the file is read and until this returns, so no other program deletes the conversation
+    // while it is answered. Heimdall does not count this marker; an interactive one has its own beside it.
+    let rt = crate::testguard::checked_dir("XDG_RUNTIME_DIR", (c.getenv)("XDG_RUNTIME_DIR"));
+    let _marker = crate::convmark::Once::turn(&rt, "resume", &id);
     let dir = resume_folder(&c.o.fs);
     if let Some(owner) = owned_by_other(&crate::session::path(&dir, &id)) {
         if !c.o.fs.is_true("accept-foreign-session") {

@@ -143,14 +143,15 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   - **The conversation marker** (since 2026-12-11). Heimdall holds its advisories while a conversation with Sarina is
     open (section "The spoken-question programs"), so the host keeps `$XDG_RUNTIME_DIR/labyrinth-sarina/conv-app.session`
     while a run is in progress or waits on a card, and while a client is connected and the host has a current
-    conversation (`state`'s `session_id` is not empty): made empty (0600) when missing, its time made now every minute,
+    conversation (`state`'s `session_id` is not empty): made (0600) when missing, its time made now every minute,
     removed as soon as neither holds, and at the idle end, a signal or any other end of the host. A marker left by a
     host that was killed is taken over or removed at the next host's first look, or stops counting ten minutes after
     its last refresh. The name has a dot, which no conversation id of the voice program can hold, so no spoken conversation and
     no panel shares it. Nothing is followed through a link: `$XDG_RUNTIME_DIR` and `labyrinth-sarina` are opened as
     folders of this account without following one, and the marker is made, touched and removed through that folder's
     descriptor; a link, a named pipe or another account's file under the name is left exactly as it is, and then the
-    host keeps no marker. No run-time folder, no marker.
+    host keeps no marker. Since 2026-12-31 it holds the id of that conversation, and nothing while the run has not named
+    its own, so the web console does not delete it. No run-time folder, no marker.
   - **The workspace.** I decided on 2026-12-11 that Sarina works in `~/Documents/Sarina`, not in the home folder, where
     a grant for the rest of a task is never offered (it would cover shell start files, SSH keys, autostart entries and
     Sarina's own settings), so every write there is asked. The folder, and `~/Documents`, are made when missing (0700),
@@ -181,7 +182,7 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     | `state` | | `run` (null, or `run_id`, `state`: `running`, `waiting_approval` or `finished`, `started_at`, `session_id`), `session_id` (the current conversation, "" none yet; a run, or a slash command the host answers itself such as `/help`, makes the conversation its `run_start` names the current one), `pending_approvals` (cards, below), `model`, `base_url`, `access_tier` (0 to 3), `permissions` (`write`, `shell`), `workspace`, `session_directory`, `approval_timeout_seconds`, `first_seq`, `last_seq` |
     | `sessions` | `query` (optional: words in what was said, or in the id, without case) | `sessions`: newest first, at most 500, each `session_id`, `turns`, `tool_calls`, `preview`, `modified_at` (Unix seconds), `model`, `origin` (`voice` when the conversation's last turn was spoken, else `app`), `current` |
     | `session` | `session_id` | the transcript: `session_id`, `turns`, `tool_calls`, `messages` (role, content, and `name`, `tool_call_id`, `tool_calls`, `metadata`, `message_id` when set), `usage`, `total_cost_usd`, `model`, `file_history`, `plan` (`mode`, `pending`, `note`), `origin` |
-    | `session_delete` | `session_id` | `deleted` (the id), `notes_deleted` (whether it had a notes file), `was_current`. Removes `<id>.json` and its notes `<id>.notes.md` from the session folder (a folder of this account; links to it followed as when the conversations are listed), the notes first, through the folder's descriptor; the id must be one a session is resumed under (1 to 64 letters, digits, `_` or `-`), else `not_found`, before any file is looked at. Each name must be this account's own regular file (the notes may be missing): a link (never followed), a folder or another account's file under either name is `conflict` and nothing is removed. `busy` while a run is in progress in that conversation, or in one whose id is not known yet (a new conversation, a run still starting), or a card of that conversation waits. Also `busy` (since 2026-12-31) while a fresh `conv-*.session` marker of another program ("The spoken-question programs"; its time or its `.last`'s less than ten minutes old) names that conversation, or names none or cannot be read, since it may then be this one; only this account's own regular files are read, never through a link. Deleting the current conversation leaves it: `state`'s `session_id` becomes "", what it left running in the background is stopped, and the next `start` without `session_id` begins a new conversation |
+    | `session_delete` | `session_id` | `deleted` (the id), `notes_deleted` (whether it had a notes file), `was_current`. Removes `<id>.json` and its notes `<id>.notes.md` from the session folder (a folder of this account; links to it followed as when the conversations are listed), the notes first, through the folder's descriptor; the id must be one a session is resumed under (1 to 64 letters, digits, `_` or `-`), else `not_found`, before any file is looked at. Each name must be this account's own regular file (the notes may be missing): a link (never followed), a folder or another account's file under either name is `conflict` and nothing is removed. `busy` while a run is in progress in that conversation, or in one whose id is not known yet (a new conversation, a run still starting), or a card of that conversation waits. Also `busy` (since 2026-12-31) while a fresh `conv-*.session` or `turn-*.session` marker of another program ("The spoken-question programs"; its time or its `.last`'s less than ten minutes old) names that conversation, or names none or cannot be read, since it may then be this one; only this account's own regular files are read, never through a link. Deleting the current conversation leaves it: `state`'s `session_id` becomes "", what it left running in the background is stopped, and the next `start` without `session_id` begins a new conversation |
     | `start` | `prompt` (required), `session_id` (continue that one) or `new: true` (begin one), `pasted` (optional: `{"1": "text"}` fills `[Pasted text #1 ...]` in the prompt) | `run_id`, `session_id` ("" for a new conversation), `resumed`. Without `session_id` and `new` the current conversation goes on; with none yet, the newest saved one (a new one when the current one was deleted); with none saved, a new one. One run at a time: a second is refused `busy` |
     | `cancel` | | `cancelled`, `run_id` |
     | `approve` | `approval_id`, `decision` (one of the card's `choices`), `reason` (optional; required to send a plan back) | `approval_id`, `decision` |
@@ -414,18 +415,47 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   host"), and the interactive `sarina chat` (and `sarina resume` without a prompt, the same loop) keeps
   `conv-chat.PID-N.session` from its first prompt until it ends, its time made now every minute, removed at `/exit`, the
   end of input and Ctrl-C at the prompt. Since 2026-12-31 that marker holds the id of the saved session the chat is in, `-`
-  while it is in none, and nothing while its first question is being answered (the app host's `session_delete` reads
-  it). It is left only when the program is killed (SIGKILL, SIGTERM), and then counted by
+  while it is in none, and nothing while its first question is being answered (the app host's `session_delete` and
+  the console's deletion read it). It is left only when the program is killed (SIGKILL, SIGTERM), and then counted by
   Heimdall for at most ten minutes after its last refresh. A one-turn `sarina chat PROMPT` or `sarina resume ID PROMPT`
-  keeps none: its caller does (`labyrinth-ask-sarina` marks every question it asks).
+  keeps no `conv-` marker: its caller does (`labyrinth-ask-sarina` marks every question it asks).
+  **The marker of one turn (since 2026-12-31): `turn-KIND.PID-N.session`**, in the same folder and by the same rules.
+  `sarina resume` (KIND `resume`), the integration service (`service`) and the web console (`console`) keep it while they
+  go on with a saved conversation: made before the conversation's file is read, holding its id, its time made now every
+  minute, removed when the answer is there. A new conversation has none: its file is written when the turn is over, and
+  until then nobody can name it. Its name does not begin with `conv-`, and **Heimdall must not count it**: a program can
+  ask for such a turn every few minutes, Heimdall itself does, and that must not hold up its advisories; a `turn-` marker
+  says which conversation is in use, not that a person is talking. It counts only while the process PID is there: a
+  program that was killed leaves its marker, which then counts for nothing, and the next turn's program removes it.
+  The app host's `session_delete` and the console's `DELETE /api/sessions/ID` read both kinds and refuse by the same rules
+  (the console with status 409). The packaged service runs as the account `sarina` without a run-time folder and so keeps
+  no marker; what it saves is that account's own file, which neither of them deletes.
 - **Who uses it:** Labyrinth_OS's image (its `/usr/local/bin` names link to `/usr/bin/sarina-voice`), Yggdrasil's talk key
   (through the panel and `labyrinth-sarina-ask`); the core (`SARINA_SAID`, `SARINA_SPOKEN_ROUTE`,
-  `SARINA_SAID_AGAIN`); the conversation marker: Yggdrasil's panel (removes it), Heimdall (reads its name and time) and the
-  app host (reads which conversation it names, before it deletes one).
+  `SARINA_SAID_AGAIN`); the conversation marker: Yggdrasil's panel (removes it), Heimdall (reads its name and time), and the
+  app host and the web console (read which conversation it names, before they delete one).
 - **Where:** `packaging/voice/src/` (`ask.rs`: `SAID`, `ROUTE`, `AGAIN`; `convmark.rs`: the marker); the core's markers
   `rust/sarina/src/convmark.rs` (tests `rust/sarina/tests/conversation_marker.rs`); `rust/sarina/src/trachtenberg.rs`
   (`auto_decisions`), `rust/sarina/src/spoken.rs` (`take_said`, `route_of`), `rust/sarina/src/agent/prompt.rs`
   (`SpokenRoute`); `docs/VOICE_RUST_PORT.md`.
+
+## The council file (`~/.sarina/council.json`)
+
+- **What:** the models `sarina council` and `council_ask` may ask (ECOSYSTEM.md section 9 has every key). Since 2026-12-31 a
+  member may have `pricing`, an object with any of the four prices a session's `model_config.pricing` has, in dollars per
+  million tokens: `input_cost_per_million_tokens_usd`, `output_cost_per_million_tokens_usd`,
+  `cache_creation_input_cost_per_million_tokens_usd` and `cache_read_input_cost_per_million_tokens_usd`. Asked by a
+  session, that member is counted with them, for the session's cost and for whether it fits in what
+  `max_total_cost_usd` has left; a price that is missing is the session's, and so are all of them without `pricing`, as
+  before. Under that budget an online member is asked only when what goes in and what comes out both have a price above 0,
+  as before. A value that is not a number of at least 0, or a name that is none of the four, is a config error with a fixed
+  text, and then no council is asked.
+- **The session file** of a conversation that used such a member has `plugin_state.priced_apart`: `usage`, the part of the
+  session's `usage` those members had, and `cost_usd`, what it cost at their prices (both are in the session's `usage` and
+  `total_cost_usd`). A resumed session goes on from it. No other file has the key.
+- **Who uses it:** the person who writes the file; no other repository.
+- **Where:** `rust/sarina/src/council.rs` (`parse_prices`), `rust/sarina/src/tools/registry.rs` (`ModelCalls`),
+  `rust/sarina/src/agent/limits.rs` (`PricedApart`).
 
 ## The settings file (`~/.config/labyrinth/sarina.env`)
 

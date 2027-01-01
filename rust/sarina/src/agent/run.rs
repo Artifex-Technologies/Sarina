@@ -15,7 +15,7 @@ use super::prompt::*;
 use super::secrets::{hidden_copies, hide, hide_in_message, Known, StreamRedactor};
 use super::Event;
 use crate::agents::{Catalog, Profile, MAX_TURNS_LIMIT};
-use crate::config::{as_int, BudgetConfig, ContextConfig, ContextSettings, ModelConfig, Permissions, RuntimeConfig};
+use crate::config::{as_float, as_int, BudgetConfig, ContextConfig, ContextSettings, ModelConfig, Permissions, RuntimeConfig};
 use crate::goany::Any;
 use crate::goctx::Ctx;
 use crate::gopath;
@@ -148,6 +148,8 @@ pub struct RunResult {
     pub events: Vec<Event>,
     pub usage: Usage,
     pub total_cost_usd: f64,
+    /// Not in Go: what of `usage` had other prices than the session's, for whoever started a helper
+    pub priced_apart: PricedApart,
     pub stop_reason: String,
     pub file_history: Vec<BTreeMap<String, Any>>,
     pub session_id: String,
@@ -234,6 +236,8 @@ struct Run {
     sess: Session,
     events: Vec<Event>,
     usage: Usage,
+    /// Not in Go: what of `usage` is not priced with the session's prices (kept in the file, `PRICED_APART_KEY`).
+    apart: PricedApart,
     cost: f64,
     counts: Counters,
     /// Not in Go: the model calls and tool calls of the helpers this session started. They count against the session's
@@ -271,6 +275,26 @@ impl Run {
     fn secrets(&mut self) -> Vec<String> {
         self.known.update(&self.sess.messages).to_vec()
     }
+}
+
+/// Where a session's file keeps [`PricedApart`] (`plugin_state`), written only when there is any.
+const PRICED_APART_KEY: &str = "priced_apart";
+
+/// The [`PricedApart`] a session's file holds: never more than the session's usage, and nothing when it holds no cost that
+/// is a number of at least 0 (then all of the usage has the session's prices).
+fn stored_apart(s: &Session) -> PricedApart {
+    let Some(Any::Object(m)) = s.plugin_state.get(PRICED_APART_KEY) else { return PricedApart::default() };
+    let Some(cost) = as_float(m.get("cost_usd")).filter(|c| c.is_finite() && *c >= 0.0) else { return PricedApart::default() };
+    let u = crate::config::as_map(m.get("usage"));
+    let n = |k: &str, most: i64| as_int(u.get(k)).unwrap_or(0).clamp(0, most.max(0));
+    let usage = Usage {
+        input_tokens: n("input_tokens", s.usage.input_tokens),
+        output_tokens: n("output_tokens", s.usage.output_tokens),
+        cache_creation_input_tokens: n("cache_creation_input_tokens", s.usage.cache_creation_input_tokens),
+        cache_read_input_tokens: n("cache_read_input_tokens", s.usage.cache_read_input_tokens),
+        reasoning_tokens: n("reasoning_tokens", s.usage.reasoning_tokens),
+    };
+    PricedApart { usage, cost }
 }
 
 fn ev(pairs: Vec<(&str, Any)>) -> Event {
@@ -1089,6 +1113,11 @@ impl Agent {
         }
     }
 
+    /// The session's cost: its usage at its prices, and at their own what models with other prices had.
+    fn cost_so_far(&self, r: &Run) -> f64 {
+        cost_with(&self.opts.model.pricing, &r.usage, &r.apart)
+    }
+
     /// Not in Go: what the token and cost budgets have left for a tool call that asks other models (council_ask).
     fn room(&self, r: &Run) -> Room {
         let b = &self.opts.runtime.budget_config;
@@ -1112,7 +1141,7 @@ impl Agent {
         }
         r.counts.model_calls = r.counts.model_calls.saturating_add(n);
         r.usage = r.usage.add(&Usage { input_tokens: request_tokens(req).saturating_mul(n), ..Usage::default() });
-        r.cost = cost(&self.opts.model.pricing, &r.usage);
+        r.cost = self.cost_so_far(r);
     }
 
     /// Not in Go: why the loop may not begin another turn, or "": the model-call budget ([`Agent::model_call_refused`]),
@@ -1139,6 +1168,7 @@ impl Agent {
             sess,
             events: Vec::new(),
             usage: Usage::default(),
+            apart: PricedApart::default(),
             cost: 0.0,
             counts: Counters::default(),
             child_model_calls: 0,
@@ -1173,6 +1203,7 @@ impl Agent {
         if resumed {
             r.earlier = r.sess.messages.iter().flat_map(|m| m.tool_calls.iter().map(|c| c.id.clone())).collect();
             r.usage = r.sess.usage;
+            r.apart = stored_apart(&r.sess);
             r.counts.tool_calls = file_count(r.sess.tool_calls);
             r.counts.model_calls = file_count(r.sess.budget_state.model_calls);
             r.base_turn = file_count(r.sess.turns);
@@ -1181,7 +1212,7 @@ impl Agent {
             r.counts.delegated = delegations().count() as i64;
             (r.child_model_calls, r.child_tool_calls) = (spent("child_model_calls"), spent("child_tool_calls"));
         }
-        r.cost = cost(&self.opts.model.pricing, &r.usage);
+        r.cost = self.cost_so_far(&r);
         let id = r.sess.id.clone();
         if let Some(e) = self.begin_sets(&id, prompt, resumed) {
             self.emit(&mut r, e);
@@ -1288,7 +1319,7 @@ impl Agent {
             r.counts.model_calls = r.counts.model_calls.saturating_add(1);
             r.turns_run += 1;
             r.usage = r.usage.add(&t.usage);
-            r.cost = cost(&self.opts.model.pricing, &r.usage);
+            r.cost = self.cost_so_far(&r);
             r.last_text = t.content.clone();
 
             let why = self.budget_text(&mut r);
@@ -1667,6 +1698,11 @@ impl Agent {
             }
         }
         r.sess.set_plan(&self.plan);
+        if r.apart != PricedApart::default() {
+            let kept =
+                BTreeMap::from([("usage".to_owned(), usage_any(&r.apart.usage)), ("cost_usd".to_owned(), Any::Number(r.apart.cost))]);
+            r.sess.plugin_state.insert(PRICED_APART_KEY.into(), Any::Object(kept));
+        }
         let s = &mut r.sess;
         s.turns = r.base_turn.saturating_add(turns);
         s.tool_calls = r.counts.tool_calls;
@@ -1689,6 +1725,7 @@ impl Agent {
             events: std::mem::take(&mut r.events),
             usage: r.usage,
             total_cost_usd: r.cost,
+            priced_apart: r.apart,
             stop_reason: stop.to_owned(),
             file_history: s.file_history.clone(),
             session_id: s.id.clone(),
@@ -2074,10 +2111,11 @@ impl Agent {
                 self.registry.execute(&call.name, call.arguments.clone(), &self.tool_ctx)
             };
             if let Some(m) = self.tool_ctx.model_calls.take() {
-                let (calls, used) = m.made();
+                let (calls, used, apart) = m.made();
                 r.counts.model_calls = r.counts.model_calls.saturating_add(calls);
                 r.usage = r.usage.add(&used);
-                r.cost = cost(&self.opts.model.pricing, &r.usage);
+                r.apart = r.apart.add(&apart);
+                r.cost = self.cost_so_far(r);
             }
             let helpers_before = (r.child_model_calls, r.child_tool_calls);
             if res.metadata.get(SUBAGENT_MARKER) == Some(&Any::Bool(true)) {
@@ -2294,7 +2332,7 @@ impl Agent {
             u = Usage { input_tokens: input, output_tokens: count_tokens(&t.content), ..Usage::default() };
         }
         r.usage = r.usage.add(&u);
-        r.cost = cost(&self.opts.model.pricing, &r.usage);
+        r.cost = self.cost_so_far(r);
         r.counts.model_calls = r.counts.model_calls.saturating_add(1);
         u
     }
@@ -2677,7 +2715,7 @@ impl Agent {
             max_total_tokens: left(b.max_total_tokens, r.usage.total()),
             max_reasoning_tokens: left(b.max_reasoning_tokens, r.usage.reasoning_tokens),
             max_model_calls: self.model_calls_left(r),
-            max_total_cost_usd: b.max_total_cost_usd.map(|l| (l - cost(&self.opts.model.pricing, &r.usage)).max(0.0)),
+            max_total_cost_usd: b.max_total_cost_usd.map(|l| (l - self.cost_so_far(r)).max(0.0)),
             max_tool_calls: Some(tc),
             max_session_turns: Some(turns),
             max_delegated_tasks: Some(0),
@@ -2783,7 +2821,8 @@ impl Agent {
             return fail(format!("the {} helper failed: {}", p.name, err.unwrap_or_default()), BTreeMap::new());
         };
         r.usage = r.usage.add(&res.usage);
-        r.cost = cost(&self.opts.model.pricing, &r.usage);
+        r.apart = r.apart.add(&res.priced_apart);
+        r.cost = self.cost_so_far(r);
         r.child_model_calls = r.child_model_calls.saturating_add(res.model_calls);
         r.child_tool_calls = r.child_tool_calls.saturating_add(res.tool_calls);
         self.emit(

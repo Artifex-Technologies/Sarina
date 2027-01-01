@@ -5,7 +5,14 @@
 //! (`sarina app-host`) keeps one while a run is in progress or a window has a conversation open; the interactive
 //! `sarina chat` keeps one while it runs ([`Once`]). Both are made empty and kept fresh by making their time now every
 //! [`REFRESH`]; Heimdall never reads what they hold. A program that is in one saved conversation writes its session's id
-//! into its marker, as the voice program does, so the app host deletes none that another program is in ([`elsewhere`]).
+//! into its marker, as the voice program does, so the app host and the console delete none that another program is in
+//! ([`elsewhere`]).
+//!
+//! A program that goes on with a saved conversation for one turn (the service, the web console, `sarina resume ID PROMPT`)
+//! keeps [`Once::turn`]'s marker meanwhile: `turn-KIND.PID-NANOS.session`, made before the conversation's file is read.
+//! Heimdall does not count that name: such a turn can be asked for by a program, by Heimdall itself too, and must not
+//! hold up its advisories. A new conversation has no marker: nobody can name it before its file is there, and that is
+//! written when the turn is over.
 //!
 //! The voice crate's module is not shared: that crate depends on no part of the core, and the core on none of it. The
 //! rules are the same and stricter in one place: nothing here follows a link, waits on a named pipe or writes a file that
@@ -33,6 +40,9 @@ const MOST: u64 = 256;
 /// spoken conversation shares the name, and Yggdrasil's panel, which removes `conv-ID.session` of its own ids, never
 /// removes it.
 pub const HOST: &str = "conv-app.session";
+
+/// How the name of a turn's marker begins ([`Once::turn`]); Heimdall counts only names that begin with `conv-`.
+const TURN: &str = "turn-";
 
 /// The flags a name is opened with before it is known to be a regular file: a link is not followed, a named pipe is not
 /// waited on, and a terminal does not become this program's own.
@@ -90,9 +100,24 @@ pub fn folder(runtime: &str, make: bool) -> Option<OwnedFd> {
     own_folder(Some(&rt), DIR)
 }
 
-/// Whether `name` is a marker's name, as Heimdall picks them: `conv-` at the start, `.session` at the end, one name.
+/// Whether `name` is a marker's name: `conv-` (as Heimdall picks them) or `turn-` at the start, `.session` at the end, one
+/// name.
 fn marker_name(name: &str) -> bool {
-    name.len() > "conv-.session".len() && name.starts_with("conv-") && name.ends_with(".session") && !name.contains('/')
+    let rest = name.strip_prefix("conv-").or_else(|| name.strip_prefix(TURN)).and_then(|r| r.strip_suffix(".session"));
+    rest.is_some_and(|r| !r.is_empty() && !r.contains('/'))
+}
+
+/// Whether `name` is the marker of a turn whose program is gone: it was killed and could not remove it.
+fn ended(name: &str) -> bool {
+    let pid = name.strip_prefix(TURN).and_then(|r| r.split_once('.')).and_then(|(_, r)| r.split_once('-'));
+    let Some(pid) = pid.and_then(|(p, _)| p.parse::<i32>().ok()).filter(|p| *p > 0) else { return false };
+    // SAFETY: signal 0 is not sent; it only asks whether the process is there.
+    (unsafe { libc::kill(pid, 0) }) != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+}
+
+/// The names in the open folder `dir`; an error when it cannot be listed whole.
+fn names(dir: &OwnedFd) -> std::io::Result<Vec<std::ffi::OsString>> {
+    std::fs::read_dir(format!("/proc/self/fd/{}", dir.as_raw_fd()))?.map(|e| e.map(|e| e.file_name())).collect()
 }
 
 /// What is under `name` in the folder `dir`, as far as a marker goes.
@@ -137,6 +162,17 @@ pub fn keep(runtime: &str, name: &str) -> bool {
     }
 }
 
+/// Writes which saved conversation its program is in into the marker `name`: the session's id, [`NONE`], or "" while it
+/// may be making one. Only while that is still this account's own regular file.
+pub fn note(runtime: &str, name: &str, id: &str) {
+    let Some(dir) = folder(runtime, false) else { return };
+    let Ok(fd) = open_at(Some(&dir), name, libc::O_WRONLY | NOT_A_FILE_SAFE, 0) else { return };
+    let mut f = std::fs::File::from(fd);
+    if own_time(&f).is_some() && f.set_len(0).is_ok() {
+        let _ = std::io::Write::write_all(&mut f, id.as_bytes());
+    }
+}
+
 /// The marker `name` removed when it is this account's own regular file; anything else under the name is left, and no
 /// folder is made.
 pub fn remove(runtime: &str, name: &str) {
@@ -164,16 +200,15 @@ pub enum Elsewhere {
 }
 
 /// Whether another program is in the conversation saved as `id`, by the fresh markers in `RUNTIME/labyrinth-sarina` (all
-/// but the app host's own, [`HOST`]). Only this account's own regular files are read, never through a link: the programs
-/// keep no marker under a name that is something else, nor in a folder that is a link or another account's.
-pub fn elsewhere(runtime: &str, id: &str) -> Elsewhere {
+/// but `own`, the asking program's own; a turn's counts only while its program is there). Only this account's own regular
+/// files are read, never through a link: the programs keep no marker under a name that is something else, nor in a folder
+/// that is a link or another account's.
+pub fn elsewhere(runtime: &str, id: &str, own: Option<&str>) -> Elsewhere {
     let Some(dir) = folder(runtime, false) else { return Elsewhere::Free };
-    let Ok(entries) = std::fs::read_dir(format!("/proc/self/fd/{}", dir.as_raw_fd())) else { return Elsewhere::Unknown };
+    let Ok(names) = names(&dir) else { return Elsewhere::Unknown };
     let mut out = Elsewhere::Free;
-    for e in entries {
-        let Ok(e) = e else { return Elsewhere::Unknown };
-        let name = e.file_name();
-        let Some(name) = name.to_str().filter(|n| marker_name(n) && *n != HOST) else { continue };
+    for name in &names {
+        let Some(name) = name.to_str().filter(|n| marker_name(n) && Some(*n) != own && !ended(n)) else { continue };
         let fd = match open_at(Some(&dir), name, libc::O_RDONLY | NOT_A_FILE_SAFE, 0) {
             Ok(fd) => fd,
             Err(libc::ENOENT | libc::ELOOP) => continue,
@@ -209,10 +244,10 @@ fn own_time(f: &std::fs::File) -> Option<std::time::SystemTime> {
     (m.is_file() && std::os::unix::fs::MetadataExt::uid(&m) == euid()).then(|| m.modified().ok()).flatten()
 }
 
-/// The marker of a program that is a conversation for as long as it runs (the interactive `sarina chat`):
-/// `conv-KIND.PID-NANOS.session`, made at the start, its time made now every `refresh` by a thread of its own, removed
-/// when this is dropped. Left behind only when the program is killed (SIGKILL, or a SIGTERM it does not take); then it
-/// stops counting for Heimdall ten minutes after its last refresh.
+/// The marker of a program that is a conversation for as long as it runs (the interactive `sarina chat`), or for one turn
+/// ([`Once::turn`]): `conv-KIND.PID-NANOS.session`, made at the start, its time made now every `refresh` by a thread of its
+/// own, removed when this is dropped. Left behind only when the program is killed (SIGKILL, or a SIGTERM it does not take);
+/// then it stops counting for Heimdall ten minutes after its last refresh.
 #[derive(Debug)]
 pub struct Once {
     runtime: String,
@@ -225,8 +260,24 @@ impl Once {
     /// The marker made; None when it cannot be (no usable run-time folder, something already under the name: then
     /// nothing is written or removed).
     pub fn start(runtime: &str, kind: &str, refresh: Duration) -> Option<Once> {
+        Once::named(runtime, &format!("conv-{kind}"), refresh)
+    }
+
+    /// The marker of a turn in the conversation saved as `id`, which it names: `turn-KIND.PID-NANOS.session`. None as for
+    /// [`Once::start`]. What turns that were killed have left is removed.
+    pub fn turn(runtime: &str, kind: &str, id: &str) -> Option<Once> {
+        let left = folder(runtime, false).and_then(|dir| names(&dir).ok()).unwrap_or_default();
+        for name in left.iter().filter_map(|n| n.to_str()).filter(|n| ended(n)) {
+            remove(runtime, name);
+        }
+        let once = Once::named(runtime, &format!("{TURN}{kind}"), REFRESH)?;
+        once.note(id);
+        Some(once)
+    }
+
+    fn named(runtime: &str, prefix: &str, refresh: Duration) -> Option<Once> {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
-        let name = format!("conv-{kind}.{}-{nanos}.session", std::process::id());
+        let name = format!("{prefix}.{}-{nanos}.session", std::process::id());
         let dir = folder(runtime, true)?;
         if !matches!(look(&dir, &name), Under::Nothing) || !keep(runtime, &name) {
             return None;
@@ -247,15 +298,9 @@ impl Once {
         Some(Once { runtime: runtime.to_owned(), name, stop: Some(tx), keeper })
     }
 
-    /// Writes which saved conversation the program is in into the marker (its session's id, [`NONE`], or "" while it may
-    /// be making one), when that is still this account's own regular file.
+    /// [`note`] in this marker.
     pub fn note(&self, id: &str) {
-        let Some(dir) = folder(&self.runtime, false) else { return };
-        let Ok(fd) = open_at(Some(&dir), &self.name, libc::O_WRONLY | NOT_A_FILE_SAFE, 0) else { return };
-        let mut f = std::fs::File::from(fd);
-        if own_time(&f).is_some() && f.set_len(0).is_ok() {
-            let _ = std::io::Write::write_all(&mut f, id.as_bytes());
-        }
+        note(&self.runtime, &self.name, id);
     }
 
     /// The marker's name in the folder.

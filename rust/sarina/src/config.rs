@@ -21,6 +21,14 @@ pub struct Pricing {
     pub cache_read_per_million: f64,
 }
 
+/// The four prices by their names in the session file's `pricing` (and a council member's).
+pub const PRICE_KEYS: [&str; 4] = [
+    "input_cost_per_million_tokens_usd",
+    "output_cost_per_million_tokens_usd",
+    "cache_creation_input_cost_per_million_tokens_usd",
+    "cache_read_input_cost_per_million_tokens_usd",
+];
+
 /// The OpenAI-compatible backend. The API key is never written to any JSON form.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ModelConfig {
@@ -140,10 +148,10 @@ pub struct RuntimeConfig {
 impl Pricing {
     pub fn to_json(&self, html: bool) -> Result<String, gojson::Error> {
         Obj::new(html)
-            .f64("input_cost_per_million_tokens_usd", self.input_per_million)
-            .f64("output_cost_per_million_tokens_usd", self.output_per_million)
-            .f64("cache_creation_input_cost_per_million_tokens_usd", self.cache_creation_per_million)
-            .f64("cache_read_input_cost_per_million_tokens_usd", self.cache_read_per_million)
+            .f64(PRICE_KEYS[0], self.input_per_million)
+            .f64(PRICE_KEYS[1], self.output_per_million)
+            .f64(PRICE_KEYS[2], self.cache_creation_per_million)
+            .f64(PRICE_KEYS[3], self.cache_read_per_million)
             .end()
     }
 }
@@ -502,10 +510,10 @@ pub fn model_from_map(m: &BTreeMap<String, Any>) -> Option<ModelConfig> {
         temperature: float_or(m, "temperature", 0.0),
         timeout_seconds: float_or(m, "timeout_seconds", DEFAULT_TIMEOUT_SECONDS),
         pricing: Pricing {
-            input_per_million: float_or(p, "input_cost_per_million_tokens_usd", 0.0),
-            output_per_million: float_or(p, "output_cost_per_million_tokens_usd", 0.0),
-            cache_creation_per_million: float_or(p, "cache_creation_input_cost_per_million_tokens_usd", 0.0),
-            cache_read_per_million: float_or(p, "cache_read_input_cost_per_million_tokens_usd", 0.0),
+            input_per_million: float_or(p, PRICE_KEYS[0], 0.0),
+            output_per_million: float_or(p, PRICE_KEYS[1], 0.0),
+            cache_creation_per_million: float_or(p, PRICE_KEYS[2], 0.0),
+            cache_read_per_million: float_or(p, PRICE_KEYS[3], 0.0),
         },
         ..ModelConfig::default()
     })

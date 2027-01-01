@@ -556,8 +556,11 @@ open: a fresh `conv-*.session` marker in `$XDG_RUNTIME_DIR/labyrinth-sarina`, ke
 voice program, by `sarina app-host` during a run or while the window has a conversation
 open, and by the interactive `sarina chat` (docs/CONTRACTS.md "The spoken-question
 programs" and "The app host"). Heimdall reads only the markers' names and times. What a marker
-holds (the session's id) is for Sarina's own programs: the app host deletes no conversation that
-a fresh one names, nor any while one names none (since 2026-12-31).
+holds (the session's id) is for Sarina's own programs: the app host and the web console delete no
+conversation that a fresh one names, nor any while one names none (since 2026-12-31). The service,
+the web console and `sarina resume` name the saved conversation they are answering in with a marker
+of another name, `turn-*.session`, which Heimdall does not count and must not: an advisory is such
+a turn itself, and a program that asks the service every few minutes would hold up every advisory.
 
 This is Heimdall initiating contact with Sarina, which Heimdall's contract had not
 allowed before; recorded in both repos. It needed one additive Sarina change,
@@ -770,6 +773,17 @@ OpenRouter or Groq through their OpenAI-compatible endpoints; check each provide
 docs for the exact URL) or `claude` (Anthropic's Messages API, `base_url` optional).
 The model ids and Gemini URL above are placeholders: look them up, they change.
 
+A member may have its own prices, in dollars per million tokens, by the names a session's file has for the session's:
+
+```json
+{"name": "claude", "kind": "claude", "model": "<model id>", "api_key_env": "ANTHROPIC_API_KEY",
+ "pricing": {"input_cost_per_million_tokens_usd": 3, "output_cost_per_million_tokens_usd": 15}}
+```
+
+`cache_creation_input_cost_per_million_tokens_usd` and `cache_read_input_cost_per_million_tokens_usd` are the other two. A
+price that is missing is the session's. Under `max_total_cost_usd` a member dearer than the session's model needs its
+own, or it is counted too low.
+
 Ways to use it:
 
 | | |
@@ -788,7 +802,7 @@ Ways to use it:
 | Keys are env-var **names** in the config | A pasted key is rejected; keys are scrubbed from error text. |
 | Answers are **untrusted text** | Control characters and terminal escapes stripped, length capped, every answer labelled; nothing is run or applied. |
 | The comparison is done by a **local** member only | The synthesizer reads every answer, so an online synthesizer is a config error. Answers are fenced and the model is told they are data. It lists agreement, disagreement and what to verify; it does not vote. |
-| Budget | At most `max_remote_members` online members per run (default 3), `max_tokens` per answer, and the token total is printed. Asked by a session (`council_ask`), the members' requests and tokens are the session's own: one that does not fit in what its budgets have left is not asked, one that timed out counts with its longest answer, and under `max_total_cost_usd` an online member is asked only when the session has prices (they are used for every member; there is no price table). Without budgets the operator's yes is the cost control. |
+| Budget | At most `max_remote_members` online members per run (default 3), `max_tokens` per answer, and the token total is printed. Asked by a session (`council_ask`), the members' requests and tokens are the session's own: one that does not fit in what its budgets have left is not asked, one that timed out counts with its longest answer, and under `max_total_cost_usd` an online member is asked only when it has prices, its own (`pricing`) or the session's (used for every member without its own; there is no price table). Without budgets the operator's yes is the cost control. |
 | Local members share the GPU | `local_concurrency` (default 1) local members run at once, so a 2080 Ti is not asked to hold several models. |
 | Only the entry points reach the council | In Rust only the command table and the chat's tool list name `council`; in Go only `cmd/sarina` imports the package (checked by a test). No other code path can reach the members. |
 

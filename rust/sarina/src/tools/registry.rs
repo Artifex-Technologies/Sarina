@@ -3,6 +3,7 @@
 //! call returns in each case (testdata/parity/registry.json). Streaming handlers and the provider list come with the tools
 //! themselves.
 
+use crate::agent::limits::{cost, cost_with, PricedApart};
 use crate::config::{Permissions, Pricing};
 use crate::goany::Any;
 use crate::gotext;
@@ -84,7 +85,7 @@ pub struct Room {
     pub input: Option<i64>,
     pub output: Option<i64>,
     pub cost: Option<f64>,
-    /// the session's prices: every token of a session is priced with them, whichever model had it
+    /// the session's prices: its tokens are priced with them, a council member's too unless it has its own
     pub pricing: Pricing,
 }
 
@@ -94,18 +95,25 @@ struct Spent {
     /// what the requests on their way may use at most
     held: Usage,
     used: Usage,
+    /// the parts of `held` and `used` that have prices of their own
+    held_apart: PricedApart,
+    used_apart: PricedApart,
 }
 
 /// Why a request was not allowed ([`ModelCalls::take`]).
 pub const NO_CALLS_LEFT: &str = "the session's model-call budget is used up";
 pub const NO_TOKENS_LEFT: &str = "the session's token budget has no room for the question and an answer";
 pub const NO_COST_LEFT: &str = "the session's cost budget has no room for the question and an answer";
-pub const NO_PRICE: &str =
-    "the session has a cost budget and no prices to count an online answer with (--input-cost-per-million, --output-cost-per-million)";
+pub const NO_PRICE: &str = "the session has a cost budget and there is no price above 0 to count this member's answer with (pricing in council.json, or --input-cost-per-million and --output-cost-per-million)";
 
 impl ModelCalls {
     pub fn new(left: Option<i64>, room: Room) -> ModelCalls {
         ModelCalls { left: left.map(|l| l.max(0)), room, spent: Mutex::default() }
+    }
+
+    /// The session's prices.
+    pub fn prices(&self) -> &Pricing {
+        &self.room.pricing
     }
 
     fn spent(&self) -> std::sync::MutexGuard<'_, Spent> {
@@ -114,8 +122,9 @@ impl ModelCalls {
 
     /// One request more that uses at most `need`, or why it may not be made. It is counted from now on, with all of
     /// `need`, until [`ModelCalls::settle`] or [`ModelCalls::give_back`]. `remote`: it leaves this computer, where a
-    /// token costs money, so under a cost budget it needs a price.
-    pub fn take(&self, need: &Usage, remote: bool) -> Result<(), &'static str> {
+    /// token costs money, so under a cost budget it needs a price. `own`: the prices of the model asked, when they are not
+    /// the session's (the same ones are given to `settle` or `give_back`).
+    pub fn take(&self, need: &Usage, remote: bool, own: Option<&Pricing>) -> Result<(), &'static str> {
         let mut s = self.spent();
         if self.left.is_some_and(|l| s.calls >= l) {
             return Err(NO_CALLS_LEFT);
@@ -127,44 +136,58 @@ impl ModelCalls {
             return Err(NO_TOKENS_LEFT);
         }
         if let Some(left) = r.cost {
-            let priced = r.pricing.input_per_million > 0.0 && r.pricing.output_per_million > 0.0;
+            let p = own.unwrap_or(&r.pricing);
+            let priced = p.input_per_million > 0.0 && p.output_per_million > 0.0;
             if remote && !priced {
                 return Err(NO_PRICE);
             }
-            if crate::agent::limits::cost(&r.pricing, &all) > left {
+            let apart = s.used_apart.add(&s.held_apart).add(&apart(need, own));
+            if cost_with(&r.pricing, &all, &apart) > left {
                 return Err(NO_COST_LEFT);
             }
         }
         s.calls = s.calls.saturating_add(1);
         s.held = s.held.add(need);
+        s.held_apart = s.held_apart.add(&apart(need, own));
         Ok(())
     }
 
     /// A request taken that used `used`.
-    pub fn settle(&self, need: &Usage, used: &Usage) {
+    pub fn settle(&self, need: &Usage, used: &Usage, own: Option<&Pricing>) {
         let mut s = self.spent();
-        s.release(need);
+        s.release(need, own);
         s.used = s.used.add(used);
+        s.used_apart = s.used_apart.add(&apart(used, own));
     }
 
     /// A request taken that no model had: it was refused or never sent.
-    pub fn give_back(&self, need: &Usage) {
+    pub fn give_back(&self, need: &Usage, own: Option<&Pricing>) {
         let mut s = self.spent();
-        s.release(need);
+        s.release(need, own);
         s.calls = (s.calls - 1).max(0);
     }
 
-    /// The requests made, and the tokens they used.
-    pub fn made(&self) -> (i64, Usage) {
+    /// The requests made, the tokens they used, and which of those have prices of their own.
+    pub fn made(&self) -> (i64, Usage, PricedApart) {
         let s = self.spent();
-        (s.calls, s.used)
+        (s.calls, s.used, s.used_apart)
     }
 }
 
+/// `u` with the prices `own`; nothing when they are the session's.
+fn apart(u: &Usage, own: Option<&Pricing>) -> PricedApart {
+    own.map_or_else(PricedApart::default, |p| PricedApart { usage: *u, cost: cost(p, u) })
+}
+
 impl Spent {
-    fn release(&mut self, need: &Usage) {
+    fn release(&mut self, need: &Usage, own: Option<&Pricing>) {
         self.held.input_tokens -= need.input_tokens;
         self.held.output_tokens -= need.output_tokens;
+        let a = apart(need, own);
+        self.held_apart = PricedApart { usage: self.held_apart.usage.less(&a.usage), cost: self.held_apart.cost - a.cost };
+        if self.held_apart.usage.is_zero() {
+            self.held_apart.cost = 0.0; // without what rounding leaves
+        }
     }
 }
 
