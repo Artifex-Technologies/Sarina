@@ -1353,7 +1353,8 @@ fn the_conversation_marker_follows_the_run_and_the_open_conversation() {
     assert_eq!(gs(&done, &["ok"]), "true", "{done:?}");
     // the run is over; the window has the conversation open: kept, and refreshed
     std::thread::sleep(Duration::from_millis(400));
-    assert!(m.exists(), "gone while the window has the conversation open");
+    let id = gs(&done, &["session_id"]);
+    assert_eq!(std::fs::read_to_string(&m).unwrap(), id, "the open conversation is not named for the console (SAR-269)");
     age(&m);
     assert!(!marker_fresh(&m));
     assert!(soon(|| marker_fresh(&m)), "not refreshed while the conversation is open");

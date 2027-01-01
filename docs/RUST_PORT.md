@@ -725,6 +725,14 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   refreshed every minute and removed when it ends. Nothing it prints changes; without `XDG_RUNTIME_DIR`, as in the
   differentials, it writes nothing. `tests/conversation_marker.rs`.
 
+- **A turn in a saved conversation is marked, and the console asks before it deletes** (2026-12-31, SAR-269). `sarina
+  resume`, the service and the web console keep `turn-KIND.PID-N.session` while they answer in a saved conversation
+  (docs/CONTRACTS.md "The spoken-question programs"); Heimdall does not count it. Go's console deleted any conversation but
+  the one its own run was in. It now refuses what the app host refuses, with status 409: also while its run has not
+  named its conversation yet, while another program's marker names that conversation or none, and a file that is a link or
+  another account's. `tests/conversation_marker.rs`. One recording of the GUI differential is regenerated from sarina-rs:
+  an empty folder named like a conversation (`dir.json`) is refused and stays, where Go removed it.
+
 - **The usage lists `app-host`** (2026-12-10): the command behind Sarina's local app (docs/CONTRACTS.md "The app
   host") is not Go's. The CLI differential's usage cases take its one line out of sarina-rs's usage (`APP_HOST_NORM`),
   so the rest is still compared byte for byte with Go's.
@@ -1245,11 +1253,17 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   a member is asked, its question (estimated) and the longest answer it may give (`max_tokens`) must fit in what every
   token budget and the cost budget have left, beside the members already asked; else it is not asked and the answer
   says why. A member asked that did not answer in time is counted with that longest answer, and is not tried again. The
-  cost is worked out with the session's own prices, for every member: there is no price per member, so for a dearer online
-  member give the session that member's prices. Under `max_total_cost_usd` an online member is not asked at all while the
-  session has no price for what goes in or what comes out. `sarina council` has no session and no such budget. Proved by
+  cost is worked out with the session's own prices, or with the member's where it has some (next entry). Under
+  `max_total_cost_usd` an online member is not asked at all while there is no price for what goes in or what comes out.
+  `sarina council` has no session and no such budget. Proved by
   `tests/agent_loop.rs` (`a_councils_tokens_count_against_the_sessions_token_budget`,
   `a_remote_member_is_asked_only_under_a_cost_budget_that_can_count_it`).
+- **A council member may have prices of its own (2026-12-31, SAR-268).** Every member was counted with the session's
+  prices, so a dearer online one was counted too low under `max_total_cost_usd`. `pricing` in `council.json`
+  (docs/CONTRACTS.md "The council file") is used for that member's tokens, in the session's cost and before it is asked. The
+  part of the usage that was priced so is kept in the session's file (`plugin_state.priced_apart`), since a resumed run
+  works its cost out again from the usage. A file without `pricing` changes nothing, and no recording changed. Proved by
+  `tests/agent_loop.rs` (`a_member_with_prices_of_its_own_is_counted_with_them`) and `src/council.rs`.
 - **council_ask's requests are model calls of the session (2026-12-10).** Go's `max_model_calls` counted only the
   session's own requests and its helpers': a council asked from a chat sent one request to each member and one for the
   comparison, none of them counted, so a run held to N requests could make many more. The port gives each tool call

@@ -36,6 +36,18 @@ impl Usage {
         }
     }
 
+    /// What is left of it without `o`, none of the counts below zero.
+    pub fn less(&self, o: &Usage) -> Usage {
+        let left = |a: i64, b: i64| a.saturating_sub(b).max(0);
+        Usage {
+            input_tokens: left(self.input_tokens, o.input_tokens),
+            output_tokens: left(self.output_tokens, o.output_tokens),
+            cache_creation_input_tokens: left(self.cache_creation_input_tokens, o.cache_creation_input_tokens),
+            cache_read_input_tokens: left(self.cache_read_input_tokens, o.cache_read_input_tokens),
+            reasoning_tokens: left(self.reasoning_tokens, o.reasoning_tokens),
+        }
+    }
+
     pub fn is_zero(&self) -> bool {
         self.total() == 0 && self.reasoning_tokens == 0
     }

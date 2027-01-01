@@ -135,6 +135,11 @@ impl Server {
         crate::runkit::scrubber(&[&key, &self.token])
     }
 
+    /// `$XDG_RUNTIME_DIR`, where the conversation markers are (`crate::convmark`).
+    fn runtime_dir(&self) -> String {
+        crate::testguard::checked_dir("XDG_RUNTIME_DIR", (self.cfg.getenv)("XDG_RUNTIME_DIR"))
+    }
+
     /// Go's `settings`.
     pub fn settings(&self) -> State {
         self.lock().st.clone()

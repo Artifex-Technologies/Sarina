@@ -140,7 +140,12 @@ impl Bench {
             approver: None,
             confirm: None,
             procs: None,
-            subagents: helpers.then(|| Arc::new(sarina::agents::Catalog { profiles: sarina::agents::builtins(), problems: vec![] })),
+            subagents: helpers.then(|| {
+                // and one of an operator's, which names no tools and so has every read-only one of its session
+                let open = sarina::agents::Profile { name: "open".into(), ..Default::default() };
+                let profiles = sarina::agents::builtins().into_iter().chain([open]).collect();
+                Arc::new(sarina::agents::Catalog { profiles, problems: vec![] })
+            }),
         })
         .unwrap()
     }
@@ -909,7 +914,7 @@ fn a_remote_member_is_asked_only_under_a_cost_budget_that_can_count_it() {
         (results(&res.transcript)[0].content.clone(), res.final_output, b.requests())
     };
     let (text, end, n) = ask("council-no-price", 0.0, 1.0, false);
-    assert!(text.contains("(not asked: the session has a cost budget and no prices"), "{text}");
+    assert!(text.contains("(not asked: the session has a cost budget and there is no price above 0"), "{text}");
     assert_eq!((end.as_str(), n), ("done", 2), "the session's own two");
     let (text, end, n) = ask("council-no-money", 1_000_000.0, 50.0, false);
     assert!(text.contains("(not asked: the session's cost budget has no room"), "{text}");
@@ -918,6 +923,87 @@ fn a_remote_member_is_asked_only_under_a_cost_budget_that_can_count_it() {
     let (text, end, n) = ask("council-money", 1_000_000.0, 1000.0, true);
     assert!(text.contains("timsort"), "{text}");
     assert_eq!((end.as_str(), n), ("cost budget exceeded: $1067.000000 spent, limit $1000.000000", 2));
+}
+
+/// A member with prices of its own (`pricing`, SAR-268) is counted with them, for its cost and for whether it may be
+/// asked; they used to be the session's for every member, so a dearer one was counted too low. The session's file keeps
+/// what was counted that way, a resumed session goes on from it, and a helper's council is its session's.
+#[test]
+fn a_member_with_prices_of_its_own_is_counted_with_them() {
+    let per = |input: f64, output: f64| json!({"input_cost_per_million_tokens_usd": input, "output_cost_per_million_tokens_usd": output});
+    let bench = |name: &str, script: Vec<Vec<Step>>, session: f64, limit: f64| {
+        let mut b = Bench::new(name, script);
+        b.pricing = sarina::config::Pricing { input_per_million: session, output_per_million: session, ..Default::default() };
+        let mut rt = b.runtime();
+        rt.budget_config = BudgetConfig { max_total_cost_usd: Some(limit), ..BudgetConfig::default() };
+        (b, rt)
+    };
+    // the online member, with these prices (null: none), and a local one that is not asked
+    let tool = |b: &Bench, pricing: Value| {
+        let port = b.srv.addr.rsplit(':').next().unwrap().to_owned();
+        let mut far = member("far", &format!("http://0.0.0.0:{port}"));
+        if !pricing.is_null() {
+            far["pricing"] = pricing;
+        }
+        let near = json!({"name": "near", "base_url": format!("http://{}", b.srv.addr), "model": "made-up", "enabled": false});
+        council_with(b, json!([near, far]), json!({}))
+    };
+    let agent = |b: &Bench, rt: &RuntimeConfig, tool: Tool, helpers: bool| {
+        let mut a = b.agent(rt.clone(), vec![tool], helpers);
+        a.set_confirm(Some(Arc::new(|_: &str| true)));
+        a
+    };
+    let far = || used("timsort", 1000, 50);
+
+    // the session pays a dollar a token and the member a thousand: its answer alone may be 100,000 dollars
+    let (b, rt) = bench("own-price-too-dear", vec![ask_council("c1"), say("done")], 1e6, 1000.0);
+    let res = run(&mut agent(&b, &rt, tool(&b, per(1e9, 1e9)), false), "Ask the council.");
+    let text = results(&res.transcript)[0].content.clone();
+    assert!(text.contains("(not asked: the session's cost budget has no room"), "{text}");
+    assert_eq!((res.final_output.as_str(), b.requests(), res.total_cost_usd), ("done", 2, 34.0));
+    assert!(!b.stored(&rt, &res.session_id).plugin_state.contains_key("priced_apart"));
+
+    // asked: its 1000 and 50 tokens at 2 and 10 dollars, the session's own 34 at one
+    let (b, rt) = bench("own-price", vec![ask_council("c1"), far(), say("done"), say("more"), say("again")], 1e6, 1e6);
+    let res = run(&mut agent(&b, &rt, tool(&b, per(2e6, 1e7)), false), "Ask the council.");
+    assert_eq!((res.final_output.as_str(), res.total_cost_usd), ("done", 2534.0));
+    assert_eq!((res.usage.input_tokens, res.usage.output_tokens), (1024, 60), "the tokens are the session's as before");
+    // the file keeps it, and a resumed session counts on from it, whatever its own prices are then
+    let file = b.stored(&rt, &res.session_id);
+    assert_eq!(file.total_cost_usd, 2534.0);
+    let (res, err) = agent(&b, &rt, tool(&b, Value::Null), false).resume(&Ctx::background(), "Go on.", file.clone());
+    assert_eq!(res.unwrap_or_else(|| panic!("{err:?}")).total_cost_usd, 2551.0);
+    // a record that holds no cost counts for nothing: everything has the session's prices
+    let mut broken = file;
+    broken.plugin_state.insert("priced_apart".into(), sarina::goany::Any::Object(BTreeMap::new()));
+    let (res, _) = agent(&b, &rt, tool(&b, Value::Null), false).resume(&Ctx::background(), "Go on.", broken);
+    assert_eq!(res.unwrap().total_cost_usd, 1084.0 + 17.0);
+
+    // a session without prices, a member with them: it can be counted, so it is asked, and over the limit it ends the run
+    let (b, rt) = bench("own-price-only", vec![ask_council("c1"), far(), say("never asked")], 0.0, 1200.0);
+    let res = run(&mut agent(&b, &rt, tool(&b, per(1e6, 1e7)), false), "Ask the council.");
+    assert_eq!((res.stop_reason.as_str(), b.requests()), (STOP_BUDGET_EXCEEDED, 2));
+    assert_eq!(res.final_output, "cost budget exceeded: $1500.000000 spent, limit $1200.000000");
+    // with one of the two missing it cannot, as today
+    let (b, rt) = bench("own-price-half", vec![ask_council("c1"), say("done")], 0.0, 1200.0);
+    let half = json!({"input_cost_per_million_tokens_usd": 1.0});
+    let res = run(&mut agent(&b, &rt, tool(&b, half), false), "Ask the council.");
+    let text = results(&res.transcript)[0].content.clone();
+    assert!(text.contains("(not asked: the session has a cost budget and there is no price above 0"), "{text}");
+
+    // nor does a price of 0 of its own count as free, whatever the session's are
+    let (b, rt) = bench("own-price-zero", vec![ask_council("c1"), say("done")], 1.0, 1200.0);
+    let res = run(&mut agent(&b, &rt, tool(&b, per(1.0, 0.0)), false), "Ask the council.");
+    let text = results(&res.transcript)[0].content.clone();
+    assert!(text.contains("there is no price above 0") && text.contains("pricing in council.json"), "{text}");
+    assert_eq!(b.requests(), 2);
+
+    // a helper's council: its member's price is in the cost of the session that started it
+    let helper = calls(&[("a1", "agent", json!({"profile": "open", "description": "ask", "prompt": "Ask the council."}))]);
+    let (b, rt) = bench("own-price-helper", vec![helper, ask_council("c1"), far(), say("timsort, they say"), say("done")], 1e6, 1e6);
+    let res = run(&mut agent(&b, &rt, tool(&b, per(2e6, 1e7)), true), "Have it asked.");
+    assert_eq!((res.final_output.as_str(), b.requests()), ("done", 5), "{:?}", results(&res.transcript));
+    assert_eq!(res.total_cost_usd, 2500.0 + 4.0 * 17.0);
 }
 
 /// A request a model had without an answer coming back (the connection closed, the time ran out) may have been billed:
