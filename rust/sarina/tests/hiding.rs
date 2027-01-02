@@ -6,12 +6,12 @@
 
 mod common;
 
-use sarina::agent::secrets::{hide_in_message, hide_secrets_read, secret_values, session_secrets, Known};
+use sarina::agent::secrets::{hide_secrets_read, secret_values, Known};
 use sarina::llm::openai::Request;
 use sarina::llm::types::{FunctionCall, Message, WireToolCall};
-use sarina::session::Message as Stored;
+use sarina::session::{Message as Stored, Session};
 use sarina::tiers::config::{AllowData, CLASS_NO_SECRETS};
-use sarina::tiers::guard::{redact_secrets, sanitize};
+use sarina::tiers::guard::{redact_kept, redact_secrets, sanitize};
 
 // ---- what an answer may not repeat ----------------------------------------------------------------------------------
 
@@ -34,6 +34,10 @@ const SETTINGS_TO_HIDE: &[(&str, &str)] = &[
     ("  \"apiKey\": \"ak-777777\",", "ak-777777"),
     ("private_key = pk-material-1", "pk-material-1"),
     ("credentials: cred-xyz-1", "cred-xyz-1"),
+    ("token_url: https://example.invalid/?k=abc", "https://example.invalid/?k=abc"),
+    ("auth_url: https://me:pw@example.invalid/", "https://me:pw@example.invalid/"),
+    ("auth_url: https://example.invalid/T0Ab1Cd2Ef", "https://example.invalid/T0Ab1Cd2Ef"),
+    ("token: https://example.invalid/", "https://example.invalid/"),
     ("AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI", "wJalrXUtnFEMI"),
     ("smtp.auth = smtp-auth-pw", "smtp-auth-pw"),
     ("authToken=atok-555", "atok-555"),
@@ -117,6 +121,8 @@ const SETTINGS_TO_LEAVE: &[&str] = &[
     "secret = $SECRET_FROM_ENV",
     "api_key: [REDACTED:key]",
     "password: abc",
+    "token_uri: https://oauth.example.invalid/token",
+    "secret_url = http://127.0.0.1:8200/v1/secret",
 ];
 
 #[test]
@@ -301,7 +307,7 @@ const TEXT_TO_LEAVE: &[&str] = &[
     "token=abc",
     "credential=\"a b c d e f\"",
     "apikey: [REDACTED:key]",
-    "secret:12345",
+    "secret:123",
 ];
 
 #[test]
@@ -477,49 +483,225 @@ fn hostile_text_and_arguments_are_read_in_bounded_time_and_stack() {
         let (out, n) = sent(&deeper);
         assert!(!out.contains("hunter2hunter2") && n == 1);
     }
+    // one long line of results, and one of code
+    for (piece, hidden) in [("PASS: abcd ", true), ("token=a.b(c);", false)] {
+        let (_, n) = redact_kept(&piece.repeat((1 << 17) / piece.len()), !hidden);
+        assert!(n > 5_000, "{piece}: {n}");
+    }
     assert!(started.elapsed() < std::time::Duration::from_secs(30), "took {:?}", started.elapsed());
 }
 
-/// A run reads each result once, however often it asks for the values, and orders them as one pass over all does.
-#[test]
-fn each_result_is_read_once_in_a_run() {
-    let mut msgs = vec![tool("db_password=hunter22xyz"), tool("nothing here"), tool("api_key=abcdefgh123")];
-    let mut known = Known::default();
-    for _ in 0..4 {
-        assert_eq!(known.update(&msgs), session_secrets(&msgs));
-    }
-    assert_eq!(known.passes(), 3);
-    msgs.push(tool("smtp_password=a-longer-one-than-both"));
-    for _ in 0..4 {
-        assert_eq!(known.update(&msgs), session_secrets(&msgs));
-    }
-    assert_eq!((known.passes(), known.gone(&msgs)), (4, vec![]));
+// ---- what a session keeps -------------------------------------------------------------------------------------------
 
-    // the first result is cleared and the third says its value in another place still
-    msgs[0].content = "[Output cleared]".into();
-    msgs[2].content = "[Output cleared]".into();
-    msgs.push(tool("export API_KEY=abcdefgh123"));
-    assert_eq!(known.update(&msgs), ["a-longer-one-than-both", "hunter22xyz", "abcdefgh123"]);
-    assert_eq!(known.gone(&msgs), ["hunter22xyz"]);
-    // what stands in a value's place is no value
-    assert_eq!(secret_values(&["db_password = [hidden]".to_owned()]), Vec::<String>::new());
+fn session(messages: Vec<Stored>) -> Session {
+    Session { id: "s1".into(), messages, ..Session::default() }
+}
+
+fn texts(s: &Session) -> Vec<&str> {
+    s.messages.iter().map(|m| m.content.as_str()).collect()
+}
+
+/// A message is read once, however often the session is looked at, and read again when its text is another one. A value
+/// is hidden where it stood before it was known for one too, and after the result that named it was cleared.
+#[test]
+fn each_message_is_read_once() {
+    let said = |role: &str, text: &str| Stored { role: role.into(), content: text.into(), ..Stored::default() };
+    let mut s = session(vec![said("user", "is it hunter22xyz?"), tool("db_password=hunter22xyz"), said("assistant", "It is hunter22xyz.")]);
+    let mut known = Known::default().for_session("s1");
+    for _ in 0..4 {
+        known.keep(&mut s);
+        assert_eq!(texts(&s), ["is it [REDACTED:secret]?", "db_password=[REDACTED:assignment]", "It is [hidden]."]);
+    }
+    assert_eq!((known.passes(), known.values()), (3, &["hunter22xyz".to_owned()][..]));
+
+    s.messages.push(tool("api_key=abcdefgh123, and abcdefgh123 once more"));
+    s.messages[1].content = "[Output cleared]".into();
+    s.messages.push(tool("login hunter22xyz"));
+    for _ in 0..4 {
+        known.keep(&mut s);
+    }
+    assert_eq!(texts(&s)[3..], ["api_key=[REDACTED:assignment], and [REDACTED:secret] once more", "login [REDACTED:secret]"]);
+    assert_eq!(known.passes(), 6);
+
+    // another conversation knows nothing of it
+    let helper = known.for_helper().for_session("s3");
+    assert_eq!((helper.values(), helper.passes()), (known.values(), 0));
+    assert!(known.for_session("s2").values().is_empty());
+}
+
+/// Everything else the file holds goes the same way: the context, the record of changes, a message's metadata.
+#[test]
+fn the_rest_of_a_session_is_hidden_too() {
+    use sarina::goany::Any;
+    let text = |t: &str| Any::String(t.into());
+    let mut s = session(vec![tool("db_password=hunter22xyz")]);
+    s.messages[0].metadata.insert("command".into(), text("mysql --password=hunter22xyz"));
+    s.system_prompt_parts = vec!["Sign in with api_key=abcdefgh123.".into()];
+    s.user_context.set("claudeMd", "DB_PASS=dbpass7777");
+    s.file_history = vec![[("command".to_owned(), text("login hunter22xyz"))].into()];
+    Known::default().keep(&mut s);
+    let file = s.marshal().unwrap();
+    for value in ["hunter22xyz", "abcdefgh123", "dbpass7777"] {
+        assert!(!file.contains(value), "{value}: {file}");
+    }
+    assert!(file.contains("login [REDACTED:secret]") && file.contains("mysql --password=[REDACTED:assignment]"), "{file}");
 }
 
 /// In JSON only strings are changed, so a value that is a number elsewhere leaves a call's arguments readable, and
 /// one that JSON writes with an escape is found.
 #[test]
 fn a_calls_arguments_stay_json_when_a_value_is_blanked() {
-    let secrets = ["pa&s\"word".to_owned(), "4096".to_owned()];
-    let mut m = Stored { role: "assistant".into(), content: "4096 it is".into(), ..Stored::default() };
-    m.tool_calls = vec![Default::default(); 3];
-    m.tool_calls[0].function.arguments = r#"{"timeout":4096,"command":"login 4096 pa\u0026s\"word"}"#.into();
-    m.tool_calls[1].function.arguments = r#"{ "timeout": 4096 }"#.into();
-    m.tool_calls[2].function.arguments = r#"{"command": "login 4096"#.into(); // not JSON: cut off
-    hide_in_message(&mut m, &secrets);
-    let args: Vec<&str> = m.tool_calls.iter().map(|c| c.function.arguments.as_str()).collect();
+    let mut m = Stored { role: "assistant".into(), content: "409612 it is".into(), ..Stored::default() };
+    m.tool_calls = vec![Default::default(); 4];
+    m.tool_calls[0].function.arguments = r#"{"timeout":409612,"command":"login 409612 pa\u0026sw0rd"}"#.into();
+    m.tool_calls[1].function.arguments = r#"{ "timeout": 409612 }"#.into();
+    m.tool_calls[2].function.arguments = r#"{"command": "login 409612"#.into(); // not JSON: cut off
+    m.tool_calls[3].function.arguments = r#"{"plan":"1. export DB_PASSWORD=Made-up-1\n2. Done"}"#.into();
+    let mut s = session(vec![m, tool("password = pa&sw0rd"), tool("token: 409612")]);
+    Known::default().keep(&mut s);
+    let args: Vec<&str> = s.messages[0].tool_calls.iter().map(|c| c.function.arguments.as_str()).collect();
     assert_eq!(
         args,
-        [r#"{"command":"login [hidden] [hidden]","timeout":4096}"#, r#"{ "timeout": 4096 }"#, r#"{"command": "login [hidden]"#]
+        [
+            r#"{"command":"login [REDACTED:secret] [REDACTED:secret]","timeout":409612}"#,
+            r#"{ "timeout": 409612 }"#,
+            r#"{"command": "login [REDACTED:secret]"#,
+            r#"{"plan":"1. export DB_PASSWORD=[REDACTED:assignment]\n2. Done"}"#,
+        ]
     );
-    assert_eq!(m.content, "[hidden] it is");
+    assert_eq!(s.messages[0].content, "[hidden] it is");
+}
+
+/// A word that stands under a credential's name is not taken out of every other text: a listing with `password: String`
+/// in it would leave none of the code after it readable.
+#[test]
+fn a_plain_word_is_hidden_only_behind_its_name() {
+    let mut s = session(vec![tool("password: String\nname: String\npin_token: 1234\nport: 1234\n")]);
+    Known::default().keep(&mut s);
+    assert_eq!(texts(&s), ["password: [REDACTED:assignment]\nname: String\npin_token: [REDACTED:assignment]\nport: 1234\n"]);
+}
+
+/// A date, a version, an address in numbers and a path are what work goes on with: hidden behind a credential's name, and
+/// nowhere else. Nor does a word after `auth:` in what the person wrote go from every other text.
+#[test]
+fn what_work_needs_is_hidden_only_behind_a_credentials_name() {
+    let values = ["2027-01-02", "2.11", "127.0.0.1:5432", "src/token.rs", "./tools/sign-in", "~/.config/x1", "/run/x1/db"];
+    for value in values {
+        let mut s = session(vec![tool(&format!("last_auth: {value}\n")), tool(&format!("seen: {value}\n"))]);
+        Known::default().keep(&mut s);
+        assert_eq!(texts(&s), ["last_auth: [REDACTED:assignment]\n", &format!("seen: {value}\n")]);
+    }
+    let asked = Stored { role: "user".into(), content: "It is about auth: sign-in fails.".into(), ..Stored::default() };
+    let mut s = session(vec![asked, tool("the sign-in page")]);
+    Known::default().keep(&mut s);
+    assert_eq!(texts(&s)[1], "the sign-in page");
+}
+
+/// Source code, as read_file shows it: an expression or a type behind a name is none of the secrets, a text in quotes, a
+/// number and what a comment or a text in quotes sets is one.
+#[test]
+fn source_code_stays_readable() {
+    for line in [
+        "token = parser.next_token()",
+        "    let token = lexer.advance(true)?;",
+        "pub password: String,",
+        "    auth: Option<AuthConfig>,",
+        "self.api_key = args.api_key",
+        "url = f\"https://example.invalid/?token={token}\"",
+        "password = tokens[1]",
+        "fn ask(text: &str, max_tokens: i64) -> Reply {",
+    ] {
+        assert_eq!(redact_kept(line, true), (line.to_owned(), 0));
+        assert!(redact_kept(line, false).1 > 0, "{line}: what is not known for code is hidden");
+        for shown in [
+            format!("src/a.py:12:{line}"),
+            format!("12 | {line}"),
+            format!("See:\n```python\n{line}\n```\n"),
+            format!("diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n+{line}\n"),
+        ] {
+            assert_eq!(redact_kept(&shown, false), (shown.clone(), 0));
+        }
+        // what leaves the computer is hidden as before
+        assert!(redact_secrets(line, &[]).1 > 0, "{line}");
+    }
+    for line in [
+        "password = \"made-up-pw\"",
+        "const TOKEN: &str = \"made-up-pw\";",
+        "password = 12345678",
+        "# password: made-up-pw",
+        "connect(\"db\") // password: made-up-pw",
+        "run(\"mysql --password=made-up-pw -e x\")",
+        "DB_PASSWORD=hunter2hunter",
+        "# password:i64hunter2",
+    ] {
+        let (out, n) = redact_kept(line, true);
+        assert!(n == 1 && !out.contains("made-up-pw") && !out.contains("12345678") && !out.contains("hunter2"), "{line}: {out}");
+    }
+    // a path in code is no setting, wherever it is written
+    let shown = "  12: sarina::agent::secrets::Known::keep\nerror: no `Known` in `crate::secrets::Names`";
+    assert_eq!(redact_kept(shown, false), (shown.to_owned(), 0));
+    assert_eq!(redact_kept("password::hunter2hunter", false).1, 1);
+    let shown = "```\npassword: String,\n```\ndiff --git a/a.ini b/a.ini\n+++ b/a.ini\n+password = String\n```sh\nPASSWORD=words\n```";
+    assert_eq!(redact_kept(shown, false).1, 3, "no language, a settings file, a shell script");
+}
+
+// ---- a test's result line -------------------------------------------------------------------------------------------
+
+/// Lines of a test run, which are no settings.
+const RESULTS_TO_LEAVE: &[&str] = &[
+    "PASS: tests/parser_basic",
+    "PASS: tests/utf8_decode2.sh",
+    "PASS: tests/x",
+    "PASS: gcc.dg/foo-1.c (test for excess errors)",
+    "PASS: crate::parser::handles_empty",
+    "PASS: TestParserBasic (0.00s)",
+    "PASS: TestHTTPServer2",
+    "PASS: test_login",
+    "PASS: test-login-2",
+    "PASS: parser.test.js",
+    "PASS: 1234",
+    "PASS: 120/120",
+    "FAIL: tests/parser_basic",
+    "WARN: parser-is-slow-2",
+    "PASS: parser handles empty input\nPASS: unicode is kept",
+    "PASS: parser_basic\nFAIL: lexer_basic",
+    "SKIP: lexer_basic\nPASS: parser_basic",
+];
+
+/// What may be a password, in a line that begins the same way.
+const PASSWORDS_TO_HIDE: &[(&str, &str)] = &[
+    ("PASS: hunter2-like-value", "hunter2-like-value"),
+    ("PASS: hunter2222", "hunter2222"),
+    ("PASS: correct-horse-battery", "correct-horse-battery"),
+    ("PASS: swordfish", "swordfish"),
+    ("USER: admin\nPASS: swordfish", "swordfish"),
+    ("PASS: swordfish\nPASS: dragonfly", "swordfish"),
+    ("FAIL: lexer_basic\nPASS: hunter2222", "hunter2222"),
+    ("PASS: Tr0ub4dor/3", "Tr0ub4dor/3"),
+    ("PASS: aGVsbG8/d29ybGQ", "aGVsbG8/d29ybGQ"),
+    ("PASS: dGVzdDp0ZXN0/w==", "dGVzdDp0ZXN0/w=="),
+    ("PASS: q8Zk/Lm2", "q8Zk/Lm2"),
+    ("PASS: 12345678", "12345678"),
+    ("PASS: p@ss/w0rd!", "p@ss/w0rd!"),
+    ("PASS=tests/x", "tests/x"),
+    ("pass: tests/x", "tests/x"),
+    ("DB_PASS: tests/x", "tests/x"),
+    ("PASSWORD: tests/x", "tests/x"),
+];
+
+#[test]
+fn a_tests_result_line_stays_readable_and_a_password_does_not() {
+    let scrub = sarina::runkit::scrubber(&[]);
+    for text in RESULTS_TO_LEAVE {
+        assert_eq!(secret_values(&[text.to_string()]), Vec::<String>::new(), "{text}");
+        assert_eq!(redact_secrets(text, &[]), (text.to_string(), 0), "{text}");
+        assert_eq!(redact_kept(text, false), (text.to_string(), 0), "{text}");
+        assert_eq!(scrub(text), *text);
+    }
+    for (text, value) in PASSWORDS_TO_HIDE {
+        assert!(secret_values(&[text.to_string()]).iter().any(|v| v == value), "{text}");
+        for out in [redact_secrets(text, &[]).0, redact_kept(text, false).0, scrub(text)] {
+            assert!(!out.contains(value), "{text}: {out}");
+        }
+    }
 }

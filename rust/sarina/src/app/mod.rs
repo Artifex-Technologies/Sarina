@@ -10,7 +10,7 @@
 //! - [`socket`]: the socket, the peer check, socket activation, the accept loop and the idle end
 //! - [`notes`]: which notes there are and how they are linked, for a window that shows them
 //! - [`watch`]: the session folder watched, for `sessions_changed`, and the vault, for `notes_changed`
-//! - [`workspace`]: the folder Sarina works in, `~/Documents/Sarina` by default
+//! - [`workspace`]: the folder Sarina works in, `Sarina` in the documents folder by default
 
 pub mod cards;
 pub mod host;

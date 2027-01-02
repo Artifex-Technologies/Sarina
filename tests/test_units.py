@@ -34,6 +34,10 @@ class Units(unittest.TestCase):
                 (most,) = read(name)[("Service", "TasksMax")]
                 self.assertTrue(256 <= int(most) <= 4096, most)
 
+    def test_the_app_host_chooses_its_workspace(self):
+        # a folder named here would stand against the desktop's documents folder
+        self.assertEqual(read("sarina-app-host.service")[("Service", "ExecStart")], ["/usr/bin/sarina app-host"])
+
     def test_the_socket_outlives_the_lock(self):
         # A client that waits beside the lock starts nothing and is asked for again at once: systemd gives the socket up after
         # some tries, unless the client is turned away. And a sign-in beside the lock must open the socket all the same.

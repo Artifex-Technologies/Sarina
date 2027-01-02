@@ -12,7 +12,8 @@ use super::claims::*;
 use super::compact::*;
 use super::limits::*;
 use super::prompt::*;
-use super::secrets::{hidden_copies, hide, hide_in_message, Known, StreamRedactor};
+use super::secrets::{hide, Known, StreamRedactor};
+use super::source_text::names_source;
 use super::Event;
 use crate::agents::{Catalog, Profile, MAX_TURNS_LIMIT};
 use crate::config::{as_float, as_int, BudgetConfig, ContextConfig, ContextSettings, ModelConfig, Permissions, RuntimeConfig};
@@ -25,12 +26,10 @@ use crate::llm::client::Error as LlmError;
 use crate::llm::openai::{Request, StreamEvent, Unanswered};
 use crate::llm::types::{self as llm, ToolCall, ToolSpec, Turn, Usage};
 use crate::llm::Completer;
-use crate::runkit::scrub_any;
 use crate::session::message::{
     not_run_message, tool_result_body, KIND_COMPACTION_REPLAY, KIND_COMPACT_BOUNDARY, KIND_CONTINUATION, KIND_FILE_HISTORY_REPLAY,
     KIND_SNIPPED, REMINDER_CLOSE, REMINDER_OPEN, STATE_FINAL, STATE_STREAMING,
 };
-use crate::session::redact::redact;
 use crate::session::{Message, OrderedMap, PlanState, Session, PLAN_ACTIVE, PLAN_NORMAL};
 use crate::tools::fsutil::state_dir;
 use crate::tools::registry::{
@@ -181,6 +180,8 @@ pub struct Agent {
     spoken: Option<crate::spoken::Spoken>,
     /// Not in Go: where a helper's tools speak to the person, for it has no live hook: through the agent that started it
     tell: Option<crate::tools::tierwatch::Tell>,
+    /// Not in Go: what the last run knew of its session's secrets, for the next prompt of the same conversation
+    known: Known,
 }
 
 /// Go's `Registry()` read while the loop runs (the GUI names a starting tool's effect from the registry as it is then):
@@ -266,14 +267,22 @@ struct Run {
     compact_failures: i64,
     /// Not in Go: the last note this prompt wrote, when it is spoken (`crate::spoken::note_addition`).
     note: Option<crate::spoken::NoteWrite>,
-    /// Not in Go: the secret values this run has read, kept when the result that held them leaves the session.
+    /// Not in Go: what hides the secrets in the session, and the values the conversation's tools have read.
     known: Known,
+    /// Not in Go: the message this prompt is (its id) as the person wrote it. The session keeps it without its secrets;
+    /// the model is sent their own words while it works on them ([`Agent::request`]).
+    typed: (String, String),
 }
 
 impl Run {
-    /// The secret values of every tool result this run has had in its session, longest first.
-    fn secrets(&mut self) -> Vec<String> {
-        self.known.update(&self.sess.messages).to_vec()
+    /// The secret values of every tool result of the conversation, longest first.
+    fn secrets(&self) -> Vec<String> {
+        self.known.values().to_vec()
+    }
+
+    /// The session without its secrets, as it is sent again and saved.
+    fn keep(&mut self) {
+        self.known.keep(&mut self.sess);
     }
 }
 
@@ -395,6 +404,7 @@ impl Agent {
             said: None,
             spoken: None,
             tell: None,
+            known: Known::default(),
             opts,
         };
         let cwd = a.opts.runtime.cwd.clone();
@@ -624,6 +634,10 @@ impl Agent {
         if p.mode.is_empty() {
             p.mode = PLAN_NORMAL.into();
         }
+        // the session keeps both
+        for text in [&mut p.pending, &mut p.note] {
+            *text = self.known.clean(text);
+        }
         self.plan = p;
         self.plan_on.store(self.plan.active(), Ordering::SeqCst);
         if let Some(s) = s {
@@ -740,7 +754,7 @@ impl Agent {
                 };
                 // the plan is the model's own text, handed to the operator as an answer is (asked for a decision
                 // now, or as the run's result while it waits for one): it leaves as an answer may
-                let plan = strip_exfil(&hide(&plan, secrets).0).0;
+                let plan = self.known.clean(&strip_exfil(&hide(&plan, secrets).0).0);
                 let mut p = self.plan.clone();
                 p.pending = plan.clone();
                 self.set_plan(p, Some(sess));
@@ -1164,6 +1178,7 @@ impl Agent {
         let rt = self.opts.runtime.clone();
         sess.model = self.opts.model.clone();
         sess.runtime = rt.clone();
+        let known = std::mem::take(&mut self.known).for_session(&sess.id);
         let mut r = Run {
             sess,
             events: Vec::new(),
@@ -1186,7 +1201,8 @@ impl Agent {
             tool_turns_since: 0,
             compact_failures: 0,
             note: None,
-            known: Known::default(),
+            known,
+            typed: Default::default(),
         };
         self.tool_ctx.ctx = ctx.clone();
         self.tool_ctx.tell = self.tell.clone().or_else(|| {
@@ -1223,6 +1239,7 @@ impl Agent {
             self.emit(&mut r, ev(vec![("type", s("context_window")), ("tokens", i(n)), ("source", s(&src))]));
         }
         let id = r.sess.next_message_id("user");
+        r.typed = (id.clone(), message.clone());
         r.sess.append(Message { role: "user".into(), content: message, message_id: id, ..Message::default() });
 
         macro_rules! finish {
@@ -1253,23 +1270,21 @@ impl Agent {
             }
             let preserve = rt.compact_preserve_messages.max(0);
             let spec_tokens = tool_spec_tokens(&self.registry.specs());
-            // read before anything is taken out of the session below
-            let secrets = r.secrets();
+            // before anything is cut to length below: half of a value is not found any more
+            r.keep();
             if let Some(e) = clear_tool_outputs(&mut r.sess, self.window(), spec_tokens, &self.ctx_settings, turn) {
                 self.emit(&mut r, e);
             }
             if let Some(t) = rt.auto_snip_threshold_tokens.filter(|t| *t > 0) {
-                let (_, evs) =
-                    reduce(&mut r.sess, &ReduceOpts { target: t, preserve, turn, secrets: secrets.clone(), ..Default::default() });
+                let (_, evs) = reduce(&mut r.sess, &ReduceOpts { target: t, preserve, turn, ..Default::default() });
                 self.emit_all(&mut r, evs);
             }
             if let Some(t) = rt.auto_compact_threshold_tokens.filter(|t| *t > 0) {
-                let (_, evs) =
-                    reduce(&mut r.sess, &ReduceOpts { target: t, preserve, turn, secrets: secrets.clone(), ..Default::default() });
+                let (_, evs) = reduce(&mut r.sess, &ReduceOpts { target: t, preserve, turn, ..Default::default() });
                 self.emit_all(&mut r, evs);
                 if message_tokens(&r.sess.messages) > t && !self.notes_compact(&mut r, turn, preserve, false) {
                     let notes = self.vetted_notes(&mut r, turn);
-                    let opts = ReduceOpts { target: t, allow_compaction: true, preserve, turn, notes, secrets, ..Default::default() };
+                    let opts = ReduceOpts { target: t, allow_compaction: true, preserve, turn, notes, ..Default::default() };
                     let (_, evs) = reduce(&mut r.sess, &opts);
                     self.emit_all(&mut r, evs);
                 }
@@ -1556,7 +1571,7 @@ impl Agent {
             if m.role != "assistant" || (n < from && Some(n) != last) {
                 continue;
             }
-            m.content = strip_exfil(&hide(&m.content, &secrets).0).0;
+            m.content = strip_exfil(&m.content).0;
             if Some(n) == last {
                 m.content.push_str(&caution);
                 m.content.push_str(&added);
@@ -1666,32 +1681,15 @@ impl Agent {
     }
 
     /// Go's `finish`: counters recorded, the session written, the result built. Not in Go: whichever way the run ended
-    /// (a budget, an interruption, a backend's error as much as an answer), no reply the session keeps holds a value
-    /// its tool output marks as secret, so the file and the next request repeat none. A value whose result was cleared,
-    /// snipped or compacted away is blanked in everything else the session keeps but the person's own messages (a
-    /// call's arguments, a result that shows it without a name, a summary, the record of commands): the next run does
-    /// not know it for a secret, so it may not see it either.
+    /// (a budget, an interruption, a backend's error as much as an answer), what is saved holds no secret, and the
+    /// person's message of this prompt neither.
     fn finish(&mut self, mut r: Run, stop: &str, out: &str, turns: i64) -> (Option<RunResult>, Option<String>) {
-        let gone = r.known.gone(&r.sess.messages);
-        if !gone.is_empty() {
-            for m in r.sess.messages.iter_mut().filter(|m| m.role != "system" && (m.role != "user" || !m.kind().is_empty())) {
-                hide_in_message(m, &gone);
-            }
-            for e in &mut r.sess.file_history {
-                for (_, v) in e.iter_mut().filter(|(k, _)| matches!(k.as_str(), "command" | "result_preview")) {
-                    if let Any::String(text) = v {
-                        *text = hide(text, &gone).0;
-                    }
-                }
-            }
+        r.keep();
+        // the plan is kept beside the messages
+        for text in [&mut self.plan.pending, &mut self.plan.note] {
+            *text = r.known.clean(text);
         }
-        let secrets = r.secrets();
-        for m in r.sess.messages.iter_mut().filter(|m| m.role == "assistant") {
-            let (clean, changed) = hide(&m.content, &secrets);
-            if changed {
-                m.content = clean;
-            }
-        }
+        self.known = std::mem::take(&mut r.known);
         if let Some(t) = &self.opts.tiers {
             if let Some(rec) = t.record(r.sess.plugin_state.get("compute_tiers")) {
                 r.sess.plugin_state.insert("compute_tiers".into(), Any::Object(rec));
@@ -1776,8 +1774,7 @@ impl Agent {
         let target = if snap.exceeds_hard { snap.hard } else { snap.soft };
         let overhead = snap.projected - message_tokens(&r.sess.messages);
         let goal = (target - overhead).max(0);
-        let secrets = r.secrets();
-        let (mut changed, evs) = reduce(&mut r.sess, &ReduceOpts { target: goal, preserve, turn, secrets, ..Default::default() });
+        let (mut changed, evs) = reduce(&mut r.sess, &ReduceOpts { target: goal, preserve, turn, ..Default::default() });
         self.emit_all(r, evs);
         let mut strategy = "snip".to_owned();
         if message_tokens(&r.sess.messages) > goal {
@@ -1833,8 +1830,12 @@ impl Agent {
     /// Go's `request`.
     fn request(&self, r: &Run) -> Request {
         let rt = &self.opts.runtime;
+        let mut messages: Vec<llm::Message> = r.sess.messages.iter().map(Message::wire).collect();
+        if let Some(at) = r.sess.messages.iter().rposition(|m| m.role == "user" && m.message_id == r.typed.0) {
+            messages[at].content.clone_from(&r.typed.1);
+        }
         let mut req = Request {
-            messages: r.sess.messages.iter().map(Message::wire).collect(),
+            messages,
             tools: self.registry.specs(),
             schema: rt.output_schema.clone(),
             stream: rt.stream_model_responses,
@@ -1855,6 +1856,7 @@ impl Agent {
     /// Go's `callModel`: one model call (with the single reactive-compaction retry), the assistant message committed.
     fn call_model(&mut self, ctx: &Ctx, r: &mut Run, turn: i64, preserve: i64) -> Result<Turn, String> {
         let attempt = |a: &Agent, r: &mut Run| -> (Result<Turn, LlmError>, Request, Option<usize>) {
+            r.keep();
             let req = a.request(r);
             let mut stream_idx: Option<usize> = None;
             let client = a.opts.client.clone();
@@ -1930,8 +1932,7 @@ impl Agent {
                 let mut changed = self.notes_compact(r, turn, half, true);
                 if !changed {
                     let notes = self.vetted_notes(r, turn);
-                    let secrets = r.secrets();
-                    let opts = ReduceOpts { target: 0, allow_compaction: true, reactive: true, preserve: half, turn, notes, secrets };
+                    let opts = ReduceOpts { target: 0, allow_compaction: true, reactive: true, preserve: half, turn, notes };
                     let (c, evs) = reduce(&mut r.sess, &opts);
                     changed = c;
                     self.emit_all(r, evs);
@@ -1984,6 +1985,7 @@ impl Agent {
         if !t.reasoning.is_empty() {
             r.sess.messages[idx].set_meta("has_reasoning", Any::Bool(true));
         }
+        r.keep();
         Ok(t)
     }
 
@@ -2126,8 +2128,7 @@ impl Agent {
             self.take_tier_events(r);
             let helper_spent = (r.child_model_calls - helpers_before.0, r.child_tool_calls - helpers_before.1);
             // the secrets go here, where a line of the text is a line still, and out of the previews in the metadata too
-            res.content = redact(&res.content);
-            res.metadata = scrub_any(&Any::Object(res.metadata), &redact).into_object().unwrap_or_default();
+            r.known.clean_result(&mut res, call.arguments.as_ref().is_some_and(names_source));
             if stream && res.metadata.get("streamed") != Some(&Any::Bool(true)) {
                 for chunk in chunks(&res.content, 400) {
                     self.emit(
@@ -2202,7 +2203,7 @@ impl Agent {
             }
             {
                 let m = &mut r.sess.messages[idx];
-                m.content = redact(&tool_result_body(&call.name, res.ok, &res.content, &res.metadata));
+                m.content = tool_result_body(&call.name, res.ok, &res.content, &res.metadata);
                 m.state = STATE_FINAL.into();
                 m.stop_reason = "tool_completed".into();
                 for (k, v) in &res.metadata {
@@ -2222,7 +2223,7 @@ impl Agent {
                     ("tool_call_id", s(&call.id)),
                     ("ok", Any::Bool(res.ok)),
                     ("metadata", Any::Object(res.metadata.clone())),
-                    ("content", s(&clip_runes(&redact(&res.content), 20000))),
+                    ("content", s(&clip_runes(&res.content, 20000))),
                 ]),
             );
             self.record_history(r, call, &res, turn, helper_spent);
@@ -2379,10 +2380,9 @@ impl Agent {
         }
         let window = self.window();
         // the notes are a file that outlives the results they were written from: no secret value goes into them
-        let secrets = r.secrets();
-        let fresh = hidden_copies(&r.sess.messages[covered as usize..], &secrets);
-        let fresh = tail_within(&fresh, NOTES_TOOL_RESULT_MAX, window.max(4096) * 2);
-        let mut prev = hide(&self.read_notes(&r.sess.id), &secrets).0;
+        r.keep();
+        let fresh = tail_within(&r.sess.messages[covered as usize..], NOTES_TOOL_RESULT_MAX, window.max(4096) * 2);
+        let mut prev = r.known.clean(&self.read_notes(&r.sess.id));
         if prev.is_empty() {
             prev = "(no notes yet)".into();
         }
@@ -2410,7 +2410,7 @@ impl Agent {
         self.count_unanswered(r, &req);
         let t = got.map_err(|e| format!("notes model call failed: {}", e.text()))?;
         let u = self.charge(r, &t, &req);
-        let text = normalise_notes(&hide(&t.content, &secrets).0).ok_or("notes reply had no usable sections")?;
+        let text = normalise_notes(&r.known.clean(&t.content)).ok_or("notes reply had no usable sections")?;
         let path = self.notes_path(&r.sess.id);
         if path.is_empty() {
             return Err("cannot write notes: the session folder leads out of the workspace".into());
@@ -2438,7 +2438,7 @@ impl Agent {
             return String::new();
         }
         // notes an earlier version wrote may hold a value
-        let text = hide(&self.read_notes(&r.sess.id), &r.secrets()).0;
+        let text = r.known.clean(&self.read_notes(&r.sess.id));
         if text.is_empty() {
             return String::new();
         }
@@ -2502,8 +2502,7 @@ impl Agent {
         if ctx.err().is_some() {
             return String::new();
         }
-        let secrets = r.secrets();
-        match compact_pass(&mut r.sess, &ReduceOpts { preserve, turn, notes, secrets, ..Default::default() }) {
+        match compact_pass(&mut r.sess, &ReduceOpts { preserve, turn, notes, ..Default::default() }) {
             Some(e) => {
                 self.emit(r, e);
                 "heuristic".into()
@@ -2516,8 +2515,7 @@ impl Agent {
     #[allow(clippy::too_many_arguments)]
     fn llm_compact(&mut self, ctx: &Ctx, r: &mut Run, turn: i64, prefix: usize, cut: usize, preserve: i64, notes: &str) -> bool {
         let window = self.window();
-        let secrets = r.secrets();
-        let mut groups = group_messages(&hidden_copies(&r.sess.messages[prefix..cut], &secrets));
+        let mut groups = group_messages(&r.sess.messages[prefix..cut]);
         let count = cut - prefix;
         let budget_chars = window.max(2048) * 3;
         let mut usage = Usage::default();
@@ -2597,7 +2595,7 @@ impl Agent {
                 retries += 1;
                 continue;
             }
-            let summary = hide(&clean_summary(&reply.map(|t| t.content).unwrap_or_default()), &secrets).0;
+            let summary = r.known.clean(&clean_summary(&reply.map(|t| t.content).unwrap_or_default()));
             if summary.is_empty() {
                 return fail(self, r, "empty_response");
             }
@@ -2805,6 +2803,7 @@ impl Agent {
             Err(e) => return fail(format!("cannot start the {} helper: {e}", p.name), BTreeMap::new()),
         };
         child.tell.clone_from(&self.tool_ctx.tell);
+        child.known = r.known.for_helper();
         let names = child.registry.names();
         self.emit(
             r,

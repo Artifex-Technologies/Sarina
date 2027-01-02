@@ -24,8 +24,9 @@ Contents:
   `sarina app-host`, the interface behind Sarina's local app (docs/CONTRACTS.md
   "The app host"): the socket in the account's run-time folder starts the host
   on the first connection, and the host ends after five idle minutes. The
-  service runs `sarina app-host --cwd %h/Documents/Sarina`: Sarina works in
-  `~/Documents/Sarina`, made 0700 when missing (docs/CONTRACTS.md "The
+  service runs `sarina app-host`: Sarina works in the folder `Sarina` of the
+  desktop's documents folder, made 0700 when missing, or in
+  `~/Documents/Sarina` when that one has files in it (docs/CONTRACTS.md "The
   workspace"); another folder is set with `systemctl --user edit
   sarina-app-host.service` (an empty `ExecStart=`, then one with its own
   `--cwd`). This PKGBUILD does not install them.

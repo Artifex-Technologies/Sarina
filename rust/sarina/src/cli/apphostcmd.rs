@@ -1,7 +1,7 @@
 //! Not in Go (SAR-138): `sarina app-host`, the interface behind Sarina's local app (docs/CONTRACTS.md "The app host").
 //! The socket handed over by the systemd user socket unit (`packaging/arch/sarina-app-host.socket`), or bound here at
 //! `$XDG_RUNTIME_DIR/labyrinth-sarina/app.sock`; the model from the environment (`OPENAI_*`, as the unit reads it from
-//! sarina.env); the workspace `~/Documents/Sarina`, made when missing (`app::workspace`); what a run may do from the
+//! sarina.env); the workspace `Sarina` in the documents folder, made when missing (`app::workspace`); what a run may do from the
 //! access tier alone; keeps the conversation marker Heimdall waits on while a run is in progress or a window has a
 //! conversation open (`convmark`); ends after a few idle minutes, or on SIGTERM, SIGINT or SIGHUP, the same way.
 
@@ -76,7 +76,7 @@ pub fn app_host(env: &mut Env, args: &[String]) -> i32 {
         None => Arc::new(|k: &str| Env::default().getenv(k)),
     };
     let mut fs = FlagSet::new("app-host");
-    fs.string("cwd", "", "the folder Sarina works in (default ~/Documents/Sarina, created if it's missing)");
+    fs.string("cwd", "", "the folder Sarina works in (default: Sarina in your documents folder, created if it's missing)");
     fs.string(
         "session-dir",
         "",
@@ -141,10 +141,14 @@ pub fn app_host(env: &mut Env, args: &[String]) -> i32 {
             return EXIT_USAGE;
         }
     };
-    if let Chosen::Home { home, default, why } = &cwd {
-        env.eprintln(&format!(
+    match &cwd {
+        Chosen::Home { home, default, why } => env.eprintln(&format!(
             "sarina app-host: couldn't use {default} ({why}). Sarina works in your home folder {home} instead and asks before every change to a file"
-        ));
+        )),
+        Chosen::Documents { path, wanted, why } => {
+            env.eprintln(&format!("sarina app-host: couldn't use {wanted} ({why}). Sarina works in {path} instead"))
+        }
+        Chosen::Default(_) | Chosen::Given(_) => {}
     }
     let cwd = cwd.path().to_owned();
     let mut st = default_state(&*getenv, &cwd);

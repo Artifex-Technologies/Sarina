@@ -8,7 +8,7 @@ use std::sync::{Arc, LazyLock};
 use regex::Regex;
 
 use crate::agent::run::{Agent, Options as AgentOptions, RunResult, TierTracker};
-use crate::agent::secrets::{auth_name, secret_name};
+use crate::agent::secrets::{auth_name, is_test_result, secret_name};
 use crate::config::{ModelConfig, RuntimeConfig};
 use crate::goany::Any;
 use crate::goregexp;
@@ -40,11 +40,11 @@ fn replace_settings(re: &Regex, s: &str, with: &dyn Fn(&regex::Captures) -> Stri
     let mut out = String::with_capacity(s.len());
     let (mut copied, mut at) = (0, 0);
     while let Some(c) = re.captures_at(s, at) {
-        let (Some(all), Some(head), Some(value)) = (c.get(0), c.get(1), c.get(3)) else { break };
+        let (Some(all), Some(head), Some(name), Some(value)) = (c.get(0), c.get(1), c.get(2), c.get(3)) else { break };
         let v = value.as_str().trim_matches(['"', '\'']);
         // `Authorization: Bearer` with nothing to hide after it
-        let scheme_only = auth_name(&c[2]) && ["bearer", "basic", "digest", "negotiate"].iter().any(|w| v.eq_ignore_ascii_case(w));
-        if !scheme_only && secret_name(&c[2], v) {
+        let scheme_only = auth_name(name.as_str()) && ["bearer", "basic", "digest", "negotiate"].iter().any(|w| v.eq_ignore_ascii_case(w));
+        if !scheme_only && secret_name(name.as_str(), v) && !is_test_result(s, name.range(), value.range()) {
             out.push_str(&s[copied..head.end()]);
             out.push_str(&with(&c));
             copied = all.end();

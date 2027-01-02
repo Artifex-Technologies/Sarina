@@ -172,7 +172,7 @@ impl FileState {
     }
 
     /// Counts one write or edit attempt on path; true when the edit-loop guard now refuses it.
-    fn attempt(&self, path: &[u8]) -> (i64, bool) {
+    pub fn attempt(&self, path: &[u8]) -> (i64, bool) {
         let mut st = self.lock();
         let n = st.edits.entry(path.to_vec()).or_insert(0);
         *n += 1;
@@ -524,7 +524,7 @@ pub fn list_dir(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
 
 // ---- write_file and edit_file ----------------------------------------------------------------------------------------------
 
-fn edit_loop_error(path: &str, n: i64) -> String {
+pub fn edit_loop_error(path: &str, n: i64) -> String {
     format!(
         "refusing attempt {n} to change {path}: you have already tried more than {EDIT_LOOP_LIMIT} times in a row without a change that \
          worked. Stop editing it. \

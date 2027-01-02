@@ -106,6 +106,23 @@ fn todo_tools_do_not_wait_on_named_pipes() {
     }
 }
 
+/// The lists are files beside the sessions: a secret in a title or a step is hidden in them.
+#[test]
+fn the_lists_hold_no_secret() {
+    for (name, json) in [
+        ("task_create", r#"{"title":"set db_password=hunter22xyz","task_id":"a"}"#),
+        ("todo_write", r#"{"items":[{"title":"set db_password=hunter22xyz"}]}"#),
+        ("update_plan", r#"{"items":[{"step":"set db_password=hunter22xyz","status":"pending"}]}"#),
+    ] {
+        let (ws, store) = workspace(&format!("secret-{name}"));
+        let r = Registry::new(todo_tools()).execute(name, args(json), &context(&ws));
+        assert!(r.ok, "{name}: {}", r.content);
+        let kept: String = std::fs::read_dir(&store).unwrap().map(|f| std::fs::read_to_string(f.unwrap().path()).unwrap()).collect();
+        assert!(kept.contains("set db_password=[REDACTED:assignment]") && !kept.contains("hunter22xyz"), "{name}: {kept}");
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+}
+
 #[test]
 fn todo_tools_do_not_read_huge_files() {
     let (ws, store) = workspace("huge");

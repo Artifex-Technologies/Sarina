@@ -9,6 +9,7 @@ pub mod limits;
 pub mod prompt;
 pub mod run;
 pub mod secrets;
+pub mod source_text;
 
 /// An event the loop emits (Go's `map[string]any`).
 pub type Event = std::collections::BTreeMap<String, crate::goany::Any>;
