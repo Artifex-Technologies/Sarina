@@ -352,7 +352,8 @@ mod tests {
         assert!(prepare_in(&h.s(), "/no-such-disk/Documents").unwrap_err().contains("/no-such-disk"));
         let root = std::fs::File::open("/").unwrap();
         let usr = step(&root, "usr", "/usr", true).unwrap();
-        step(&usr, "share", "/usr/share", true).unwrap();
+        // (not /usr/share: on GitHub's computers every account may write to it)
+        step(&usr, "lib", "/usr/lib", true).unwrap();
         // one that is missing is not made, also where it could be
         assert!(step(&std::fs::File::open(&h.0).unwrap(), "disk", "disk", true).is_err());
         assert!(!h.0.join("disk").exists());
