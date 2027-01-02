@@ -16,7 +16,7 @@
 # still SKIP: fill it in from the release's tarball before publishing to the AUR.
 
 pkgname=sarina
-pkgver=1.5.1
+pkgver=1.6.0
 pkgrel=1
 pkgdesc="AI assistant that runs on a local model, with optional voice"
 arch=('x86_64' 'aarch64')
