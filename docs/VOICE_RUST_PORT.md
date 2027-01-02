@@ -208,6 +208,11 @@ side-by-side tests pass again, except the one that checks the old wording):
   prefetch a second time (docs/CONTRACTS.md, "The spoken-question programs"). The Python never set it; the side-by-side
   tests check it (on that call and no other) and take it out of the comparison; no recording changed.
   `tests/addon_turn.rs` runs it with the real core.
+- **"Open Steam"** (2027-01-02). When the microphone heard the words (`LABYRINTH_VOICE_WHISPER_S` is set) and they hold a
+  verb like "open", the program runs `sarina open-app` before anything else, after the echo check. What it prints is the
+  answer, and no model is asked; otherwise the turn goes on as before, with `open_app` in its `--tools`
+  (docs/CONTRACTS.md, "The spoken-question programs"). The Python had none of it; no recording changed. `tests/turns.rs`
+  and `tests/command.rs` check it.
 - **A note the model saved is still said** (2026-12-11). When the model of a spoken question saves a note and its
   answer leaves out what it saved, the core adds a short form of it after the answer, with where it was saved or that
   saving failed (docs/CONTRACTS.md, "The spoken-question programs"). The port reads it as more of the streamed answer;

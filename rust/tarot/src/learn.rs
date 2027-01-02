@@ -110,6 +110,16 @@ impl Progress {
         c.seen = c.seen.saturating_add(1);
     }
 
+    /// Takes one count of [`Progress::saw`] back (a card that was not the one drawn); a card known by nothing else is as if
+    /// it had never been met.
+    pub fn unsaw(&mut self, id: &str) {
+        let Some(c) = self.cards.get_mut(id) else { return };
+        c.seen = c.seen.saturating_sub(1).max(0);
+        if *c == CardProgress::default() {
+            self.cards.remove(id);
+        }
+    }
+
     /// Records a quiz answer as Sarina judged it: "right", "partly" or anything else for wrong. `now` in Unix seconds.
     pub fn record(&mut self, id: &str, result: &str, now: i64) {
         let c = self.card(id);

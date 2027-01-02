@@ -406,53 +406,65 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   The core takes it out of its environment with the others and then runs no add-on's prefetch for that call (the first
   one had it); the add-on's rule and tools are there as before. One set from outside is removed. The voice program runs no
   add-on's program and names no add-on tool in its `--tools`: an add-on's spoken part is the core's.
-  Stopping speech (since 2026-12-09): `labyrinth-sarina-speak-voiced` is stopped with SIGTERM (SIGINT and SIGHUP do the
-  same). It ends the player, which runs in a process group of its own (what has not ended after two seconds is
-  killed), removes the sentence files it was sent and `speech.env`, and exits with 128 + the signal (143); the Python
-  died of the signal and left player and files.
-  What is kept for the session (since 2026-12-22): `speech.env` (while a sentence plays: its start in milliseconds, then
-  its loudness, 0 to 100 for every 50 ms, which the panel draws), `route-cache.json`, `embed-cache.json` and
-  `timing.log` (with `LABYRINTH_VOICE_TIMING=1`) are written in `$XDG_RUNTIME_DIR/labyrinth-sarina` only while both
-  folders are this account's own and no links, as the app host's conversation marker is. `speech.env` and the caches
-  are replaced whole, by a new file renamed over the name. Where the folder is not this account's, a question is answered
-  as usual and `labyrinth-sarina-speak-voiced` exits 1 without speaking, as when the voice service is not there: its
-  caller then speaks with the other voice.
-  The conversation marker (since 2026-12-10): `labyrinth-ask-sarina` keeps a conversation (`--conversation ID`; letters,
-  digits, `-` and `_`) in `$XDG_RUNTIME_DIR/labyrinth-sarina/conv-ID.session`, made empty before the first question is
-  passed on and holding the session's id once a turn has made one (empty means no session yet; its time is made now
-  before every later turn is passed on, so a follow-up after a long pause counts again), and in
+  **Opening an app (since 2027-01-02).** A question counts as heard by the microphone while `LABYRINTH_VOICE_WHISPER_S`
+  (the speech program's seconds, which `labyrinth-sarina-ask` sets on every question it passes on) is set and not empty.
+  For a heard question with a verb like "open" the voice program first runs `sarina open-app -- WHAT WAS SAID` in the
+  question's folder: status 0 and a sentence on standard output, and that is the whole answer (the model isn't asked, no
+  note is looked up, the turn is kept in `conv-ID.session.last`); any other status, or nothing printed, and the question
+  goes on as usual. `sarina open-app` answers only a sentence that is nothing but requests to open apps ("Opening Steam.",
+  "Here's Steam." for one that has a window, "Which one: A or B? Say "open" and the name.", "There's no app called X
+  installed.", why it is refused); status 1 with nothing printed: it isn't one, or the tool policy denies `open_app` or
+  can't be read; 2: no words; 3: Heimdall contains Sarina. After an answer that holds "Which one: " the voice program asks
+  the core before it takes the words for an echo of that question. A heard question's `--tools` also names `open_app`
+  (argument `app`, a name). The core offers that tool only while `SARINA_SAID` is set, `SARINA_SAID_AGAIN` is not, and the
+  words in `SARINA_SAID` ask for an app; what the model names only chooses among the apps those words name. A question
+  that is spoken to but was not heard (the crash watch's) has neither. Stopping speech (since 2026-12-09):
+  `labyrinth-sarina-speak-voiced` is stopped with SIGTERM (SIGINT and SIGHUP do the same). It ends the player, which runs
+  in a process group of its own (what has not ended after two seconds is killed), removes the sentence files it was sent
+  and `speech.env`, and exits with 128 + the signal (143); the Python died of the signal and left player and files. What
+  is kept for the session (since 2026-12-22): `speech.env` (while a sentence plays: its start in milliseconds, then its
+  loudness, 0 to 100 for every 50 ms, which the panel draws), `route-cache.json`, `embed-cache.json` and `timing.log`
+  (with `LABYRINTH_VOICE_TIMING=1`) are written in `$XDG_RUNTIME_DIR/labyrinth-sarina` only while both folders are this
+  account's own and no links, as the app host's conversation marker is. `speech.env` and the caches are replaced whole, by
+  a new file renamed over the name. Where the folder is not this account's, a question is answered as usual and
+  `labyrinth-sarina-speak-voiced` exits 1 without speaking, as when the voice service is not there: its caller then speaks
+  with the other voice. The conversation marker (since 2026-12-10): `labyrinth-ask-sarina` keeps a conversation
+  (`--conversation ID`; letters, digits, `-` and `_`) in `$XDG_RUNTIME_DIR/labyrinth-sarina/conv-ID.session`, made empty
+  before the first question is passed on and holding the session's id once a turn has made one (empty means no session
+  yet; its time is made now before every later turn is passed on, so a follow-up after a long pause counts again), and in
   `conv-ID.session.last` (the last question and answer), rewritten after every answer. A question without a conversation,
   typed or spoken, has `conv-once-PID-N.session` there while it runs, removed when it ends (left behind only when the
   program is killed). Typed and spoken questions are marked the same way. The program never removes a conversation's
   marker (the panel does when the conversation ends) and does not make one again that was removed while it answered; a
   marker that is a link, or not this account's own regular file, is neither followed nor written, and nothing is read or
   written in the folder when it or `$XDG_RUNTIME_DIR` is a link or not this account's (since 2026-12-28 for a conversation
-  too: its question is then answered as one without a conversation). Heimdall reads the
-  markers' names and times to hold its advisories while someone is talking to Sarina. The core keeps markers of its own
-  in the same folder, by the same rules (since 2026-12-11): `sarina app-host` keeps `conv-app.session` (section "The app
-  host"), and the interactive `sarina chat` (and `sarina resume` without a prompt, the same loop) keeps
-  `conv-chat.PID-N.session` from its first prompt until it ends, its time made now every minute, removed at `/exit`, the
-  end of input and Ctrl-C at the prompt. Since 2026-12-31 that marker holds the id of the saved session the chat is in, `-`
-  while it is in none, and nothing while its first question is being answered (the app host's `session_delete` and
-  the console's deletion read it). It is left only when the program is killed (SIGKILL, SIGTERM), and then counted by
-  Heimdall for at most ten minutes after its last refresh. A one-turn `sarina chat PROMPT` or `sarina resume ID PROMPT`
-  keeps no `conv-` marker: its caller does (`labyrinth-ask-sarina` marks every question it asks).
-  **The marker of one turn (since 2026-12-31): `turn-KIND.PID-N.session`**, in the same folder and by the same rules.
-  `sarina resume` (KIND `resume`), the integration service (`service`) and the web console (`console`) keep it while they
-  go on with a saved conversation: made before the conversation's file is read, holding its id, its time made now every
-  minute, removed when the answer is there. A new conversation has none: its file is written when the turn is over, and
-  until then nobody can name it. Its name does not begin with `conv-`, and **Heimdall must not count it**: a program can
-  ask for such a turn every few minutes, Heimdall itself does, and that must not hold up its advisories; a `turn-` marker
-  says which conversation is in use, not that a person is talking. It counts only while the process PID is there: a
-  program that was killed leaves its marker, which then counts for nothing, and the next turn's program removes it.
-  The app host's `session_delete` and the console's `DELETE /api/sessions/ID` read both kinds and refuse by the same rules
-  (the console with status 409). The packaged service runs as the account `sarina` without a run-time folder and so keeps
-  no marker; what it saves is that account's own file, which neither of them deletes.
+  too: its question is then answered as one without a conversation). Heimdall reads the markers' names and times to hold
+  its advisories while someone is talking to Sarina. The core keeps markers of its own in the same folder, by the same
+  rules (since 2026-12-11): `sarina app-host` keeps `conv-app.session` (section "The app host"), and the interactive
+  `sarina chat` (and `sarina resume` without a prompt, the same loop) keeps `conv-chat.PID-N.session` from its first
+  prompt until it ends, its time made now every minute, removed at `/exit`, the end of input and Ctrl-C at the prompt.
+  Since 2026-12-31 that marker holds the id of the saved session the chat is in, `-` while it is in none, and nothing
+  while its first question is being answered (the app host's `session_delete` and the console's deletion read it). It is
+  left only when the program is killed (SIGKILL, SIGTERM), and then counted by Heimdall for at most ten minutes after its
+  last refresh. A one-turn `sarina chat PROMPT` or `sarina resume ID PROMPT` keeps no `conv-` marker: its caller does
+  (`labyrinth-ask-sarina` marks every question it asks). **The marker of one turn (since 2026-12-31):
+  `turn-KIND.PID-N.session`**, in the same folder and by the same rules. `sarina resume` (KIND `resume`), the integration
+  service (`service`) and the web console (`console`) keep it while they go on with a saved conversation: made before the
+  conversation's file is read, holding its id, its time made now every minute, removed when the answer is there. A new
+  conversation has none: its file is written when the turn is over, and until then nobody can name it. Its name does not
+  begin with `conv-`, and **Heimdall must not count it**: a program can ask for such a turn every few minutes, Heimdall
+  itself does, and that must not hold up its advisories; a `turn-` marker says which conversation is in use, not that a
+  person is talking. It counts only while the process PID is there: a program that was killed leaves its marker, which
+  then counts for nothing, and the next turn's program removes it. The app host's `session_delete` and the console's
+  `DELETE /api/sessions/ID` read both kinds and refuse by the same rules (the console with status 409). The packaged
+  service runs as the account `sarina` without a run-time folder and so keeps no marker; what it saves is that account's
+  own file, which neither of them deletes.
 - **Who uses it:** Labyrinth_OS's image (its `/usr/local/bin` names link to `/usr/bin/sarina-voice`), Yggdrasil's talk key
   (through the panel and `labyrinth-sarina-ask`); the core (`SARINA_SAID`, `SARINA_SPOKEN_ROUTE`,
-  `SARINA_SAID_AGAIN`); the conversation marker: Yggdrasil's panel (removes it), Heimdall (reads its name and time), and the
-  app host and the web console (read which conversation it names, before they delete one).
-- **Where:** `packaging/voice/src/` (`ask.rs`: `SAID`, `ROUTE`, `AGAIN`; `convmark.rs`: the marker); the core's markers
+  `SARINA_SAID_AGAIN`, `sarina open-app`); the conversation marker: Yggdrasil's panel (removes it), Heimdall (reads its
+  name and time), and the app host and the web console (read which conversation it names, before they delete one).
+- **Where:** `packaging/voice/src/` (`ask.rs`: `SAID`, `ROUTE`, `AGAIN`, `OPEN_APP`; `convmark.rs`: the marker); opening
+  an app: `rust/sarina/src/openapp/` (tests `rust/sarina/tests/open_app.rs`); the core's markers
   `rust/sarina/src/convmark.rs` (tests `rust/sarina/tests/conversation_marker.rs`); `rust/sarina/src/trachtenberg.rs`
   (`auto_decisions`), `rust/sarina/src/spoken.rs` (`take_said`, `route_of`), `rust/sarina/src/agent/prompt.rs`
   (`SpokenRoute`); `docs/VOICE_RUST_PORT.md`.
@@ -669,22 +681,37 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     that begins `NOT STARTED:`);
   - **`sarina-tarot voice-prefetch`**: what was said on standard input (or after `--`), and on standard output nothing or
     one JSON object on one line, `{"ran": "mcp__tarot__<tool>", "result": "<that tool's answer>"}`; `result` is
-    untrusted data and the only place stored text appears;
+    untrusted data and the only place stored text appears. While a reading is open a bare "stop", "stop talking", "be
+    quiet" or "enough" changes no file: `ran` is then `mcp__tarot__tarot_state` and `result` that tool's first line plus
+    the instruction to say only "Okay."; "that's all", "finish the reading", "end the reading" and "we're done with the
+    reading" run `tarot_finish`; "take that card back" and its variants run `tarot_undo`;
+  - **the tool `tarot_undo`** (no arguments, `{}`): takes the last recorded card out of the open reading. Its text begins
+    `Taken back: <card>, the place <place>. Cards left in the reading: <n>.` (`card <n>` for the place in a free pull), or
+    says in one sentence that no card is recorded yet, that the reading is already finished, or that none is open. It
+    never writes the journal;
   - **the live marker** `active` in the state folder: a Unix time in decimal digits until which the next thing said
     belongs to tarot (a day from a reading's start while one is open, ten minutes after any other step), written by
-    every tool but `tarot_state`, by the prefetch when it acted, and by `begin`;
+    every tool but `tarot_state`, by the prefetch when it acted (not for "stop" during a reading), and by `begin`;
   - **the state it keeps**: `reading.json`, `progress.json` (state), `journal.jsonl` (data,
     `$XDG_DATA_HOME/sarina-tarot`), `settings.json` (config, `$XDG_CONFIG_HOME/sarina-tarot`), with the Go program's
     keys plus `deck_name` in the settings; whoever changes them holds an exclusive `flock` on the state folder itself
     while it reads and writes (a reader of `view.json` needs none: every file is replaced whole by a rename); optional card pictures are `cards/<card id>.png` in the data folder;
+    `notes.json` (state) is `{"vault": "<folder>", "through": "<id of the last journal entry in the notes>"}`;
+  - **the notes in the vault** (`SARINA_VAULT`, which the core hands the program; without it, or without that folder,
+    none): `Tarot/Readings/YYYY-MM-DD.md`, `Tarot/Cards/<Card name>.md` and `Tarot/Progress.md`, written when a reading is
+    finished, through the core's own `Vault::change` (the place rules of `vault_write`, the lock on the note's folder, a
+    rename). The journal stays the source. What is written by hand stays: readings and card lines are only added, and the
+    program rewrites only what stands between `<!-- progress: ... -->` and `<!-- end of the progress -->`, and between
+    `<!-- reading <id> -->` and `<!-- end of this reading's interpretation -->` while that is still its own text. The
+    format is in [`rust/tarot/README.md`](../rust/tarot/README.md), "Notes in the vault";
   - **the add-on file's shape** (`addons/README.md`): `id`, `name`, `description`, `ask`, `words`, `mcpServers` (with
     `read_only_tools`, here only `tarot_state`), `enables`, `voice.tools`, `voice.prefetch`, `voice.rule`.
 - **Who uses it:** Yggdrasil's window (`sarina-tarot-window`: it reads `view.json`, writes `window.pid`, runs `begin`)
   and Labyrinth_OS's package recipe (the program and the files of `addons/tarot`). This side is live; those two are
   marked **agreed** in ECOSYSTEM.md.
-- **Where:** `rust/tarot/src/` (`view.rs`, `menu.rs`, `prefetch.rs`, `reading.rs`, `store.rs`, `tools.rs`),
-  `rust/tarot/VIEW.md`, `addons/`; the tests in `rust/tarot/tests/program.rs`. ECOSYSTEM.md section 1, "The Tarot
-  add-on".
+- **Where:** `rust/tarot/src/` (`view.rs`, `menu.rs`, `notes.rs`, `prefetch.rs`, `reading.rs`, `store.rs`,
+  `tools.rs`), `rust/tarot/VIEW.md`, `addons/`; the tests in `rust/tarot/tests/program.rs`. ECOSYSTEM.md section 1, "The
+  Tarot add-on".
 
 ## What Sarina uses from others
 
@@ -695,5 +722,8 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
 | The agent socket (`SARINA_LIMBO_SOCKET`), profiles, validation runs, `POST /v1/runs/{id}/stop` for a run that is not waited for any longer (best effort: a Limbo without the route ends it at its time limit) | Limbo | its `docs/QUARANTINE.md`; `rust/sarina/src/limbo.rs` |
 | `POST /v1/review` (`HEIMDALL_REVIEW_URL`), the grant gate, `POST /v1/rules/drafts`, the containment lock, the signed list of behaviour files | Heimdall | its docs; `rust/sarina/src/heimdall.rs`, `guard.rs`, `tiers/`, `reverse.rs`, `trust.rs` |
 | The decision socket (`$XDG_RUNTIME_DIR/norn/norn.sock`): one request line, one answer line | Norn | its `docs/CONTRACTS.md`; `rust/sarina/src/tools/norn.rs` |
+| `labyrinth-launch ID` (starts the desktop entry with that id; status 0 when it did), run in a systemd unit of the session's; without it the entry's own command is run | Labyrinth_OS | its `packages/tools/src/launch.rs`; `rust/sarina/src/openapp/start.rs` |
+| The compositor's control socket (`$XDG_RUNTIME_DIR/yggdrasil-compositor-$WAYLAND_DISPLAY.ctl`): `clients` (the fields id, app id and states) and `activate ID` | Yggdrasil | its `packages/compositor/src/wmctl.rs`; `rust/sarina/src/openapp/start.rs` |
+| The session's `LockedHint` (logind, read with `busctl`): an app is opened only while it is false | systemd; the desktop sets it | `rust/sarina/src/openapp/start.rs` |
 | The `sarina-git` recipe and the voice unit | Labyrinth_OS | `packages/pkgbuilds/sarina-git`, `labyrinth-voiced.service` |
 | The gaming check's output (`labyrinth-gaming check`): the `[WARN]` and `[FAIL]` marks, `optional` or `yet` in a warning about something that isn't set up, `[FAIL] steam missing`, the closing `Result:` line | Labyrinth_OS | its `docs/CONTRACTS.md`; `packaging/voice/src/gaming.rs` |

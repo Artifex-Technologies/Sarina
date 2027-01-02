@@ -54,7 +54,8 @@ file: `$XDG_STATE_HOME/sarina-<id>/active`, or `~/.local/state/sarina-<id>/activ
 a Unix time as decimal digits and nothing else: until then, the next thing said belongs to the add-on even when none of
 its words are in it ("another one", "that's all"). A time that has passed, or one more than 24 hours ahead, counts for
 nothing. The folder and the file must be the account's own, neither of them a link. The add-on's program writes the file
-from every way in: each tool call that is not read-only, the prefetch when it acted, and any command its window runs.
+from every way in: each tool call that is not read-only, the prefetch when it acted (not when it only
+read), and any command its window runs.
 
 Tarot writes a day from the start of a reading while one is open, and ten minutes from now after anything else.
 

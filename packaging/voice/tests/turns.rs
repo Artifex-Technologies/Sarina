@@ -376,3 +376,72 @@ fn the_days_note_is_read_from_the_environments_vault() {
     assert!(c.output().unwrap().status.success());
     assert_eq!(w.sarina_calls("daily-report"), [["--path", w.path("B").as_str(), "--max-age", "15"]]);
 }
+
+// ---- "open Steam" (the core's `sarina open-app`, which decides; rust/sarina/tests/open_app.rs)
+
+/// What labyrinth-sarina-ask sets when the words came from the microphone.
+const HEARD: (&str, &str) = ("LABYRINTH_VOICE_WHISPER_S", "0.4");
+
+#[test]
+fn a_heard_request_to_open_an_app_is_answered_without_the_model() {
+    let w = World::new("open");
+    w.sarina(&format!("open-app) printf 'Opening Steam.\\n' ;;\nroute) printf 'chat\\n' ;;\n{}", chat_answers("Not asked.")));
+    let (code, out) = w.ask(&["--voice", "--conversation", "o1", "(Style hint: calm) Open Steam."], &[HEARD]);
+    assert_eq!((code, out.as_str()), (0, "Opening Steam.\n"));
+    assert_eq!(w.calls(), [["sarina", "open-app", "--", "Open Steam."]], "the words alone, and nothing else is run");
+    let last = w.read("run/labyrinth-sarina/conv-o1.session.last");
+    assert_eq!(last.as_deref(), Some("Open Steam.\nOpening Steam."), "the turn was kept");
+    // it runs in the question's folder, as the chat would: that folder's policy holds
+    w.sarina("open-app) printf 'In %s.\\n' \"$PWD\" ;;");
+    let (_, out) = w.ask(&["--voice", "--cwd", &w.path("home"), "open Steam"], &[HEARD]);
+    assert_eq!(out, format!("In {}.\n", w.path("home")));
+}
+
+#[test]
+fn what_is_no_plain_request_goes_to_the_model_as_ever() {
+    // the core says that it isn't one (status 1), that it is contained (3), or nothing at all
+    for refusal in ["exit 1", "printf 'half' ; exit 3", ":"] {
+        let w = World::new("open-not");
+        w.sarina(&format!("open-app) {refusal} ;;\nroute) printf 'gaming\\n' ;;\n{}", chat_answers("It opens slowly.")));
+        let (code, out) = w.ask(&["--voice", "why does Steam open so slowly"], &[HEARD]);
+        assert_eq!((code, out.as_str()), (0, "It opens slowly.\n"), "{refusal}");
+        assert_eq!(w.sarina_calls("open-app").len(), 1);
+        let chat = &w.sarina_calls("chat")[0];
+        assert!(chat.iter().any(|a| a.ends_with(",open_app")), "{chat:?}");
+    }
+}
+
+#[test]
+fn only_what_the_microphone_heard_opens_an_app() {
+    let w = World::new("open-unheard");
+    w.sarina(&format!("open-app) printf 'Opening Steam.\\n' ;;\nroute) printf 'gaming\\n' ;;\n{}", chat_answers("No.")));
+    // the crash watch's question is spoken to as well, and nobody said it; a typed one is not spoken
+    for args in [&["--voice", "open Steam"][..], &["open Steam"][..]] {
+        let (code, out) = w.ask(args, &[]);
+        assert_eq!((code, out.trim_end()), (0, "No."), "{args:?}");
+    }
+    assert_eq!(w.ask(&["open Steam"], &[HEARD]).0, 0);
+    // and words without such a verb cost no look
+    assert_eq!(w.ask(&["--voice", "close Steam"], &[HEARD]).0, 0);
+    assert_eq!(w.sarina_calls("open-app"), Vec::<Vec<String>>::new());
+    let chats = w.sarina_calls("chat");
+    assert_eq!(chats.iter().filter(|c| c.iter().any(|a| a.contains("open_app"))).count(), 1, "the heard one alone: {chats:?}");
+}
+
+#[test]
+fn the_answer_to_which_one_is_no_echo_of_the_question() {
+    let w = World::new("open-which");
+    let which = "Which one: Files from Flatpak or Files from the system? Say \"open\" and the name.";
+    // the core's two answers: a request to open, and anything else
+    w.sarina("open-app) case \"$3\" in open*) printf 'Opening Files.\\n' ;; *) exit 1 ;; esac ;;");
+    let last = "run/labyrinth-sarina/conv-w1.session.last";
+    let ask = |said: &str| {
+        w.write(last, &format!("open steam and files\nOpening Steam. {which}"));
+        w.ask(&["--voice", "--conversation", "w1", said], &[HEARD])
+    };
+    assert_eq!(ask("open Files from Flatpak"), (0, "Opening Files.\n".into()));
+    assert_eq!(w.read(last).as_deref(), Some("open Files from Flatpak\nOpening Files."));
+    // the question itself coming back still is one
+    let (code, out) = ask("Which one: files from Flatpak or files from the system? Say open and the name.");
+    assert_eq!((code, out.starts_with("I did not catch that")), (3, true), "{out}");
+}

@@ -23,6 +23,10 @@ pub const DRAFT_WITHDRAWN: &str = "\x1edraft withdrawn\x1e";
 // What a spoken question may use: reading, and her vault (the only place it may write, through the vault's own safety gate).
 pub const VOICE_TOOLS: &str = "read_file,list_dir,glob_search,grep_search,vault_search,vault_read,vault_write,system_status,crash_detail,stage_binary,reverse_engineer,crypto_identify,crypto_decode,crypto_classic,crypto_hash,crypto_modern,stego_inspect";
 
+/// The one thing a question that came through the microphone may start: an installed app the words themselves ask for. The
+/// core decides which (rust/sarina/src/openapp) and gives the tool only to a turn whose words ask for one.
+pub const OPEN_APP: &str = "open_app";
+
 // One or two sentences by default (2026-11-11): details only when asked for them.
 pub const SPOKEN_BRIEF: &str = "Your answer is spoken aloud: one or two short sentences, about 30 words. Give the answer itself or the one thing to do; details, alternatives and background only when asked for them.";
 
@@ -1943,9 +1947,29 @@ pub fn owner_filled(ctx: &Ctx, rules: &str) -> PyResult<String> {
     Ok(rules.replace("{owner}", &name).replace("{owner_note}", &if note.is_empty() { String::new() } else { format!(" {}", note) }))
 }
 
+/// Whether the question is what the microphone heard: only then did labyrinth-sarina-ask time the speech program. The crash
+/// watch's question is spoken to as well, but nobody said it.
+fn heard(ctx: &Ctx) -> bool {
+    ctx.environ.truthy("LABYRINTH_VOICE_WHISPER_S").is_some()
+}
+
+/// How the core asks which app is meant. The answer ("open Files from Flatpak") is made of the question's own words.
+const WHICH_APP: &str = "Which one: ";
+
+/// "Open Steam": done and answered by the core without the model, when the sentence is nothing else. None: it isn't that.
+/// It runs in the question's folder, whose policy holds for it too.
+fn open_app(said: &str, cwd: &str, env: &Env) -> Option<String> {
+    if !hit(&R_ASKS_TO_OPEN, said) {
+        return None;
+    }
+    let o = proc::run_capture(&argv(&["sarina", "open-app", "--", said]), Some(env), Some(cwd), Some(30.0)).ok()?;
+    let answer = s(py::strip(&py::universal_newlines(py::decode_replace(&o.stdout))));
+    (o.code == 0 && !answer.is_empty()).then_some(answer)
+}
+
 /// The command line a question is handed to `sarina` with: `sarina chat|resume FLAGS -- [SESSION] QUESTION`. A spoken
-/// question's `--tools` is `VOICE_TOOLS` and the owner's LABYRINTH_VOICE_EXTRA_TOOLS; the core adds an add-on's
-/// `voice.tools` itself (docs/CONTRACTS.md "Add-on files").
+/// question's `--tools` is `VOICE_TOOLS`, `OPEN_APP` when it was heard, and the owner's LABYRINTH_VOICE_EXTRA_TOOLS; the
+/// core adds an add-on's `voice.tools` itself (docs/CONTRACTS.md "Add-on files").
 #[allow(clippy::too_many_arguments)]
 pub fn command(
     ctx: &Ctx,
@@ -1970,6 +1994,9 @@ pub fn command(
             .filter(|t| !t.is_empty() && t.chars().all(|c| py::is_alnum(c) || c == '_' || c == '-'))
             .collect();
         let mut tools = vec![s(VOICE_TOOLS)];
+        if heard(ctx) {
+            tools.push(s(OPEN_APP));
+        }
         tools.extend(extra);
         cmd.extend([s("--tools"), tools.join(","), s("--allow-write")]);
         let persona: Vec<String> =
@@ -2099,10 +2126,21 @@ fn run(ctx: &Ctx, prog: &str, args: &[String], timing: &mut Timing) -> PyResult<
         // Sarina's own voice coming back through the microphone is no question: nothing is looked up for it and no note is
         // written about it (the Python checked this after the lookups and after the laugh note)
         let prev = state.as_ref().and_then(convmark::Conversation::last_turn);
-        if prev.as_ref().is_some_and(|(_, ans)| is_echo(&said, ans)) {
+        let echo = prev.as_ref().is_some_and(|(_, ans)| is_echo(&said, ans));
+        let which_app = prev.as_ref().is_some_and(|(_, ans)| ans.contains(WHICH_APP));
+        let opened = if heard(ctx) && (!echo || which_app) { open_app(&said, &a.cwd, &env) } else { None };
+        if echo && opened.is_none() {
             // Yggdrasil's panel compares the start of this sentence ("I did not catch"): it is not reworded here alone
             py::print_flush("I did not catch that: it sounded like my own voice.");
             return Ok(Some(3));
+        }
+        if let Some(answer) = opened {
+            timing.mark("first_sentence");
+            py::print_flush(&answer);
+            if let Some(st) = &state {
+                st.save_turn(&said, &answer);
+            }
+            return Ok(Some(0));
         }
         let topics = route(ctx, &said, &env)?;
         timing.mark("route");
@@ -2234,5 +2272,6 @@ fn run(ctx: &Ctx, prog: &str, args: &[String], timing: &mut Timing) -> PyResult<
     Ok(Some(rc))
 }
 
+rx!(R_ASKS_TO_OPEN, r"(?i)\b(?:open|start|launch|run|fire)\b");
 rx!(R_TRAILING_BLANKS, r"[ \t]+\n");
 rx!(R_THREE_NL, r"\n{3,}");

@@ -49,6 +49,7 @@ pub mod limbo;
 pub mod llm;
 pub mod mcp;
 pub mod memory;
+pub mod openapp;
 pub mod policy;
 pub mod pyfmt;
 pub mod quantum;

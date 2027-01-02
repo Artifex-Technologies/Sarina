@@ -207,6 +207,7 @@ rust/
   limbo.rs           limbo_* tools and commands (validate in a disposable guest)
   chymaera/ fleet/   Argus App console client, firmware advisories, capture analysis; the agent fleet commands
   desktop.rs         application-menu categorisation (reports by default)
+  openapp/           "open Steam", spoken: the desktop's entries, the fixed rules for what was asked, the start outside Sarina
   doctor.rs          read-only checkup of the whole setup
   service.rs gui/ runkit.rs   integration API (:8899) and operator GUI (:8765) over gohttpd (Go's HTTP server)
   app/               `sarina app-host`: the local app's socket, protocol, run, cards and workspace (docs/CONTRACTS.md "The app host");

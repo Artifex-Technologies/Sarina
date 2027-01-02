@@ -201,9 +201,10 @@ Tarot is an add-on: a package of its own, on both distros, that Sarina does not 
 this one owns the shapes between them.
 
 - **Sarina** (here) has the server, `rust/tarot` (the program `sarina-tarot`: an MCP server on standard input and output
-  with fourteen tools, and the commands `status`, `card`, `voice-prefetch`, `begin` and `show`), and the files its
+  with fifteen tools, and the commands `status`, `card`, `voice-prefetch`, `begin` and `show`), and the files its
   package installs, `addons/tarot` (the add-on file, the skill, a hidden menu entry). The program has no network code and
-  writes only into its own state, data and config folders.
+  writes only into its own state, data and config folders and, when a reading is finished, into `Tarot/` in the vault
+  (docs/VAULT.md).
 - **Yggdrasil**'s side is **agreed**: the window, `sarina-tarot-window`. It only displays: it reads `view.json` from
   the state folder, writes its process id to `window.pid`, closes itself on a view of kind `close`, and runs
   `sarina-tarot begin SPREAD` (the program beside it) when a spread on the menu is clicked. The exact shape of all four

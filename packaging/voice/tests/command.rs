@@ -54,6 +54,15 @@ fn a_spoken_turn_gets_the_voice_tools_and_nothing_else() {
 }
 
 #[test]
+fn a_question_the_microphone_heard_may_open_an_app_too() {
+    // (labyrinth-sarina-ask times the speech program; the crash watch's own question has no such time)
+    let c = ctx("heard", &[("LABYRINTH_VOICE_WHISPER_S", "0.4")]);
+    assert_eq!(after(&command(&c, false, false, true, None, ""), "--tools"), format!("{TOOLS},open_app"));
+    // a typed question has no list, heard or not
+    assert!(!command(&c, false, false, false, None, "").iter().any(|a| a.contains("open_app")));
+}
+
+#[test]
 fn the_shell_is_given_only_when_asked_for() {
     let c = ctx("shell", &[]);
     let cmd = command(&c, true, true, true, None, "");

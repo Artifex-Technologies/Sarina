@@ -15,6 +15,7 @@
       "mcp__tarot__tarot_state",
       "mcp__tarot__tarot_finish",
       "mcp__tarot__tarot_cancel",
+      "mcp__tarot__tarot_undo",
       "mcp__tarot__tarot_lesson",
       "mcp__tarot__tarot_quiz",
       "mcp__tarot__tarot_answer",

@@ -885,8 +885,8 @@ mod tests {
         assert!(a.words_match("the three of Cups") && a.words_match("my daily card") && !a.words_match("hello"));
         assert_eq!(a.servers[0].read_only_tools, ["tarot_state"]);
         assert!(a.servers[0].ignored.is_empty());
-        // its voice part: the fourteen tools of its server, the prefetch, no rule
-        assert_eq!(a.voice.tools.len(), 14);
+        // its voice part: the fifteen tools of its server, the prefetch, no rule
+        assert_eq!(a.voice.tools.len(), 15);
         assert!(a.voice.tools.iter().all(|t| t.starts_with("mcp__tarot__tarot_")), "{:?}", a.voice.tools);
         assert_eq!(a.voice.prefetch[1..], ["voice-prefetch"]);
         assert_eq!(a.voice.rule, "");

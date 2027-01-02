@@ -153,6 +153,7 @@ pub const COMMANDS: &[(&str, &str, Command)] = &[
     ("memory-show", "print the curated memory exactly as sessions get it", memorycmd::memory_show),
     ("memory-status", "show curated memory: paths, usage and entries", memorycmd::memory_status),
     ("note", "add a line with the time to today's note in the vault's Inbox: note [--path DIR] TEXT... (or the text on standard input)", crate::vault::tools::note_command),
+    ("open-app", "open the apps a sentence asks for, when it asks for nothing else (what \"open Steam\" does when you say it): open-app WHAT WAS SAID", crate::openapp::command),
     ("quantum", "simulate a small quantum circuit exactly: quantum [--shots N] QUBITS 'h 0; cx 0 1' (or the circuit on standard input)", crate::quantum::command),
     ("reflect", "update what Sarina knows about you, from the talk log (Entities/About <SARINA_OWNER_NAME>.md): reflect [--path VAULT] [--dry-run]", crate::insight::reflect::command),
     ("resume", "continue a saved session: resume <session_id> [prompt]", chat::resume_command),

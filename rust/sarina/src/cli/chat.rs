@@ -662,6 +662,10 @@ impl Chat {
             builder.extra.extend(crate::skills::tool::library_tools_for(cat, lib, Some(&registered)));
         }
         builder.extra.extend(mcp_tools);
+        // a spoken message that asks for an app: the one tool that opens it (asked again, it was opened the first time)
+        if !said.is_empty() && g(crate::spoken::AGAIN).is_empty() && offered(crate::openapp::TOOL) {
+            builder.extra.extend(crate::openapp::tool(&said, g.clone()));
+        }
         builder.sets = crate::tools::sets::for_session(&*g, lazy.map(|l| l as Arc<dyn crate::tools::sets::Lazy>), addons.addons)?;
         let profiles =
             crate::agents::load(&crate::agents::Options { home: self.home_dir(), getenv: &*g, trusted: pol.trusted, trust: Some(&*trust) });
