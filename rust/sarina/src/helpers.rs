@@ -467,7 +467,6 @@ impl Server {
 mod tests {
     use super::*;
     use std::collections::HashMap;
-    use std::os::unix::fs::PermissionsExt;
 
     fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> String {
         let m: HashMap<String, String> = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
@@ -480,7 +479,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let bin = dir.join("sarina-helpers");
         std::fs::write(&bin, "#!/bin/sh\necho 'usage: sarina-helpers {serve|memory-search|voice-chat} ...' >&2\nexit 2\n").unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_program::runnable(&bin);
         let b = bin.to_str().unwrap();
         // named: the Rust helper, and it is accepted by its usage line
         let e = env(&[(BIN_ENV, b), ("PATH", "/nonexistent")]);

@@ -16,7 +16,6 @@ use sarina::tools::registry::{Context, Registry};
 use sarina::tools::verify::{check_code_tool, sandbox_args, verify_mode_with, verify_run};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::os::unix::fs::PermissionsExt;
 use std::sync::{Arc, Mutex};
 
 fn strs(v: &Value) -> Vec<String> {
@@ -109,7 +108,7 @@ fn checks_match_go() {
                         }
                         let p = format!("{d}/{name}");
                         std::fs::write(&p, &script).unwrap();
-                        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+                        common::program::runnable(&p);
                     }
                 }
                 std::env::set_current_dir(&top).unwrap();

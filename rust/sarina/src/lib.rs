@@ -81,3 +81,6 @@ pub mod version;
 #[allow(dead_code)]
 #[path = "../tests/common/home.rs"]
 mod made_up_home;
+#[cfg(test)]
+#[path = "../../testing/program.rs"]
+mod test_program;

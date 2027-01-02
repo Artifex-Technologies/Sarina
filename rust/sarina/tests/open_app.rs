@@ -129,7 +129,7 @@ impl World {
             "#!/bin/sh\nhere=${{0%/*}}\n{{ printf '%s' {name}; printf '\\037%s' \"$@\"; printf '\\036'; }} >> \"$here/calls\"\nexport -p >> \"$here/env\"\n{body}\n"
         );
         self.write(&format!("bin/{name}"), &script);
-        std::fs::set_permissions(self.top.join("bin").join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        common::program::runnable(self.top.join("bin").join(name));
     }
 
     /// Everything run so far but the look at the lock, each with its arguments, the world's folder as <W>.

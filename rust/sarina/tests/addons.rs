@@ -144,7 +144,7 @@ impl World {
         // a copy of the shell, this account's (so root's in the namespace), put over the machine's in each run: an
         // add-on's command must be root's alone
         std::fs::copy(shell(), top.join("shell")).unwrap();
-        std::fs::set_permissions(top.join("shell"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        common::program::runnable(top.join("shell"));
         let w = World { shell_over: std::cell::RefCell::new(Some(top.join("shell"))), top, model: Model::start() };
         let script = common::cases("mcp").into_iter().find(|c| c["fn"] == "script").unwrap()["in"].as_str().unwrap().to_owned();
         w.write("fake-mcp", &script);

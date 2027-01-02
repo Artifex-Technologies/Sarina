@@ -21,7 +21,7 @@ fn the_hook_check_asks_the_program_not_its_bytes() {
     let program = |name: &str, body: &str| {
         w.write(&format!("cores/{name}"), &format!("#!/bin/sh\n{body}\n"));
         let p = w.root.join("cores").join(name);
-        std::fs::set_permissions(&p, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        support::program::runnable(&p);
         p
     };
     // the variable's name in its bytes, but the lock it names is never read
@@ -52,7 +52,7 @@ fn hook_checks_made_at_once_each_keep_their_lock() {
          echo \"sarina: Heimdall has contained Sarina (${why%\\\"*}). To release Sarina\" >&2; exit 3; fi\nexit 2\n",
     );
     let hooked = w.root.join("cores/hooked");
-    std::fs::set_permissions(&hooked, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    support::program::runnable(&hooked);
     let threads: Vec<_> = (0..8)
         .map(|_| {
             let hooked = hooked.clone();

@@ -376,7 +376,7 @@ const INIT: &str = r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-
 fn two_servers(w: &World) {
     let script = common::cases("mcp").into_iter().find(|c| c["fn"] == "script").unwrap()["in"].as_str().unwrap().to_owned();
     w.write("fake-mcp", &script);
-    std::fs::set_permissions(w.top.join("fake-mcp"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::program::runnable(w.top.join("fake-mcp"));
     let server = |name: &str| json!({"command": w.path("fake-mcp"), "args": [w.path(&format!("srv/{name}"))]});
     w.write("home/.sarina/mcp.json", &json!({"mcpServers": {"one": server("one"), "two": server("two")}}).to_string());
 }

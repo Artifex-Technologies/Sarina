@@ -17,7 +17,6 @@ use sarina::mcp::manager::{clean_description, exposed_name, truncate, Manager, O
 use sarina::tools::registry::{Class, Context, Registry};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
-use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 
 fn num(f: f64) -> Value {
@@ -123,7 +122,7 @@ fn mcp_manager_matches_go() {
             "manager" => {
                 let server = format!("{top}/fake-mcp");
                 std::fs::write(&server, &script).unwrap();
-                std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).unwrap();
+                common::program::runnable(&server);
                 let one_replies: Vec<String> = c["in"][0].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_owned()).collect();
                 let init1 = r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{}}}"#.to_owned();
                 let srvs: Vec<(&str, &str, Vec<String>, ServerDef)> = vec![

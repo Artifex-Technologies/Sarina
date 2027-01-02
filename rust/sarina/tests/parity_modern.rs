@@ -22,10 +22,9 @@ fn modern_matches_go() {
     std::fs::create_dir_all(&bin).unwrap();
     for c in cases("modern") {
         if c["fn"] == "gpg" {
-            use std::os::unix::fs::PermissionsExt;
             let p = bin.join("gpg");
             std::fs::write(&p, c["in"].as_str().unwrap()).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            common::program::runnable(&p);
             std::env::set_var("PATH", format!("{}:/usr/bin:/bin", bin.display()));
         } else {
             std::env::set_var("PATH", &empty);

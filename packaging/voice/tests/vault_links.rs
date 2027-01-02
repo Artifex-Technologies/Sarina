@@ -5,6 +5,9 @@
 //! check-up. A made-up vault under the temporary folder; no model. The security review needs the hook binary
 //! (`--features testhook`), the whole check-up a network namespace of its own.
 
+#[path = "../../../rust/testing/program.rs"]
+mod program;
+
 use sarina_voice::py::Env;
 use sarina_voice::{ask, checkup};
 use std::os::unix::fs::symlink;
@@ -538,7 +541,7 @@ fn security_review_at(root: &Path, vault: &str) -> sarina_voice::json::Value {
     std::fs::create_dir_all(root.join("home")).unwrap();
     for (name, body) in [("sarina", "echo 'Summary: nothing urgent.'; echo 'Do now: 1. fix kvm'"), ("notify-send", ":")] {
         std::fs::write(bin.join(name), format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(bin.join(name), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        program::runnable(bin.join(name));
     }
     let at = |rel: &str| json::s(root.join(rel).to_str().unwrap());
     let environ = json::obj(vec![("PATH", at("bin")), ("HOME", at("home")), ("XDG_DATA_HOME", at("data"))]);
@@ -638,7 +641,7 @@ fn checkup_with_a_finding(top: &Top, (unshare, python): (&str, &str), wrap: &[&s
     }
     for (name, body) in [("sarina", "echo 'Summary: nothing urgent.'; echo 'Do now: 1. fix kvm'"), ("notify-send", ":")] {
         std::fs::write(bin.join(name), format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(bin.join(name), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        program::runnable(bin.join(name));
     }
     let audit = r#"{"hardening": [{"id": "kvm-world-writable", "now": "/dev/kvm is 0666 (every account)"}]}"#;
     std::fs::write(top.0.join("audit.json"), audit).unwrap();

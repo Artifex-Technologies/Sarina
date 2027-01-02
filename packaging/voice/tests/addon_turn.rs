@@ -131,7 +131,7 @@ const ENV: [(&str, &str); 8] = [
 fn with_core(w: &World, core: &std::path::Path, model: &Model) {
     std::os::unix::fs::symlink(core, w.root.join("bin/sarina")).unwrap();
     std::fs::copy(shell(), w.root.join("shell")).unwrap();
-    std::fs::set_permissions(w.root.join("shell"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    support::program::runnable(w.root.join("shell"));
     add_on(w);
     w.write(
         "home/.config/labyrinth/sarina.env",

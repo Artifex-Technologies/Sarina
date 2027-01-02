@@ -282,8 +282,7 @@ fn claims_match_go() {
     std::fs::create_dir(&bin).unwrap();
     for p in ["pacman", "chmod", "wpctl", "ls", "gpg", "systemctl", "go", "python3"] {
         std::fs::write(bin.join(p), "#!/bin/sh\n").unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(bin.join(p), std::fs::Permissions::from_mode(0o755)).unwrap();
+        common::program::runnable(bin.join(p));
     }
     std::fs::write(bin.join("paru"), "x").unwrap();
     std::fs::create_dir(bin.join("yay")).unwrap();

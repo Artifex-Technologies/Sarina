@@ -5,7 +5,6 @@
 
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 
 use common::Top;
@@ -18,7 +17,7 @@ fn install(top: &Top, program: &[u8]) -> std::process::Output {
         // the script's own line: cargo build --release --locked --bin sarina-rs --target-dir DIR
         "#!/bin/sh\nfor a in \"$@\"; do dir=$a; done\nmkdir -p \"$dir/release\" && cp \"$STUB\" \"$dir/release/sarina-rs\"\n",
     );
-    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::program::runnable(&cargo);
     let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../evals/install-dev.sh");
     Command::new("bash")
         .arg(script)

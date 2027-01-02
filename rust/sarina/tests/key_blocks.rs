@@ -413,13 +413,12 @@ fn router(tier: Value, cli_dir: &str) -> Arc<Router> {
 
 /// A `claude` that keeps the arguments it is run with beside itself.
 fn claude_cli(dir: &str) -> String {
-    use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(dir).unwrap();
     let path = format!("{dir}/claude");
     let script = "#!/bin/sh\n[ \"$1\" = --version ] && { echo made-up; exit 0; }\n{ printf '%s\\n' \"$@\"; cat; } >> \"${0%/*}/asked\"\n\
         printf '{\"type\":\"result\",\"is_error\":false,\"num_turns\":1,\"result\":\"Done.\",\"session_id\":\"s\",\"total_cost_usd\":0}'\n";
     std::fs::write(&path, script).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::program::runnable(&path);
     path
 }
 

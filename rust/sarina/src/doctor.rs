@@ -1087,7 +1087,7 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         let prog = dir.join("pacman");
         std::fs::write(&prog, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_program::runnable(&prog);
         let p = prog.to_str().unwrap().to_owned();
         (dir, p)
     }

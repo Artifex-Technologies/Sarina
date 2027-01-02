@@ -261,7 +261,7 @@ fn agent_pure_helpers_match_go() {
                     std::fs::create_dir(format!("{dir}/ws/.git")).unwrap();
                 }
                 write(&format!("{dir}/bin/git"), input["script"].as_str().unwrap().as_bytes());
-                chmod(&format!("{dir}/bin/git"), 0o755);
+                common::program::runnable(format!("{dir}/bin/git"));
                 std::env::set_var("PATH", format!("{dir}/bin"));
                 let ws = format!("{dir}/ws");
                 json!([is_git_repo(&ws), clean(&git_snapshot(&ws))])

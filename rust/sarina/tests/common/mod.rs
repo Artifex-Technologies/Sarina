@@ -5,6 +5,8 @@
 pub mod alone;
 /// The made-up home and XDG folders every test binary runs under (made before `main`).
 pub mod home;
+#[path = "../../../testing/program.rs"]
+pub mod program;
 pub mod sandbox;
 
 use serde_json::{json, Value};
