@@ -384,7 +384,7 @@ fn not_while_gaming(env: &mut crate::cli::Env, job: &str, force: bool) -> i32 {
     match crate::sysinfo::gaming::game_running(&crate::goctx::Ctx::background()) {
         Some(why) => {
             env.println(&format!(
-                "sarina {job}: a game is running ({why}); not now, so the game keeps the graphics card (--force overrides)"
+                "sarina {job}: not now, because a game is running ({why}) and needs the graphics card. To run it anyway, add --force"
             ));
             75
         }
@@ -430,16 +430,20 @@ struct TidyChange {
 pub fn tidy_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     let mut fs = crate::goflag::FlagSet::new("vault-tidy");
     fs.string("path", &env.getenv("SARINA_VAULT"), "the vault folder (default $SARINA_VAULT)");
-    fs.int("older-than", 30, "small talk older than this many days may go (her own voice heard back goes at any age)");
-    fs.bool("yes", false, "do not ask");
-    fs.bool("dry-run", false, "show the lines; change nothing");
+    fs.int(
+        "older-than",
+        30,
+        "remove small talk that's older than this many days (Sarina's own voice picked up by the microphone is removed at any age)",
+    );
+    fs.bool("yes", false, "don't ask first");
+    fs.bool("dry-run", false, "show the lines, but don't change anything");
     if fs.parse(args, &mut env.stderr).is_err() {
         env.flush();
         return 2;
     }
     let path = fs.str("path");
     if path.is_empty() {
-        env.eprintln("sarina vault-tidy: no vault: give --path or set SARINA_VAULT");
+        env.eprintln("sarina vault-tidy: no vault is set. Add --path or set SARINA_VAULT");
         return 2;
     }
     let v = match crate::vault::Vault::open(&path) {
@@ -462,7 +466,7 @@ pub fn tidy_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
             continue;
         }
         let rel = lossy(&gopath::rel(v.root.as_bytes(), &f).unwrap_or_default());
-        let mut o = format!("{rel}: {} line(s) would go\n", dropped.len());
+        let mut o = format!("{rel}: lines to remove: {}\n", dropped.len());
         for (d, w) in dropped.iter().zip(&why) {
             let line = gotext::trim_space(d);
             let line = if line.chars().count() > 140 { line.chars().take(140).collect::<String>() + "..." } else { line.to_string() };
@@ -476,15 +480,14 @@ pub fn tidy_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         changes.push(TidyChange { file: f, snapshot: b, kept, lines: dropped.len() });
     }
     if total == 0 {
-        env.println("nothing to tidy");
+        env.println("There's nothing to tidy.");
         return 0;
     }
     if fs.is_true("dry-run") {
         return 0;
     }
     if !fs.is_true("yes") {
-        env.stdout
-            .extend_from_slice(format!("Remove these {total} line(s)? The vault is in git, so this can be undone. [y/N] ").as_bytes());
+        env.stdout.extend_from_slice(format!("Remove these lines ({total})? The vault is in git, so you can undo this. [y/N] ").as_bytes());
         env.flush();
         let mut answer = Vec::new();
         {
@@ -500,7 +503,7 @@ pub fn tidy_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         }
         let a = gotext::to_lower(gotext::trim_space(&lossy(&answer)));
         if a != "y" && a != "yes" {
-            env.println("nothing changed");
+            env.println("Nothing was changed.");
             return 0;
         }
     }
@@ -511,7 +514,7 @@ pub fn tidy_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
             Ok(true) => removed += lines,
             Ok(false) => {
                 let rel = lossy(&gopath::rel(v.root.as_bytes(), f).unwrap_or_default());
-                env.println(&format!("{rel} changed while I was asking; left alone, run vault-tidy again"));
+                env.println(&format!("{rel} changed in the meantime, so it was left alone. To tidy it, run vault-tidy again"));
             }
             Err(e) => {
                 env.eprintln(&format!("sarina vault-tidy: {e}"));
@@ -522,6 +525,6 @@ pub fn tidy_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     if removed > 0 {
         v.commit(&format!("talk log tidied: {removed} line(s) of small talk or my own voice removed"));
     }
-    env.println(&format!("removed {removed} line(s)"));
+    env.println(&format!("Lines removed: {removed}"));
     0
 }

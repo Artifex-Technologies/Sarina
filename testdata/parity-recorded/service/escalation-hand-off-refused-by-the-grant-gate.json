@@ -1,6 +1,7 @@
 {
  "case": "escalation hand-off refused by the grant gate",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "responses": [
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID0\",\"tools\":12}\n"}],
@@ -8,7 +9,7 @@
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID2\",\"tools\":22}\n"}],
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:6d25b16498d441f1"}}]
   ],
-  "stderr": {"@shared": "text:41b2896fd27534a3"},
+  "stderr": {"@shared": "text:0766dfb761a5649f"},
   "stdout": "",
   "exit": 0,
   "requests": [

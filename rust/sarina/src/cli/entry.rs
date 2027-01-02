@@ -23,7 +23,7 @@ pub fn allowed_when_contained(args: &[Vec<u8>]) -> bool {
 
 /// Go's message (and exit status 3) for a contained Sarina.
 pub fn contained_message(why: &str) -> String {
-    format!("sarina: Heimdall has contained me ({why}). The owner releases me in Settings > Security, or: sudo heimdalld contain release\n")
+    format!("sarina: Heimdall has contained Sarina ({why}). To release Sarina, go to Settings > Security or run: sudo heimdalld contain release\n")
 }
 
 /// The arguments after `command` as text, or the refusal (one line for standard error, exit status 2, nothing run) when
@@ -33,8 +33,9 @@ pub fn text_arguments(command: &str, rest: &[Vec<u8>]) -> Result<Vec<String>, St
     rest.iter()
         .enumerate()
         .map(|(i, a)| {
-            String::from_utf8(a.clone())
-                .map_err(|_| format!("sarina: {command}: argument {} is not UTF-8: {}; nothing was run\n", i + 1, gotext::quote_bytes(a)))
+            String::from_utf8(a.clone()).map_err(|_| {
+                format!("sarina: {command}: argument {} isn't valid UTF-8: {}. Nothing was run.\n", i + 1, gotext::quote_bytes(a))
+            })
         })
         .collect()
 }

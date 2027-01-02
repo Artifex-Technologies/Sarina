@@ -1,15 +1,16 @@
 {
  "case": "chymaera-merge-report -h",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
   "stderr": {
    "@lines": [
     "Usage of chymaera-merge-report:",
     "  -cwd string",
-    "    \tfirmware checkout (default \".\")",
+    "    \tfolder with the firmware source (default \".\")",
     "  -upstream-ref string",
-    "    \tupstream ref to compare against (default \"upstream/dev\")",
+    "    \tupstream ref to compare with (default \"upstream/dev\")",
     ""
    ]
   },

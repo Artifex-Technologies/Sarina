@@ -1,8 +1,9 @@
 {
  "case": "chymaera-merge-report --upstream-ref",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:fa3885a8c34895e8"},
+  "stdout": {"@shared": "text:950984af71e78fdb"},
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

@@ -1,7 +1,7 @@
 {
  "case": "odd requests",
  "from": "sarina-rs",
- "changed": "SAR-120: after the 417 for an unknown Expect the connection closes at once; the Go build waited, with no deadline, for a body that does not come",
+ "changed": "SAR-120: after the 417 for an unknown Expect the connection closes at once; the Go build waited, with no deadline, for a body that does not come; SAR-271: plainer texts",
  "result": {
   "responses": [
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"}, "OPEN"],
@@ -391,7 +391,7 @@
    ],
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"}]
   ],
-  "stderr": {"@shared": "text:aa43e308d8e59bd7"},
+  "stderr": {"@shared": "text:c9397fedb68a9398"},
   "stdout": "",
   "exit": 0,
   "requests": [],

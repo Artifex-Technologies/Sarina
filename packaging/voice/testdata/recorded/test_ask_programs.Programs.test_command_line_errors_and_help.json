@@ -1,10 +1,10 @@
 {
  "case": "test_ask_programs.Programs.test_command_line_errors_and_help",
  "from": "sarina-voice",
- "changed": "SAR-115: the spoken brief asks for one or two short sentences, about 30 words (changed on purpose after the switch, commit 6c3221e, 2026-11-11); the Python original asks for at most three, about 60",
+ "changed": "SAR-115: the spoken brief asks for one or two short sentences, about 30 words (changed on purpose after the switch, commit 6c3221e, 2026-11-11); the Python original asks for at most three, about 60 | SAR-271: plainer texts",
  "exchanges": [
   {
-   "from": "python",
+   "from": "sarina-voice",
    "result": [
     0,
     {
@@ -15,11 +15,11 @@
       "",
       "labyrinth-ask-sarina [--cwd DIR] [--write] [--shell] QUESTION...",
       "",
-      "Ask Sarina (the local agent) one thing, from a script or from Claude Code, and print her answer. She runs as you, in DIR",
-      "(default: the current folder), and can only read unless you pass --write or --shell for that one question.",
+      "Ask Sarina one thing, from a script or from Claude Code, and print the answer. Sarina runs as you, in DIR (default: the",
+      "current folder), and can only read unless you add --write or --shell for that one question.",
       "",
-      "Her sessions go to /var/lib/sarina/sessions, the folder Heimdall watches, so what she does here is watched like everything",
-      "else. The model and server come from ~/.config/labyrinth/sarina.env (KEY=value lines), then the environment.",
+      "The sessions go to /var/lib/sarina/sessions, the folder Heimdall watches, so what Sarina does here is watched like",
+      "everything else. The model and server come from ~/.config/labyrinth/sarina.env (KEY=value lines), then the environment.",
       "",
       "positional arguments:",
       "  question",
@@ -27,13 +27,13 @@
       "options:",
       "  -h, --help            show this help message and exit",
       "  --cwd CWD",
-      "  --write               let her write files for this question",
-      "  --shell               let her run shell commands for this question",
+      "  --write               let Sarina write files for this question",
+      "  --shell               let Sarina run commands for this question",
       "  --conversation CONVERSATION",
       "                        a conversation id: its turns share one session (kept",
       "                        in $XDG_RUNTIME_DIR/labyrinth-sarina)",
-      "  --voice               a spoken question: reading tools and her vault only",
-      "                        (the vault is the one place it may write)",
+      "  --voice               a spoken question: reading tools and the vault only",
+      "                        (the vault is the only place Sarina can write)",
       ""
      ]
     },
@@ -205,7 +205,7 @@
    ]
   },
   {
-   "from": "python",
+   "from": "sarina-voice",
    "result": [
     0,
     {
@@ -216,11 +216,11 @@
       "",
       "labyrinth-ask-sarina [--cwd DIR] [--write] [--shell] QUESTION...",
       "",
-      "Ask Sarina (the local agent) one thing, from a script or from Claude Code, and print her answer. She runs as you, in DIR",
-      "(default: the current folder), and can only read unless you pass --write or --shell for that one question.",
+      "Ask Sarina one thing, from a script or from Claude Code, and print the answer. Sarina runs as you, in DIR (default: the",
+      "current folder), and can only read unless you add --write or --shell for that one question.",
       "",
-      "Her sessions go to /var/lib/sarina/sessions, the folder Heimdall watches, so what she does here is watched like everything",
-      "else. The model and server come from ~/.config/labyrinth/sarina.env (KEY=value lines), then the environment.",
+      "The sessions go to /var/lib/sarina/sessions, the folder Heimdall watches, so what Sarina does here is watched like",
+      "everything else. The model and server come from ~/.config/labyrinth/sarina.env (KEY=value lines), then the environment.",
       "",
       "positional arguments:",
       "  question",
@@ -228,13 +228,13 @@
       "options:",
       "  -h, --help            show this help message and exit",
       "  --cwd CWD",
-      "  --write               let her write files for this question",
-      "  --shell               let her run shell commands for this question",
+      "  --write               let Sarina write files for this question",
+      "  --shell               let Sarina run commands for this question",
       "  --conversation CONVERSATION",
       "                        a conversation id: its turns share one session (kept",
       "                        in $XDG_RUNTIME_DIR/labyrinth-sarina)",
-      "  --voice               a spoken question: reading tools and her vault only",
-      "                        (the vault is the one place it may write)",
+      "  --voice               a spoken question: reading tools and the vault only",
+      "                        (the vault is the only place Sarina can write)",
       ""
      ]
     },

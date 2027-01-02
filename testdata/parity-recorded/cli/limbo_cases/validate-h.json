@@ -1,9 +1,17 @@
 {
  "case": "validate -h",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
-  "stderr": {"@lines": ["usage: sarina limbo-validate [--timeout SECONDS] PROFILE COMMAND [ARG ...]", "  -timeout int", "    \tseconds for the command; Limbo caps this per profile (default 300)", ""]},
+  "stderr": {
+   "@lines": [
+    "usage: sarina limbo-validate [--timeout SECONDS] PROFILE COMMAND [ARG ...]",
+    "  -timeout int",
+    "    \tseconds the command can take; each Limbo profile has its own limit (default 300)",
+    ""
+   ]
+  },
   "exit": 0,
   "requests": {"limbo": [], "http": []},
   "files": {"changed": {}, "removed": []}

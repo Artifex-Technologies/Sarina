@@ -22,7 +22,7 @@ pub fn profiles(env: &mut Env, args: &[String]) -> i32 {
     };
     if l.profiles.is_empty() {
         if l.skipped.is_empty() {
-            env.println("No validation profiles. A human adds them under /etc/limbo/validation/.");
+            env.println("No validation profiles yet. An administrator can add them in /etc/limbo/validation/.");
         } else {
             env.println(&empty_with_skipped(l.skipped.len()));
         }
@@ -41,13 +41,13 @@ pub fn profiles(env: &mut Env, args: &[String]) -> i32 {
 pub fn validate(env: &mut Env, args: &[String]) -> i32 {
     let mut fs = FlagSet::new("limbo-validate");
     fs.usage_header("usage: sarina limbo-validate [--timeout SECONDS] PROFILE COMMAND [ARG ...]");
-    fs.int("timeout", 300, "seconds for the command; Limbo caps this per profile");
+    fs.int("timeout", 300, "seconds the command can take; each Limbo profile has its own limit");
     let rest = match fs.parse(args, &mut env.stderr) {
         Ok(r) => r,
         Err(e) => return if e == HELP { EXIT_OK } else { EXIT_USAGE },
     };
     let Some((profile, mut parts)) = rest.split_first() else {
-        env.eprintln("sarina limbo-validate: a PROFILE is required");
+        env.eprintln("sarina limbo-validate: give a PROFILE");
         fs.usage(&mut env.stderr);
         return EXIT_USAGE;
     };
@@ -55,7 +55,7 @@ pub fn validate(env: &mut Env, args: &[String]) -> i32 {
         parts = &parts[1..];
     }
     if parts.is_empty() {
-        env.println("limbo-validate needs a command to run, e.g.: sarina limbo-validate PROFILE uname -r");
+        env.println("limbo-validate needs a command to run, for example: sarina limbo-validate PROFILE uname -r");
         return EXIT_USAGE;
     }
     let client = Client { path: env.getenv(ENV_VAR), ..Client::default() };

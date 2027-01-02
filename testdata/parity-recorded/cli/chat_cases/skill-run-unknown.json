@@ -1,9 +1,10 @@
 {
  "case": "skill run unknown",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
-  "stderr": "sarina: unknown skill \"nope\" (run 'sarina skill list' to see what exists)\n",
+  "stderr": "sarina: there's no skill named \"nope\". To see your skills, run: sarina skill list\n",
   "exit": 1,
   "requests": {"limbo": [], "http": []},
   "files": {"changed": {}, "removed": []}

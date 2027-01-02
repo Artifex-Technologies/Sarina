@@ -1,8 +1,9 @@
 {
  "case": "chymaera-analyze",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:76df528d23b72a1f"},
+  "stdout": {"@shared": "text:f8f585f8bb1f511c"},
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"capture.list\",\"id\":1,\"limit\":100}"]},

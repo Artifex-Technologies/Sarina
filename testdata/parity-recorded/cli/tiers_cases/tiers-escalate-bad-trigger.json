@@ -1,8 +1,9 @@
 {
  "case": "tiers escalate bad trigger",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:1de941b1b087d3bd"},
+  "stdout": {"@shared": "text:16563ac59f03dc61"},
   "stderr": "[tier] warning: escalation trigger boredom is decided by the agent loop, not the tier router, and is ignored here\n",
   "exit": 0,
   "requests": {

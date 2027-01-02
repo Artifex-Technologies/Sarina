@@ -1,8 +1,9 @@
 {
  "case": "chat slash tier",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": "Compute tiers are not configured: only the local backend is used. Define tiers in ~/.sarina/tiers.json.\n",
+  "stdout": "No tiers are set up, so Sarina only uses the local model. To add tiers, edit ~/.sarina/tiers.json.\n",
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

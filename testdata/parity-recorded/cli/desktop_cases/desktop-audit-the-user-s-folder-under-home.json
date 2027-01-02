@@ -1,8 +1,9 @@
 {
  "case": "desktop-audit the user's folder under HOME",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:1a167a5b6160f653"},
+  "stdout": {"@shared": "text:5234849a2fc22c44"},
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

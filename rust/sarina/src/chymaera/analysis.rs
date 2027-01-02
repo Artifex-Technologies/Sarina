@@ -24,14 +24,14 @@ pub struct Analysis {
 impl Analysis {
     /// Go's `AsText`.
     pub fn as_text(&self) -> String {
-        let mut lines = vec!["# Capture analysis".to_string(), String::new(), format!("total captures: {}", self.total)];
+        let mut lines = vec!["# Capture analysis".to_string(), String::new(), format!("captures: {}", self.total)];
         for (k, n) in &self.by_type {
             lines.push(format!("  {k}: {n}"));
         }
         lines.push(String::new());
         if !self.duplicate_uids.is_empty() {
             lines.push("## Duplicate NFC UIDs".into());
-            lines.push("Same UID read more than once - could be a re-read, or a cloned/replayed tag.".into());
+            lines.push("The same UID was read more than once. It could be the same tag again, or a copied tag.".into());
             for d in &self.duplicate_uids {
                 lines.push(format!("- {}: {}", d.key, d.names.join(", ")));
             }
@@ -46,14 +46,14 @@ impl Analysis {
         }
         match &self.semantic_groups {
             Some(groups) if !groups.is_empty() => {
-                lines.push("## Semantic groups (similar captures)".into());
+                lines.push("## Groups of similar captures".into());
                 for g in groups {
                     lines.push(format!("- {}", g.join(", ")));
                 }
                 lines.push(String::new());
             }
             _ if !self.semantic_unavailable.is_empty() => {
-                lines.push(format!("Semantic grouping unavailable: {}", self.semantic_unavailable));
+                lines.push(format!("Captures weren't grouped by meaning: {}", self.semantic_unavailable));
             }
             _ => {}
         }

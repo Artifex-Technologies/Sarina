@@ -711,7 +711,7 @@ def chat_cases():
     # is stored under and refuses any other before a file is looked at.
     add("resume pipe-free bad id", ["resume", "../escape", "x"],
         intended={"stdout": "", "exit": 1,
-                  "stderr": 'sarina: cannot resume: session id "../escape" cannot name a file: it holds a slash or a NUL byte\n'})
+                  "stderr": 'sarina: couldn\'t resume: session id "../escape" cannot name a file: it holds a slash or a NUL byte\n'})
     add("resume approve without plan", ["resume", "--approve-plan", "r1"], files=state(**{SESSIONS + "r1.json": stored}),
         http=[completion("carried on")])
     add("resume two decisions", ["resume", "--approve-plan", "--reject-plan", "r1"], files=state(**{SESSIONS + "r1.json": stored}))
@@ -730,7 +730,7 @@ def chat_cases():
     for n, sid in enumerate(["../../planted", "{W}/planted", ".."]):
         add(f"resume id in the file {sid}", ["resume", f"odd{n}", "x"], http=[completion("ok")],
             files=state(**{SESSIONS + f"odd{n}.json": session(sid, [u("q"), a("a")], **here)}), norm=[(r'"/[^"]*/planted"', '"W/planted"')],
-            intended={"stdout": "", "exit": 1, "stderr": 'sarina: cannot load session odd%d: the file holds the session id "%s", not "odd%d": '
+            intended={"stdout": "", "exit": 1, "stderr": 'sarina: couldn\'t open session odd%d: the file holds the session id "%s", not "odd%d": '
                       'a session file names only itself\n' % (n, sid.replace("{W}", "W"), n)})
     # new with sarina-rs (2026-12-09; recorded from it, the Go build is gone): a file that holds another session's id
     # was continued as that session by Go (its notes read, its file saved over); it is not loaded, and the other
@@ -969,7 +969,8 @@ TOOLCHAIN_NORM = [(r'go1\.[0-9][^)"]*|rustc [0-9][^)"]*', "TOOLCHAIN"),
 # a difference on purpose in the usage (2026-12-08): the `crypto` command's summary is reworded in sarina-rs. Go's line is
 # rewritten to exactly sarina-rs's, so sarina-rs's must be that line byte for byte, and nothing else in the usage is touched
 CRYPTO_SUMMARY_NORM = [(re.escape("identify, decode, hash or crack a string in code: crypto "),
-                        "identify, decode or hash a string, or solve a classical cipher, in code: crypto ")]
+                        "identify, decode, or hash text, or solve a classical cipher: crypto "),
+                       (re.escape("(sarina crypto for usage)"), "(run sarina crypto for help)")]
 
 # a difference on purpose in the usage (2026-12-10, SAR-138): sarina-rs has the `app-host` command, which the Go build
 # never had. Its one line is taken out of sarina-rs's usage, so the rest must still be Go's byte for byte
@@ -1019,7 +1020,7 @@ def not_utf8_cases():
     cs = []
 
     def refused(name, args, pos, q, **k):
-        what = "sarina: %s: argument %d is not UTF-8: %s; nothing was run\n" % (args[0], pos, q)
+        what = "sarina: %s: argument %d isn't valid UTF-8: %s. Nothing was run.\n" % (args[0], pos, q)
         cs.append(C("not utf-8: " + name, args, intended={"stdout": "", "stderr": what, "exit": 2}, **k))
     refused("memory-show, first", ["memory-show", "caf\udce9", "--cwd", "{W}/ws"], 1, '"caf\\xe9"')
     refused("memory-show, a flag's value", ["memory-show", "--cwd", "ws\udcff"], 2, '"ws\\xff"')
@@ -1039,7 +1040,7 @@ def not_utf8_cases():
     refused("session-migrate changes nothing", ["session-migrate", "--dry-run=false", "\udcff"], 2, '"\\xff"')
     refused("trachtenberg, SARINA_MATH=auto", ["trachtenberg", "12", "\udcff"], 2, '"\\xff"', env={"SARINA_MATH": "auto"})
     c = C("not utf-8: stdout closed", ["memory-show", "\udcff"], intended={"stdout": "", "stderr":
-          "sarina: memory-show: argument 1 is not UTF-8: \"\\xff\"; nothing was run\n", "exit": 2})
+          "sarina: memory-show: argument 1 isn't valid UTF-8: \"\\xff\". Nothing was run.\n", "exit": 2})
     c["closed_stdout"] = True
     cs.append(c)
     return cs

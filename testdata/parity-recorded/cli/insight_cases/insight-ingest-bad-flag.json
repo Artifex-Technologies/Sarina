@@ -1,5 +1,6 @@
 {
  "case": "insight ingest bad flag",
- "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:2c10343fb67068e5"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "", "stderr": {"@shared": "text:8198a5e5434bc830"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

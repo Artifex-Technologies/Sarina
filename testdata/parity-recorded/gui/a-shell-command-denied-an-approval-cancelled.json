@@ -1,7 +1,7 @@
 {
  "case": "a shell command denied, an approval cancelled",
  "from": "sarina-rs",
- "changed": "SAR-143: the console is told when an answer is sent back, withdrawn or replaced; SAR-139: the stand-in model gives every tool call the id call_0, and a call with an id already used that is another tool or has other arguments runs under a name of the loop's own (Go refused it as a duplicate)",
+ "changed": "SAR-143: the console is told when an answer is sent back, withdrawn or replaced; SAR-139: the stand-in model gives every tool call the id call_0, and a call with an id already used that is another tool or has other arguments runs under a name of the loop's own (Go refused it as a duplicate); SAR-271: plainer texts",
  "result": {
   "responses": [
    [
@@ -74,7 +74,7 @@
       "X-Content-Type-Options: nosniff\r",
       "X-Frame-Options: DENY\r",
       "Date: DATE\r",
-      "Content-Length: 349\r",
+      "Content-Length: 350\r",
       "\r",
       ""
      ]
@@ -86,7 +86,7 @@
        "arguments": {"command": "rm -rf build && echo api_key=[REDACTED]"},
        "created_at": "TIME",
        "kind": "tool",
-       "risk": "high: this command looks destructive (rm removes files)",
+       "risk": "high: this command could cause damage (rm removes files)",
        "run_id": "RUN0",
        "session_id": "",
        "summary": "run: rm -rf build && echo api_key=[REDACTED]",
@@ -135,7 +135,7 @@
         ""
        ]
       },
-      "@text": {"@shared": "text:1164e902892cae07"}
+      "@text": {"@shared": "text:d583415bfa193056"}
      }
     ]
    ],
@@ -150,12 +150,12 @@
       "X-Content-Type-Options: nosniff\r",
       "X-Frame-Options: DENY\r",
       "Date: DATE\r",
-      "Content-Length: 246\r",
+      "Content-Length: 247\r",
       "\r",
       ""
      ]
     },
-    "@text": "[{\"approval_id\":\"a2-APPROVAL\",\"arguments\":{\"command\":\"echo hi\"},\"created_at\":\"TIME\",\"kind\":\"tool\",\"risk\":\"high: runs a command on this machine\",\"run_id\":\"RUN0\",\"session_id\":\"\",\"summary\":\"run: echo hi\",\"tool_name\":\"bash\"}]\n"
+    "@text": "[{\"approval_id\":\"a2-APPROVAL\",\"arguments\":{\"command\":\"echo hi\"},\"created_at\":\"TIME\",\"kind\":\"tool\",\"risk\":\"high: runs a command on your computer\",\"run_id\":\"RUN0\",\"session_id\":\"\",\"summary\":\"run: echo hi\",\"tool_name\":\"bash\"}]\n"
    },
    [
     {
@@ -169,7 +169,7 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 387\r",
+       "Content-Length: 388\r",
        "\r",
        ""
       ]
@@ -183,7 +183,7 @@
          "arguments": {"command": "echo hi"},
          "created_at": "TIME",
          "kind": "tool",
-         "risk": "high: runs a command on this machine",
+         "risk": "high: runs a command on your computer",
          "run_id": "RUN0",
          "session_id": "",
          "summary": "run: echo hi",
@@ -232,12 +232,12 @@
         "X-Content-Type-Options: nosniff\r",
         "X-Frame-Options: DENY\r",
         "Date: DATE\r",
-        "Content-Length: 57\r",
+        "Content-Length: 75\r",
         "\r",
         ""
        ]
       },
-      "@text": "{\"detail\":\"a run is already in progress; stop it first\"}\n"
+      "@text": "{\"detail\":\"Sarina is still working on your last message. Stop that first\"}\n"
      }
     ]
    ],
@@ -279,21 +279,11 @@
        ""
       ]
      },
-     "@text": {"@shared": "text:bb2ee63a8d85f086"}
+     "@text": {"@shared": "text:511e38ad02df2238"}
     }
    ]
   ],
-  "stderr": {
-   "@lines": [
-    "sarina gui: http://127.0.0.1:PORT/?t=TOKEN",
-    "  workspace=/tmp/parity/w/ws",
-    "  model=made-up-model base_url=http://127.0.0.1:39001/v1",
-    "  session_dir=/tmp/parity/w/ws/.port_sessions/agent",
-    "  permissions=read-only approval=ask",
-    "  The link carries a token for this launch; keep it to yourself.",
-    ""
-   ]
-  },
+  "stderr": {"@shared": "text:3a9efa23e332521b"},
   "stdout": "",
   "exit": 0,
   "requests": [

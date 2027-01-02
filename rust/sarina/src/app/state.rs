@@ -215,7 +215,7 @@ impl State {
             || (n.approval_mode == APPROVAL_AUTO && self.approval_mode != APPROVAL_AUTO && (n.allow_shell || n.allow_write));
         if widened && !confirmed {
             return Err(bad(
-                "turning on shell or write access (or switching to auto-approve) needs an explicit confirmation: send confirm_permissions=true",
+                "turning on commands, file changes, or automatic approval needs a confirmation: send confirm_permissions=true",
             ));
         }
         *self = n;
@@ -256,7 +256,7 @@ fn opt_positive_int(key: &str, raw: &Value) -> Result<Option<i64>, ApiErr> {
     }
     let f = as_float(key, raw)?;
     if f <= 0.0 || f != f.trunc() || f > 1e12 {
-        return Err(bad(format!("{key} must be a positive whole number or null")));
+        return Err(bad(format!("{key} must be a whole number above 0, or empty for no limit")));
     }
     Ok(Some(go_int(f)))
 }
@@ -270,17 +270,17 @@ fn user_home() -> String {
 pub fn abs_dir(p: &str) -> Result<String, ApiErr> {
     let mut p = gotext::trim_space(p).to_owned();
     if p.is_empty() {
-        return Err(bad("directory must not be empty"));
+        return Err(bad("type the folder first"));
     }
     if p == "~" || p.starts_with("~/") {
         p = gotext::lossy(&gopath::join(&[user_home().as_bytes(), &p.as_bytes()[1..]]));
     }
     let a = match gopath::abs(p.as_bytes()) {
         Ok(a) => gotext::lossy(&a),
-        Err(_) => return Err(bad(format!("bad directory {}", gotext::quote(&p)))),
+        Err(_) => return Err(bad(format!("{} can't be used as a folder", gotext::quote(&p)))),
     };
     if !std::fs::metadata(&a).map(|m| m.is_dir()).unwrap_or(false) {
-        return Err(bad(format!("{a} does not exist or is not a directory")));
+        return Err(bad(format!("{a} doesn't exist or isn't a folder")));
     }
     Ok(match gopath::eval_symlinks(a.as_bytes()) {
         Ok(real) => gotext::lossy(&real),
@@ -295,7 +295,7 @@ fn apply_one(n: &mut State, key: &str, raw: &Value) -> Result<(), ApiErr> {
             let s = as_string(key, raw)?;
             let t = gotext::trim_space(&s);
             if t.is_empty() {
-                return Err(bad(format!("{key} must not be empty")));
+                return Err(bad(format!("{key} can't be empty")));
             }
             if key == "model" {
                 n.model = t.to_owned();
@@ -331,7 +331,7 @@ fn apply_one(n: &mut State, key: &str, raw: &Value) -> Result<(), ApiErr> {
                         n.session_dir_explicit = true;
                         n.session_dir = gotext::lossy(&a);
                     }
-                    Err(_) => return Err(bad("bad session directory")),
+                    Err(_) => return Err(bad("the folder for conversations can't be used")),
                 }
             }
         }
@@ -347,21 +347,21 @@ fn apply_one(n: &mut State, key: &str, raw: &Value) -> Result<(), ApiErr> {
         "temperature" => {
             let f = as_float(key, raw)?;
             if f < 0.0 {
-                return Err(bad("temperature must be >= 0"));
+                return Err(bad("the temperature must be 0 or more"));
             }
             n.temperature = f;
         }
         "timeout_seconds" => {
             let f = as_float(key, raw)?;
             if f <= 0.0 {
-                return Err(bad("timeout_seconds must be > 0"));
+                return Err(bad("the timeout must be more than 0 seconds"));
             }
             n.timeout_seconds = f;
         }
         "max_turns" => {
             let f = as_float(key, raw)?;
             if f < 1.0 || f != f.trunc() || f > 1e6 {
-                return Err(bad("max_turns must be a whole number >= 1"));
+                return Err(bad("the maximum number of turns must be a whole number, 1 or more"));
             }
             n.max_turns = go_int(f);
         }
@@ -382,7 +382,7 @@ fn apply_one(n: &mut State, key: &str, raw: &Value) -> Result<(), ApiErr> {
             } else {
                 let f = as_float(key, raw)?;
                 if f <= 0.0 {
-                    return Err(bad("max_total_cost_usd must be positive or null"));
+                    return Err(bad("the cost limit must be more than 0, or empty for no limit"));
                 }
                 n.max_total_cost_usd = Some(f);
             }
@@ -402,7 +402,7 @@ fn apply_one(n: &mut State, key: &str, raw: &Value) -> Result<(), ApiErr> {
                 let (v, err) = crate::gojson::to_any(raw);
                 match (v.into_object(), err) {
                     (Ok(m), None) => n.response_schema = Some(m),
-                    _ => return Err(bad("response_schema must be a JSON object or null")),
+                    _ => return Err(bad("the response schema must be a JSON object, or empty")),
                 }
             }
         }
@@ -410,7 +410,7 @@ fn apply_one(n: &mut State, key: &str, raw: &Value) -> Result<(), ApiErr> {
             let s = as_string(key, raw)?;
             let t = gotext::trim_space(&s);
             if t.is_empty() {
-                return Err(bad("response_schema_name must not be empty"));
+                return Err(bad("the schema name can't be empty"));
             }
             n.response_schema_name = t.to_owned();
         }
@@ -418,7 +418,7 @@ fn apply_one(n: &mut State, key: &str, raw: &Value) -> Result<(), ApiErr> {
         "compact_preserve_messages" => {
             let f = as_float(key, raw)?;
             if f < 0.0 || f != f.trunc() {
-                return Err(bad("compact_preserve_messages must be a whole number >= 0"));
+                return Err(bad("the number of messages to keep must be a whole number, 0 or more"));
             }
             n.compact_preserve = go_int(f);
         }

@@ -1,5 +1,6 @@
 {
  "case": "chymaera-device-info radio missing",
- "from": "go",
- "result": {"stdout": {"@shared": "text:18cfd7dbdfd67ce7"}, "stderr": "", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": {"@shared": "text:b7545ebab39b0a18"}, "stderr": "", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

@@ -1,5 +1,6 @@
 {
  "case": "chymaera-analyze -h",
- "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:a74b1aef565c5133"}, "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "", "stderr": {"@shared": "text:9834d18a470db2be"}, "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

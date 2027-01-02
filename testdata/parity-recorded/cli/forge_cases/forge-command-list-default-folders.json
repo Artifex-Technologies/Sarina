@@ -1,5 +1,6 @@
 {
  "case": "forge command list default folders",
- "from": "go",
- "result": {"stdout": "x: unusable (the agent has no manifest)\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "x: can't be used (the agent has no manifest)\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

@@ -1,5 +1,6 @@
 {
  "case": "agents list",
- "from": "go",
- "result": {"stdout": {"@shared": "text:ca4d107d17cfaecb"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": {"@shared": "text:c967afa2ee60dffa"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

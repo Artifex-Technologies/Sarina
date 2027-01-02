@@ -1,9 +1,10 @@
 {
  "case": "forge command approve not a terminal",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
-  "stderr": "forge-approve needs you at a terminal: it cannot be given its answer by a program.\n",
+  "stderr": "forge-approve only works in a terminal, because a program can't answer for you.\n",
   "exit": 2,
   "requests": {"limbo": [], "http": []},
   "files": {"changed": {}, "removed": []}

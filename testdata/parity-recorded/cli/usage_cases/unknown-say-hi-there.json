@@ -1,5 +1,6 @@
 {
  "case": "unknown 'say \"hi\" \\\\ there'",
- "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:32a17341f854162f"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "", "stderr": {"@shared": "text:d1e5651366c53fa4"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

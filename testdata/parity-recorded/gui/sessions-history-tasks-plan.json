@@ -1,7 +1,7 @@
 {
  "case": "sessions, history, tasks, plan",
  "from": "sarina-rs",
- "changed": "SAR-269: the console deletes only a conversation's own file, as the app host does; an empty folder named like one (dir.json) is refused with 409 and stays, where Go removed it",
+ "changed": "SAR-269: the console deletes only a conversation's own file, as the app host does; an empty folder named like one (dir.json) is refused with 409 and stays, where Go removed it; SAR-271: plainer texts",
  "result": {
   "responses": [
    [
@@ -205,12 +205,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 31\r",
+       "Content-Length: 45\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"session not found\"}\n"
+     "@text": "{\"detail\":\"couldn't find that conversation\"}\n"
     }
    ],
    [
@@ -225,12 +225,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 31\r",
+       "Content-Length: 45\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"session not found\"}\n"
+     "@text": "{\"detail\":\"couldn't find that conversation\"}\n"
     }
    ],
    [
@@ -245,12 +245,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 31\r",
+       "Content-Length: 45\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"session not found\"}\n"
+     "@text": "{\"detail\":\"couldn't find that conversation\"}\n"
     }
    ],
    [
@@ -265,12 +265,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 31\r",
+       "Content-Length: 45\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"session not found\"}\n"
+     "@text": "{\"detail\":\"couldn't find that conversation\"}\n"
     }
    ],
    [
@@ -449,17 +449,17 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 491\r",
+       "Content-Length: 490\r",
        "\r",
        ""
       ]
      },
      "@text": {
       "@json": [
-       {"description": "list the slash commands", "names": ["help"], "primary": "help"},
-       {"description": "plan mode: /plan (enter), /plan show, /plan approve, /plan revise <feedback>, /plan reject", "names": ["plan"], "primary": "plan"},
-       {"description": "run a skill: /skill <name> [args]; /skill alone lists them", "names": ["skill"], "primary": "skill"},
-       {"description": "compute tiers: /tier status, /tier up (next turn starts one tier higher), /tier down", "names": ["tier"], "primary": "tier"}
+       {"description": "show this list", "names": ["help"], "primary": "help"},
+       {"description": "plan mode: /plan (turn on), /plan show, /plan approve, /plan revise <feedback>, /plan reject", "names": ["plan"], "primary": "plan"},
+       {"description": "run a skill: /skill <name> [args], or /skill alone to list them", "names": ["skill"], "primary": "skill"},
+       {"description": "model tiers: /tier status, /tier up (start the next turn one tier higher), /tier down", "names": ["tier"], "primary": "tier"}
       ],
       "@style": "go+newline"
      }
@@ -675,19 +675,19 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 1134\r",
+       "Content-Length: 1104\r",
        "\r",
        ""
       ]
      },
      "@text": {
       "@json": {
-       "final_output": {"@shared": "text:2d6aa0a2e7dd500a"},
+       "final_output": {"@shared": "text:3060ff405e620016"},
        "session_id": "s3",
        "stop_reason": "slash_command",
        "tool_calls": 0,
        "total_cost_usd": 0,
-       "transcript": [{"content": "/help", "role": "user"}, {"content": {"@shared": "text:2d6aa0a2e7dd500a"}, "role": "assistant"}],
+       "transcript": [{"content": "/help", "role": "user"}, {"content": {"@shared": "text:3060ff405e620016"}, "role": "assistant"}],
        "turns": 0,
        "usage": {"cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0}
       },
@@ -747,12 +747,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 31\r",
+       "Content-Length: 45\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"session not found\"}\n"
+     "@text": "{\"detail\":\"couldn't find that conversation\"}\n"
     }
    ],
    [{"@shared": "text:2ebf8480ec79ac2c"}],
@@ -768,12 +768,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 121\r",
+       "Content-Length: 114\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"the conversation's file is not a file of this account's own (a link is never followed); nothing was deleted\"}\n"
+     "@text": "{\"detail\":\"the conversation's file isn't a regular file of this account (it may be a link). Nothing was deleted\"}\n"
     }
    ],
    [
@@ -829,17 +829,7 @@
     }
    ]
   ],
-  "stderr": {
-   "@lines": [
-    "sarina gui: http://127.0.0.1:PORT/?t=TOKEN",
-    "  workspace=/tmp/parity/w/ws",
-    "  model=made-up-model base_url=http://127.0.0.1:39001/v1",
-    "  session_dir=/tmp/parity/w/ws/.port_sessions/agent",
-    "  permissions=read-only approval=ask",
-    "  The link carries a token for this launch; keep it to yourself.",
-    ""
-   ]
-  },
+  "stderr": {"@shared": "text:3a9efa23e332521b"},
   "stdout": "",
   "exit": 0,
   "requests": [],

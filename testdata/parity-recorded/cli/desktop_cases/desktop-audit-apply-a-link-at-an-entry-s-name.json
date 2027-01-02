@@ -1,8 +1,9 @@
 {
  "case": "desktop-audit --apply a link at an entry's name",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:8dd34ac8a332dfca"},
+  "stdout": {"@shared": "text:c162bf27336f2379"},
   "stderr": "desktop-audit: open /tmp/parity/w/out/sarina-nmap.desktop: too many levels of symbolic links\n",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

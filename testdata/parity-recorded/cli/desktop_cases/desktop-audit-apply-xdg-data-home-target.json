@@ -1,8 +1,9 @@
 {
  "case": "desktop-audit --apply XDG_DATA_HOME target",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:ade405973ef6b790"},
+  "stdout": {"@shared": "text:3b05a57020e04899"},
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

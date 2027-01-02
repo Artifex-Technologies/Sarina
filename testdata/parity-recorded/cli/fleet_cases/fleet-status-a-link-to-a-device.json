@@ -1,5 +1,6 @@
 {
  "case": "fleet-status a link to a device",
- "from": "go",
- "result": {"stdout": {"@shared": "text:c8ea4ac8e680c145"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": {"@shared": "text:fab85e730ed1c1b2"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

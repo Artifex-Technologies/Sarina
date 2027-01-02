@@ -377,17 +377,17 @@ pub fn usage(prog: &str) -> String {
 
 pub const DOC: &str = "labyrinth-ask-sarina [--cwd DIR] [--write] [--shell] QUESTION...
 
-Ask Sarina (the local agent) one thing, from a script or from Claude Code, and print her answer. She runs as you, in DIR
-(default: the current folder), and can only read unless you pass --write or --shell for that one question.
+Ask Sarina one thing, from a script or from Claude Code, and print the answer. Sarina runs as you, in DIR (default: the
+current folder), and can only read unless you add --write or --shell for that one question.
 
-Her sessions go to /var/lib/sarina/sessions, the folder Heimdall watches, so what she does here is watched like everything
-else. The model and server come from ~/.config/labyrinth/sarina.env (KEY=value lines), then the environment.
+The sessions go to /var/lib/sarina/sessions, the folder Heimdall watches, so what Sarina does here is watched like
+everything else. The model and server come from ~/.config/labyrinth/sarina.env (KEY=value lines), then the environment.
 ";
 
 /// -h: argparse's help at 80 columns.
 pub fn help(prog: &str) -> String {
     format!(
-        "{}\n{}\npositional arguments:\n  question\n\noptions:\n  -h, --help            show this help message and exit\n  --cwd CWD\n  --write               let her write files for this question\n  --shell               let her run shell commands for this question\n  --conversation CONVERSATION\n                        a conversation id: its turns share one session (kept\n                        in $XDG_RUNTIME_DIR/labyrinth-sarina)\n  --voice               a spoken question: reading tools and her vault only\n                        (the vault is the one place it may write)\n",
+        "{}\n{}\npositional arguments:\n  question\n\noptions:\n  -h, --help            show this help message and exit\n  --cwd CWD\n  --write               let Sarina write files for this question\n  --shell               let Sarina run commands for this question\n  --conversation CONVERSATION\n                        a conversation id: its turns share one session (kept\n                        in $XDG_RUNTIME_DIR/labyrinth-sarina)\n  --voice               a spoken question: reading tools and the vault only\n                        (the vault is the only place Sarina can write)\n",
         usage(prog),
         DOC
     )

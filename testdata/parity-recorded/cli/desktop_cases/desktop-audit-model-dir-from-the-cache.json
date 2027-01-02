@@ -1,8 +1,9 @@
 {
  "case": "desktop-audit --model-dir from the cache",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:3aa562a413c10299"},
+  "stdout": {"@shared": "text:bba0ed5ca5c0505d"},
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

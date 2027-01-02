@@ -1,9 +1,10 @@
 {
  "case": "fleet-launch unknown",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
-  "stderr": "sarina fleet-launch: invalid agent \"evil-agent\" (choose from claude, codex, copilot, cursor-agent, gemini, grok, hermes, muse, omp, opencode, pi, crush, openclaw)\n",
+  "stderr": "sarina fleet-launch: there's no agent \"evil-agent\". Choose one of: claude, codex, copilot, cursor-agent, gemini, grok, hermes, muse, omp, opencode, pi, crush, openclaw\n",
   "exit": 2,
   "requests": {"limbo": [], "http": []},
   "files": {"changed": {}, "removed": []}

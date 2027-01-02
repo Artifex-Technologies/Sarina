@@ -6,9 +6,9 @@ use crate::goflag::{FlagSet, HELP};
 
 pub fn session_migrate(env: &mut Env, args: &[String]) -> i32 {
     let mut fs = FlagSet::new("session-migrate");
-    fs.string("cwd", ".", "workspace directory");
-    fs.string("session-dir", "", "session directory (default <cwd>/.port_sessions/agent)");
-    fs.bool("dry-run", false, "report what would change without writing anything");
+    fs.string("cwd", ".", "the folder Sarina works in");
+    fs.string("session-dir", "", "where sessions are saved (default <cwd>/.port_sessions/agent)");
+    fs.bool("dry-run", false, "show what would change without writing anything");
     if let Err(e) = fs.parse(args, &mut env.stderr) {
         return if e == HELP { EXIT_OK } else { EXIT_USAGE };
     }
@@ -27,7 +27,7 @@ pub fn session_migrate(env: &mut Env, args: &[String]) -> i32 {
         env.println(&format!("{verb}: {f}"));
     }
     for f in &r.failed {
-        env.eprintln(&format!("session-migrate: not migrated, left as it was: {f}"));
+        env.eprintln(&format!("session-migrate: couldn't migrate this file, so it was left as it was: {f}"));
     }
     env.println(&format!(
         "session-migrate: {} files scanned, {} {verb}, {} calls rewritten, {} results renamed, {} unreadable skipped, {} failed",

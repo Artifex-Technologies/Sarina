@@ -130,7 +130,7 @@ fn the_binary_listens_on_its_socket_only_and_ends_when_idle() {
     let out = child.wait_with_output().unwrap();
     let err = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(out.status.success(), "{err}");
-    assert!(err.contains("idle, ending"), "{err}");
+    assert!(err.contains("nothing to do, stopping"), "{err}");
     assert!(!s.exists(), "the socket was left behind");
     let _ = std::fs::remove_dir_all(&t);
 }
@@ -214,7 +214,7 @@ fn a_socket_handed_over_is_used_and_left_to_the_unit() {
     drop(c);
     let out = child.wait_with_output().unwrap();
     let err = String::from_utf8_lossy(&out.stderr).into_owned();
-    assert!(out.status.success() && err.contains("idle, ending"), "{err}");
+    assert!(out.status.success() && err.contains("nothing to do, stopping"), "{err}");
     assert!(path.exists(), "the unit's socket was removed");
     assert!(!t.join("run/labyrinth-sarina").exists(), "a socket of its own was bound");
     drop(l);
@@ -814,7 +814,7 @@ fn workspace_of(mut child: Child, t: &Path) -> (String, String) {
     };
     let out = child.wait_with_output().unwrap();
     let err = String::from_utf8_lossy(&out.stderr).into_owned();
-    assert!(out.status.success() && err.contains("idle, ending"), "{err}");
+    assert!(out.status.success() && err.contains("nothing to do, stopping"), "{err}");
     (ws, err)
 }
 
@@ -831,10 +831,10 @@ fn the_default_workspace_is_made_0700_and_used() {
     let (got, err) = workspace_of(workspace_host(&t, &[], &[], "", "0"), &t);
     assert_eq!(got, ws.to_string_lossy());
     assert_eq!((mode(&t.join("home/Documents")), mode(&ws)), (0o700, 0o700));
-    assert!(!err.contains("not working in"), "{err}");
+    assert!(!err.contains("couldn't use"), "{err}");
     let (got, err) = workspace_of(workspace_host(&t, &[], &["--cwd".as_ref(), ws.as_os_str()], "", "0"), &t);
     assert_eq!(got, ws.to_string_lossy());
-    assert!(!err.contains("not working in"), "{err}");
+    assert!(!err.contains("couldn't use"), "{err}");
     let _ = std::fs::remove_dir_all(&t);
 }
 
@@ -846,9 +846,9 @@ fn a_link_at_the_default_workspace_falls_back_to_the_home_folder() {
     std::os::unix::fs::symlink(t.join("ws"), t.join("home/Documents/Sarina")).unwrap();
     let (got, err) = workspace_of(workspace_host(&t, &[], &[], "", "0"), &t);
     assert_eq!(got, t.join("home").to_string_lossy());
-    let lines: Vec<&str> = err.lines().filter(|l| l.contains("not working in")).collect();
+    let lines: Vec<&str> = err.lines().filter(|l| l.contains("couldn't use")).collect();
     assert_eq!(lines.len(), 1, "{err}");
-    assert!(lines[0].contains("Documents/Sarina is a symbolic link") && lines[0].contains("where every write is asked"), "{err}");
+    assert!(lines[0].contains("Documents/Sarina is a symbolic link") && lines[0].contains("asks before every change to a file"), "{err}");
     assert!(std::fs::symlink_metadata(t.join("home/Documents/Sarina")).unwrap().file_type().is_symlink());
     let _ = std::fs::remove_dir_all(&t);
 }
@@ -875,7 +875,10 @@ fn another_accounts_folder_falls_back_to_the_home_folder() {
         let wrap = ["/usr/bin/unshare", "-r", "-m", "--", "/usr/bin/sh", "-c", mount, "sh", target_s];
         let (got, err) = workspace_of(workspace_host(&t, &wrap, &[], "", "0"), &t);
         assert_eq!(got, t.join("home").to_string_lossy(), "{at}: {err}");
-        assert!(err.contains(&format!("/{at} belongs to another account")) && err.contains("working in the home folder"), "{at}: {err}");
+        assert!(
+            err.contains(&format!("/{at} belongs to another account")) && err.contains("Sarina works in your home folder"),
+            "{at}: {err}"
+        );
         assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0, "{at}: something was made in the mount point");
         let _ = std::fs::remove_dir_all(&t);
     }

@@ -13,11 +13,11 @@ pub fn register_escalation(fs: &mut FlagSet) {
     fs.bool(
         "escalate-to-claude-code",
         false,
-        "add the claude_cli tier: hand a run to the local `claude` CLI when the local backend fails or is under resource pressure",
+        "add the claude_cli tier: hand the task to the `claude` CLI when the local backend fails or your computer is low on resources",
     );
-    fs.string("claude-code-cli-path", "", "path of the claude executable (env CLAUDE_CODE_CLI_PATH; default `claude`)");
-    fs.list("escalation-trigger", "backend_error or resource_exhausted: which conditions may hand off (repeatable; default both)");
-    fs.bool("disable-resource-check", false, "never move up a tier because of memory, CPU or GPU pressure");
+    fs.string("claude-code-cli-path", "", "path of the claude program (env CLAUDE_CODE_CLI_PATH; default `claude`)");
+    fs.list("escalation-trigger", "when to hand a task over: backend_error or resource_exhausted (repeatable; default both)");
+    fs.bool("disable-resource-check", false, "never move up a tier because memory, the CPU, or the GPU is busy");
 }
 
 /// Go's `EscalationFlags.Options`: None unless escalation was asked for.
@@ -42,27 +42,30 @@ fn or_dash(s: &str) -> &str {
     }
 }
 
-/// Go's `renderTierStatus`.
+/// Go's `renderTierStatus`. Without a path nothing is said about the settings file when there is more than one tier: /tier
+/// knows no path, and the tiers can come from an option.
 pub fn render_tier_status(rows: &[TierStatus], path: &str, resource: &str) -> String {
     let mut b = String::new();
     if path.is_empty() {
-        b.push_str("Config: none (default: the local backend only)\n");
+        if rows.len() < 2 {
+            b.push_str("Settings file: none (Sarina only uses the local model)\n");
+        }
     } else {
-        b.push_str(&format!("Config: {path}\n"));
+        b.push_str(&format!("Settings file: {path}\n"));
     }
     for (i, s) in rows.iter().enumerate() {
         let mark = if s.current { "*" } else { " " };
         let state = if !s.enabled {
-            "disabled".to_owned()
+            "off".to_owned()
         } else if !s.healthy {
-            format!("unavailable: {}", s.why)
+            format!("can't be used: {}", s.why)
         } else {
-            "healthy".to_owned()
+            "ready".to_owned()
         };
         b.push_str(&format!("{mark} {}. {} [{}] {state}\n", i + 1, s.name, s.kind));
         if s.kind == KIND_CLAUDE_CLI {
             let found = if s.cli_found { "found" } else { "not found" };
-            b.push_str(&format!("     claude executable {} ({found})\n", s.cli_path));
+            b.push_str(&format!("     claude program {} ({found})\n", s.cli_path));
         }
         if !s.base_url.is_empty() || !s.model.is_empty() {
             b.push_str(&format!("     endpoint {}  model {}\n", or_dash(&s.base_url), or_dash(&s.model)));
@@ -79,7 +82,7 @@ pub fn render_tier_status(rows: &[TierStatus], path: &str, resource: &str) -> St
             b.push_str("  wake configured");
         }
         if !s.auto {
-            b.push_str("  asks before first use");
+            b.push_str("  asks you before its first use");
         }
         b.push('\n');
     }
@@ -155,4 +158,19 @@ pub fn tiers(env: &mut Env, args: &[String]) -> i32 {
     let resource = resource_line(&r);
     env.println(&render_tier_status(&rows, &path, &resource));
     EXIT_OK
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// "only uses the local model" is said only when that is so: with two tiers and no path (as /tier asks) it is not.
+    #[test]
+    fn only_the_local_model_is_said_of_one_tier() {
+        let tier = |name: &str| TierStatus { name: name.into(), ..TierStatus::default() };
+        let said = "only uses the local model";
+        assert!(render_tier_status(&[tier("local")], "", "").contains(said));
+        assert!(!render_tier_status(&[tier("local"), tier("desktop")], "", "").contains("Settings file"));
+        assert!(!render_tier_status(&[tier("local")], "/home/made-up/tiers.json", "").contains(said));
+    }
 }

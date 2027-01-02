@@ -32,23 +32,23 @@ pub fn gui(env: &mut Env, args: &[String]) -> i32 {
     };
     let d = model_from_env(&*getenv);
     let mut fs = FlagSet::new("gui");
-    fs.string("host", "127.0.0.1", "address to bind (loopback only)");
+    fs.string("host", "127.0.0.1", "address to listen on (only your own computer's: 127.0.0.1, ::1, or localhost)");
     fs.int("port", 8765, "port to listen on");
-    fs.string("cwd", ".", "workspace directory the agent works in");
+    fs.string("cwd", ".", "the folder Sarina works in");
     fs.string("model", &d.model, "model name (env OPENAI_MODEL)");
     fs.string("base-url", &d.base_url, "OpenAI-compatible base URL (env OPENAI_BASE_URL)");
-    fs.string("api-key", "", "API key (env OPENAI_API_KEY); never returned by the API");
-    fs.string("session-dir", "", "session directory (default <cwd>/.port_sessions/agent)");
-    fs.bool("allow-shell", false, "start with shell commands permitted");
-    fs.bool("allow-write", false, "start with file writes permitted");
-    fs.bool("auto-approve", false, "do not ask before each permitted shell/write action");
+    fs.string("api-key", "", "API key (env OPENAI_API_KEY); the console never shows it");
+    fs.string("session-dir", "", "where sessions are saved (default <cwd>/.port_sessions/agent)");
+    fs.bool("allow-shell", false, "let Sarina run shell commands from the start");
+    fs.bool("allow-write", false, "let Sarina change files from the start");
+    fs.bool("auto-approve", false, "don't ask before each command or change that's allowed");
     fs.float("temperature", 0.0, "sampling temperature");
-    fs.float("timeout-seconds", DEFAULT_TIMEOUT_SECONDS, "per model call timeout");
-    fs.bool("stream", true, "stream the model's reply to the page as it is produced");
-    fs.int("max-turns", 12, "model turns per run");
+    fs.float("timeout-seconds", DEFAULT_TIMEOUT_SECONDS, "seconds to wait for each model call");
+    fs.bool("stream", true, "show the reply while it's being written");
+    fs.int("max-turns", 12, "model turns for each message");
     fs.string("append-system-prompt", "", "text added after the system prompt");
-    fs.bool("no-browser", false, "do not open the default browser on start");
-    fs.list("add-dir", "extra working directory (repeatable)");
+    fs.bool("no-browser", false, "don't open the console in your browser");
+    fs.list("add-dir", "another folder Sarina can work in (repeatable)");
     register_escalation(&mut fs);
     let mut err = Vec::new();
     let parsed = fs.parse(args, &mut err);
@@ -61,7 +61,7 @@ pub fn gui(env: &mut Env, args: &[String]) -> i32 {
     let host = fs.str("host");
     if !is_loopback_host(&host) {
         env.eprintln(&format!(
-            "sarina gui: refusing to listen on {host}. The console has no accounts and may hold shell access, so it only binds to a loopback address."
+            "sarina gui: can't listen on {host}. The console has no sign-in and might be allowed to run commands, so it's only available on your own computer (127.0.0.1, ::1, or localhost)."
         ));
         return EXIT_USAGE;
     }
@@ -136,7 +136,7 @@ pub fn gui(env: &mut Env, args: &[String]) -> i32 {
     let url = format!("http://{addr}/?t={}", server.token);
     env.eprintln(&format!("sarina gui: {url}"));
     env.stderr.extend_from_slice(banner.as_bytes());
-    env.eprintln("  The link carries a token for this launch; keep it to yourself.");
+    env.eprintln("  Anyone on your computer with this link can use the console. Keep it to yourself.");
     if !fs.is_true("no-browser") {
         open_browser(&url);
     }
@@ -160,7 +160,7 @@ mod tests {
             let err = String::from_utf8_lossy(&env.stderr).into_owned();
             assert_eq!(
                 err,
-                format!("sarina gui: refusing to listen on {host}. The console has no accounts and may hold shell access, so it only binds to a loopback address.\n")
+                format!("sarina gui: can't listen on {host}. The console has no sign-in and might be allowed to run commands, so it's only available on your own computer (127.0.0.1, ::1, or localhost).\n")
             );
         }
     }

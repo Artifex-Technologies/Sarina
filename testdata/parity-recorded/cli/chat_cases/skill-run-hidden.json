@@ -1,5 +1,12 @@
 {
  "case": "skill run hidden",
- "from": "go",
- "result": {"stdout": "", "stderr": "sarina: skill \"hidden\" is not user-invocable\n", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina: the skill \"hidden\" can't be run by hand. Only Sarina uses it\n",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
 }

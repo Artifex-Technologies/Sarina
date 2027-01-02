@@ -1,17 +1,9 @@
 {
  "case": "insight reflect time zone utc",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {
-   "@lines": [
-    "skipped (my own voice heard back): \"i'm here whenever you need me\"",
-    "dropped \"They shared a token\": the vault's gate refused it",
-    "dropped \"They love jazz\": its quote is not in what they said",
-    "dropped \"Two words\": its quote is not in what they said",
-    "7 talk lines read: 6 new observations, 1 seen again",
-    ""
-   ]
-  },
+  "stdout": {"@shared": "text:40b6ddf45fec27ed"},
   "stderr": "",
   "exit": 0,
   "requests": {

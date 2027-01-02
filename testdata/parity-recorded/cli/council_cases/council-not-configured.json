@@ -1,9 +1,10 @@
 {
  "case": "council not configured",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
-  "stderr": "sarina: no council configured; list members in /tmp/parity/w/home/.sarina/council.json (see docs/ECOSYSTEM.md section 9)\n",
+  "stderr": "sarina: no council is set up. List its members in /tmp/parity/w/home/.sarina/council.json (see docs/ECOSYSTEM.md, section 9)\n",
   "exit": 1,
   "requests": {"limbo": [], "http": []},
   "files": {"changed": {}, "removed": []}

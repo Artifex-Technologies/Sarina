@@ -1,6 +1,7 @@
 {
  "case": "forge command approve state inside agents",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": {
    "@lines": [
@@ -16,7 +17,7 @@
     "",
     "",
     "Version f2815a4be2c9",
-    "Approve exactly this version? Type yes: "
+    "Approve exactly this version? To approve it, type yes: "
    ]
   },
   "stderr": "the agents folder and the state folder must be separate, so an agent cannot reach its own approval\n",

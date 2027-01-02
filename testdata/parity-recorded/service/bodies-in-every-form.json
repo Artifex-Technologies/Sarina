@@ -1,6 +1,7 @@
 {
  "case": "bodies in every form",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "responses": [
    [
@@ -70,7 +71,7 @@
     [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:a661d50fc5c55569"}}]
    ]
   ],
-  "stderr": {"@shared": "text:aa43e308d8e59bd7"},
+  "stderr": {"@shared": "text:c9397fedb68a9398"},
   "stdout": "",
   "exit": 0,
   "requests": [

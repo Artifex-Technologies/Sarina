@@ -1,17 +1,18 @@
 {
  "case": "search -h",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
   "stderr": {
    "@lines": [
     "Usage of session-search:",
     "  -cwd string",
-    "    \tworkspace directory (default \".\")",
+    "    \tthe folder Sarina works in (default \".\")",
     "  -max int",
-    "    \tmaximum number of hits (default 10)",
+    "    \thow many results to show at most (default 10)",
     "  -session-dir string",
-    "    \tsession directory (default <cwd>/.port_sessions/agent)",
+    "    \twhere sessions are saved (default <cwd>/.port_sessions/agent)",
     ""
    ]
   },

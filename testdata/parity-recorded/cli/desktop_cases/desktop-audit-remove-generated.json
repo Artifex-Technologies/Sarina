@@ -1,8 +1,9 @@
 {
  "case": "desktop-audit --remove-generated",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@lines": ["removed /tmp/parity/w/out/sarina-a.desktop", "removed /tmp/parity/w/out/sarina-b.desktop", "2 generated entries removed.", ""]},
+  "stdout": {"@lines": ["removed /tmp/parity/w/out/sarina-a.desktop", "removed /tmp/parity/w/out/sarina-b.desktop", "Entries removed: 2", ""]},
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

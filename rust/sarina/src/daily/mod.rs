@@ -289,14 +289,14 @@ pub fn trends(days: &[Day]) -> String {
 pub fn trends_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     let mut fs = crate::goflag::FlagSet::new("trends");
     fs.string("path", &env.getenv("SARINA_VAULT"), "the vault folder (default $SARINA_VAULT)");
-    fs.int("days", 30, "how many days back");
+    fs.int("days", 30, "how many days to show");
     if fs.parse(args, &mut env.stderr).is_err() {
         env.flush();
         return 2;
     }
     let path = fs.str("path");
     if path.is_empty() {
-        env.eprintln("sarina trends: no vault: give --path or set SARINA_VAULT");
+        env.eprintln("sarina trends: no vault is set. Add --path or set SARINA_VAULT");
         return 2;
     }
     env.stdout.extend_from_slice(trends(&read_days(&path, fs.num("days"))).as_bytes());
@@ -662,8 +662,8 @@ pub fn update_status(vault: &str, date: &str, s: &Status) -> Result<Note, String
 pub fn report_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     let mut fs = crate::goflag::FlagSet::new("daily-report");
     fs.string("path", &env.getenv("SARINA_VAULT"), "the vault folder (default $SARINA_VAULT)");
-    fs.int("max-age", 0, "print the note's status when it is at most this many minutes old; 0 probes every time");
-    fs.bool("no-write", false, "probe and print; change nothing in the vault");
+    fs.int("max-age", 0, "print the status from today's note if it's at most this many minutes old. With 0, always check again");
+    fs.bool("no-write", false, "check and print, but don't change the vault");
     if fs.parse(args, &mut env.stderr).is_err() {
         env.flush();
         return 2;

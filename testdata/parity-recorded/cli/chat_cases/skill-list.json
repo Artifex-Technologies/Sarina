@@ -1,5 +1,6 @@
 {
  "case": "skill list",
- "from": "go",
- "result": {"stdout": {"@shared": "text:43db4b4e11ff676d"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": {"@shared": "text:9719f71b40d5558e"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

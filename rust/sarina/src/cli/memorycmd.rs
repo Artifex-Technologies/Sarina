@@ -11,7 +11,7 @@ use crate::memory::Runtime;
 
 fn cwd_flag(name: &'static str) -> FlagSet {
     let mut fs = FlagSet::new(name);
-    fs.string("cwd", ".", "workspace directory");
+    fs.string("cwd", ".", "the folder Sarina works in");
     fs
 }
 
@@ -43,7 +43,7 @@ pub fn memory_show(env: &mut Env, args: &[String]) -> i32 {
     }
     let mut block = runtime(env, &fs.str("cwd")).render_prompt_block();
     if block.is_empty() {
-        block = "No curated memory is stored.".into();
+        block = "No curated memory yet.".into();
     }
     env.println(&block);
     EXIT_OK
@@ -52,8 +52,8 @@ pub fn memory_show(env: &mut Env, args: &[String]) -> i32 {
 /// `sarina session-search [--cwd D] [--session-dir D] [--max N] <query...>` (flags anywhere among the words).
 pub fn session_search(env: &mut Env, args: &[String]) -> i32 {
     let mut fs = cwd_flag("session-search");
-    fs.string("session-dir", "", "session directory (default <cwd>/.port_sessions/agent)");
-    fs.int("max", 10, "maximum number of hits");
+    fs.string("session-dir", "", "where sessions are saved (default <cwd>/.port_sessions/agent)");
+    fs.int("max", 10, "how many results to show at most");
     let words = match crate::flagx::parse(&mut fs, args, &mut env.stderr) {
         Ok(w) => w,
         Err(e) => return if e == HELP { EXIT_OK } else { EXIT_USAGE },

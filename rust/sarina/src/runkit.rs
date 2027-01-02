@@ -243,7 +243,7 @@ pub fn build(s: Spec) -> Result<Built, String> {
         let (mut cfg, err) =
             if s.use_tiers { crate::tiers::config::load(&s.home, Some(&*getenv)) } else { (crate::tiers::config::default(), None) };
         if let Some(e) = err {
-            notices.push(format!("ignoring the tiers config, staying on the local backend only: {e}"));
+            notices.push(format!("your tiers file can't be used, so Sarina only uses the local model: {e}"));
         } else {
             if let Some(mut o) = s.escalation.clone() {
                 o.accept_edits = rt.permissions.allow_file_write || rt.permissions.allow_shell_commands;
@@ -251,7 +251,7 @@ pub fn build(s: Spec) -> Result<Built, String> {
                 cfg = crate::tiers::config::from_escalation(&cfg, &crate::config::EscalationConfig::default(), &o, Some(&*getenv));
             }
             for w in cfg.warnings.clone().unwrap_or_default() {
-                notices.push(format!("tier warning: {w}"));
+                notices.push(format!("tiers: {w}"));
             }
             if cfg.multi() {
                 let g = getenv.clone();

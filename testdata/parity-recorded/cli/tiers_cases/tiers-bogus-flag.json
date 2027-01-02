@@ -1,5 +1,6 @@
 {
  "case": "tiers bogus flag",
- "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:c79ca55b5458d352"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "", "stderr": {"@shared": "text:2b539003697a658d"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

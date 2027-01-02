@@ -1,8 +1,9 @@
 {
  "case": "desktop-audit --model-dir no helper",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:4aeca7b12761a9ee"},
+  "stdout": {"@shared": "text:2412c1c4fe5e68c3"},
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

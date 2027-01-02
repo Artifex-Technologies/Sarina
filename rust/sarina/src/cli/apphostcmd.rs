@@ -47,7 +47,7 @@ fn take_stop_signals() -> Result<Receiver<()>, String> {
     // SAFETY: pthread_sigmask on the calling thread with a set built above.
     let r = unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut()) };
     if r != 0 {
-        return Err(format!("cannot block the stop signals: {}", std::io::Error::from_raw_os_error(r)));
+        return Err(format!("couldn't block the stop signals: {}", std::io::Error::from_raw_os_error(r)));
     }
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::Builder::new()
@@ -59,7 +59,7 @@ fn take_stop_signals() -> Result<Receiver<()>, String> {
                 let _ = tx.send(());
             }
         })
-        .map_err(|e| format!("cannot start the signal thread: {e}"))?;
+        .map_err(|e| format!("couldn't start the signal thread: {e}"))?;
     Ok(rx)
 }
 
@@ -76,14 +76,14 @@ pub fn app_host(env: &mut Env, args: &[String]) -> i32 {
         None => Arc::new(|k: &str| Env::default().getenv(k)),
     };
     let mut fs = FlagSet::new("app-host");
-    fs.string("cwd", "", "workspace folder Sarina works in (default: ~/Documents/Sarina, made when missing)");
+    fs.string("cwd", "", "the folder Sarina works in (default ~/Documents/Sarina, created if it's missing)");
     fs.string(
         "session-dir",
         "",
-        "where conversations are kept (default: SARINA_SESSION_DIR, else /var/lib/sarina/sessions, as the voice path)",
+        "where conversations are saved (default SARINA_SESSION_DIR, or /var/lib/sarina/sessions as for spoken questions)",
     );
-    fs.int("idle-exit", 300, "seconds with no client, no run and no background process before the host ends (0: never)");
-    fs.int("approval-timeout", 300, "seconds an approval card waits before it is a deny");
+    fs.int("idle-exit", 300, "seconds to keep running with no window open and nothing to do (0: never stop)");
+    fs.int("approval-timeout", 300, "seconds to wait for your answer to a question before it counts as no");
     let mut err = Vec::new();
     let parsed = fs.parse(args, &mut err);
     env.stderr.extend_from_slice(&err);
@@ -93,7 +93,7 @@ pub fn app_host(env: &mut Env, args: &[String]) -> i32 {
         Err(e) => return if e == HELP { EXIT_OK } else { EXIT_USAGE },
     };
     if !rest.is_empty() {
-        env.eprintln("sarina app-host: takes no arguments");
+        env.eprintln("sarina app-host: this command takes no arguments");
         return EXIT_USAGE;
     }
     let (idle, timeout) = (fs.num("idle-exit"), fs.num("approval-timeout"));
@@ -143,7 +143,7 @@ pub fn app_host(env: &mut Env, args: &[String]) -> i32 {
     };
     if let Chosen::Home { home, default, why } = &cwd {
         env.eprintln(&format!(
-            "sarina app-host: not working in {default} ({why}); working in the home folder {home}, where every write is asked"
+            "sarina app-host: couldn't use {default} ({why}). Sarina works in your home folder {home} instead and asks before every change to a file"
         ));
     }
     let cwd = cwd.path().to_owned();
@@ -190,7 +190,7 @@ pub fn app_host(env: &mut Env, args: &[String]) -> i32 {
         let _ = std::fs::remove_file(p);
     }
     if ended == socket::Ended::Idle {
-        env.eprintln("sarina app-host: idle, ending");
+        env.eprintln("sarina app-host: nothing to do, stopping");
     }
     EXIT_OK
 }

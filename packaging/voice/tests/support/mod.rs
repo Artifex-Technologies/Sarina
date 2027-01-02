@@ -256,7 +256,7 @@ pub fn reads_a_made_up_lock(core: &std::path::Path) -> Result<(), String> {
         .output()
         .map_err(|e| format!("it does not start: {e}"))?;
     let err = String::from_utf8_lossy(&out.stderr);
-    if out.status.code() == Some(3) && out.stdout.is_empty() && err.contains(&format!("Heimdall has contained me ({LOCK_REASON})")) {
+    if out.status.code() == Some(3) && out.stdout.is_empty() && err.contains(&format!("Heimdall has contained Sarina ({LOCK_REASON})")) {
         return Ok(());
     }
     Err(format!(

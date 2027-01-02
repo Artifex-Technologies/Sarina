@@ -1,5 +1,6 @@
 {
  "case": "prefetch crypto '-----BEGIN PRIVATE KEY-----\\nMIIB\\n-----END PRIVATE '",
- "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:beec193dbc739403"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "", "stderr": {"@shared": "text:90b1abe0bffe859d"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

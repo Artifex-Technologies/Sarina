@@ -1,5 +1,6 @@
 {
  "case": "vault command lint empty",
- "from": "go",
- "result": {"stdout": "0 notes, 0 things to look at\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "Notes: 0, things to look at: 0\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

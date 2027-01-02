@@ -1,5 +1,6 @@
 {
  "case": "chymaera-device-info old fork name",
- "from": "go",
- "result": {"stdout": {"@shared": "text:a2f9ab5913ec64c7"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": {"@shared": "text:16bfba3de9ee52fd"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

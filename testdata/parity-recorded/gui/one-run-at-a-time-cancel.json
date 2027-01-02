@@ -1,7 +1,7 @@
 {
  "case": "one run at a time, cancel",
  "from": "sarina-rs",
- "changed": "SAR-170: a request that was sent and not answered (timed out, hung up, cancelled, an answer that could not be read) is a model call of the session and what it sent is in the usage",
+ "changed": "SAR-170: a request that was sent and not answered (timed out, hung up, cancelled, an answer that could not be read) is a model call of the session and what it sent is in the usage; SAR-271: plainer texts",
  "result": {
   "responses": [
    "MODEL CALLED",
@@ -96,12 +96,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 57\r",
+       "Content-Length: 75\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"a run is already in progress; stop it first\"}\n"
+     "@text": "{\"detail\":\"Sarina is still working on your last message. Stop that first\"}\n"
     }
    ],
    [
@@ -116,12 +116,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 31\r",
+       "Content-Length: 45\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"session not found\"}\n"
+     "@text": "{\"detail\":\"couldn't find that conversation\"}\n"
     }
    ],
    [
@@ -292,17 +292,7 @@
     }
    ]
   ],
-  "stderr": {
-   "@lines": [
-    "sarina gui: http://127.0.0.1:PORT/?t=TOKEN",
-    "  workspace=/tmp/parity/w/ws",
-    "  model=made-up-model base_url=http://127.0.0.1:39001/v1",
-    "  session_dir=/tmp/parity/w/ws/.port_sessions/agent",
-    "  permissions=read-only approval=ask",
-    "  The link carries a token for this launch; keep it to yourself.",
-    ""
-   ]
-  },
+  "stderr": {"@shared": "text:3a9efa23e332521b"},
   "stdout": "",
   "exit": 0,
   "requests": [

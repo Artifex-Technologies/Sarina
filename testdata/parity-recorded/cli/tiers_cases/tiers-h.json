@@ -1,1 +1,6 @@
-{"case": "tiers -h", "from": "go", "result": {"stdout": "", "stderr": {"@shared": "text:ede5984f79c3909d"}, "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}}
+{
+ "case": "tiers -h",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "", "stderr": {"@shared": "text:7fc5cfb4be0fef2d"}, "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

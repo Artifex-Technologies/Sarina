@@ -1,9 +1,10 @@
 {
  "case": "insight reflect batch 2",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:dd6fe8a217afbb18"},
-  "stderr": "sarina reflect: the model did not answer: backend returned HTTP 599: no answer scripted\n",
+  "stdout": {"@shared": "text:026df8874816e883"},
+  "stderr": "sarina reflect: the model didn't answer: backend returned HTTP 599: no answer scripted\n",
   "exit": 1,
   "requests": {
    "limbo": [],

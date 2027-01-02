@@ -15,6 +15,19 @@ use std::process::{Command, Stdio};
 
 const NO_ORT: &str = "missing onnxruntime";
 
+/// The differences on purpose, each a piece of the recorded answer and what the port writes there.
+const ON_PURPOSE: [(&str, &str); 4] = [
+    // the port is a program of its own, not a Python module
+    ("usage: python -m sarina_helpers {", "usage: sarina-helpers {"),
+    // SAR-271: plainer texts
+    ("No saved sessions found.\n", "There are no conversations yet.\n"),
+    ("the Go binary to run per turn\n", "the sarina program to run for each turn\n"),
+    (
+        "extra flag passed to every chat/resume call\n                        (repeatable), e.g. --agent-arg=--allow-write\n",
+        "an extra flag for every turn (can be repeated), for\n                        example --agent-arg=--allow-write\n",
+    ),
+];
+
 fn recording() -> V {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/recorded/helpers.json");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -253,8 +266,7 @@ fn replay(group: &str, name: &str) -> Tally {
             continue;
         }
         t.ran += 1;
-        // the one difference on purpose: the port is a program of its own, not a Python module
-        let mine = |s: &str| s.replace("usage: python -m sarina_helpers {", "usage: sarina-helpers {");
+        let mine = |s: &str| ON_PURPOSE.iter().fold(s.to_string(), |s, (python, port)| s.replace(python, port));
         let (want_out, want_status) = (mine(st(get(c, "stdout"))), int(get(c, "status")));
         let label = format!("{} {}", group, args.iter().map(|a| a.chars().take(40).collect::<String>()).collect::<Vec<_>>().join(" "));
         if status != want_status {

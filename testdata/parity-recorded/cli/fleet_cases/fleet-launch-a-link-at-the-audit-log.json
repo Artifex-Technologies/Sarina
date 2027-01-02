@@ -1,5 +1,6 @@
 {
  "case": "fleet-launch a link at the audit log",
- "from": "go",
- "result": {"stdout": {"@shared": "text:a146721afbc2e1da"}, "stderr": "", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": {"@shared": "text:fac23f78713e1104"}, "stderr": "", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

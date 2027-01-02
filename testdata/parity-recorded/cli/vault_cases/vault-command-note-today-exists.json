@@ -1,8 +1,9 @@
 {
  "case": "vault command note today exists",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": "noted in Inbox/Notes DATE.md\n",
+  "stdout": "Saved in Inbox/Notes DATE.md\n",
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

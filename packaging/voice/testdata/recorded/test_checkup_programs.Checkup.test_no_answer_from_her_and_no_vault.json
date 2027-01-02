@@ -1,9 +1,10 @@
 {
  "case": "test_checkup_programs.Checkup.test_no_answer_from_her_and_no_vault",
- "from": "python",
+ "from": "sarina-voice",
+ "changed": "SAR-271: plainer texts",
  "exchanges": [
   {
-   "from": "python",
+   "from": "sarina-voice",
    "result": [
     0,
     "/home is 93% full; /mnt/games is 100% full\n",
@@ -176,7 +177,7 @@
            "-i",
            "dialog-information",
            "Daily check-up",
-           "/home is 93% full; /mnt/games is 100% full\n\n(no answer)"
+           "/home is 93% full; /mnt/games is 100% full\n\n(Sarina didn't answer)"
           ],
           "cwd": "<D>",
           "env": {

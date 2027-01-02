@@ -1,5 +1,6 @@
 {
  "case": "insight reflect batch negative",
- "from": "go",
- "result": {"stdout": "", "stderr": "sarina reflect: --batch must be at least 1\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "", "stderr": "sarina reflect: --batch must be 1 or more\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

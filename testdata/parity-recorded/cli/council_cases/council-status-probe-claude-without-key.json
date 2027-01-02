@@ -1,5 +1,6 @@
 {
  "case": "council status probe claude without key",
- "from": "go",
- "result": {"stdout": {"@shared": "text:a78bbf9c4b8b0e62"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": {"@shared": "text:8ba670711dd70ac3"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

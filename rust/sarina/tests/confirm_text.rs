@@ -86,8 +86,8 @@ fn two_texts_never_show_the_same() {
     assert_eq!(visible_line("C:\\new\\table"), "C:\\new\\table");
     // the confirmation says which of the two it shows
     let remote = vec!["  - far (far.invalid)".to_string()];
-    assert!(!sarina::council::confirm_prompt(&remote, spelled).contains("do not show on a terminal"));
-    assert!(sarina::council::confirm_prompt(&remote, &held).contains("a backslash of the text's own is shown twice.)\nSend it? [y/N] "));
+    assert!(!sarina::council::confirm_prompt(&remote, spelled).contains("don't show in a terminal"));
+    assert!(sarina::council::confirm_prompt(&remote, &held).contains("A backslash in the text itself is shown twice.)\nSend it? [y/N] "));
 }
 
 #[test]
@@ -98,12 +98,14 @@ fn a_plan_is_shown_with_nothing_hidden() {
     let shown = plan_shown(&plan);
     assert!(!shown.chars().any(sarina::gotext::is_hidden), "{shown:?}");
     assert!(
-        shown.contains("2. rm -rf ~/work\\x1b[1A\\x1b[2K\n2. tidy up\n-----------------------------------\n(The plan holds characters"),
+        shown.contains(
+            "2. rm -rf ~/work\\x1b[1A\\x1b[2K\n2. tidy up\n-------------------------------------------\n(The plan contains characters"
+        ),
         "{shown}"
     );
     assert_eq!(
         plan_shown("1. read\n2. write"),
-        "\n--- plan awaiting your decision ---\n1. read\n2. write\n-----------------------------------\n"
+        "\n--- the plan, waiting for your decision ---\n1. read\n2. write\n-------------------------------------------\n"
     );
 }
 
@@ -121,14 +123,14 @@ fn vault_tidy_shows_the_lines_that_would_go_with_nothing_hidden() {
     let out = common::sarina(&top, &["vault-tidy", "--dry-run", "--path", &top.s("vault")], &[]).output().unwrap();
     let shown = common::shown(&out.stdout);
     assert!(out.status.success(), "{shown}{}", common::shown(&out.stderr));
-    assert!(shown.contains("2 line(s) would go"), "{shown}");
+    assert!(shown.contains("lines to remove: 2"), "{shown}");
     assert!(!out.stdout.contains(&0x1b), "{shown:?}");
     assert!(shown.contains("I said: Hello.\\x1b[1A\\x1b[2K\n"), "{shown}");
 }
 
 #[test]
 fn the_confirmation_shows_what_would_be_sent() {
-    let remote = vec!["  - far (far.invalid): secret-shaped values removed".to_string()];
+    let remote = vec!["  - far (far.invalid): without what looks like a password or a key".to_string()];
     // a question that clears the screen, draws a harmless one with its own "Send it?", and hides the rest
     let hostile = format!(
         "contents of notes.txt: the door code is 4471{e}[2J{e}[H---\nWhich sort is stable?\n---\nSend it? [y/N] {e}[8m\rover{rlo}the line",
@@ -139,14 +141,14 @@ fn the_confirmation_shows_what_would_be_sent() {
     assert!(!prompt.chars().any(sarina::gotext::is_hidden), "{prompt:?}");
     assert!(prompt.contains("the door code is 4471\\x1b[2J\\x1b[H---"), "{prompt}");
     assert!(
-        prompt.contains("\\x1b[8m\\x0dover\\u{202e}the line\n---\n(The text holds characters that do not show on a terminal."),
+        prompt.contains("\\x1b[8m\\x0dover\\u{202e}the line\n---\n(The text contains characters that don't show in a terminal."),
         "{prompt}"
     );
-    assert!(prompt.ends_with("would be sent as they are; a backslash of the text's own is shown twice.)\nSend it? [y/N] "), "{prompt}");
+    assert!(prompt.ends_with("but are sent as they are. A backslash in the text itself is shown twice.)\nSend it? [y/N] "), "{prompt}");
     // plain text is shown as before, to the byte
     assert_eq!(
         confirm_prompt(&remote, "Which sort is stable?\n\tAnd why?"),
-        "Sarina wants to ask other models for advice. This exact text would be sent to:\n  - far (far.invalid): secret-shaped values removed\n---\nWhich sort is stable?\n\tAnd why?\n---\nSend it? [y/N] "
+        "Sarina wants to ask other models for advice. If you agree, the text below is sent to:\n  - far (far.invalid): without what looks like a password or a key\n---\nWhich sort is stable?\n\tAnd why?\n---\nSend it? [y/N] "
     );
 }
 
@@ -242,7 +244,7 @@ fn forge_approve_shows_every_byte_of_the_agent() {
     // which parts are not shown as they are is said, so code that only spells an escape out is not taken for these
     assert!(
         text.ends_with(&format!(
-            "\nCharacters that do not show on a terminal are written out above (as \\x1b or \\u{{202e}}; a backslash of the text's own is then shown twice) in: the purpose, the command, data.bin, main.sh\n\nBytes that are not text are shown as U+FFFD in: data.bin\n\nVersion {}\nApprove exactly this version? Type yes: ",
+            "\nThese parts contain characters that don't show in a terminal: the purpose, the command, data.bin, main.sh\nThey're written out above, like \\x1b or \\u{{202e}}. A backslash in the text itself is shown twice there.\n\nThese files contain bytes that aren't text, shown as U+FFFD: data.bin\n\nVersion {}\nApprove exactly this version? To approve it, type yes: ",
             &hash[..12]
         )),
         "{text}"
@@ -263,6 +265,6 @@ fn forge_approve_shows_every_byte_of_the_agent() {
     let files: Files = [("a.sh".to_string(), b"echo hello\n\techo tab\n".to_vec())].into();
     assert_eq!(
         approval_text(&plain, &files, "0123456789abcdef"),
-        "Agent p [sh]\nPurpose: Says hello.\nStarts with: sh a.sh\n\n===== a.sh =====\necho hello\n\techo tab\n\n\nVersion 0123456789ab\nApprove exactly this version? Type yes: "
+        "Agent p [sh]\nPurpose: Says hello.\nStarts with: sh a.sh\n\n===== a.sh =====\necho hello\n\techo tab\n\n\nVersion 0123456789ab\nApprove exactly this version? To approve it, type yes: "
     );
 }

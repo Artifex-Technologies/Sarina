@@ -1,5 +1,6 @@
 {
  "case": "chymaera-device-info version unknown",
- "from": "go",
- "result": {"stdout": {"@shared": "text:9e5137000524fb68"}, "stderr": "", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": {"@shared": "text:5e817ca8c7c58f6a"}, "stderr": "", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

@@ -116,3 +116,5 @@ onnxruntime 1.29 with a tolerance of 1e-6 on vector components and scores (measu
   to F; the Python took the newest session file that changed during the call, which could be another conversation's.
 - voice-chat: speech to text and its model (above); the "missing" message names the Rust helper's pieces
   (`alsa-utils (arecord/aplay), whisper-cpp (whisper-cli), espeak-ng, onnxruntime`).
+- The sentences for a person are worded anew (2027-01-01): what `memory-search` says without conversations, and the help
+  and messages of `voice-chat`. `tests/recorded.rs` (`ON_PURPOSE`) names the pieces of the recorded answers that differ.

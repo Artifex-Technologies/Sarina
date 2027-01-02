@@ -1,5 +1,6 @@
 {
  "case": "chymaera-device-info --expected-commit no commit",
- "from": "go",
- "result": {"stdout": {"@shared": "text:343a05e584807d34"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": {"@shared": "text:f3653bfd0d63f43a"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

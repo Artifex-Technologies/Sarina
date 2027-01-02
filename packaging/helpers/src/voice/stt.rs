@@ -28,7 +28,7 @@ pub fn resolve_model(arg: &str) -> Result<String, String> {
         return Ok(arg.to_string());
     }
     if !p.is_dir() {
-        return Err(format!("no such STT model directory: {}", crate::embed::pathlib_str(arg)));
+        return Err(format!("couldn't find the speech model folder {}", crate::embed::pathlib_str(arg)));
     }
     let mut ggml: Vec<String> = std::fs::read_dir(p)
         .map_err(|e| e.to_string())?
@@ -40,11 +40,11 @@ pub fn resolve_model(arg: &str) -> Result<String, String> {
     match ggml.len() {
         1 => Ok(crate::embed::path_join(arg, &ggml[0])),
         0 if p.join("model.bin").is_file() => Err(format!(
-            "{} is a CTranslate2 (faster-whisper) model; the Rust helper runs whisper.cpp and needs a ggml model (ggml-*.bin), such as the one Super+S uses",
+            "{} is a CTranslate2 (faster-whisper) model. Voice chat uses whisper.cpp and needs a ggml model (ggml-*.bin), like the one Super+S uses",
             crate::embed::pathlib_str(arg)
         )),
-        0 => Err(format!("no whisper.cpp model (ggml-*.bin) in {}", crate::embed::pathlib_str(arg))),
-        _ => Err(format!("{} holds several whisper.cpp models ({}): name the file", crate::embed::pathlib_str(arg), ggml.join(", "))),
+        0 => Err(format!("there's no whisper.cpp model (ggml-*.bin) in {}", crate::embed::pathlib_str(arg))),
+        _ => Err(format!("{} contains more than one whisper.cpp model ({}). Name the file", crate::embed::pathlib_str(arg), ggml.join(", "))),
     }
 }
 

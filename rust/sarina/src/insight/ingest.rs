@@ -146,7 +146,7 @@ pub fn new_inbox_files(root: &[u8], done: &BTreeMap<String, String>) -> (Vec<Inb
             continue;
         }
         let Ok(name) = std::str::from_utf8(raw_name) else {
-            skip(&mut skipped, raw_name, ": its name is not valid UTF-8 (rename it)");
+            skip(&mut skipped, raw_name, ": its name isn't valid UTF-8. Rename it");
             continue;
         };
         let ext = gotext::to_lower(name.rfind('.').map_or("", |i| &name[i..]));
@@ -160,7 +160,7 @@ pub fn new_inbox_files(root: &[u8], done: &BTreeMap<String, String>) -> (Vec<Inb
             continue; // a link or something odd: not followed
         }
         if info.len() > MAX_INBOX_BYTES {
-            skip(&mut skipped, raw_name, ": too large (split it)");
+            skip(&mut skipped, raw_name, ": it's too large. Split it");
             continue;
         }
         let Ok(raw) = crate::session::readfile::read_regular(&path, MAX_INBOX_BYTES) else { continue };
@@ -247,10 +247,10 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     let home = env.home_dir();
     let mut fs = crate::goflag::FlagSet::new("vault-ingest");
     fs.string("path", &env.getenv("SARINA_VAULT"), "the vault folder (default $SARINA_VAULT)");
-    fs.bool("dry-run", false, "show the notes; write nothing");
+    fs.bool("dry-run", false, "show the notes, but don't write anything");
     let state_default = lossy(&gopath::join(&[home.as_bytes(), b".local", b"state", b"sarina", b"ingest.json"]));
-    fs.string("state", &state_default, "which inbox files were read, by content");
-    fs.bool("force", false, "run even while a game is running");
+    fs.string("state", &state_default, "the file that remembers which inbox files were read");
+    fs.bool("force", false, "run even when a game is running");
     if fs.parse(args, &mut env.stderr).is_err() {
         env.flush();
         return 2;
@@ -261,7 +261,7 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     }
     let path = fs.str("path");
     if path.is_empty() {
-        env.eprintln("sarina vault-ingest: no vault: give --path or set SARINA_VAULT");
+        env.eprintln("sarina vault-ingest: no vault is set. Add --path or set SARINA_VAULT");
         return 2;
     }
     let v = match crate::vault::Vault::open(&path) {
@@ -284,7 +284,7 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         env.flush();
     }
     if files.is_empty() {
-        env.println("nothing new in the inbox");
+        env.println("There's nothing new in the inbox.");
         return 0;
     }
     let getenv = env.getenv_owned();
@@ -303,7 +303,7 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         let sum = match summarize(&ctx, &client, base, &f.text) {
             Ok(s) => s,
             Err(e) => {
-                env.println(&format!("{}: {e} (tried again next time)", f.rel));
+                env.println(&format!("{}: {e}. Sarina tries again next time", f.rel));
                 continue;
             }
         };

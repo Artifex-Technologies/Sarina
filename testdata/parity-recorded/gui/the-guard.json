@@ -1,6 +1,7 @@
 {
  "case": "the guard",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "responses": [
    [
@@ -805,12 +806,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 96\r",
+       "Content-Length: 110\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"missing or invalid console token; open the console from the URL printed at startup\"}\n"
+     "@text": "{\"detail\":\"this page isn't signed in to the console. Open the link that the console printed when it started\"}\n"
     }
    ],
    [
@@ -825,12 +826,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 96\r",
+       "Content-Length: 110\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"missing or invalid console token; open the console from the URL printed at startup\"}\n"
+     "@text": "{\"detail\":\"this page isn't signed in to the console. Open the link that the console printed when it started\"}\n"
     }
    ],
    [
@@ -845,12 +846,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 96\r",
+       "Content-Length: 110\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"missing or invalid console token; open the console from the URL printed at startup\"}\n"
+     "@text": "{\"detail\":\"this page isn't signed in to the console. Open the link that the console printed when it started\"}\n"
     }
    ],
    [
@@ -983,12 +984,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 96\r",
+       "Content-Length: 110\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"missing or invalid console token; open the console from the URL printed at startup\"}\n"
+     "@text": "{\"detail\":\"this page isn't signed in to the console. Open the link that the console printed when it started\"}\n"
     }
    ],
    [
@@ -1517,12 +1518,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 31\r",
+       "Content-Length: 45\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"session not found\"}\n"
+     "@text": "{\"detail\":\"couldn't find that conversation\"}\n"
     }
    ],
    [{"@shared": "text:d5b8a4fc9d87e659"}],
@@ -1742,12 +1743,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 31\r",
+       "Content-Length: 45\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"session not found\"}\n"
+     "@text": "{\"detail\":\"couldn't find that conversation\"}\n"
     },
     "OPEN"
    ],
@@ -2008,17 +2009,7 @@
     }
    ]
   ],
-  "stderr": {
-   "@lines": [
-    "sarina gui: http://127.0.0.1:PORT/?t=TOKEN",
-    "  workspace=/tmp/parity/w/ws",
-    "  model=made-up-model base_url=http://127.0.0.1:39001/v1",
-    "  session_dir=/tmp/parity/w/ws/.port_sessions/agent",
-    "  permissions=read-only approval=ask",
-    "  The link carries a token for this launch; keep it to yourself.",
-    ""
-   ]
-  },
+  "stderr": {"@shared": "text:3a9efa23e332521b"},
   "stdout": "",
   "exit": 0,
   "requests": [],

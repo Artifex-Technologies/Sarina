@@ -1,1 +1,6 @@
-{"case": "forge command list none", "from": "go", "result": {"stdout": "No agents yet.\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}}
+{
+ "case": "forge command list none",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "There are no agents yet.\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+}

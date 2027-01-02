@@ -55,16 +55,19 @@ fn reflect_keeps_a_full_about_note_within_the_bound_and_moves_on() {
     let out = sarina(&top, &dry, &env).output().unwrap();
     assert_eq!(out.status.code(), Some(0), "{}", shown(&out.stderr));
     let dry_out = shown(&out.stdout);
-    assert!(dry_out.contains("pruned (the note is full"), "{dry_out}");
+    assert!(dry_out.contains("removed, because the note is full"), "{dry_out}");
     assert!(dry_out[dry_out.find("\n# About").unwrap() + 1..].chars().count() <= 12_000);
     assert!(std::fs::metadata(&state).is_err());
 
     let out = sarina(&top, &args, &env).output().unwrap();
     assert_eq!(out.status.code(), Some(0), "stdout: {}\nstderr: {}", shown(&out.stdout), shown(&out.stderr));
     let said = shown(&out.stdout);
-    assert!(said.contains("1 talk lines read: 1 new observations, 0 seen again"), "{said}");
+    assert!(said.contains("lines read: 1, new observations: 1, seen again: 0"), "{said}");
     // the oldest of those seen once went first, and each is named
-    assert!(said.contains("pruned (the note is full, and this was seen least or longest ago): \"Sam keeps thing number 00000 "), "{said}");
+    assert!(
+        said.contains("removed, because the note is full and this was seen least or longest ago: \"Sam keeps thing number 00000 "),
+        "{said}"
+    );
     let note = std::fs::read_to_string(top.0.join("vault/Entities/About sam.md")).unwrap();
     let body = body_of(&note);
     assert!(body.chars().count() <= 12_000, "{} characters", body.chars().count());
@@ -75,7 +78,7 @@ fn reflect_keeps_a_full_about_note_within_the_bound_and_moves_on() {
     // the place in the talk log moved on: the next run has nothing to ask the model
     assert!(std::fs::read_to_string(&state).unwrap().contains("2026-11-20T10:00:00"));
     let out = sarina(&top, &args, &env).output().unwrap();
-    assert_eq!((out.status.code(), shown(&out.stdout).trim()), (Some(0), "nothing new to reflect on"));
+    assert_eq!((out.status.code(), shown(&out.stdout).trim()), (Some(0), "There's nothing new in the talks."));
 }
 
 #[test]

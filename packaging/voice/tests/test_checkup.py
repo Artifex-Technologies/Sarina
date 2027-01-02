@@ -101,7 +101,7 @@ class Security(Base):
         os.chmod(p, 0o755)
         os.environ["PATH"] = bin_dir + os.pathsep + os.environ["PATH"]
         out = self.load().security_review(dict(os.environ), "", ["a", "b"])
-        self.assertIn("could not review them", out)
+        self.assertIn("couldn't review them", out)
 
 
 @side_by_side

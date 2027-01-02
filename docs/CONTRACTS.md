@@ -67,8 +67,8 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   `-` (every id Sarina makes is 32 hexadecimal digits), in `<session folder>/<id>.json`, and the `session_id` inside is
   that same id. `sarina resume`, `sarina memory-review`, the service's `resume_session_id` and the console take no other
   id and load no file that holds another: `resume` answers with exit status 1 and one line on standard error, before
-  any file is looked at for an id that is refused (`sarina: cannot resume: session id "../x" cannot name a file: ...`)
-  and before anything is sent or written for a file that holds another id (`sarina: cannot load session demo: the file
+  any file is looked at for an id that is refused (`sarina: couldn't resume: session id "../x" cannot name a file: ...`)
+  and before anything is sent or written for a file that holds another id (`sarina: couldn't open session demo: the file
   holds the session id "other", not "demo": a session file names only itself`); the service and the console answer 404
   as for a session that is not there. A reader that copies or renames session files keeps the name and the id the same.
 - **A link is no session (since 2026-12-31):** a symbolic link under a session's name is not followed when one session is
@@ -83,8 +83,8 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   destructive commands, as for its other checks); reading a saved session stays allowed. Since 2026-12-10 a session
   folder that is the workspace itself or a folder above it is refused before a conversation starts (`chat`, `resume`,
   `skill run`, the service and the console): `sarina chat` and `sarina resume` answer with exit status 2 and the line
-  `sarina: the session folder "D" is the workspace "W" or a folder above it, where a file written in the workspace could
-  become a saved conversation; move the session folder (--session-dir) to a place outside the workspace`, and nothing is sent or written.
+  `sarina: the session folder "D" is the workspace "W" or a folder above it, so a file written in the workspace could
+  become a saved conversation. Move the session folder (--session-dir) outside the workspace`, and nothing is sent or written.
   Heimdall's reading of the file-writing calls' arguments is unchanged.
 - **The id of a new session (since 2026-12-10):** `sarina chat --session-id-file FILE` writes the id of the session a
   turn saved to FILE (the id and a line end, mode 0600), so a caller that goes on with the conversation takes the id

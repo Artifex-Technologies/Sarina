@@ -1,8 +1,16 @@
 {
  "case": "council status empty members",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@lines": ["Config: /tmp/parity/w/home/.sarina/council.json", "Comparison: none (no local member)", "Status reads the config only; nothing was sent to any member.", ""]},
+  "stdout": {
+   "@lines": [
+    "Settings file: /tmp/parity/w/home/.sarina/council.json",
+    "Answers aren't compared (there's no member on your computer)",
+    "This only reads the settings file. Nothing was sent to any member.",
+    ""
+   ]
+  },
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

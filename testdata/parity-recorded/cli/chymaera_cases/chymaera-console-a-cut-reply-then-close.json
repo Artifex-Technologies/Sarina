@@ -1,8 +1,9 @@
 {
  "case": "chymaera-console a cut reply then close",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": "status: console sent malformed JSON (unexpected EOF)\n",
+  "stdout": "status: the console's answer isn't valid JSON (unexpected EOF)\n",
   "stderr": "",
   "exit": 1,
   "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"status\",\"id\":1}"]},

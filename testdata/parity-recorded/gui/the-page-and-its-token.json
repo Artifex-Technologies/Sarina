@@ -1,6 +1,7 @@
 {
  "case": "the page and its token",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "responses": [
    [
@@ -15,12 +16,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 83\r",
+       "Content-Length: 95\r",
        "\r",
        ""
       ]
      },
-     "@text": "This console needs the link printed when it started (it carries a one-time token).\n"
+     "@text": "Open the link that the console printed when it started. It contains the token this page needs.\n"
     }
    ],
    [
@@ -35,12 +36,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 83\r",
+       "Content-Length: 95\r",
        "\r",
        ""
       ]
      },
-     "@text": "This console needs the link printed when it started (it carries a one-time token).\n"
+     "@text": "Open the link that the console printed when it started. It contains the token this page needs.\n"
     }
    ],
    [
@@ -61,7 +62,7 @@
        ""
       ]
      },
-     "@text": {"@shared": "text:5376abb901f19aa5"}
+     "@text": {"@shared": "text:dfcd5fd7a2b72165"}
     }
    ],
    [{"@shared": "text:439de639f7ea0e2f"}],
@@ -83,7 +84,7 @@
        ""
       ]
      },
-     "@text": {"@shared": "text:5376abb901f19aa5"}
+     "@text": {"@shared": "text:dfcd5fd7a2b72165"}
     }
    ],
    [
@@ -98,12 +99,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 83\r",
+       "Content-Length: 95\r",
        "\r",
        ""
       ]
      },
-     "@text": "This console needs the link printed when it started (it carries a one-time token).\n"
+     "@text": "Open the link that the console printed when it started. It contains the token this page needs.\n"
     }
    ],
    [
@@ -118,12 +119,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 83\r",
+       "Content-Length: 95\r",
        "\r",
        ""
       ]
      },
-     "@text": "This console needs the link printed when it started (it carries a one-time token).\n"
+     "@text": "Open the link that the console printed when it started. It contains the token this page needs.\n"
     }
    ],
    [
@@ -138,12 +139,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 83\r",
+       "Content-Length: 95\r",
        "\r",
        ""
       ]
      },
-     "@text": "This console needs the link printed when it started (it carries a one-time token).\n"
+     "@text": "Open the link that the console printed when it started. It contains the token this page needs.\n"
     }
    ],
    [
@@ -164,7 +165,7 @@
        ""
       ]
      },
-     "@text": {"@shared": "text:5376abb901f19aa5"}
+     "@text": {"@shared": "text:dfcd5fd7a2b72165"}
     }
    ],
    [
@@ -185,7 +186,7 @@
        ""
       ]
      },
-     "@text": {"@shared": "text:5376abb901f19aa5"}
+     "@text": {"@shared": "text:dfcd5fd7a2b72165"}
     }
    ],
    [
@@ -200,12 +201,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 83\r",
+       "Content-Length: 95\r",
        "\r",
        ""
       ]
      },
-     "@text": "This console needs the link printed when it started (it carries a one-time token).\n"
+     "@text": "Open the link that the console printed when it started. It contains the token this page needs.\n"
     }
    ],
    [
@@ -220,12 +221,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 83\r",
+       "Content-Length: 95\r",
        "\r",
        ""
       ]
      },
-     "@text": "This console needs the link printed when it started (it carries a one-time token).\n"
+     "@text": "Open the link that the console printed when it started. It contains the token this page needs.\n"
     }
    ],
    [
@@ -240,12 +241,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 83\r",
+       "Content-Length: 95\r",
        "\r",
        ""
       ]
      },
-     "@text": "This console needs the link printed when it started (it carries a one-time token).\n"
+     "@text": "Open the link that the console printed when it started. It contains the token this page needs.\n"
     }
    ],
    [
@@ -260,12 +261,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 83\r",
+       "Content-Length: 95\r",
        "\r",
        ""
       ]
      },
-     "@text": "This console needs the link printed when it started (it carries a one-time token).\n"
+     "@text": "Open the link that the console printed when it started. It contains the token this page needs.\n"
     }
    ],
    [
@@ -326,7 +327,7 @@
        ""
       ]
      },
-     "@text": {"@shared": "text:5376abb901f19aa5"}
+     "@text": {"@shared": "text:dfcd5fd7a2b72165"}
     }
    ],
    [
@@ -423,12 +424,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 96\r",
+       "Content-Length: 110\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"missing or invalid console token; open the console from the URL printed at startup\"}\n"
+     "@text": "{\"detail\":\"this page isn't signed in to the console. Open the link that the console printed when it started\"}\n"
     }
    ],
    [
@@ -463,26 +464,16 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 96\r",
+       "Content-Length: 110\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"missing or invalid console token; open the console from the URL printed at startup\"}\n"
+     "@text": "{\"detail\":\"this page isn't signed in to the console. Open the link that the console printed when it started\"}\n"
     }
    ]
   ],
-  "stderr": {
-   "@lines": [
-    "sarina gui: http://127.0.0.1:PORT/?t=TOKEN",
-    "  workspace=/tmp/parity/w/ws",
-    "  model=made-up-model base_url=http://127.0.0.1:39001/v1",
-    "  session_dir=/tmp/parity/w/ws/.port_sessions/agent",
-    "  permissions=read-only approval=ask",
-    "  The link carries a token for this launch; keep it to yourself.",
-    ""
-   ]
-  },
+  "stderr": {"@shared": "text:3a9efa23e332521b"},
   "stdout": "",
   "exit": 0,
   "requests": [],

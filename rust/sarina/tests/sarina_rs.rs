@@ -18,6 +18,12 @@ use serde_json::json;
 /// and every other case runs with Heimdall's own lock, which a machine that builds packages does not have.
 const HOOKS: bool = cfg!(feature = "testhook");
 
+/// Go's message of a contained Sarina, worded anew around the lock's reason.
+const WORDS: [(&str, &str); 2] = [
+    ("Heimdall has contained me (", "Heimdall has contained Sarina ("),
+    ("). The owner releases me in Settings > Security, or: sudo", "). To release Sarina, go to Settings > Security or run: sudo"),
+];
+
 #[test]
 fn sarina_rs_starts_as_go_does() {
     let mut check = common::Check::new();
@@ -65,7 +71,7 @@ fn sarina_rs_starts_as_go_does() {
                         &json!(true),
                     );
                 }
-                check.eq(format!("contained {name} {args:?}"), &got, &c["out"]);
+                check.eq(format!("contained {name} {args:?}"), &got, &common::reworded(&c["out"], &WORDS));
             }
             f => panic!("unknown case {f}"),
         }
@@ -83,11 +89,12 @@ fn sarina_rs_starts_as_go_does() {
         let out = cmd.output().unwrap();
         json!([out.status.code(), String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)])
     };
-    check.eq("ported", &ported("sarina", &[b"memory-show"], false), &json!([0, "No curated memory is stored.\n", ""]));
+    check.eq("ported", &ported("sarina", &[b"memory-show"], false), &json!([0, "No curated memory yet.\n", ""]));
     // a command with an argument that is not UTF-8: refused, the first such argument named by its position and quoted as
     // Go's %q quotes (\xHH), exit status 2, nothing run (the commands take text; Go ran them)
-    let refused =
-        |what: &str, pos: usize, q: &str| json!([2, "", format!("sarina: {what}: argument {pos} is not UTF-8: {q}; nothing was run\n")]);
+    let refused = |what: &str, pos: usize, q: &str| {
+        json!([2, "", format!("sarina: {what}: argument {pos} isn't valid UTF-8: {q}. Nothing was run.\n")])
+    };
     for (name, args, what, pos, q) in [
         ("sarina", &[&b"memory-show"[..], b"caf\xe9", b"--allow-write"][..], "memory-show", 1, "\"caf\\xe9\""),
         ("sarina", &[b"memory-show", b"--cwd", b"\xff"], "memory-show", 2, "\"\\xff\""),

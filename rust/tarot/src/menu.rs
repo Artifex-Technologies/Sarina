@@ -33,13 +33,13 @@ pub fn menu_title(id: &str) -> &'static str {
 fn menu_about(id: &str) -> &'static str {
     match id {
         "yesno" => "One card for a simple question: upright leans yes, reversed leans no.",
-        "three" => "Where you come from, where you stand, and where it is heading.",
-        "situation" => "What is going on, what you can do, and where that leads. Good for a decision.",
+        "three" => "Where you come from, where you are now, and where it's heading.",
+        "situation" => "What's going on, what you can do, and where that leads. Good for a decision.",
         "mbs" => "Your thoughts, your body and daily life, and your deeper self.",
-        "relationship" => "Your side, the other person's side, and what is between you.",
+        "relationship" => "Your side, the other person's side, and what's between you.",
         "horseshoe" => "Seven cards: past, present, hidden influences, obstacles, others, advice, outcome.",
         "celtic" => "Ten cards: the classic deep reading of a situation.",
-        "free" => "Draw as many as feel right; the cards speak to each other.",
+        "free" => "Draw as many cards as feel right, and read them together.",
         _ => "",
     }
 }

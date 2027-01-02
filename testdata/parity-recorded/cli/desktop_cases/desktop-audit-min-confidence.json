@@ -1,5 +1,6 @@
 {
  "case": "desktop-audit --min-confidence",
- "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:a9850c67249971ca"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "", "stderr": {"@shared": "text:42c583c0d0c14cf8"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

@@ -1,5 +1,6 @@
 {
  "case": "interactive slash",
- "from": "go",
- "result": {"stdout": {"@shared": "text:a003bff8440c2e97"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": {"@shared": "text:548a17014da8658e"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

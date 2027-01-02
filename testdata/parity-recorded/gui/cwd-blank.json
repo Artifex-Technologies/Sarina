@@ -1,5 +1,6 @@
 {
  "case": "cwd blank",
- "from": "go",
- "result": {"responses": [], "stderr": "sarina gui: --cwd: directory must not be empty\n", "stdout": "", "exit": 2, "requests": [], "limbo": [], "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"responses": [], "stderr": "sarina gui: --cwd: type the folder first\n", "stdout": "", "exit": 2, "requests": [], "limbo": [], "files": {"changed": {}, "removed": []}}
 }

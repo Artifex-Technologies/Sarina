@@ -1,5 +1,6 @@
 {
  "case": "fleet-launch --yes=false",
- "from": "go",
- "result": {"stdout": {"@shared": "text:b200215e37e2f443"}, "stderr": "", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": {"@shared": "text:b9a2c609c3c9237c"}, "stderr": "", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

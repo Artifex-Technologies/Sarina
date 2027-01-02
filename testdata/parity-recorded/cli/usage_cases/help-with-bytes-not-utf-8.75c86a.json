@@ -1,5 +1,6 @@
 {
  "case": "--help with bytes not UTF-8",
- "from": "go",
- "result": {"stdout": {"@shared": "text:c21558a2d4eeb30f"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": {"@shared": "text:3c19d30ea47d71d5"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

@@ -1,8 +1,9 @@
 {
  "case": "desktop-audit --model-dir other prototypes",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:609b70bb5933c6eb"},
+  "stdout": {"@shared": "text:5b268bb8dab58f4a"},
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

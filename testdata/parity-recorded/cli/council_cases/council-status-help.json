@@ -1,9 +1,10 @@
 {
  "case": "council status help",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
-  "stderr": {"@lines": ["Usage of council status:", "  -probe", "    \tcheck that each enabled member answers (one models-list request each; no question is sent)", ""]},
+  "stderr": {"@lines": ["Usage of council status:", "  -probe", "    \tcheck that each member that's turned on answers (this asks for its list of models, and sends no question)", ""]},
   "exit": 0,
   "requests": {"limbo": [], "http": []},
   "files": {"changed": {}, "removed": []}

@@ -1,11 +1,12 @@
 {
  "case": "mcp list the workspace's file ignored",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": {
    "@lines": [
     "NOTICE: ignored MCP definition file /tmp/parity/w/ws/.mcp.json: a workspace file can start programs, so it is only used with --trust-workspace-mcp",
-    "No MCP servers configured. Define them in ~/.sarina/mcp.json or a file named by SARINA_MCP_FILE.",
+    "No MCP servers yet. Add them to ~/.sarina/mcp.json or the file SARINA_MCP_FILE names.",
     ""
    ]
   },

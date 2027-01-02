@@ -1,8 +1,9 @@
 {
  "case": "chymaera-merge-report nothing local",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:35a1ff1b9f673ef7"},
+  "stdout": {"@shared": "text:2120704af417f41e"},
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

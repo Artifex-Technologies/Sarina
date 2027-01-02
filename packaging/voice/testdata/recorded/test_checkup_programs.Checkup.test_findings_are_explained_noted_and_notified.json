@@ -1,9 +1,10 @@
 {
  "case": "test_checkup_programs.Checkup.test_findings_are_explained_noted_and_notified",
- "from": "python",
+ "from": "sarina-voice",
+ "changed": "SAR-271: plainer texts",
  "exchanges": [
   {
-   "from": "python",
+   "from": "sarina-voice",
    "result": [
     0,
     "mytool crashed 1 time; spotify crashed 2 times; service bluetooth.service failed; service waybar.service failed (your session); /home is 93% full; /mnt/games is 100% full; 5 kernel errors\n",
@@ -230,7 +231,7 @@
            "-i",
            "security-high",
            "Security review",
-           "update openssl first.\n\nHer proposal: <D>/vault/Security/{DAY}.md"
+           "update openssl first.\n\nSarina's suggestions are in <D>/vault/Security/{DAY}.md"
           ],
           "cwd": "<D>",
           "env": {

@@ -10,7 +10,7 @@ pub mod firmware;
 /// Go's `TokenEnv`.
 const TOKEN_ENV: &str = "CHYMAERA_CONSOLE_TOKEN";
 /// Go's `SemanticHelperReason`.
-const SEMANTIC_HELPER_REASON: &str = "semantic grouping needs the embedding helper";
+const SEMANTIC_HELPER_REASON: &str = "grouping by meaning needs the ML helper";
 
 fn parse(fs: &mut crate::goflag::FlagSet, args: &[String], env: &mut crate::cli::Env) -> Result<(), i32> {
     let r = fs.parse(args, &mut env.stderr);
@@ -24,10 +24,14 @@ fn parse(fs: &mut crate::goflag::FlagSet, args: &[String], env: &mut crate::cli:
 
 /// Go's `addConnFlags`.
 fn conn_flags(fs: &mut crate::goflag::FlagSet) {
-    fs.string("host", console::DEFAULT_HOST, "console host (loopback)");
-    fs.int("port", console::DEFAULT_PORT, "console port");
+    fs.string("host", console::DEFAULT_HOST, "address of the console (on your computer)");
+    fs.int("port", console::DEFAULT_PORT, "port of the console");
     // no default value shown: the usage printed for -h or a mistyped flag would show the token
-    fs.string("token", "", "console token (default $CHYMAERA_CONSOLE_TOKEN, else the one Argus App wrote to $XDG_RUNTIME_DIR/argus/token)");
+    fs.string(
+        "token",
+        "",
+        "token of the console (default $CHYMAERA_CONSOLE_TOKEN, otherwise the one Argus App wrote to $XDG_RUNTIME_DIR/argus/token)",
+    );
 }
 
 /// Go's `connFlags.client`: the token given, else $CHYMAERA_CONSOLE_TOKEN, else Argus App's file.
@@ -51,7 +55,7 @@ fn client(fs: &crate::goflag::FlagSet, env: &crate::cli::Env) -> console::Client
 pub fn console_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     let mut fs = crate::goflag::FlagSet::new("chymaera-console");
     conn_flags(&mut fs);
-    fs.int("captures", 10, "number of recent captures to list");
+    fs.int("captures", 10, "how many recent captures to show");
     if let Err(code) = parse(&mut fs, args, env) {
         return code;
     }
@@ -74,9 +78,9 @@ pub fn console_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
 pub fn analyze_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     let mut fs = crate::goflag::FlagSet::new("chymaera-analyze");
     conn_flags(&mut fs);
-    fs.int("limit", 100, "number of recent captures to analyse");
-    fs.string("model-dir", "", "embedding model directory (semantic grouping; needs the ML helper, sarina-helpers)");
-    fs.float("similarity-threshold", 0.75, "semantic grouping threshold");
+    fs.int("limit", 100, "how many recent captures to check");
+    fs.string("model-dir", "", "folder of an embedding model, to group captures by meaning (needs the ML helper, sarina-helpers)");
+    fs.float("similarity-threshold", 0.75, "how similar captures in a group must be at least");
     if let Err(code) = parse(&mut fs, args, env) {
         return code;
     }
@@ -89,7 +93,7 @@ pub fn analyze_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
             return 1;
         }
     };
-    let mut reason = "no embedding model given (pass --model-dir; semantic grouping needs the embedding helper)".to_string();
+    let mut reason = "no embedding model was given. Add --model-dir (this needs the ML helper)".to_string();
     let mut groups = None;
     let model_dir = fs.str("model-dir");
     let mut srv = None;
@@ -104,7 +108,7 @@ pub fn analyze_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
             Ok(g) => groups = g,
             Err(e) => {
                 reason = format!("{SEMANTIC_HELPER_REASON} ({}): {e}", crate::helpers::INSTALL_HINT);
-                env.eprintln(&format!("semantic grouping unavailable: {reason}"));
+                env.eprintln(&format!("Captures weren't grouped by meaning: {reason}"));
             }
         }
     }
@@ -123,8 +127,8 @@ pub fn analyze_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
 /// file); exit 1 when there are warnings.
 pub fn device_info_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     let mut fs = crate::goflag::FlagSet::new("chymaera-device-info");
-    fs.string("file", "", "file holding captured device_info text (default stdin)");
-    fs.string("expected-commit", "", "commit the device is expected to run");
+    fs.string("file", "", "file with the device_info text (default: standard input)");
+    fs.string("expected-commit", "", "the commit the device should be running");
     if let Err(code) = parse(&mut fs, args, env) {
         return code;
     }
@@ -159,8 +163,8 @@ pub fn device_info_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
 /// Go's `mergeReportCommand`: `sarina chymaera-merge-report [--cwd D] [--upstream-ref R]`.
 pub fn merge_report_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     let mut fs = crate::goflag::FlagSet::new("chymaera-merge-report");
-    fs.string("cwd", ".", "firmware checkout");
-    fs.string("upstream-ref", "upstream/dev", "upstream ref to compare against");
+    fs.string("cwd", ".", "folder with the firmware source");
+    fs.string("upstream-ref", "upstream/dev", "upstream ref to compare with");
     if let Err(code) = parse(&mut fs, args, env) {
         return code;
     }

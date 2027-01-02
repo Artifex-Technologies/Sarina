@@ -324,10 +324,7 @@ pub fn valid_id(id: &str) -> bool {
 pub fn check_stored_id(id: &str) -> Result<(), String> {
     save::check_id(id)?;
     if !valid_id(id) {
-        return Err(format!(
-            "session id {} is not one a session is stored under: an id is 1 to 64 letters, digits, \"_\" or \"-\"",
-            shown_id(id)
-        ));
+        return Err(format!("session id {} isn't valid. An id is 1 to 64 letters, digits, \"_\", or \"-\"", shown_id(id)));
     }
     Ok(())
 }

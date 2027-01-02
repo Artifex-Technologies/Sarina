@@ -1,9 +1,10 @@
 {
  "case": "chat damaged tiers",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "local only\n",
-  "stderr": "[tier] ignoring the tiers config, staying on the local backend only: /tmp/parity/w/home/.sarina/tiers.json: invalid JSON: unexpected end of JSON input\n",
+  "stderr": "[tier] your tiers file can't be used, so Sarina only uses the local model: /tmp/parity/w/home/.sarina/tiers.json: invalid JSON: unexpected end of JSON input\n",
   "exit": 0,
   "requests": {
    "limbo": [],

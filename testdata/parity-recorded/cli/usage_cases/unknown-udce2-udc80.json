@@ -1,5 +1,6 @@
 {
  "case": "unknown '\\udce2\\udc80'",
- "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:bbb1418931c85515"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "", "stderr": {"@shared": "text:5467381641237092"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

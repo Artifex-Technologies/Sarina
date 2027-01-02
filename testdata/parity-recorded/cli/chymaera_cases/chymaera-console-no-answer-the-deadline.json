@@ -1,8 +1,9 @@
 {
  "case": "chymaera-console no answer (the deadline)",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": "status: connection failed (read tcp LOCAL->REMOTE: i/o timeout)\n",
+  "stdout": "status: the connection was lost (read tcp LOCAL->REMOTE: i/o timeout)\n",
   "stderr": "",
   "exit": 1,
   "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"status\",\"id\":1}"]},

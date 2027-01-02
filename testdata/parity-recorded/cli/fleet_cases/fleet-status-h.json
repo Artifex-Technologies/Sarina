@@ -1,6 +1,7 @@
 {
  "case": "fleet-status -h",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
   "stderr": {
@@ -9,9 +10,9 @@
     "  -json",
     "    \tprint one JSON object (the records, and Sarina's own state) instead of text",
     "  -suggest",
-    "    \talso name the agent with the most headroom",
+    "    \talso show which agent has the most left",
     "  -usage-dir string",
-    "    \tpanel usage directory (default ~/.local/state/omarchy/agents/usage)",
+    "    \tthe panel's usage folder (default ~/.local/state/omarchy/agents/usage)",
     ""
    ]
   },

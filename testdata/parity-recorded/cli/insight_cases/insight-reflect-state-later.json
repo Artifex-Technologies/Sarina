@@ -1,8 +1,9 @@
 {
  "case": "insight reflect state later",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:9476f0281373f4dd"},
+  "stdout": {"@shared": "text:37f28c016bb34356"},
   "stderr": "",
   "exit": 0,
   "requests": {

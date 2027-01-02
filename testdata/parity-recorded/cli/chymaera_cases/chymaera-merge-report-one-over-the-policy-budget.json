@@ -1,8 +1,9 @@
 {
  "case": "chymaera-merge-report one over the policy budget",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:c7b57197a73de101"},
+  "stdout": {"@shared": "text:90f25c5c822bc63c"},
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

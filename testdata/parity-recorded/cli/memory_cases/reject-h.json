@@ -1,9 +1,10 @@
 {
  "case": "reject -h",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
-  "stderr": {"@lines": ["Usage of memory-review-reject:", "  -cwd string", "    \tworkspace directory (default \".\")", ""]},
+  "stderr": {"@lines": ["Usage of memory-review-reject:", "  -cwd string", "    \tthe folder Sarina works in (default \".\")", ""]},
   "exit": 0,
   "requests": {"limbo": [], "http": []},
   "files": {"changed": {}, "removed": []}

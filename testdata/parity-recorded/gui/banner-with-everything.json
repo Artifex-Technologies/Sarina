@@ -1,6 +1,7 @@
 {
  "case": "banner with everything",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "responses": [
    [
@@ -70,7 +71,7 @@
     "  model=m2 base_url=http://127.0.0.1:39001/v9",
     "  session_dir=/tmp/parity/w/ws/rel/sessions",
     "  permissions=write+shell approval=auto",
-    "  The link carries a token for this launch; keep it to yourself.",
+    "  Anyone on your computer with this link can use the console. Keep it to yourself.",
     ""
    ]
   },

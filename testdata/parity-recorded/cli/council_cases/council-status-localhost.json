@@ -1,5 +1,6 @@
 {
  "case": "council status localhost",
- "from": "go",
- "result": {"stdout": {"@shared": "text:57526ae454c053ef"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": {"@shared": "text:d62ed864faab4637"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

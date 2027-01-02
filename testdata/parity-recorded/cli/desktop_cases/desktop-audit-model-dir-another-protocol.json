@@ -1,8 +1,9 @@
 {
  "case": "desktop-audit --model-dir another protocol",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:c2ffd62e9097b8ed"},
+  "stdout": {"@shared": "text:a7f0452b56835a89"},
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

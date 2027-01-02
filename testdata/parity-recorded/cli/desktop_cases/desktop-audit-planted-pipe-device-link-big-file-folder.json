@@ -1,8 +1,9 @@
 {
  "case": "desktop-audit planted pipe, device, link, big file, folder",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:8371b00249b97c0c"},
+  "stdout": {"@shared": "text:e0d363951780515a"},
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

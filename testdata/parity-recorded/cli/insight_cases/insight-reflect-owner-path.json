@@ -1,8 +1,9 @@
 {
  "case": "insight reflect owner path",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:e8c97351e8b36815"},
+  "stdout": {"@shared": "text:2503e9e22aee8b30"},
   "stderr": "",
   "exit": 0,
   "requests": {

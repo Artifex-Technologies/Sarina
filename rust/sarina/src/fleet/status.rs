@@ -405,13 +405,13 @@ fn tokens(n: i64) -> String {
 /// Go's `RenderStatus`: the view for people.
 fn render(statuses: &[AgentStatus]) -> String {
     if statuses.is_empty() {
-        return "No agent usage records found.".into();
+        return "There are no usage records of other agents yet.".into();
     }
     let mut lines = vec!["Agents".to_string(), String::new()];
     for s in statuses {
         let mut flags = Vec::new();
         if s.stale {
-            flags.push("stale");
+            flags.push("out of date");
         }
         if !s.ready {
             flags.push("not ready");
@@ -434,7 +434,7 @@ fn render(statuses: &[AgentStatus]) -> String {
             lines.push(format!("    {}: {used}{reset}", l.label));
         }
         if s.limits.is_empty() {
-            let text = if s.status_text.is_empty() { "no limit data" } else { &s.status_text };
+            let text = if s.status_text.is_empty() { "limits unknown" } else { &s.status_text };
             lines.push(format!("    {text}"));
         }
     }
@@ -523,8 +523,8 @@ fn status_json(statuses: &[AgentStatus], running: bool, last_active: &str, with_
 /// Go's `statusCommand`: `fleet-status [--usage-dir D] [--suggest] [--json]`.
 pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     let mut fs = crate::goflag::FlagSet::new("fleet-status");
-    fs.string("usage-dir", "", "panel usage directory (default ~/.local/state/omarchy/agents/usage)");
-    fs.bool("suggest", false, "also name the agent with the most headroom");
+    fs.string("usage-dir", "", "the panel's usage folder (default ~/.local/state/omarchy/agents/usage)");
+    fs.bool("suggest", false, "also show which agent has the most left");
     fs.bool("json", false, "print one JSON object (the records, and Sarina's own state) instead of text");
     if let Err(code) = super::parse_flags(&mut fs, args, env) {
         return code;
@@ -556,14 +556,36 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         env.println("");
         match suggest(&statuses) {
             Some(pick) => {
-                env.println(&format!(
-                    "Most headroom: {} ({:.0}% left in its tightest window)",
-                    pick.name,
-                    pick.headroom().unwrap_or_default()
-                ));
+                env.println(&format!("Most left: {} ({:.0}% left of its tightest limit)", pick.name, pick.headroom().unwrap_or_default()));
             }
-            None => env.println("No agent has a current, measured limit to compare."),
+            None => env.println("No agent has an up-to-date limit to compare."),
         }
     }
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The keys of `fleet-status --json` are a contract (docs/CONTRACTS.md): Yggdrasil's usage add-on shows no agent without `stale`.
+    #[test]
+    fn the_json_has_the_keys_other_programs_read() {
+        let agent = AgentStatus {
+            id: "codex".into(),
+            name: "Codex".into(),
+            ready: true,
+            stale: false,
+            updated_at: "2026-12-01T10:00:00Z".into(),
+            today_tokens: 1,
+            week_tokens: 2,
+            total_sessions: 3,
+            limits: vec![Limit { label: "5h".into(), percent_used: Some(40.0), resets_at: String::new() }],
+            status_text: String::new(),
+        };
+        assert_eq!(
+            status_json(&[agent], false, "", true).unwrap(),
+            r#"{"agents":[{"id":"codex","name":"Codex","ready":true,"stale":false,"updatedAt":"2026-12-01T10:00:00Z","todayTokens":1,"weekTokens":2,"totalSessions":3,"limits":[{"label":"5h","percentUsed":40,"resetsAt":""}],"statusText":""}],"self":{"id":"sarina","name":"Sarina","running":false,"lastActive":""},"mostHeadroom":"codex"}"#
+        );
+    }
 }

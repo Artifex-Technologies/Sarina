@@ -1,8 +1,9 @@
 {
  "case": "tiers second down",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:7905885cfff80e10"},
+  "stdout": {"@shared": "text:954baae8c38d1b03"},
   "stderr": "",
   "exit": 0,
   "requests": {

@@ -1,8 +1,9 @@
 {
  "case": "chymaera-console the default port (nothing there in the case's network)",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": "no Argus App console at 127.0.0.1:44700 (dial tcp 127.0.0.1:44700: connect: connection refused) - the app must be running with its Sarina server started\n",
+  "stdout": "couldn't reach Argus App at 127.0.0.1:44700 (dial tcp 127.0.0.1:44700: connect: connection refused). Open Argus App and start its Sarina server\n",
   "stderr": "",
   "exit": 1,
   "requests": {"limbo": [], "http": []},

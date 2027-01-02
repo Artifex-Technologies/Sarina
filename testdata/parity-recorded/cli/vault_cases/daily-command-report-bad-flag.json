@@ -1,5 +1,6 @@
 {
  "case": "daily command report bad flag",
- "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:dcf9d79b3318bd59"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "", "stderr": {"@shared": "text:def1608a8d62a225"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

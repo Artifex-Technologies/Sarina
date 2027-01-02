@@ -1,9 +1,10 @@
 {
  "case": "agents 'list --help'",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
-  "stderr": "Usage of agents list:\n  -cwd string\n    \tworkspace directory (default \".\")\n",
+  "stderr": {"@lines": ["Usage of agents list:", "  -cwd string", "    \tthe folder Sarina works in (default \".\")", ""]},
   "exit": 0,
   "requests": {"limbo": [], "http": []},
   "files": {"changed": {}, "removed": []}

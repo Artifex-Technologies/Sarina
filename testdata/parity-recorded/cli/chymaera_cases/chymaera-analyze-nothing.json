@@ -1,10 +1,9 @@
 {
  "case": "chymaera-analyze nothing",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {
-   "@lines": ["# Capture analysis", "", "total captures: 0", "", "Semantic grouping unavailable: no embedding model given (pass --model-dir; semantic grouping needs the embedding helper)", ""]
-  },
+  "stdout": {"@lines": ["# Capture analysis", "", "captures: 0", "", "Captures weren't grouped by meaning: no embedding model was given. Add --model-dir (this needs the ML helper)", ""]},
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"capture.list\",\"id\":1,\"limit\":100}"]},

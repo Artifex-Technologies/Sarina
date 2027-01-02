@@ -1,8 +1,9 @@
 {
  "case": "tiers claude with key",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:29eb428fb0af7e14"},
+  "stdout": {"@shared": "text:8a916d919c57389d"},
   "stderr": "",
   "exit": 0,
   "requests": {

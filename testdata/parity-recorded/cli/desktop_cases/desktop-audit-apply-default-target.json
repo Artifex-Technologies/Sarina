@@ -1,8 +1,9 @@
 {
  "case": "desktop-audit --apply default target",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:cb6a94f33c667845"},
+  "stdout": {"@shared": "text:70f69ba45cfc1769"},
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

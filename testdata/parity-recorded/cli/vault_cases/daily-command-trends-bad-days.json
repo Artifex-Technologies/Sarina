@@ -1,6 +1,7 @@
 {
  "case": "daily command trends bad days",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
   "stderr": {
@@ -8,7 +9,7 @@
     "invalid value \"x\" for flag -days: parse error",
     "Usage of trends:",
     "  -days int",
-    "    \thow many days back (default 30)",
+    "    \thow many days to show (default 30)",
     "  -path string",
     "    \tthe vault folder (default $SARINA_VAULT) (default \"/tmp/parity/w/vault\")",
     ""

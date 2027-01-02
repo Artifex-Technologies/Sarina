@@ -1,5 +1,6 @@
 {
  "case": "insight command tidy no vault",
- "from": "go",
- "result": {"stdout": "", "stderr": "sarina vault-tidy: no vault: give --path or set SARINA_VAULT\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "", "stderr": "sarina vault-tidy: no vault is set. Add --path or set SARINA_VAULT\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

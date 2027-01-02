@@ -155,10 +155,12 @@ impl Server {
 
     pub(super) fn get_session(&self, w: &mut Response, id: &str) {
         if !valid_id(id) {
-            return detail(w, 404, "session not found");
+            return detail(w, 404, "couldn't find that conversation");
         }
         let st = self.settings();
-        let Ok(sess) = crate::session::readfile::load_by_id(&st.session_dir, id) else { return detail(w, 404, "session not found") };
+        let Ok(sess) = crate::session::readfile::load_by_id(&st.session_dir, id) else {
+            return detail(w, 404, "couldn't find that conversation");
+        };
         let scrub = self.scrubber();
         write_raw(w, 200, raw_obj(&readers::session_view(&sess, &*scrub)));
     }
@@ -168,12 +170,14 @@ impl Server {
     /// file of it is a link or another account's. Decided and done under the lock, so no run starts in between.
     pub(super) fn delete_session(&self, w: &mut Response, id: &str) {
         if !valid_id(id) {
-            return detail(w, 404, "session not found");
+            return detail(w, 404, "couldn't find that conversation");
         }
         let mut g = self.lock();
         match g.run.as_ref().filter(|r| r.running()).map(|r| r.current_session()) {
-            Some(s) if s == id => return detail(w, 409, "that session is running; stop the run first"),
-            Some(s) if s.is_empty() => return detail(w, 409, "a run is in progress that has not named its session yet; stop it first"),
+            Some(s) if s == id => return detail(w, 409, "Sarina is still working in that conversation. Stop that first"),
+            Some(s) if s.is_empty() => {
+                return detail(w, 409, "Sarina is just starting a conversation, and it could be this one. Stop that first")
+            }
             _ => {}
         }
         let removed = crate::app::host::free_elsewhere(&self.runtime_dir(), id, None)
@@ -410,13 +414,13 @@ impl Server {
             f = Server::new_rule_file(&st, &cp);
         }
         let Some(f) = f else {
-            return Err(ApiErr { code: 403, msg: "that path is not one of the instruction files this console manages".into() });
+            return Err(ApiErr { code: 403, msg: "that isn't one of the instruction files you can open here".into() });
         };
         if write {
             if !f.writable {
                 return Err(ApiErr {
                     code: 403,
-                    msg: "that file is outside the workspace, extra directories and global config directory".into(),
+                    msg: "that file can't be changed here, because it's outside the workspace, the extra folders, and ~/.claude".into(),
                 });
             }
             let mut root = f.parent.clone();
@@ -426,11 +430,11 @@ impl Server {
                 root = dir(&root);
             }
             if std::fs::symlink_metadata(gopath::os_path(f.path.as_bytes())).is_ok_and(|m| m.file_type().is_symlink()) {
-                return Err(ApiErr { code: 403, msg: "refusing to write through a symbolic link".into() });
+                return Err(ApiErr { code: 403, msg: "that file is a symbolic link, so it wasn't changed".into() });
             }
             let global = join(&self.home_dir(), ".claude");
             if !crate::service::inside(&root, &f.path) && !crate::service::inside(&global, &f.path) {
-                return Err(ApiErr { code: 403, msg: "the path resolves outside its directory".into() });
+                return Err(ApiErr { code: 403, msg: "that file leads outside its folder, so it wasn't changed".into() });
             }
         }
         Ok(f)
@@ -441,7 +445,7 @@ impl Server {
             Ok(f) => f,
             Err(e) => return fail(w, &e),
         };
-        let Ok(raw) = read_head(&f.path, 400 << 10) else { return detail(w, 404, "file not found") };
+        let Ok(raw) = read_head(&f.path, 400 << 10) else { return detail(w, 404, "couldn't find that file") };
         let text = gotext::lossy(&raw);
         let clean = self.scrubber()(&text);
         let redacted = clean != text;
@@ -472,23 +476,23 @@ impl Server {
             _ => return fail(w, &wrong_type("content", "a string")),
         };
         if content.len() > 200 << 10 {
-            return detail(w, 413, "file too large");
+            return detail(w, 413, "the file is too large (200 KB at most)");
         }
         if content.contains("[REDACTED") {
-            return detail(w, 400, "the text contains a [REDACTED] marker; saving would overwrite the real value");
+            return detail(w, 400, "the text contains a [REDACTED] marker. Saving it would overwrite the real value, so nothing was saved");
         }
         let d = dir(&f.path);
         if crate::goos::mkdir_all(d.as_bytes()).is_err() {
-            return detail(w, 500, "cannot create the directory");
+            return detail(w, 500, "couldn't create the folder");
         }
         let Ok((mut tmp, name)) = crate::goos::create_temp(d.as_bytes(), ".sarina-*.tmp") else {
-            return detail(w, 500, "cannot write the file");
+            return detail(w, 500, "couldn't save the file");
         };
         let wrote = std::io::Write::write_all(&mut tmp, content.as_bytes()).is_ok();
         drop(tmp);
         if !wrote || std::fs::rename(gopath::os_path(&name), gopath::os_path(f.path.as_bytes())).is_err() {
             let _ = std::fs::remove_file(gopath::os_path(&name));
-            return detail(w, 500, "cannot write the file");
+            return detail(w, 500, "couldn't save the file");
         }
         write_json(w, 200, &obj(vec![("path", s(&f.path)), ("size", Any::Int(content.len() as i64))]));
     }
@@ -499,7 +503,7 @@ impl Server {
             Err(e) => return fail(w, &e),
         };
         if !go_remove(&f.path) {
-            return detail(w, 404, "file not found");
+            return detail(w, 404, "couldn't find that file");
         }
         write_json(w, 200, &obj(vec![("deleted", s(&f.path))]));
     }
@@ -520,7 +524,7 @@ impl Server {
         out.insert("ok".to_owned(), Any::Bool(false));
         let target = format!("{}/models", st.base_url.trim_end_matches('/'));
         if crate::gourl::parse(&target).is_none() {
-            out.insert("error".into(), s("the base URL is not valid"));
+            out.insert("error".into(), s("the server address isn't valid"));
             return write_json(w, 200, &Any::Object(out));
         }
         let auth = format!("Bearer {}", st.api_key);
@@ -554,7 +558,7 @@ impl Server {
         out.insert("status".into(), Any::Int(i64::from(code)));
         out.insert("ok".into(), Any::Bool(ok));
         if !ok {
-            out.insert("error".into(), s(&format!("the backend answered HTTP {code}")));
+            out.insert("error".into(), s(&format!("the model server returned HTTP {code}")));
         }
         write_json(w, 200, &Any::Object(out));
     }

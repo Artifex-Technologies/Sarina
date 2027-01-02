@@ -1,5 +1,6 @@
 {
  "case": "unknown 'memory_show'",
- "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:ae62c3c3bda6782d"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "", "stderr": {"@shared": "text:811f76feadc91618"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

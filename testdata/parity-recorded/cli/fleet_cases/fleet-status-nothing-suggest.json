@@ -1,8 +1,9 @@
 {
  "case": "fleet-status nothing --suggest",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@lines": ["No agent usage records found.", "", "No agent has a current, measured limit to compare.", ""]},
+  "stdout": {"@lines": ["There are no usage records of other agents yet.", "", "No agent has an up-to-date limit to compare.", ""]},
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

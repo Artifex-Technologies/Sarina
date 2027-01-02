@@ -4,7 +4,7 @@
 # works in the home folder instead, where every write is asked). Another folder: `systemctl --user edit
 # sarina-app-host.service` with an empty `ExecStart=` line, then this one with another `--cwd`.
 [Unit]
-Description=Sarina app host
+Description=Background service of the Sarina app
 Requires=sarina-app-host.socket
 # Not beside Heimdall's lock. The socket has no such line: it stays, and the first client after the release starts the host.
 ConditionPathExists=!/etc/heimdall/contained

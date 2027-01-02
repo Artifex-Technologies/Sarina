@@ -1,5 +1,6 @@
 {
  "case": "council status remote all",
- "from": "go",
- "result": {"stdout": {"@shared": "text:8bbca23107d4a393"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": {"@shared": "text:abb5ee38de09a89b"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

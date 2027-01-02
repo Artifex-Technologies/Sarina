@@ -1,6 +1,7 @@
 {
  "case": "chymaera-device-info version missing",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": {
    "@lines": [
@@ -13,7 +14,7 @@
     "enclave_valid: true",
     "radio_alive: true",
     "",
-    "No warnings.",
+    "There are no warnings.",
     ""
    ]
   },

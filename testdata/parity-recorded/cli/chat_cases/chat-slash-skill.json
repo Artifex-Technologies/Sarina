@@ -1,5 +1,6 @@
 {
  "case": "chat slash skill",
- "from": "go",
- "result": {"stdout": "No skills are available. Put skill files in ~/.sarina/skills/.\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "There are no skills yet. Put skill files in ~/.sarina/skills/.\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

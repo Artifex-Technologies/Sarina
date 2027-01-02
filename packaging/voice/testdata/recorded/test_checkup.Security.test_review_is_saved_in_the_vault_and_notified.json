@@ -1,9 +1,10 @@
 {
  "case": "test_checkup.Security.test_review_is_saved_in_the_vault_and_notified",
- "from": "python",
+ "from": "sarina-voice",
+ "changed": "SAR-271: plainer texts",
  "exchanges": [
   {
-   "from": "python",
+   "from": "sarina-voice",
    "result": [
     [
      [
@@ -90,11 +91,11 @@
         "skill run security-advisor new since the last check-up: /dev/kvm is 0666 (every account)",
         "notify -a Sarina -i security-high Security review nothing urgent.",
         "",
-        "Her proposal: <D>/t2/Security/2026-11-11.md",
+        "Sarina's suggestions are in <D>/t2/Security/2026-11-11.md",
         "skill run security-advisor new since the last check-up: kernel 1: 2 known holes",
         "notify -a Sarina -i security-high Security review nothing urgent.",
         "",
-        "Her proposal: <D>/t2/Security/2026-11-11.md",
+        "Sarina's suggestions are in <D>/t2/Security/2026-11-11.md",
         ""
        ]
       }

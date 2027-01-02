@@ -1,5 +1,6 @@
 {
  "case": "chymaera-console --nope",
- "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:5c5c7a8c8023da27"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "", "stderr": {"@shared": "text:434ee337ea1762ea"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

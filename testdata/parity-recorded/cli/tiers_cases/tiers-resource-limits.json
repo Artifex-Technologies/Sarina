@@ -1,8 +1,9 @@
 {
  "case": "tiers resource limits",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:273fccc7e62deeab"},
+  "stdout": {"@shared": "text:425cb3873bf960f6"},
   "stderr": "",
   "exit": 0,
   "requests": {

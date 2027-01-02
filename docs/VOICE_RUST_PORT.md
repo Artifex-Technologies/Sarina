@@ -460,6 +460,10 @@ arguments to a file in the order given).
 - **A heading is a sentence of its own (SAR-222).** One without a full stop gets it when its line ends, as a list item
   does; the Python ran it into the next line ("Steps Stir it."). One that ends in a colon leads into what follows, as
   before. Both in `tests/spoken_marks.rs`.
+- **Plainer texts (2027-01-01, SAR-271).** The help of `labyrinth-ask-sarina` and the check-up's notifications are worded
+  anew (`packaging/voice/src/argparse.rs`, `checkup.rs`); five recordings hold it (`--list-changed`). "I did not catch
+  that: it sounded like my own voice." stays as it was: Yggdrasil's panel knows by the sentence's start ("I did not
+  catch") that it should listen once more in a conversation. `tests/turns.rs` holds the sentence.
 
 ## Not ported, on purpose
 

@@ -1,8 +1,9 @@
 {
  "case": "chymaera-analyze --model-dir no groups",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:8bc5243709e43288"},
+  "stdout": {"@shared": "text:56002fb5ba0cbedf"},
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"capture.list\",\"id\":1,\"limit\":100}"]},

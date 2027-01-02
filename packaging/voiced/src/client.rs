@@ -48,7 +48,7 @@ pub fn check(sock: &str, text: &str) -> i32 {
     let mut r = match request(sock, &req) {
         Ok(r) => r,
         Err(e) => {
-            println!("cannot ask: {}", e);
+            println!("couldn't ask: {}", e);
             return 1;
         }
     };

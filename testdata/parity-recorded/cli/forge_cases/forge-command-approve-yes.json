@@ -1,8 +1,9 @@
 {
  "case": "forge command approve yes",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:46ca6dab2949fb61"},
+  "stdout": {"@shared": "text:1eb223204f2cc6f1"},
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

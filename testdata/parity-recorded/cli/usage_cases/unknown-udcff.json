@@ -1,5 +1,6 @@
 {
  "case": "unknown '\\udcff'",
- "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:d3108306195ffc2d"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "", "stderr": {"@shared": "text:9709f9b4237c5d66"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

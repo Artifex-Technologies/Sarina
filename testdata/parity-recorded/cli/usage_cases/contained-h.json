@@ -1,9 +1,10 @@
 {
  "case": "contained ['-h']",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
-  "stderr": "sarina: Heimdall has contained me (a made-up lock). The owner releases me in Settings > Security, or: sudo heimdalld contain release\n",
+  "stderr": "sarina: Heimdall has contained Sarina (a made-up lock). To release Sarina, go to Settings > Security or run: sudo heimdalld contain release\n",
   "exit": 3,
   "requests": {"limbo": [], "http": []},
   "files": {"changed": {}, "removed": []}

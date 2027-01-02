@@ -1,5 +1,6 @@
 {
  "case": "bad int",
- "from": "go",
- "result": {"responses": [], "stderr": {"@shared": "text:1074c4abdb362778"}, "stdout": "", "exit": 2, "requests": [], "limbo": [], "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"responses": [], "stderr": {"@shared": "text:6ea80b5f6f12629c"}, "stdout": "", "exit": 2, "requests": [], "limbo": [], "files": {"changed": {}, "removed": []}}
 }

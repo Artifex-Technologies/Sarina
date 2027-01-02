@@ -329,10 +329,10 @@ pub(crate) fn free_elsewhere(runtime: &str, id: &str, own: Option<&str>) -> Resu
         Elsewhere::Free => Ok(()),
         Elsewhere::InUse => Err(req_err(
             "busy",
-            "that conversation is in use elsewhere, by voice, in a terminal, in another window or by another program; end it there first",
+            "that conversation is open somewhere else (by voice, in a terminal, in another window, or in another app). End it there first",
         )),
         Elsewhere::Unknown => {
-            Err(req_err("busy", "someone is talking to Sarina elsewhere, perhaps in that conversation; try again when they are done"))
+            Err(req_err("busy", "Sarina is in use somewhere else, maybe in that conversation. Try again when that's finished"))
         }
     }
 }
@@ -343,7 +343,7 @@ pub(crate) fn free_elsewhere(runtime: &str, id: &str, own: Option<&str>) -> Resu
 /// Whether there were notes.
 pub(crate) fn remove_session_files(dir: &str, id: &str) -> Result<bool, ReqErr> {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-    let gone = || req_err("not_found", "session not found");
+    let gone = || req_err("not_found", "couldn't find that conversation");
     let dir = crate::testguard::checked_dir("the session folder", dir);
     let Ok(c) = std::ffi::CString::new(dir) else { return Err(gone()) };
     // SAFETY: a NUL-terminated path; the descriptor is owned by the OwnedFd below.
@@ -358,7 +358,7 @@ pub(crate) fn remove_session_files(dir: &str, id: &str) -> Result<bool, ReqErr> 
     // SAFETY: a zeroed stat is a valid value for fstat to fill in; the descriptor is open.
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
     if unsafe { libc::fstat(folder.as_raw_fd(), &mut st) } != 0 || st.st_uid != me {
-        return Err(req_err("conflict", "the session folder is not this account's; nothing was deleted"));
+        return Err(req_err("conflict", "the folder with the conversations belongs to another account. Nothing was deleted"));
     }
     // what is under `name`: None missing, Some(true) this account's own regular file, Some(false) anything else
     let what = |name: &std::ffi::CStr| -> Option<bool> {
@@ -373,9 +373,8 @@ pub(crate) fn remove_session_files(dir: &str, id: &str) -> Result<bool, ReqErr> 
     let (Ok(file), Ok(notes)) = (std::ffi::CString::new(format!("{id}.json")), std::ffi::CString::new(format!("{id}.notes.md"))) else {
         return Err(gone());
     };
-    let refused = |what: &str| {
-        req_err("conflict", format!("{what} is not a file of this account's own (a link is never followed); nothing was deleted"))
-    };
+    let refused =
+        |what: &str| req_err("conflict", format!("{what} isn't a regular file of this account (it may be a link). Nothing was deleted"));
     match what(&file) {
         None => return Err(gone()),
         Some(false) => return Err(refused("the conversation's file")),
@@ -393,7 +392,7 @@ pub(crate) fn remove_session_files(dir: &str, id: &str) -> Result<bool, ReqErr> 
         if wanted && unsafe { libc::unlinkat(folder.as_raw_fd(), name.as_ptr(), 0) } != 0 {
             let e = std::io::Error::last_os_error();
             if e.raw_os_error() != Some(libc::ENOENT) {
-                return Err(req_err("failed", format!("cannot delete the conversation: {e}")));
+                return Err(req_err("failed", format!("couldn't delete the conversation: {e}")));
             }
         }
     }
@@ -710,21 +709,21 @@ impl Host {
     pub fn approve(&self, id: &str, decision: &str, reason: &str) -> Result<Any, ReqErr> {
         let mut g = self.lock();
         if g.answered.iter().any(|a| a == id) {
-            return Err(req_err("conflict", "that card was already answered (or it timed out, or its run was cancelled)"));
+            return Err(req_err("conflict", "that question was already answered, timed out, or was canceled"));
         }
         let Some(ap) = g.approvals.get(id).cloned() else {
-            return Err(req_err("not_found", "no pending approval with that id"));
+            return Err(req_err("not_found", "that question isn't waiting for an answer"));
         };
         if !ap.choices.contains(&decision) {
             return Err(req_err("bad_request", format!("decision must be one of: {}", ap.choices.join(", "))));
         }
         if ap.kind == "plan" && decision == PLAN_REVISE && gotext::trim_space(reason).is_empty() {
-            return Err(req_err("bad_request", "revising a plan needs feedback in reason"));
+            return Err(req_err("bad_request", "say what should change in the plan"));
         }
         // the channel holds one decision and only the first answer reaches it; the run's end of it lives while the
         // card is listed
         if ap.decide.try_send((decision.to_owned(), reason.to_owned())).is_err() {
-            return Err(req_err("conflict", "that card was already answered"));
+            return Err(req_err("conflict", "that question was already answered"));
         }
         Host::mark_answered(&mut g, id);
         Ok(obj(vec![("approval_id", s(&ap.id)), ("decision", s(decision))]))
@@ -743,24 +742,24 @@ impl Host {
     pub fn start(self: &Arc<Self>, req: StartReq) -> Result<Started, ReqErr> {
         let prompt = gotext::trim_space(&cards::expand_pastes(&req.prompt, &req.pasted)).to_owned();
         if prompt.is_empty() {
-            return Err(req_err("bad_request", "prompt must not be blank"));
+            return Err(req_err("bad_request", "the message is empty"));
         }
         if req.new && req.session.is_some() {
             return Err(req_err("bad_request", "give either session or new, not both"));
         }
         if let Some(id) = &req.session {
             if !crate::session::valid_id(id) {
-                return Err(req_err("not_found", "session to resume not found"));
+                return Err(req_err("not_found", "couldn't find that conversation"));
             }
         }
         let (st, tier) = self.run_settings();
         let r = {
             let mut g = self.lock();
             if g.stopping {
-                return Err(req_err("busy", "the host is ending"));
+                return Err(req_err("busy", "Sarina is closing. Try again in a moment"));
             }
             if g.run.as_ref().is_some_and(|r| r.running()) {
-                return Err(req_err("busy", "a run is already in progress; stop it first"));
+                return Err(req_err("busy", "Sarina is still working on your last message. Stop that first"));
             }
             let r = Arc::new(Run {
                 id: crate::agent::run::new_session_id()[..12].to_owned(),
@@ -807,7 +806,7 @@ impl Host {
                 Ok(sess) => stored = Some(sess),
                 // the current conversation's file is gone: a new one; a named one that is not there: refused
                 Err(_) if req.session.is_none() => {}
-                Err(_) => return fail(req_err("not_found", "session to resume not found")),
+                Err(_) => return fail(req_err("not_found", "couldn't find that conversation")),
             }
         }
         let sid = stored.as_ref().map(|s| s.id.clone()).unwrap_or_default();
@@ -835,12 +834,12 @@ impl Host {
             .stack_size(8 << 20)
             .spawn(move || host.run_thread(run, st, tier, stored, prompt, ready_tx));
         if let Err(e) = spawned {
-            return fail(req_err("failed", format!("cannot start the run: {e}")));
+            return fail(req_err("failed", format!("Sarina couldn't start: {e}")));
         }
         match ready_rx.recv() {
             Ok(Ok(())) => Ok(Started { run: r, session_id: sid }),
             Ok(Err(e)) => fail(req_err("failed", e)),
-            Err(_) => fail(req_err("failed", "cannot start the run")),
+            Err(_) => fail(req_err("failed", "Sarina couldn't start")),
         }
     }
 
@@ -912,8 +911,8 @@ impl Host {
         agent.set_event_hook(Some(Arc::new(move |e: &BTreeMap<String, Any>| host.on_agent_event(&run, &effects, e))));
         let (host, run) = (self.clone(), r.clone());
         agent.set_plan_decider(Some(Arc::new(move |plan: &str| {
-            let summary = "Sarina submitted a plan and is waiting for your decision.".to_owned();
-            let none = "none: nothing changes until you approve".to_owned();
+            let summary = "Sarina made a plan and is waiting for your decision.".to_owned();
+            let none = "none: nothing changes until you approve the plan".to_owned();
             let ((d, reason), answered) = host.ask(&run, "plan", "", "", "read", Any::Null, plan, summary, none, cards::PLAN_CHOICES);
             if !answered {
                 return PlanDecision::default();
@@ -945,7 +944,7 @@ impl Host {
         match (res, err) {
             (Some(res), None) => summary = self.record_result(&r, &res),
             (_, Some(e)) => failure = Some(e),
-            (None, None) => failure = Some("the run produced no result".into()),
+            (None, None) => failure = Some("Sarina stopped without an answer".into()),
         }
         drop(built);
         if let Some(e) = &failure {
@@ -1110,10 +1109,10 @@ impl Host {
     /// One saved conversation, as JSON already written.
     pub fn session(&self, id: &str) -> Result<String, ReqErr> {
         if !crate::session::valid_id(id) {
-            return Err(req_err("not_found", "session not found"));
+            return Err(req_err("not_found", "couldn't find that conversation"));
         }
         let Ok(sess) = crate::session::readfile::load_by_id(&self.st.session_dir, id) else {
-            return Err(req_err("not_found", "session not found"));
+            return Err(req_err("not_found", "couldn't find that conversation"));
         };
         let mut m = readers::session_view(&sess, &*self.scrub);
         m.insert("origin", json_str(origin(&sess)));
@@ -1130,7 +1129,7 @@ impl Host {
     /// begins a new one.
     pub fn session_delete(&self, id: &str) -> Result<Any, ReqErr> {
         if crate::session::check_stored_id(id).is_err() {
-            return Err(req_err("not_found", "session not found"));
+            return Err(req_err("not_found", "couldn't find that conversation"));
         }
         let mut g = self.lock();
         let in_use = |r: &Arc<Run>| {
@@ -1138,10 +1137,10 @@ impl Host {
             r.running() && (sid.is_empty() || sid == id)
         };
         if g.run.as_ref().is_some_and(in_use) {
-            return Err(req_err("busy", "a run is using that conversation (or has not named its own yet); stop it first"));
+            return Err(req_err("busy", "Sarina is still working in that conversation, or in one that's just starting. Stop that first"));
         }
         if g.approvals.values().any(|a| a.session_id == id) {
-            return Err(req_err("busy", "a card of that conversation is waiting"));
+            return Err(req_err("busy", "a question in that conversation is waiting for your answer"));
         }
         free_elsewhere(&self.cfg.runtime_dir, id, Some(crate::convmark::HOST))?;
         let notes = remove_session_files(&self.st.session_dir, id)?;
@@ -1211,7 +1210,7 @@ impl Host {
 
     /// One note with its text.
     pub fn note(&self, path: &str) -> Result<String, ReqErr> {
-        self.with_notes(|i, v| i.note(v, path, &*self.scrub))?.ok_or_else(|| req_err("not_found", "no such note"))
+        self.with_notes(|i, v| i.note(v, path, &*self.scrub))?.ok_or_else(|| req_err("not_found", "couldn't find that note"))
     }
 
     /// A note as a person changed it: saved when its file still has the version they began with, and answered as `note` does.
@@ -1219,11 +1218,11 @@ impl Host {
         use crate::vault::edit::NotSaved;
         // only what `notes` lists; the index is free again before the folder's lock and git are waited for
         if !self.with_notes(|i, _| i.has(path))? {
-            return Err(req_err("not_found", "no such note"));
+            return Err(req_err("not_found", "couldn't find that note"));
         }
-        let key = |t: &str| ((self.scrub)(t) != t).then(|| "it holds what looks like a key or a password".to_owned());
+        let key = |t: &str| ((self.scrub)(t) != t).then(|| "it contains what looks like a key or a password".to_owned());
         self.vault()?.save_edit(&key, path, was, text).map_err(|e| match e {
-            NotSaved::Changed => req_err("conflict", "the note was changed meanwhile"),
+            NotSaved::Changed => req_err("conflict", "the note was changed in the meantime"),
             NotSaved::Refused(why) => req_err("refused", why),
             NotSaved::Failed(why) => req_err("failed", (self.scrub)(&why)),
         })?;

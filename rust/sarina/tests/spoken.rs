@@ -489,7 +489,7 @@ fn neither_trusted_false_nor_the_containment_lock_runs_an_add_on_s_prefetch() {
     }
     // a typed question is told, as before
     let typed = w.run(false, &["chat", "--tools", "read_file,mcp__tarot__echo", "--", "hello"], &[]);
-    assert_eq!(String::from_utf8_lossy(&typed.stderr), "[notice] MCP servers are disabled: the operator policy sets trusted=false\n");
+    assert_eq!(String::from_utf8_lossy(&typed.stderr), "[notice] MCP servers are turned off: your policy file sets trusted=false\n");
     std::fs::remove_file(w.top.join("home/.sarina/policy.json")).unwrap();
     w.reset();
     w.write("lock", r#"{"reason":"made up"}"#);

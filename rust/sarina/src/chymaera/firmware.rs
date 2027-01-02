@@ -76,7 +76,7 @@ impl DeviceInfoReport {
     pub fn as_text(&self) -> String {
         let mut lines = vec!["# Argus device (Flipper Zero)".to_string(), String::new()];
         if self.fields.is_empty() {
-            lines.push("No device_info fields parsed.".into());
+            lines.push("There are no device_info fields in this text.".into());
             return lines.join("\n");
         }
         for key in [
@@ -94,7 +94,7 @@ impl DeviceInfoReport {
         }
         lines.push(String::new());
         if self.warnings.is_empty() {
-            lines.push("No warnings.".into());
+            lines.push("There are no warnings.".into());
         } else {
             lines.push("## Warnings".into());
             lines.extend(self.warnings.iter().map(|w| format!("- {w}")));
@@ -113,7 +113,7 @@ pub fn check_device_info(fields: BTreeMap<String, String>, expected_commit: &str
     let (mut warnings, mut notes) = (Vec::new(), Vec::new());
     for (key, want) in EXPECTATIONS {
         match fields.get(*key) {
-            None => warnings.push(format!("{key} missing from device_info")),
+            None => warnings.push(format!("{key} isn't in device_info")),
             Some(actual) if *key == "firmware_origin_fork" && crate::gotext::equal_fold(actual, "Chymaera") => {
                 notes.push("firmware_origin_fork is 'Chymaera': a build from before the firmware was renamed Argus".to_string())
             }
@@ -125,12 +125,12 @@ pub fn check_device_info(fields: BTreeMap<String, String>, expected_commit: &str
     }
     if let Some(version) = fields.get("firmware_version") {
         if version == "unknown" || version.is_empty() {
-            warnings.push("firmware_version is unknown - the build could not describe itself from git at all".into());
+            warnings.push("firmware_version is unknown, because the build found no version in git".into());
         } else if let Some(a) = ARGUS_VERSION.captures(version) {
             let g = |i: usize| a.get(i).map_or("", |m| m.as_str());
             notes.push(format!("tracks upstream release {}", g(1)));
             if g(3) == "dev" {
-                notes.push(format!("no ARG-{}r* tag exists yet, so this build is not a release", g(1)));
+                notes.push(format!("there's no ARG-{}r* tag yet, so this build isn't a release", g(1)));
             } else if !g(4).is_empty() {
                 notes.push(format!("development build: {} commit(s) since ARG-{}r{}", g(4), g(1), g(2)));
             }
@@ -138,21 +138,23 @@ pub fn check_device_info(fields: BTreeMap<String, String>, expected_commit: &str
             let g = |i: usize| m.get(i).map_or("", |x| x.as_str());
             notes.push(format!("tracks upstream release {} (version format from before the rename to Argus)", g(1)));
             if g(2) == "dev" {
-                notes.push("no chy-* tag exists yet, so this build is not a release".into());
+                notes.push("there's no chy-* tag yet, so this build isn't a release".into());
             } else if !g(3).is_empty() {
                 notes.push(format!("development build: {} commit(s) since chy-{}", g(3), g(2)));
             }
         } else if LEGACY_DEV_BUILD.is_match(version) {
-            notes.push(format!("{version} uses the pre-2026-09-12 version format - the device predates the current firmware"));
+            notes.push(format!(
+                "{version} uses the version format from before 2026-09-12, so the device is older than the current firmware"
+            ));
         } else {
-            notes.push(format!("{version} is not a recognised Argus version string"));
+            notes.push(format!("{version} isn't a known Argus version"));
         }
     }
     if !expected_commit.is_empty() {
         let actual = fields.get("firmware_commit").cloned().unwrap_or_default();
         if !actual.is_empty() && !(expected_commit.starts_with(&actual) || actual.starts_with(expected_commit)) {
             warnings.push(format!(
-                "firmware_commit {} does not match expected {} - the device is not running this tree",
+                "firmware_commit is {}, expected {}: the device isn't running this source",
                 repr_string(&actual),
                 repr_string(expected_commit)
             ));
@@ -165,9 +167,9 @@ pub fn check_device_info(fields: BTreeMap<String, String>, expected_commit: &str
 
 const REBASE_POLICY_BUDGET: usize = 12;
 const TIERS: &[(&str, &str)] = &[
-    ("high", "changed on both sides - a merge will conflict here"),
-    ("medium", "ours, and the file exists upstream - conflicts if upstream moves it"),
-    ("low", "does not exist upstream - additive, cannot conflict"),
+    ("high", "changed on both sides. A merge conflicts here"),
+    ("medium", "ours, and the file exists upstream. It conflicts if upstream changes it"),
+    ("low", "doesn't exist upstream, so it can't conflict"),
 ];
 
 struct FileRisk {
@@ -197,18 +199,20 @@ impl MergeImpactReport {
             format!("local changed since base: {} file(s)", self.local_changed),
             format!("would conflict (high): {}", count("high")),
             format!("ours, exists upstream (medium): {}", count("medium")),
-            format!("additive, cannot conflict (low): {}", count("low")),
+            format!("not upstream, can't conflict (low): {}", count("low")),
             String::new(),
         ];
         if non_additive > REBASE_POLICY_BUDGET {
             lines.push(format!(
                 "## POLICY ALARM: {non_additive} first-party files exist upstream, over the budget of {REBASE_POLICY_BUDGET}"
             ));
-            lines.push("The \"add directories, do not edit upstream files\" rebase policy is being violated. That matters more than any single file below.".into());
+            lines.push(
+                "This breaks the rule \"add folders, don't edit upstream files\". That matters more than any single file below.".into(),
+            );
             lines.push(String::new());
         }
         if self.risks.is_empty() {
-            lines.push("Nothing changed locally since the merge base - the merge should apply cleanly.".into());
+            lines.push("Nothing changed locally since the merge base, so the merge should work without conflicts.".into());
             return rstrip(&lines.join("\n"));
         }
         for (tier, why) in TIERS {
@@ -223,7 +227,7 @@ impl MergeImpactReport {
             lines.push(String::new());
         }
         if count("high") == 0 {
-            lines.push("No file was changed on both sides - the merge should apply cleanly.".into());
+            lines.push("No file was changed on both sides, so the merge should work without conflicts.".into());
         }
         rstrip(&lines.join("\n"))
     }

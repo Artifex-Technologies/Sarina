@@ -1,9 +1,9 @@
 {
  "case": "insight reflect existing note",
  "from": "sarina-rs",
- "changed": "SAR-123: a line of the About note written by hand (no count, no date) is written back as it was; it no longer gets \" — seen 1×, last .\" after it, which grew with every write",
+ "changed": "SAR-123: a line of the About note written by hand (no count, no date) is written back as it was; it no longer gets \" — seen 1×, last .\" after it, which grew with every write; SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:2b58ebc43062682e"},
+  "stdout": {"@shared": "text:e0270b566fa96fa1"},
   "stderr": "",
   "exit": 0,
   "requests": {

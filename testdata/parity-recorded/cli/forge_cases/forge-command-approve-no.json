@@ -1,28 +1,6 @@
 {
  "case": "forge command approve no",
- "from": "go",
- "result": {
-  "stdout": {
-   "@lines": [
-    "Agent tally [python]",
-    "Purpose: Counts words in the input <fast> & small.",
-    "Starts with: python3 main.py",
-    "",
-    "===== lib/util.py =====",
-    "X = 1",
-    "",
-    "===== main.py =====",
-    "print(open('input.txt').read().count(' '))",
-    "",
-    "",
-    "Version f2815a4be2c9",
-    "Approve exactly this version? Type yes: Not approved.",
-    ""
-   ]
-  },
-  "stderr": "",
-  "exit": 1,
-  "requests": {"limbo": [], "http": []},
-  "files": {"changed": {}, "removed": []}
- }
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": {"@shared": "text:f4602a08f814e844"}, "stderr": "", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

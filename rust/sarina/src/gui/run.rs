@@ -318,7 +318,7 @@ impl Server {
         let decision = gostruct::str_field(&DECISION, &v, "decision").to_owned();
         let reason = gostruct::str_field(&DECISION, &v, "reason").to_owned();
         let Some(ap) = self.lock().approvals.get(id).cloned() else {
-            detail(w, 404, "no pending approval with that id (it may have been answered or timed out)");
+            detail(w, 404, "that question isn't waiting for an answer. It may be answered already, or it timed out");
             return;
         };
         let valid: &[&str] =
@@ -328,13 +328,13 @@ impl Server {
             return;
         }
         if ap.kind == "plan" && decision == PLAN_REVISE && gotext::trim_space(&reason).is_empty() {
-            detail(w, 400, "revising a plan needs feedback in reason");
+            detail(w, 400, "say what should change in the plan");
             return;
         }
         if ap.decide.try_send((decision.clone(), reason)).is_ok() {
             write_json(w, 200, &obj(vec![("approval_id", s(&ap.id)), ("decision", s(&decision))]));
         } else {
-            detail(w, 409, "already answered");
+            detail(w, 409, "that question was already answered");
         }
     }
 
@@ -353,14 +353,14 @@ impl Server {
         }
         let prompt = gotext::trim_space(&expand_pastes(&prompt, &pastes)).to_owned();
         if prompt.is_empty() {
-            return Err(bad("prompt must not be blank"));
+            return Err(bad("the message is empty"));
         }
         let resume = opt_str(gostruct::field(&CHAT, v, "resume_session_id")).filter(|r| !r.is_empty());
         // the single run slot, taken first so two requests cannot both start
         let (st, prev, r) = {
             let mut g = self.lock();
             if g.run.as_ref().is_some_and(|r| r.running()) {
-                return Err(ApiErr { code: 409, msg: "a run is already in progress; stop it first".into() });
+                return Err(ApiErr { code: 409, msg: "Sarina is still working on your last message. Stop that first".into() });
             }
             let st = g.st.clone();
             let r = Arc::new(Run {
@@ -387,14 +387,14 @@ impl Server {
         if let Some(id) = &resume {
             if !crate::session::valid_id(id) {
                 release(self);
-                return Err(ApiErr { code: 404, msg: "session to resume not found".into() });
+                return Err(ApiErr { code: 404, msg: "couldn't find that conversation".into() });
             }
             marker = crate::convmark::Once::turn(&self.runtime_dir(), "console", id);
             match crate::session::readfile::load_by_id(&st.session_dir, id) {
                 Ok(s) => stored = Some(s),
                 Err(_) => {
                     release(self);
-                    return Err(ApiErr { code: 404, msg: "session to resume not found".into() });
+                    return Err(ApiErr { code: 404, msg: "couldn't find that conversation".into() });
                 }
             }
         }
@@ -413,7 +413,7 @@ impl Server {
         });
         if let Err(e) = spawned {
             release(self);
-            return Err(bad(format!("cannot start the run: {e}")));
+            return Err(bad(format!("Sarina couldn't start: {e}")));
         }
         match ready_rx.recv() {
             Ok(Ok(())) => Ok(r),
@@ -423,7 +423,7 @@ impl Server {
             }
             Err(_) => {
                 release(self);
-                Err(bad("cannot start the run"))
+                Err(bad("Sarina couldn't start"))
             }
         }
     }
@@ -494,9 +494,9 @@ impl Server {
         agent.set_event_hook(Some(Arc::new(move |e: &BTreeMap<String, Any>| srv.on_agent_event(&run, &effects, e))));
         let (srv, run) = (self.clone(), r.clone());
         agent.set_plan_decider(Some(Arc::new(move |plan: &str| {
-            let summary = "The agent submitted a plan and is waiting for your decision.".to_owned();
+            let summary = "Sarina made a plan and is waiting for your decision.".to_owned();
             let ((d, reason), answered) =
-                srv.ask(&run, "plan", "", Any::Null, plan, summary, "none: nothing changes until you approve".into());
+                srv.ask(&run, "plan", "", Any::Null, plan, summary, "none: nothing changes until you approve the plan".into());
             if !answered {
                 return PlanDecision::default();
             }
@@ -516,7 +516,7 @@ impl Server {
         match (res, err) {
             (Some(res), None) => self.record_result(&r, &res),
             (_, Some(e)) => failure = Some(e),
-            (None, None) => failure = Some("the run produced no result".into()),
+            (None, None) => failure = Some("Sarina stopped without an answer".into()),
         }
         if let Some(e) = &failure {
             r.st().err = Some(((r.scrub)(e), runkit::error_type(e).to_owned()));
@@ -971,7 +971,7 @@ mod tests {
         }));
         let body = r#"{"prompt":"and then?","resume_session_id":"demo"}"#;
         let refused = server.start_run(&gostruct::unmarshal(&CHAT, body.as_bytes()).0).err().map(|e| (e.code, e.msg));
-        assert_eq!(refused, Some((404, "session to resume not found".to_owned())));
+        assert_eq!(refused, Some((404, "couldn't find that conversation".to_owned())));
         assert_eq!(own.load(std::sync::atomic::Ordering::SeqCst), 0, "the model server was asked");
         assert_eq!(std::fs::read_to_string(dir.join("sessions/other.json")).unwrap(), other);
         assert_eq!(std::fs::read_to_string(dir.join("sessions/other.notes.md")).unwrap(), "## Notes\nthe other notes\n");

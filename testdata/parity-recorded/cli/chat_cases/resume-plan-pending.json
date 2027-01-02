@@ -1,10 +1,10 @@
 {
  "case": "resume plan pending",
  "from": "sarina-rs",
- "changed": "SAR-132: the system message of a resumed session is this run's: the one a new chat on this command line sends is put first (the file has none), and system_prompt_parts are this run's, not the file's",
+ "changed": "SAR-132: the system message of a resumed session is this run's: the one a new chat on this command line sends is put first (the file has none), and system_prompt_parts are this run's, not the file's; SAR-271: plainer texts",
  "result": {
   "stdout": "1. new\n",
-  "stderr": {"@lines": ["[tool] exit_plan_mode", "[plan pending approval] decide with: sarina resume --approve-plan|--reject-plan|--revise-plan \"feedback\" p1", ""]},
+  "stderr": {"@lines": ["[tool] exit_plan_mode", "[plan waiting for your decision] To decide, run: sarina resume --approve-plan|--reject-plan|--revise-plan \"feedback\" p1", ""]},
   "exit": 3,
   "requests": {
    "limbo": [],

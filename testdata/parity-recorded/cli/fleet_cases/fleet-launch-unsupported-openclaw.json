@@ -1,8 +1,9 @@
 {
  "case": "fleet-launch unsupported openclaw",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": "fleet-launch: openclaw is not supported: it needs Omarchy's own launcher to attach to its gateway.\n",
+  "stdout": "fleet-launch: Sarina can't start openclaw: only Omarchy's own launcher can connect it to its gateway.\n",
   "stderr": "",
   "exit": 2,
   "requests": {"limbo": [], "http": []},

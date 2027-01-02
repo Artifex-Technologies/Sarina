@@ -1,5 +1,6 @@
 {
  "case": "vault command lint",
- "from": "go",
- "result": {"stdout": {"@shared": "text:b9e33a8a3168b081"}, "stderr": "", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": {"@shared": "text:5b4aafb82eb41cf9"}, "stderr": "", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

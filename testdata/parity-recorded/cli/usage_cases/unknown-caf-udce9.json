@@ -1,5 +1,6 @@
 {
  "case": "unknown 'caf\\udce9'",
- "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:d5d16172b5616c55"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "", "stderr": {"@shared": "text:a71b6fa9c782259d"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

@@ -1,11 +1,12 @@
 {
  "case": "tiers models with key",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": {
    "@lines": [
-    "Config: /tmp/parity/w/home/.sarina/tiers.json",
-    "* 1. local [openai_compat] healthy",
+    "Settings file: /tmp/parity/w/home/.sarina/tiers.json",
+    "* 1. local [openai_compat] ready",
     "     endpoint http://127.0.0.1:39001/v1  model base-model",
     "     allow_data all  key from $TEST_LOCAL_KEY (set)",
     "Resources: memory N% (limit 90%), GPU memory unknown",

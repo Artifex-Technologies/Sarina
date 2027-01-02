@@ -1,5 +1,6 @@
 {
  "case": "bad flag",
- "from": "go",
- "result": {"responses": [], "stderr": {"@shared": "text:b79699f04dc45d5c"}, "stdout": "", "exit": 2, "requests": [], "limbo": [], "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"responses": [], "stderr": {"@shared": "text:03a52676235cb67d"}, "stdout": "", "exit": 2, "requests": [], "limbo": [], "files": {"changed": {}, "removed": []}}
 }

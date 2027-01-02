@@ -834,12 +834,12 @@ fn remote_lines(cfg: &Config) -> Vec<String> {
         .iter()
         .filter(|m| m.enabled && !m.local)
         .map(|m| {
-            let mut how = "sent as written".to_string();
+            let mut how = "sent as it is".to_string();
             if m.allow_data.has("no_secrets") {
-                how = "secret-shaped values removed".into();
+                how = "without what looks like a password or a key".into();
             }
             if m.allow_data.has("no_captures") {
-                how += "; refused if it holds a capture dump";
+                how += "; not sent if it contains an RF or NFC capture";
             }
             format!("  - {} ({}): {how}", m.name, host_of(m))
         })
@@ -860,10 +860,10 @@ pub fn confirm_prompt(remote: &[String], question: &str) -> String {
     let note = if shown == question {
         ""
     } else {
-        "(The text holds characters that do not show on a terminal. They are written out here, as \\x1b or \\u{202e}, and would be sent as they are; a backslash of the text's own is shown twice.)\n"
+        "(The text contains characters that don't show in a terminal. They're written out here, like \\x1b or \\u{202e}, but are sent as they are. A backslash in the text itself is shown twice.)\n"
     };
     format!(
-        "Sarina wants to ask other models for advice. This exact text would be sent to:\n{}\n---\n{shown}\n---\n{note}Send it? [y/N] ",
+        "Sarina wants to ask other models for advice. If you agree, the text below is sent to:\n{}\n---\n{shown}\n---\n{note}Send it? [y/N] ",
         remote.join("\n")
     )
 }
@@ -947,10 +947,10 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         return status(env, &args[1..]);
     }
     let mut fs = crate::goflag::FlagSet::new("council");
-    fs.string("context-file", "", "a file whose text is added to the question (secrets are removed for remote members)");
-    fs.string("members", "", "comma-separated member names (default: all enabled)");
-    fs.bool("local-only", false, "ask only members on this machine");
-    fs.bool("no-synthesis", false, "skip the local comparison of the answers");
+    fs.string("context-file", "", "add the text of this file to the question (secrets are removed for remote members)");
+    fs.string("members", "", "names of the members to ask, separated by commas (default: all that are turned on)");
+    fs.bool("local-only", false, "only ask the members on your computer");
+    fs.bool("no-synthesis", false, "don't compare the answers");
     fs.bool("json", false, "print the result as JSON");
     let pos = match crate::flagx::parse(&mut fs, args, &mut env.stderr) {
         Ok(p) => p,
@@ -978,7 +978,7 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     }
     if cfg.members.is_empty() {
         env.eprintln(&format!(
-            "sarina: no council configured; list members in {} (see docs/ECOSYSTEM.md section 9)",
+            "sarina: no council is set up. List its members in {} (see docs/ECOSYSTEM.md, section 9)",
             or_path(&path(&home, &*g))
         ));
         return 1;
@@ -1069,7 +1069,7 @@ fn read_capped(p: &str) -> Result<String, String> {
     let mut b = Vec::new();
     f.take(MAX_CONTEXT_FILE as u64 + 1).read_to_end(&mut b).map_err(|e| crate::goerr::path("read", p.as_bytes(), &e))?;
     if b.len() > MAX_CONTEXT_FILE {
-        return Err(format!("{p} is larger than {} KB; trim it first", MAX_CONTEXT_FILE / 1024));
+        return Err(format!("{p} is larger than {} KB. Make it shorter first", MAX_CONTEXT_FILE / 1024));
     }
     Ok(gotext::lossy(&b))
 }
@@ -1077,7 +1077,7 @@ fn read_capped(p: &str) -> Result<String, String> {
 /// `sarina council status [--probe]`.
 fn status(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     let mut fs = crate::goflag::FlagSet::new("council status");
-    fs.bool("probe", false, "check that each enabled member answers (one models-list request each; no question is sent)");
+    fs.bool("probe", false, "check that each member that's turned on answers (this asks for its list of models, and sends no question)");
     if let Err(e) = fs.parse(args, &mut env.stderr) {
         env.flush();
         return if e == crate::goflag::HELP { 0 } else { 2 };
@@ -1092,11 +1092,11 @@ fn status(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         }
     };
     if cfg.path.is_empty() {
-        env.println(&format!("Config: none ({})\nNo council members.", or_path(&path(&home, &*g))));
+        env.println(&format!("Settings file: none ({})\nThe council has no members.", or_path(&path(&home, &*g))));
         return 0;
     }
     let probe_on = fs.is_true("probe");
-    let mut out = format!("Config: {}\n", cfg.path);
+    let mut out = format!("Settings file: {}\n", cfg.path);
     for w in &cfg.warnings {
         out += &format!("warning: {w}\n");
     }
@@ -1108,8 +1108,8 @@ fn status(env: &mut crate::cli::Env, args: &[String]) -> i32 {
             i + 1,
             m.name,
             m.kind,
-            if m.local { "local" } else { "remote" },
-            if m.enabled { "enabled" } else { "disabled" },
+            if m.local { "on your computer" } else { "remote" },
+            if m.enabled { "on" } else { "off" },
             m.model
         );
         out += &format!("     allow_data {}", m.allow_data.string());
@@ -1118,7 +1118,7 @@ fn status(env: &mut crate::cli::Env, args: &[String]) -> i32 {
             out += &format!("  key from ${} ({set})", m.api_key_env);
         }
         if !m.auto {
-            out += "  asks before first use";
+            out += "  asks you before its first use";
         }
         out += "\n";
         if probe_on && m.enabled {
@@ -1127,20 +1127,20 @@ fn status(env: &mut crate::cli::Env, args: &[String]) -> i32 {
             env.flush();
             out.clear();
             match probe(&opt, m) {
-                (true, _) => out += "     reachable\n",
-                (false, why) => out += &format!("     NOT reachable: {why}\n"),
+                (true, _) => out += "     answers\n",
+                (false, why) => out += &format!("     DOESN'T ANSWER: {why}\n"),
             }
         }
     }
     if !cfg.synthesizer.is_empty() {
-        out += &format!("Comparison by: {}\n", cfg.synthesizer);
+        out += &format!("Answers compared by: {}\n", cfg.synthesizer);
     } else {
-        out += "Comparison: none (no local member)\n";
+        out += "Answers aren't compared (there's no member on your computer)\n";
     }
     if probe_on {
-        out += "Probed with a models-list request only; no question was sent.\n";
+        out += "Each member was only asked for its list of models. No question was sent.\n";
     } else {
-        out += "Status reads the config only; nothing was sent to any member.\n";
+        out += "This only reads the settings file. Nothing was sent to any member.\n";
     }
     env.stdout.extend_from_slice(out.as_bytes());
     env.flush();

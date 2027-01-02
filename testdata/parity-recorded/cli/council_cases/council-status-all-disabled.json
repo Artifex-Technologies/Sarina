@@ -1,14 +1,15 @@
 {
  "case": "council status all disabled",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": {
    "@lines": [
-    "Config: /tmp/parity/w/home/.sarina/council.json",
-    "1. m1 [openai_compat, local, disabled] model small at http://127.0.0.1:39001/m1/v1",
+    "Settings file: /tmp/parity/w/home/.sarina/council.json",
+    "1. m1 [openai_compat, on your computer, off] model small at http://127.0.0.1:39001/m1/v1",
     "     allow_data all",
-    "Comparison: none (no local member)",
-    "Status reads the config only; nothing was sent to any member.",
+    "Answers aren't compared (there's no member on your computer)",
+    "This only reads the settings file. Nothing was sent to any member.",
     ""
    ]
   },

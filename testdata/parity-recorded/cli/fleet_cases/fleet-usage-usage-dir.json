@@ -1,5 +1,6 @@
 {
  "case": "fleet-usage --usage-dir",
- "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:4042551f2e4570a3"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "", "stderr": {"@shared": "text:27760f8698b5e837"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

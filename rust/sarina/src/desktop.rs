@@ -939,39 +939,39 @@ struct Audit {
 impl Audit {
     fn as_text(&self) -> String {
         let mut lines = vec![
-            "# Desktop menu audit".to_string(),
+            "# App menu check".to_string(),
             String::new(),
-            format!("desktop entries found:   {}", self.total),
-            format!("  menu-visible:          {}", self.visible),
-            format!("  hidden (NoDisplay):    {}  (left alone)", self.hidden),
-            format!("  correctly placed:      {}", self.well_placed),
-            format!("  stranded (no menu):    {}", self.stranded.len()),
-            format!("packages with no entry:  {}", self.uncovered.len()),
+            format!("menu entries found:      {}", self.total),
+            format!("  shown in the menu:     {}", self.visible),
+            format!("  hidden (NoDisplay):    {}  (left as they are)", self.hidden),
+            format!("  in the right place:    {}", self.well_placed),
+            format!("  in no category:        {}", self.stranded.len()),
+            format!("packages without entry:  {}", self.uncovered.len()),
             String::new(),
         ];
         let repairs: Vec<&Proposal> = self.proposals.iter().filter(|p| p.action == "repair").collect();
         let creations: Vec<&Proposal> = self.proposals.iter().filter(|p| p.action == "create").collect();
         if !repairs.is_empty() {
-            lines.push("## Repair -- entry exists but has no menu location".into());
+            lines.push("## To repair: the entry has no category, so it isn't in the menu".into());
             lines.extend(repairs.iter().map(|p| format!("- {}", p.as_line())));
             lines.push(String::new());
         }
         if !creations.is_empty() {
-            lines.push("## Create -- installed tool with no desktop entry".into());
+            lines.push("## To create: installed tools without a menu entry".into());
             lines.extend(creations.iter().map(|p| format!("- {}", p.as_line())));
             lines.push(String::new());
         }
         if !self.undetermined.is_empty() {
-            lines.push("## Undetermined -- no category signal, left alone".into());
+            lines.push("## Unclear: no category found, left as they are".into());
             lines.push(self.undetermined.join(", "));
             lines.push(String::new());
         }
         if self.proposals.is_empty() {
-            lines.push("No changes proposed.".into());
+            lines.push("There's nothing to change.".into());
             lines.push(String::new());
         }
         if !self.unavailable.is_empty() {
-            lines.push(format!("Semantic inference unavailable: {}", self.unavailable));
+            lines.push(format!("Categories weren't guessed by meaning: {}", self.unavailable));
         }
         lines.join("\n").trim_end_matches([' ', '\t', '\r', '\n']).to_string()
     }
@@ -1026,7 +1026,7 @@ fn audit_menu(entries: &[Entry], packages: &[Package], opt: &Options) -> Audit {
     if opt.classifier.is_none() {
         reason = opt.unavailable.clone();
         if reason.is_empty() {
-            reason = "no model directory given; deterministic signals only".into();
+            reason = "no model folder was given, so only package groups, existing categories, and descriptions were used".into();
         }
     }
     let mut descriptions: BTreeMap<&str, &str> = BTreeMap::new();
@@ -1192,16 +1192,16 @@ fn remove_generated(target: &[u8]) -> Vec<Vec<u8>> {
 /// Go's `runAudit` with the default sources: `sarina desktop-audit`.
 pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     let mut fs = crate::goflag::FlagSet::new("desktop-audit");
-    fs.string("model-dir", "", "directory of an embedding model for semantic classification");
-    fs.float("similarity-threshold", 0.35, "minimum similarity for a semantic match");
-    fs.bool("include-dependencies", false, "also consider packages installed as dependencies");
-    fs.bool("include-libraries", false, "also consider library-shaped packages");
-    fs.bool("apply", false, "write the proposed entries");
-    fs.float("min-confidence", 0.0, "with --apply, skip proposals below this confidence");
-    fs.string("only-category", "", "with --apply, write only proposals with one of these categories (comma-separated, e.g. Security)");
-    fs.string("target-dir", "", "where entries are written (default: the user application directory)");
-    fs.bool("remove-generated", false, "delete previously generated entries and exit");
-    fs.bool("no-cache", false, "do not cache semantic classification results");
+    fs.string("model-dir", "", "folder of an embedding model, to guess categories by meaning");
+    fs.float("similarity-threshold", 0.35, "how similar the meaning must be at least");
+    fs.bool("include-dependencies", false, "also check packages installed as dependencies");
+    fs.bool("include-libraries", false, "also check packages that look like libraries");
+    fs.bool("apply", false, "write the suggested entries");
+    fs.float("min-confidence", 0.0, "with --apply, skip suggestions below this confidence");
+    fs.string("only-category", "", "with --apply, only write suggestions in these categories (separated by commas, for example Security)");
+    fs.string("target-dir", "", "folder to write the entries to (default: your own applications folder)");
+    fs.bool("remove-generated", false, "delete the entries this command wrote before, and do nothing else");
+    fs.bool("no-cache", false, "don't keep the guessed categories for next time");
     let r = fs.parse(args, &mut env.stderr);
     env.flush();
     match r {
@@ -1219,7 +1219,7 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         for p in &removed {
             env.println(&format!("removed {}", crate::gotext::lossy(p)));
         }
-        env.println(&format!("{} generated entries removed.", removed.len()));
+        env.println(&format!("Entries removed: {}", removed.len()));
         return 0;
     }
     let mut opt = Options {
@@ -1231,17 +1231,17 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     let model_dir = fs.str("model-dir");
     if !model_dir.is_empty() {
         let started = crate::helpers::Server::start(&model_dir, &*getenv)
-            .map_err(|e| format!("semantic classification needs the ML helper ({}): {e}", crate::helpers::INSTALL_HINT));
+            .map_err(|e| format!("this needs the ML helper ({}): {e}", crate::helpers::INSTALL_HINT));
         let started = started.and_then(|srv| {
             if srv.prototypes != prototypes_fingerprint() {
                 let _ = srv.close();
-                return Err("the ML helper's category prototypes differ from this build's; update sarina-helpers".into());
+                return Err("the ML helper is from another version. Update sarina-helpers".into());
             }
             Ok(srv)
         });
         match started {
             Err(e) => {
-                env.println(&format!("semantic inference unavailable: {e}"));
+                env.println(&format!("Categories can't be guessed by meaning: {e}"));
                 opt.unavailable = e;
             }
             Ok(srv) => {
@@ -1260,7 +1260,7 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     let code = if !fs.is_true("apply") {
         if !audit.proposals.is_empty() {
             env.println("");
-            env.println("Nothing was written. Re-run with --apply to write these entries.");
+            env.println("Nothing was written. To write these entries, run this again with --apply.");
         }
         0
     } else {
@@ -1272,7 +1272,7 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         if let Some(e) = err {
             env.eprintln(&format!("desktop-audit: {e}"));
         }
-        env.println(&format!("{} entries written. Undo with --remove-generated.", written.len()));
+        env.println(&format!("Entries written: {}. To undo this, run it with --remove-generated.", written.len()));
         0
     };
     // Go's deferred Close: the helper ends after the report

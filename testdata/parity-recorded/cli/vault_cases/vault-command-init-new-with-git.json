@@ -1,8 +1,9 @@
 {
  "case": "vault command init new with git",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": "made: Lessons/, Decisions/, Projects/, Entities/, Reflections/, Daily/, Inbox/, Guides/, Playbooks/, Study/, Talks/, Jokes/, Security/, Sources/, Home.md, .gitignore, .git (a repository)\n",
+  "stdout": "Created: Lessons/, Decisions/, Projects/, Entities/, Reflections/, Daily/, Inbox/, Guides/, Playbooks/, Study/, Talks/, Jokes/, Security/, Sources/, Home.md, .gitignore, .git (a repository)\n",
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},
