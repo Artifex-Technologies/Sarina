@@ -1,5 +1,6 @@
 {
  "case": "council status unnamed and kinds",
- "from": "go",
- "result": {"stdout": {"@shared": "text:a21015071862ceb2"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": {"@shared": "text:94ba18ce474b8055"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

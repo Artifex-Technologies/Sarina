@@ -1,14 +1,14 @@
 {
  "case": "council_ask remote approved",
  "from": "sarina-rs",
- "changed": "SAR-170: the tokens of council_ask's members and comparison are in the session's usage, and since SAR-159 their requests are model calls of the session (budget_state.model_calls)",
+ "changed": "SAR-170: the tokens of council_ask's members and comparison are in the session's usage, and since SAR-159 their requests are model calls of the session (budget_state.model_calls); SAR-271: plainer texts",
  "result": {
   "stdout": "Asked.\n",
   "stderr": {
    "@lines": [
     "[tool] council_ask",
-    "Sarina wants to ask other models for advice. This exact text would be sent to:",
-    "  - far (192.0.2.1:9, remote): secret-shaped values removed; refused if it holds a capture dump",
+    "Sarina wants to ask other models for advice. If you agree, the text below is sent to:",
+    "  - far (192.0.2.1:9, remote): without what looks like a password or a key; not sent if it contains an RF or NFC capture",
     "---",
     "Is it so?",
     "---",

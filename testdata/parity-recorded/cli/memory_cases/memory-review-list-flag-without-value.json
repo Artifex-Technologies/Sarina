@@ -1,9 +1,10 @@
 {
  "case": "memory-review-list flag without value",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
-  "stderr": {"@lines": ["flag needs an argument: -cwd", "Usage of memory-review-list:", "  -cwd string", "    \tworkspace directory (default \".\")", ""]},
+  "stderr": {"@lines": ["flag needs an argument: -cwd", "Usage of memory-review-list:", "  -cwd string", "    \tthe folder Sarina works in (default \".\")", ""]},
   "exit": 2,
   "requests": {"limbo": [], "http": []},
   "files": {"changed": {}, "removed": []}

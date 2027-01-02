@@ -168,7 +168,7 @@ reaches it any more (dead code is a risk).
 
 **Since 2026-11-18 nothing reaches it** (the plan below is kept as it was carried out). The last command line handed over,
 a command with an argument that is not UTF-8, is now refused by sarina-rs (decided by the owner's session on 2026-11-18):
-one line on standard error, `sarina: COMMAND: argument N is not UTF-8: "QUOTED"; nothing was run` (N counts from the
+one line on standard error, `sarina: COMMAND: argument N isn't valid UTF-8: "QUOTED". Nothing was run.` (N counts from the
 first argument after the command; the argument quoted as Go's `%q` quotes, the usage's way of quoting a name: bytes
 that are not UTF-8 as `\xHH`), exit status 2, nothing run (no request, no file, no environment decision). Heimdall's
 lock still comes first, and no command, `help` and an unknown command keep Go's answers (a `help` or an unknown name
@@ -336,7 +336,7 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
 
 - **A command with an argument that is not UTF-8 is refused** (2026-11-18): Go's commands took the bytes and ran (a
   note written with them, a model asked, a session searched); sarina-rs's commands take text, and rather than turn bytes
-  into U+FFFD behind the caller's back it runs nothing: `sarina: COMMAND: argument N is not UTF-8: "QUOTED"; nothing was
+  into U+FFFD behind the caller's back it runs nothing: `sarina: COMMAND: argument N isn't valid UTF-8: "QUOTED". Nothing was
   run` on standard error (N from 1 after the command, the argument quoted as `%q`: `\xHH`), exit status 2. Heimdall's lock
   and the usage answer first, as before. The CLI differential's `not_utf8_cases` hold the refusal as written answers
   (`intended`), with Go still run as the reference and required to answer otherwise.
@@ -451,8 +451,8 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   conversation still open (`labyrinth-ask-sarina` runs `sarina resume` with no `--base-url`) failed for that turn. I
   decided that the conversation continues on the server configured now. What the refusal protected holds without it: the
   server is this run's (`OPENAI_BASE_URL`, or `--base-url` when it is given, which means what it always did), the file's
-  is never dialled, and `resume` says so in one line on standard error: `[notice] the session was started on another
-  model server ("HOST"); it continues on the configured one ("HOST"), and nothing is sent to the other`. The address in
+  is never dialled, and `resume` says so in one line on standard error: `[notice] this conversation was started on another
+  model server ("HOST"). It continues on the one you set up ("HOST"), and nothing is sent to the other`. The address in
   a file is its writer's text, so the notice shows only its host and port, quoted as Go quotes a string (an escape
   sequence or a line end is shown as its escape) and cut at 80 characters: never the user part, which can hold a
   password, nor the path or the query, which can hold a key. Nothing is said when the two addresses are one server
@@ -1071,7 +1071,7 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   leads out; folders the operator chose elsewhere are used as given. The operator's own commands (`resume`,
   `session-search`, `memory-review`, `session-migrate`, `doctor`, `gui`) still take the default folder as it is: the
   operator runs them on a folder of their choosing (`TestSessionFilesStayInTheWorkspace`, `TestSessionSearchStaysInTheWorkspace`).
-- **The console's backend probe is gohttp's** (`GET /api/backend`): a base URL whose `/models` redirects is not followed (Go's `http.DefaultClient` follows it), so the page reads "the backend answered HTTP 30x"; no proxy from the environment. As the tier probes and the model transport.
+- **The console's backend probe is gohttp's** (`GET /api/backend`): a base URL whose `/models` redirects is not followed (Go's `http.DefaultClient` follows it), so the page reads "the model server returned HTTP 30x"; no proxy from the environment. As the tier probes and the model transport.
 - **The tier router's HTTP probes are gohttp's.** A health probe or wake URL that redirects is not followed (Go follows
   it); a probe for a context already cancelled is not dialled (as Go). A wake URL Go's `url.Parse` refuses reads "bad
   wake URL: parse "...": invalid URL" (Go names the parse error). nvidia-smi is waited for at most 2 s after it ends
@@ -1437,7 +1437,7 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
 - **`sarina service --host` takes a loopback address only** (`cli/servicecmd.rs`). Go allowed any address once a token
   was set, but its guard (and the port's) answers only a request whose `Host` is a loopback name, so such a listener
   could answer no one; docs/CONTRACTS.md says loopback only. Any other host is refused at start, with a token or
-  without one ("refusing to listen on HOST. The service answers only on a loopback address ..."), the flag's help says
+  without one ("can't listen on HOST. The service is only available on your own computer ..."), the flag's help says
   so, and the banner's warning about a listener beyond loopback is gone with the case. No name is looked up (only
   `localhost` and a loopback address pass, however another host is spelled), and the one function that binds for the
   service and the console (`cli/servicecmd.rs`, `listen`) refuses an address that is not loopback by itself, whatever
@@ -1518,8 +1518,8 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   keep over the file, in place, whatever had been said while the question stood. Now each file is read again under a
   lock on `Talks` (which the spoken-question program takes to add its line): unchanged, or with more after it, the
   kept lines are written with what was added, through a new file renamed over the name and with the file's own mode;
-  changed in any other way, or no longer a regular file, it is left alone ("... changed while I was asking; left
-  alone, run vault-tidy again") and its lines are not counted as removed; so is a file whose `Talks` folder is by
+  changed in any other way, or no longer a regular file, it is left alone ("... changed in the meantime, so it
+  was left alone. To tidy it, run vault-tidy again") and its lines are not counted as removed; so is a file whose `Talks` folder is by
   then a link. The kept lines are the file's own bytes
   (the port had turned bytes that are not UTF-8 into U+FFFD, which Go did not).
 - **reflect keeps the About note within the vault's bound (2026-12-09).** Go only ever added observations, so after
@@ -1960,6 +1960,14 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   `SARINA_SAID`, a blank one, the route alone or another route value).
 - **Paths**: `realRoot` follows links with a port of Go's `EvalSymlinks` (not `std::fs::canonicalize`, which differs for
   relative paths and missing parts).
+- **Plainer texts (2027-01-01, SAR-271).** The sentences for a person in the commands, their help, the console's page and
+  the service's refusals are worded anew ("There's no skill named ..." for "unknown skill ..."). Of what the three
+  differentials compare, only stdout, stderr and the texts in the console's and the service's answers changed: no exit
+  status, no key of a JSON answer, no request (so nothing a model is sent) and no file. 490 CLI cases, 30 service
+  scenarios and 57 console scenarios were recorded again from sarina-rs (`--list-changed`: "SAR-271: plainer texts",
+  after the earlier reason where a recording had one), and the refusals written in the script (`intended`) say the new
+  sentences. The flags of `sarina-tone -h` are described anew too, so a run of `tone-differential.py` by hand shows
+  its usage cases as different.
 
 ## The recorded referee (`rust/parity/recorded.py`, `testdata/parity-recorded/`, 2026-12-09)
 
@@ -2421,7 +2429,7 @@ before, `go/chymaera/fleet/planted_test.go`): a named pipe planted in a session 
 in Omarchy's usage folder held `fleet-status` (and Yggdrasil's Agents item) for ever (now bounded regular files only);
 **the audit log was opened through a link planted at its name** (every launch attempt written wherever it led) and waited
 for ever on a pipe (now a regular file of its own, else nothing is launched). Fixed in Rust: sarina-rs's standard output
-was line-buffered, so `Launch? [y/N] ` came out after the launched agent's own output (now written through at once, as
+was line-buffered, so `Start this agent? [y/N] ` came out after the launched agent's own output (now written through at once, as
 Go's). A Rust test (`tests/fleet_invariant.rs`) keeps Go's rule: nothing but the command table names the fleet, and no
 tool definition is a launcher. Mutation run 12 of 13 after one case was added; the other is equivalent (a duplicate
 default folder read twice gives the same record).

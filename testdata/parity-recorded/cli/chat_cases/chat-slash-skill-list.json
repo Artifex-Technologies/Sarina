@@ -1,5 +1,12 @@
 {
  "case": "chat slash skill list",
- "from": "go",
- "result": {"stdout": "Skills (use /skill <name> [args]):\n- greet: Say hello to someone.\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {
+  "stdout": "Skills (run one with /skill <name> [args]):\n- greet: Say hello to someone.\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
 }

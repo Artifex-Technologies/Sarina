@@ -122,6 +122,7 @@ fn an_echo_of_sarinas_own_voice_looks_nothing_up_and_writes_no_note() {
     let env = [("SARINA_VAULT", "<D>/vault")];
     // the microphone heard Sarina's last answer: the words match a laugh ("that's funny"), and nobody laughed
     let (code, out) = w.ask(&["--voice", "--conversation", "e1", "that's funny you named the router bob again"], &env);
+    // Yggdrasil's panel listens once more in a conversation when an answer starts with "I did not catch"
     assert_eq!((code, out.as_str()), (3, "I did not catch that: it sounded like my own voice.\n"));
     assert_eq!(w.calls(), Vec::<Vec<String>>::new(), "nothing is started for an echo");
     assert!(!w.root.join("vault/Entities/Inside jokes.md").exists(), "an echo is no laugh");

@@ -1,6 +1,7 @@
 {
  "case": "permits from the environment without a token",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "responses": [
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID0\",\"tools\":15}\n"}],
@@ -12,7 +13,7 @@
    ],
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID1\",\"tools\":12}\n"}]
   ],
-  "stderr": {"@shared": "text:44935c229e97b5b2"},
+  "stderr": {"@shared": "text:ed9dffdda979d211"},
   "stdout": "",
   "exit": 0,
   "requests": [],

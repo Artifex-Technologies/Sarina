@@ -30,10 +30,10 @@ fn the_hook_check_asks_the_program_not_its_bytes() {
     let hooked = program(
         "hooked",
         "if [ -f \"$SARINA_CONTAINED_PATH\" ]; then read -r lock < \"$SARINA_CONTAINED_PATH\"; why=${lock#*:\\\"}\n\
-         echo \"sarina: Heimdall has contained me (${why%\\\"*}). The owner releases me\" >&2; exit 3; fi\nexit 2",
+         echo \"sarina: Heimdall has contained Sarina (${why%\\\"*}). To release Sarina\" >&2; exit 3; fi\nexit 2",
     );
     // stops at another lock (Heimdall's own), whatever the variable names
-    let other = program("other", "echo \"sarina: Heimdall has contained me (the real one).\" >&2\nexit 3");
+    let other = program("other", "echo \"sarina: Heimdall has contained Sarina (the real one).\" >&2\nexit 3");
     assert!(reads_a_made_up_lock(&named).is_err(), "a name in the bytes was taken for the hooks");
     assert!(reads_a_made_up_lock(&other).is_err(), "another lock was taken for the made-up one");
     assert!(reads_a_made_up_lock(&w.root.join("cores/none")).is_err(), "a program that does not start");
@@ -49,7 +49,7 @@ fn hook_checks_made_at_once_each_keep_their_lock() {
         "cores/hooked",
         // a core that stops at whatever lock the variable names, with its reason (as in the test above)
         "#!/bin/sh\nif [ -f \"$SARINA_CONTAINED_PATH\" ]; then read -r lock < \"$SARINA_CONTAINED_PATH\"; why=${lock#*:\\\"}\n\
-         echo \"sarina: Heimdall has contained me (${why%\\\"*}). The owner releases me\" >&2; exit 3; fi\nexit 2\n",
+         echo \"sarina: Heimdall has contained Sarina (${why%\\\"*}). To release Sarina\" >&2; exit 3; fi\nexit 2\n",
     );
     let hooked = w.root.join("cores/hooked");
     std::fs::set_permissions(&hooked, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();

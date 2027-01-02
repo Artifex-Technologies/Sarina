@@ -1,6 +1,7 @@
 {
  "case": "migrate bad bool",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
   "stderr": {
@@ -8,11 +9,11 @@
     "invalid boolean value \"maybe\" for -dry-run: parse error",
     "Usage of session-migrate:",
     "  -cwd string",
-    "    \tworkspace directory (default \".\")",
+    "    \tthe folder Sarina works in (default \".\")",
     "  -dry-run",
-    "    \treport what would change without writing anything",
+    "    \tshow what would change without writing anything",
     "  -session-dir string",
-    "    \tsession directory (default <cwd>/.port_sessions/agent)",
+    "    \twhere sessions are saved (default <cwd>/.port_sessions/agent)",
     ""
    ]
   },

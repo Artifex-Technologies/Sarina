@@ -46,13 +46,13 @@ pub fn risk_for(req: &ApprovalRequest, root: &str) -> String {
             if let Some(Any::String(c)) = req.arguments.get("command") {
                 let v = crate::tools::destructive::check_destructive(c.as_bytes(), root.as_bytes());
                 if v.blocked {
-                    return format!("high: this command looks destructive ({})", gotext::lossy(&v.reason));
+                    return format!("high: this command could cause damage ({})", gotext::lossy(&v.reason));
                 }
             }
-            "high: runs a command on this machine".into()
+            "high: runs a command on your computer".into()
         }
-        Permission::Write => "medium: changes files or saved state".into(),
-        _ => "medium: this tool changes state".into(),
+        Permission::Write => "medium: changes files or saved data".into(),
+        _ => "medium: changes something outside this conversation".into(),
     }
 }
 
@@ -457,8 +457,8 @@ mod tests {
             risk(&req("bash", Permission::Shell, &[("command", s("echo SARINA_ACCESS_TIER=3 >> ~/.config/labyrinth/sarina.env"))]), &sc),
             high
         );
-        assert_eq!(risk(&w("sub/a.txt"), &sc), "medium: changes files or saved state");
-        assert_eq!(risk(&req("bash", Permission::Shell, &[("command", s("ls"))]), &sc), "high: runs a command on this machine");
+        assert_eq!(risk(&w("sub/a.txt"), &sc), "medium: changes files or saved data");
+        assert_eq!(risk(&req("bash", Permission::Shell, &[("command", s("ls"))]), &sc), "high: runs a command on your computer");
         // the own folders: config, state, the session folders a run names, the XDG ones
         let env = |k: &str| match k {
             "XDG_CONFIG_HOME" => "/x/cfg".to_owned(),

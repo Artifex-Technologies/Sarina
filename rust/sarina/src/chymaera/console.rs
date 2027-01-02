@@ -95,10 +95,9 @@ impl Client {
                 self.conn = Some((BufReader::new(r), s));
                 Ok(())
             }
-            Err(e) => Err(format!(
-                "no Argus App console at {}:{} ({e}) - the app must be running with its Sarina server started",
-                self.host, self.port
-            )),
+            Err(e) => {
+                Err(format!("couldn't reach Argus App at {}:{} ({e}). Open Argus App and start its Sarina server", self.host, self.port))
+            }
         }
     }
 
@@ -140,7 +139,7 @@ impl Client {
             Ok(Line::Text(l)) => l,
             Ok(Line::TooLong) => {
                 self.close();
-                return Err(format!("{cmd}: console sent a reply longer than {MAX_REPLY_BYTES} bytes"));
+                return Err(format!("{cmd}: the console's answer is longer than {MAX_REPLY_BYTES} bytes"));
             }
             Err((op, e)) => {
                 self.close();
@@ -149,18 +148,18 @@ impl Client {
                 } else {
                     crate::goerr::text(&e)
                 };
-                return Err(format!("{cmd}: connection failed ({op} tcp {local}->{remote}: {why})"));
+                return Err(format!("{cmd}: the connection was lost ({op} tcp {local}->{remote}: {why})"));
             }
         };
         if line.is_empty() {
             self.close();
-            return Err(format!("{cmd}: console closed the connection without replying"));
+            return Err(format!("{cmd}: the console closed the connection without an answer"));
         }
         let v = match decode_one(&line) {
             Ok(v) => v,
             Err(e) => {
                 self.close();
-                return Err(format!("{cmd}: console sent malformed JSON ({e})"));
+                return Err(format!("{cmd}: the console's answer isn't valid JSON ({e})"));
             }
         };
         let resp = match v.into_object() {
@@ -275,7 +274,7 @@ pub fn render_status(status: &BTreeMap<String, Any>, captures: &[BTreeMap<String
     }
     lines.push(String::new());
     if captures.is_empty() {
-        lines.push("No captures recorded.".into());
+        lines.push("There are no captures yet.".into());
         return lines.join("\n");
     }
     lines.push(format!("## Captures ({})", captures.len()));

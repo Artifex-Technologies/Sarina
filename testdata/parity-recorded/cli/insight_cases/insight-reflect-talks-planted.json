@@ -1,5 +1,6 @@
 {
  "case": "insight reflect talks planted",
- "from": "go",
- "result": {"stdout": "nothing new to reflect on\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "There's nothing new in the talks.\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

@@ -1,5 +1,12 @@
 {
  "case": "chat slash skill unknown",
- "from": "go",
- "result": {"stdout": "Unknown skill \"nope\" (run 'sarina skill list' to see what exists)\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {
+  "stdout": "There's no skill named \"nope\". To see your skills, run: sarina skill list\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
 }

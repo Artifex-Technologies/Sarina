@@ -1,6 +1,7 @@
 {
  "case": "doctor bogus flag",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
   "stderr": {
@@ -8,11 +9,11 @@
     "flag provided but not defined: -bogus",
     "Usage of doctor:",
     "  -cwd string",
-    "    \tworkspace directory (default \".\")",
+    "    \tthe folder Sarina works in (default \".\")",
     "  -json",
     "    \tprint the report as a JSON array of {id,status,finding,remedy}",
     "  -session-dir string",
-    "    \tsession directory (default <cwd>/.port_sessions/agent)",
+    "    \twhere sessions are saved (default <cwd>/.port_sessions/agent)",
     ""
    ]
   },

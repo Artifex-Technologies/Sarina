@@ -386,18 +386,18 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     let home = env.home_dir();
     let mut fs = crate::goflag::FlagSet::new("reflect");
     fs.string("path", &env.getenv("SARINA_VAULT"), "the vault folder (default $SARINA_VAULT)");
-    fs.bool("dry-run", false, "show what would change; write nothing");
+    fs.bool("dry-run", false, "show what would change, but don't write anything");
     let state_default = crate::gotext::lossy(&crate::gopath::join(&[home.as_bytes(), b".local", b"state", b"sarina", b"reflect.json"]));
-    fs.string("state", &state_default, "where the last reflected talk line is remembered");
-    fs.int("batch", 60, "talk lines per model call");
-    fs.bool("force", false, "run even while a game is running");
+    fs.string("state", &state_default, "the file that remembers how far the talks were read");
+    fs.int("batch", 60, "how many lines of the talks the model gets at once");
+    fs.bool("force", false, "run even when a game is running");
     if fs.parse(args, &mut env.stderr).is_err() {
         env.flush();
         return 2;
     }
     let batch = fs.num("batch");
     if batch < 1 {
-        env.eprintln("sarina reflect: --batch must be at least 1");
+        env.eprintln("sarina reflect: --batch must be 1 or more");
         return 2;
     }
     let rc = super::not_while_gaming(env, "reflect", fs.is_true("force"));
@@ -406,7 +406,7 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     }
     let path = fs.str("path");
     if path.is_empty() {
-        env.eprintln("sarina reflect: no vault: give --path or set SARINA_VAULT");
+        env.eprintln("sarina reflect: no vault is set. Add --path or set SARINA_VAULT");
         return 2;
     }
     let v = match crate::vault::Vault::open(&path) {
@@ -426,11 +426,11 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     }
     let (lines, echoes) = super::without_echoes(super::read_talks(v.root.as_bytes(), &last));
     for e in &echoes {
-        env.println(&format!("skipped (my own voice heard back): {}", quote(&e.said)));
+        env.println(&format!("skipped (Sarina's own voice picked up by the microphone): {}", quote(&e.said)));
     }
     let when = |l: &Line| local_time(l.when.unwrap_or_default());
     if lines.is_empty() {
-        env.println("nothing new to reflect on");
+        env.println("There's nothing new in the talks.");
         if let Some(e) = echoes.last() {
             save_state(state_path.as_bytes(), &when(e));
         }
@@ -445,7 +445,7 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     let mut exists = false;
     if let Ok(st) = std::fs::symlink_metadata(crate::gopath::os_path(&note_path)) {
         if !st.file_type().is_file() {
-            env.eprintln(&format!("sarina reflect: {name} is not a regular file; not read"));
+            env.eprintln(&format!("sarina reflect: {name} isn't a regular file, so it wasn't read"));
             return 1;
         }
         match crate::session::readfile::read_regular(&note_path, MAX_NOTE_BYTES) {
@@ -469,7 +469,7 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         let props = match ask(&ctx, &client, part) {
             Ok(p) => p,
             Err(e) => {
-                env.eprintln(&format!("sarina reflect: the model did not answer: {e}"));
+                env.eprintln(&format!("sarina reflect: the model didn't answer: {e}"));
                 return 1; // the state is not moved on, so these lines are read again next time
             }
         };
@@ -477,13 +477,13 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         added += a;
         refined += r;
         for d in dropped {
-            env.println(&format!("dropped {d}"));
+            env.println(&format!("not kept: {d}"));
         }
     }
-    env.println(&format!("{} talk lines read: {added} new observations, {refined} seen again", lines.len()));
+    env.println(&format!("lines read: {}, new observations: {added}, seen again: {refined}", lines.len()));
     if added + refined > 0 {
         for o in n.fit(crate::vault::write::MAX_NOTE_CHARS) {
-            env.println(&format!("pruned (the note is full, and this was seen least or longest ago): {}", quote(&o.text)));
+            env.println(&format!("removed, because the note is full and this was seen least or longest ago: {}", quote(&o.text)));
         }
     }
     if fs.is_true("dry-run") {

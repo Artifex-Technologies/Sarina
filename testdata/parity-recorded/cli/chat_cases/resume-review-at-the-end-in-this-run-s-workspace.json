@@ -1,10 +1,10 @@
 {
  "case": "resume review at the end in this run's workspace",
  "from": "sarina-rs",
- "changed": "SAR-132: new case, recorded from sarina-rs: the review at the end of a resumed conversation stages its proposals in this run's workspace, never in the one the session file names (Go staged them there)",
+ "changed": "SAR-132: new case, recorded from sarina-rs: the review at the end of a resumed conversation stages its proposals in this run's workspace, never in the one the session file names (Go staged them there); SAR-271: plainer texts",
  "result": {
   "stdout": "> memory_review: proposed 1 entry (1 pending, 0 blocked) -- run 'sarina memory-review-list' to inspect, 'sarina memory-review-approve <id>' to apply\n",
-  "stderr": {"@shared": "text:7040cf3b2471ed16"},
+  "stderr": {"@shared": "text:04410437956f38d2"},
   "exit": 0,
   "requests": {
    "limbo": [],

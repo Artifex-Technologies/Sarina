@@ -1,8 +1,9 @@
 {
  "case": "chymaera-console extra data",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": "status: console sent malformed JSON (extra data after JSON value)\n",
+  "stdout": "status: the console's answer isn't valid JSON (extra data after JSON value)\n",
   "stderr": "",
   "exit": 1,
   "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"status\",\"id\":1}"]},

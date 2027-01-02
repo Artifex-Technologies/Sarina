@@ -1,6 +1,7 @@
 {
  "case": "mcp 'list --nope'",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
   "stderr": {
@@ -8,9 +9,9 @@
     "flag provided but not defined: -nope",
     "Usage of mcp list:",
     "  -cwd string",
-    "    \tworkspace directory (default \".\")",
+    "    \tthe folder Sarina works in (default \".\")",
     "  -trust-workspace-mcp",
-    "    \talso read MCP definition files in the workspace",
+    "    \talso read the MCP definition files in that folder",
     ""
    ]
   },

@@ -1,5 +1,6 @@
 {
  "case": "insight command tidy asked no",
- "from": "go",
- "result": {"stdout": {"@shared": "text:39916ed59447ccad"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": {"@shared": "text:c1a042ca16230d4e"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

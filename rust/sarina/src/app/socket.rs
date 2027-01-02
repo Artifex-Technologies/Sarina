@@ -29,7 +29,7 @@ fn euid() -> u32 {
 pub fn socket_path(getenv: &dyn Fn(&str) -> String) -> Result<PathBuf, String> {
     let rt = crate::testguard::checked_dir("XDG_RUNTIME_DIR", getenv("XDG_RUNTIME_DIR"));
     if rt.is_empty() || !rt.starts_with('/') {
-        return Err("XDG_RUNTIME_DIR is not set to an absolute folder (the app host runs in a user session)".into());
+        return Err("XDG_RUNTIME_DIR isn't set to an absolute folder (the app host needs a user session)".into());
     }
     Ok(Path::new(&rt).join(DIR).join(SOCKET))
 }
@@ -41,22 +41,22 @@ pub fn prepare_dir(dir: &Path) -> Result<std::fs::File, String> {
     match std::fs::DirBuilder::new().mode(0o700).create(dir) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(e) => return Err(format!("cannot make {shown}: {e}")),
+        Err(e) => return Err(format!("couldn't create {shown}: {e}")),
     }
-    let c = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()).map_err(|_| format!("{shown} is not a usable path"))?;
+    let c = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()).map_err(|_| format!("{shown} can't be used as a path"))?;
     // SAFETY: a NUL-terminated path; the descriptor is owned by the File below.
     let fd = unsafe { libc::open(c.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC) };
     if fd < 0 {
-        return Err(format!("{shown} is not a folder of its own (a link or a file is refused)"));
+        return Err(format!("{shown} isn't a folder (it may be a link or a file)"));
     }
     // SAFETY: fd was just opened and is owned here.
     let f = unsafe { std::fs::File::from_raw_fd(fd) };
-    let m = f.metadata().map_err(|e| format!("cannot read {shown}: {e}"))?;
+    let m = f.metadata().map_err(|e| format!("couldn't read {shown}: {e}"))?;
     if m.uid() != euid() {
         return Err(format!("{shown} belongs to another account"));
     }
     if m.mode() & 0o7777 != 0o700 {
-        f.set_permissions(std::fs::Permissions::from_mode(0o700)).map_err(|e| format!("cannot set {shown} to 0700: {e}"))?;
+        f.set_permissions(std::fs::Permissions::from_mode(0o700)).map_err(|e| format!("couldn't set {shown} to 0700: {e}"))?;
     }
     Ok(f)
 }
@@ -86,7 +86,7 @@ pub fn check_existing(is_symlink: bool, is_socket: bool, uid: u32, own: u32) -> 
         return Err("belongs to another account".into());
     }
     if !is_socket {
-        return Err("is not a socket".into());
+        return Err("isn't a socket".into());
     }
     Ok(Existing::OwnSocket)
 }
@@ -109,24 +109,24 @@ pub fn bind(path: &Path) -> Result<(UnixListener, DirLock), String> {
     let lock = DirLock { _held: folder };
     let existing = match std::fs::symlink_metadata(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Existing::None,
-        Err(e) => return Err(format!("cannot look at {shown}: {e}")),
+        Err(e) => return Err(format!("couldn't check {shown}: {e}")),
         Ok(m) => {
             use std::os::unix::fs::FileTypeExt;
             check_existing(m.file_type().is_symlink(), m.file_type().is_socket(), m.uid(), euid())
-                .map_err(|why| format!("refusing {shown}: it {why}"))?
+                .map_err(|why| format!("{shown} can't be used: it {why}"))?
         }
     };
     if existing == Existing::OwnSocket {
         if UnixStream::connect(path).is_ok() {
             return Err(format!("another app host is already listening on {shown}"));
         }
-        std::fs::remove_file(path).map_err(|e| format!("cannot remove the stale socket {shown}: {e}"))?;
+        std::fs::remove_file(path).map_err(|e| format!("couldn't remove the old socket {shown}: {e}"))?;
     }
     // the folder is 0700 and this account's, so no one else reaches the socket in the moment before its own mode is
     // set (the umask is left alone: it is the whole process's)
     let bound = UnixListener::bind(path);
-    let l = bound.map_err(|e| format!("cannot listen on {shown}: {e}"))?;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).map_err(|e| format!("cannot set {shown} to 0600: {e}"))?;
+    let l = bound.map_err(|e| format!("couldn't listen on {shown}: {e}"))?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).map_err(|e| format!("couldn't set {shown} to 0600: {e}"))?;
     Ok((l, lock))
 }
 
@@ -143,7 +143,7 @@ pub fn activated() -> Result<Option<UnixListener>, String> {
         return Ok(None);
     }
     if fds != "1" {
-        return Err(format!("the socket unit handed over {fds:?} sockets; the app host takes exactly one"));
+        return Err(format!("the socket unit handed over {fds:?} sockets, but the app host takes exactly one"));
     }
     const FD: i32 = 3;
     let int_opt = |opt: libc::c_int| -> Option<libc::c_int> {
@@ -157,17 +157,17 @@ pub fn activated() -> Result<Option<UnixListener>, String> {
         || int_opt(libc::SO_TYPE) != Some(libc::SOCK_STREAM)
         || int_opt(libc::SO_ACCEPTCONN) != Some(1)
     {
-        return Err("the socket handed over is not a listening Unix stream socket".into());
+        return Err("the socket handed over isn't a listening Unix stream socket".into());
     }
     // SAFETY: fd 3 was handed to this process by the service manager and is owned from here on.
     unsafe { libc::fcntl(FD, libc::F_SETFD, libc::FD_CLOEXEC) };
     // SAFETY: as above.
     let l = unsafe { UnixListener::from_raw_fd(FD) };
-    let addr = l.local_addr().map_err(|e| format!("cannot read the socket's address: {e}"))?;
+    let addr = l.local_addr().map_err(|e| format!("couldn't read the socket's address: {e}"))?;
     let path = addr.as_pathname().ok_or("the socket handed over has no path")?;
-    let m = std::fs::symlink_metadata(path).map_err(|e| format!("cannot look at {}: {e}", path.display()))?;
+    let m = std::fs::symlink_metadata(path).map_err(|e| format!("couldn't check {}: {e}", path.display()))?;
     if m.uid() != euid() || m.mode() & 0o777 != 0o600 {
-        return Err(format!("{} must be this account's and 0600 (SocketMode=0600)", path.display()));
+        return Err(format!("{} must belong to this account with mode 0600 (SocketMode=0600)", path.display()));
     }
     Ok(Some(l))
 }
@@ -200,7 +200,7 @@ pub fn become_subreaper() -> Result<(), String> {
     if unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1 as libc::c_ulong, 0 as libc::c_ulong, 0 as libc::c_ulong, 0 as libc::c_ulong) }
         != 0
     {
-        return Err(format!("cannot become a subreaper: {}", std::io::Error::last_os_error()));
+        return Err(format!("couldn't become a subreaper: {}", std::io::Error::last_os_error()));
     }
     Ok(())
 }
@@ -322,7 +322,7 @@ mod tests {
         assert_eq!(check_existing(false, true, 1000, 1000), Ok(Existing::OwnSocket));
         assert_eq!(check_existing(true, true, 1000, 1000), Err("is a symbolic link".into()));
         assert_eq!(check_existing(false, true, 1001, 1000), Err("belongs to another account".into()));
-        assert_eq!(check_existing(false, false, 1000, 1000), Err("is not a socket".into()));
+        assert_eq!(check_existing(false, false, 1000, 1000), Err("isn't a socket".into()));
         assert!(peer_allowed(Some(1000), 1000));
         assert!(!peer_allowed(Some(1001), 1000) && !peer_allowed(Some(0), 1000) && !peer_allowed(None, 1000));
         assert!(socket_path(&|_: &str| String::new()).is_err());

@@ -1,6 +1,7 @@
 {
  "case": "fleet-status XDG_STATE_HOME",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": {
    "@lines": [
@@ -10,7 +11,7 @@
     "    5h: 42% used, resets 16:00",
     "    week: 10% used, resets Mon",
     "",
-    "Most headroom: Codex (58% left in its tightest window)",
+    "Most left: Codex (58% left of its tightest limit)",
     ""
    ]
   },

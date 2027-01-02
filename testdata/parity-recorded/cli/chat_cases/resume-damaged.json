@@ -1,9 +1,10 @@
 {
  "case": "resume damaged",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
-  "stderr": "sarina: cannot load session bad: session file is not a JSON object: unexpected end of JSON input\n",
+  "stderr": "sarina: couldn't open session bad: session file is not a JSON object: unexpected end of JSON input\n",
   "exit": 1,
   "requests": {"limbo": [], "http": []},
   "files": {"changed": {}, "removed": []}

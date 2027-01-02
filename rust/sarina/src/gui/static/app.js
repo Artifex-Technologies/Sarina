@@ -30,12 +30,12 @@
     try {
       resp = await fetch(path, opts);
     } catch (e) {
-      throw new Error("Cannot reach the console server. Is it still running?");
+      throw new Error("Couldn't reach the console. Check that it's still running in the terminal.");
     }
     let data = null;
     try { data = await resp.json(); } catch (e) { data = null; }
     if (!resp.ok) {
-      let msg = "Request failed (" + resp.status + ")";
+      let msg = "The console returned an error (" + resp.status + ")";
       if (data && typeof data.detail === "string") msg = data.detail;
       else if (data && Array.isArray(data.detail) && data.detail[0]) msg = data.detail[0].msg || msg;
       else if (data && data.error) msg = (data.error_type ? data.error_type + ": " : "") + data.error;
@@ -101,8 +101,8 @@
     const copy = el("button", { class: "copy", type: "button", text: "Copy" });
     copy.addEventListener("click", () => {
       const done = () => { copy.textContent = "Copied"; setTimeout(() => (copy.textContent = "Copy"), 1200); };
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(done, () => toast("Copy failed"));
-      else toast("Copy is not available here");
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(done, () => toast("Couldn't copy the code."));
+      else toast("This browser can't copy from here.");
     });
     return el("div", { class: "codeblock" },
       el("div", { class: "codehead" }, el("span", { text: lang || "text" }), copy),
@@ -248,12 +248,12 @@
   function makeToolCard(id, name, effect, args) {
     const status = el("span", { class: "badge", text: "running" });
     const badges = [];
-    if (effect === "write" || effect === "shell") badges.push(el("span", { class: "badge " + effect, text: effect }));
+    if (effect === "write" || effect === "shell") badges.push(el("span", { class: "badge " + effect, text: effect === "write" ? "changes files" : "command" }));
     const argsPre = el("pre", { text: args === undefined ? "" : JSON.stringify(args, null, 2) });
     const outPre = el("pre", { text: "" });
     const outWrap = el("div", null, el("h4", { text: "Result" }), outPre);
     const more = el("button", { class: "btn small hidden", type: "button", text: "Show everything" });
-    const body = el("div", { class: "tbody" }, el("h4", { text: "Arguments" }), argsPre, outWrap, more);
+    const body = el("div", { class: "tbody" }, el("h4", { text: "Details" }), argsPre, outWrap, more);
     const card = el("details", { class: "tool" },
       el("summary", null, el("span", { class: "tname", text: name }), ...badges,
         el("span", { class: "targs", text: clipText(argPreview(args), 120) }), status),
@@ -279,7 +279,7 @@
   }
 
   function finishTool(t, ok, text) {
-    t.status.textContent = ok ? "done" : "failed";
+    t.status.textContent = ok ? "finished" : "failed";
     t.status.className = "badge " + (ok ? "ok" : "err");
     setToolOutput(t, text);
     if (!ok) t.card.open = true;
@@ -301,9 +301,9 @@
         toast(e.message);
       }
     };
-    const reason = el("input", { class: "field", type: "text", placeholder: ap.kind === "plan" ? "Feedback (needed to ask for changes)" : "Reason for denying (optional)", "aria-label": "Reason" });
+    const reason = el("input", { class: "field", type: "text", placeholder: ap.kind === "plan" ? "What should change?" : "Why not? (optional)", "aria-label": "Reason" });
     if (ap.kind === "plan") {
-      card.appendChild(el("h3", { text: "The agent proposes a plan" }));
+      card.appendChild(el("h3", { text: "Sarina suggests a plan" }));
       card.appendChild(el("pre", { text: ap.plan || "" }));
       card.appendChild(reason);
       card.appendChild(el("div", { class: "actions" },
@@ -321,7 +321,7 @@
       card.appendChild(reason);
       card.appendChild(el("div", { class: "actions" },
         el("button", { class: "btn primary", type: "button", text: "Allow once", onclick: () => answer("allow_once") }),
-        el("button", { class: "btn", type: "button", text: "Allow for this run", onclick: () => answer("allow_session") }),
+        el("button", { class: "btn", type: "button", text: "Allow this tool until Sarina is finished", onclick: () => answer("allow_session") }),
         el("button", { class: "btn danger", type: "button", text: "Deny", onclick: () => answer("deny", reason.value) })));
     }
     approvalsEl.appendChild(card);
@@ -340,7 +340,7 @@
   function setRunState(state) {
     S.run.state = state;
     const pill = $("run-pill");
-    pill.textContent = state === "waiting_approval" ? "needs your answer" : state === "finished" ? "idle" : state;
+    pill.textContent = state === "waiting_approval" ? "needs your answer" : state === "running" ? "working" : state === "finished" || state === "idle" ? "ready" : state;
     pill.className = "pill" + (state === "running" ? " running" : state === "waiting_approval" ? " waiting" : "");
     const busy = state === "running" || state === "waiting_approval";
     $("send").classList.toggle("hidden", busy);
@@ -351,12 +351,12 @@
 
   function stopHint(reason) {
     switch (reason) {
-      case "backend_error": return "The model backend did not answer. Check the base URL and that the server is running (Settings, or the badge at the top).";
-      case "max_turns": return "Stopped at the turn limit. Raise Max turns in Settings, or send a follow-up to continue.";
-      case "budget_exceeded": return "Stopped at a budget limit. Raise it in Settings to continue.";
-      case "prompt_too_long": return "The conversation no longer fits the model's context window. Start a new chat or lower the compaction threshold.";
-      case "plan_pending": return "The plan is still waiting for your decision (see the Plan tab).";
-      case "interrupted": return "Stopped.";
+      case "backend_error": return "The model didn't answer. Check that its server is running and that the server address in Settings is right.";
+      case "max_turns": return "Sarina reached the maximum number of turns. Send another message to continue, or raise Maximum turns in Settings.";
+      case "budget_exceeded": return "Sarina reached one of your limits. To continue, raise it in Settings.";
+      case "prompt_too_long": return "The conversation is too long for the model. Start a new conversation, or have it summarized earlier (Settings > More).";
+      case "plan_pending": return "The plan is still waiting for your decision. It's on the Plan tab.";
+      case "interrupted": return "You stopped Sarina.";
     }
     return "";
   }
@@ -450,8 +450,8 @@
       S.resumeId = result.session_id || S.resumeId;
       const hint = stopHint(result.stop_reason);
       if (result.stop_reason && result.stop_reason !== "stop" && result.stop_reason !== "tool_calls") {
-        if (result.stop_reason === "backend_error" && result.final_output) addError("Backend error", result.final_output + "\n\n" + hint);
-        else addNote("Stopped: " + result.stop_reason + (hint ? ". " + hint : ""), result.stop_reason !== "interrupted");
+        if (result.stop_reason === "backend_error" && result.final_output) addError("No answer from the model", result.final_output + "\n\n" + hint);
+        else addNote(hint || "Sarina stopped: " + result.stop_reason, result.stop_reason !== "interrupted");
       }
     }
     $("prompt").focus();
@@ -513,14 +513,14 @@
         body: JSON.stringify(body),
       });
     } catch (e) {
-      addError("Connection", "Cannot reach the console server.");
+      addError("No connection", "Couldn't reach the console. Check that it's still running in the terminal.");
       setRunState("idle");
       return;
     }
     if (!resp.ok) {
-      let msg = "Request failed (" + resp.status + ")";
+      let msg = "The console returned an error (" + resp.status + ")";
       try { const d = await resp.json(); if (typeof d.detail === "string") msg = d.detail; else if (d.detail && d.detail[0]) msg = d.detail[0].msg; } catch (e) { /* keep default */ }
-      addError("Could not start", msg);
+      addError("Couldn't start", msg);
       setRunState("idle");
       return;
     }
@@ -528,7 +528,7 @@
     try {
       await readSSE(resp, onEvent);
     } catch (e) {
-      addError("Connection", "The event stream was interrupted. Reload the page to reattach to the run.");
+      addError("Connection lost", "The connection to the console was lost. Reload the page to see what Sarina is doing.");
     }
     if (S.run.state !== "idle") setRunState("idle");
   }
@@ -540,7 +540,7 @@
     try {
       const resp = await fetch("/api/events?after=0", { headers: { "X-Sarina-Token": TOKEN, Accept: "text/event-stream" } });
       if (resp.ok) await readSSE(resp, onEvent);
-    } catch (e) { toast("Lost the event stream."); }
+    } catch (e) { toast("The connection to the console was lost. Reload the page."); }
   }
 
   async function stopRun() {
@@ -560,13 +560,13 @@
     for (const s of list) {
       const li = el("li", { class: "session-item" + (s.session_id === S.resumeId ? " active" : "") });
       const open = el("button", { class: "session-main", type: "button" },
-        el("span", { class: "session-prev", text: s.preview || "(no prompt)" }),
+        el("span", { class: "session-prev", text: s.preview || "(no message)" }),
         el("span", { class: "session-meta", text: ago(s.modified_at) + " · " + s.turns + " turn" + (s.turns === 1 ? "" : "s") + " · " + s.tool_calls + " tool" + (s.tool_calls === 1 ? "" : "s") }));
       open.addEventListener("click", () => { openSession(s.session_id); closeSide(); });
-      const del = el("button", { class: "session-del", type: "button", "aria-label": "Delete this session", title: "Delete", text: "×" });
+      const del = el("button", { class: "session-del", type: "button", "aria-label": "Delete this conversation", title: "Delete", text: "×" });
       del.addEventListener("click", async (ev) => {
         ev.stopPropagation();
-        if (!confirm("Delete this saved session? This cannot be undone.")) return;
+        if (!confirm("Delete this conversation? This can't be undone.")) return;
         try {
           await api("DELETE", "/api/sessions/" + encodeURIComponent(s.session_id));
           if (S.resumeId === s.session_id) newChat();
@@ -586,7 +586,7 @@
   }
 
   function newChat() {
-    if (S.run.state === "running" || S.run.state === "waiting_approval") { toast("Stop the current run first."); return; }
+    if (S.run.state === "running" || S.run.state === "waiting_approval") { toast("Sarina is still working. Stop that first."); return; }
     S.resumeId = null;
     clearStream();
     $("sb-usage").textContent = "";
@@ -606,7 +606,7 @@
   }
 
   async function openSession(id) {
-    if (S.run.state === "running" || S.run.state === "waiting_approval") { toast("Stop the current run first."); return; }
+    if (S.run.state === "running" || S.run.state === "waiting_approval") { toast("Sarina is still working. Stop that first."); return; }
     let s;
     try { s = await api("GET", "/api/sessions/" + encodeURIComponent(id)); } catch (e) { toast(e.message); return; }
     clearStream();
@@ -653,19 +653,19 @@
       const p = await api("GET", "/api/plan");
       box.textContent = "";
       if (p.pending) {
-        const card = el("div", { class: "card" }, el("p", { class: "small muted", text: p.approval_id ? "Waiting for your decision." : "Submitted plan." }), el("pre", { text: p.pending }));
-        if (p.approval_id) card.appendChild(el("p", { class: "small", text: "Answer it in the Chat tab, where the approval card is." }));
+        const card = el("div", { class: "card" }, el("p", { class: "small muted", text: p.approval_id ? "Waiting for your decision." : "Sarina's plan" }), el("pre", { text: p.pending }));
+        if (p.approval_id) card.appendChild(el("p", { class: "small", text: "You can answer it on the Chat tab." }));
         box.appendChild(card);
       } else if (p.note) {
         box.appendChild(el("div", { class: "card" }, el("p", { class: "small muted", text: "Approved plan" }), el("pre", { text: p.note })));
       } else {
-        box.appendChild(el("p", { class: "muted", text: p.mode === "plan" || p.mode === "active" ? "Plan mode is on; no plan submitted yet." : "No plan. The agent proposes one when it enters plan mode." }));
+        box.appendChild(el("p", { class: "muted", text: p.mode === "plan" || p.mode === "active" ? "Plan mode is on. There's no plan yet." : "There's no plan. In plan mode, Sarina makes one for you to approve." }));
       }
     } catch (e) { box.textContent = e.message; }
     try {
       const t = await api("GET", "/api/tasks");
       tb.textContent = "";
-      if (!t.tasks.length) tb.appendChild(el("p", { class: "muted", text: "No tasks." }));
+      if (!t.tasks.length) tb.appendChild(el("p", { class: "muted", text: "There are no tasks." }));
       for (const k of t.tasks) {
         tb.appendChild(el("div", { class: "card" },
           el("div", { class: "row" }, el("strong", { text: k.title || k.task_id }), el("span", { class: "badge", text: k.status || "" })),
@@ -683,10 +683,10 @@
     try {
       const m = await api("GET", "/api/memory");
       rb.textContent = "";
-      if (!m.pending_review.length) rb.appendChild(el("p", { class: "muted", text: "Nothing waiting for review." }));
+      if (!m.pending_review.length) rb.appendChild(el("p", { class: "muted", text: "Nothing is waiting for you." }));
       for (const p of m.pending_review) {
         const decide = async (decision) => {
-          try { await api("POST", "/api/memory/review/" + encodeURIComponent(p.entry_id), { decision }); toast(decision === "approve" ? "Saved to memory." : "Rejected."); loadMemory(); }
+          try { await api("POST", "/api/memory/review/" + encodeURIComponent(p.entry_id), { decision }); toast(decision === "approve" ? "Saved to memory." : "Rejected. Nothing was saved."); loadMemory(); }
           catch (e) { toast(e.message); }
         };
         const body = [];
@@ -739,8 +739,8 @@
     $("instr-text").readOnly = !f.writable || redacted;
     $("instr-save").disabled = !f.writable || redacted;
     $("instr-delete").disabled = !f.writable || !f.exists;
-    if (redacted) $("instr-msg").textContent = "This file contains something that looks like a secret, so it is shown redacted and cannot be saved here.";
-    else if (!f.writable) $("instr-msg").textContent = "Read only: outside the workspace.";
+    if (redacted) $("instr-msg").textContent = "This file contains what looks like a password or a key. That part is hidden, so you can't save the file here.";
+    else if (!f.writable) $("instr-msg").textContent = "You can only read this file here, because it's outside the workspace.";
   }
 
   async function saveInstruction() {
@@ -752,7 +752,7 @@
   }
 
   async function deleteInstruction() {
-    if (!confirm("Delete " + editingPath + "?")) return;
+    if (!confirm("Delete " + editingPath + "? This can't be undone.")) return;
     try {
       await api("DELETE", "/api/instructions/file?path=" + encodeURIComponent(editingPath));
       $("instr-editor").classList.add("hidden");
@@ -767,7 +767,7 @@
     try {
       const h = await api("GET", "/api/file-history?limit=200");
       box.textContent = "";
-      if (!h.entries.length) { box.appendChild(el("p", { class: "muted", text: "Nothing recorded yet." })); return; }
+      if (!h.entries.length) { box.appendChild(el("p", { class: "muted", text: "Sarina hasn't used any files or commands yet." })); return; }
       const rows = h.entries.map((e) => el("tr", null,
         el("td", { text: (e.timestamp || "").replace("T", " ").replace("Z", "") }),
         el("td", { text: e.tool_name || e.history_kind || "" }),
@@ -787,22 +787,22 @@
       const t = await api("GET", "/api/tiers");
       box.textContent = "";
       if (!t.configured) {
-        box.appendChild(el("p", { class: "muted", text: "Only the local backend is used. To add an operator desktop or Claude as later tiers, define them in ~/.sarina/tiers.json." }));
+        box.appendChild(el("p", { class: "muted", text: "Sarina only uses the local model. To add another computer or Claude as a tier, edit ~/.sarina/tiers.json." }));
         return;
       }
       if (t.error) box.appendChild(el("p", { class: "err-text", text: t.error }));
-      if (t.pressure) box.appendChild(el("p", { class: "note warn", text: "Resource pressure: " + t.pressure }));
+      if (t.pressure) box.appendChild(el("p", { class: "note warn", text: "Your computer is busy: " + t.pressure }));
       for (const r of t.tiers) {
         const dl = el("dl", { class: "kv" });
         const add = (k, v) => { dl.appendChild(el("dt", { text: k })); dl.appendChild(el("dd", { text: String(v) })); };
-        add("Endpoint", r.base_url || "(default)");
+        add("Address", r.base_url || "(default)");
         add("Model", r.model || "(default)");
-        add("Data allowed", r.allow_data);
+        add("Data it can get", r.allow_data);
         if (r.api_key_env) add("Key variable", r.api_key_env + (r.api_key_set ? " (set)" : " (not set)"));
         if (r.why) add("Note", r.why);
         box.appendChild(el("div", { class: "card" },
           el("div", { class: "row" }, el("strong", { text: r.name + (r.current ? " (current)" : "") }),
-            el("span", { class: "badge " + (r.healthy ? "ok" : "err"), text: !r.enabled ? "disabled" : r.healthy ? "reachable" : "down" })),
+            el("span", { class: "badge " + (r.healthy ? "ok" : "err"), text: !r.enabled ? "off" : r.healthy ? "ready" : "can't be used" })),
           dl));
       }
     } catch (e) { box.textContent = e.message; }
@@ -824,7 +824,8 @@
     if (!s) return;
     const perm = $("perm-pill");
     const mode = s.permission_mode;
-    perm.textContent = mode + (mode === "read-only" ? "" : s.approval_mode === "auto" ? " · auto-approve" : " · asks first");
+    const can = { "read-only": "can only read", write: "can change files", shell: "can run commands", "write+shell": "can change files and run commands" };
+    perm.textContent = (can[mode] || mode) + (mode === "read-only" ? "" : s.approval_mode === "auto" ? " · doesn't ask first" : " · asks first");
     perm.className = "pill perm" + (mode === "read-only" ? "" : mode === "write" ? " write" : mode === "shell" ? " shell" : " both");
     $("sb-cwd").textContent = s.cwd;
     $("sb-cwd").title = s.cwd;
@@ -839,11 +840,11 @@
     const pill = $("conn-pill");
     try {
       const b = await api("GET", "/api/backend");
-      pill.textContent = b.ok ? "backend ok" : "backend down";
+      pill.textContent = b.ok ? "model connected" : "model not answering";
       pill.className = "pill conn " + (b.ok ? "ok" : "bad");
       pill.title = b.ok ? b.base_url : (b.error || "") + " (" + b.base_url + ")";
     } catch (e) {
-      pill.textContent = "console offline";
+      pill.textContent = "console not running";
       pill.className = "pill conn bad";
     }
   }
@@ -878,7 +879,7 @@
     body.additional_working_directories = f.additional_working_directories.value.split("\n").map((x) => x.trim()).filter(Boolean);
     const schema = f.response_schema.value.trim();
     if (schema) {
-      try { body.response_schema = JSON.parse(schema); } catch (e) { msg.className = "small err-text"; msg.textContent = "The response schema is not valid JSON."; return; }
+      try { body.response_schema = JSON.parse(schema); } catch (e) { msg.className = "small err-text"; msg.textContent = "The response schema isn't valid JSON."; return; }
     } else body.response_schema = null;
     if (f.api_key.value) body.api_key = f.api_key.value;
 
@@ -888,9 +889,9 @@
     if (widen) {
       const what = [];
       if (body.allow_write && !was.allow_write) what.push("change files");
-      if (body.allow_shell && !was.allow_shell) what.push("run shell commands");
+      if (body.allow_shell && !was.allow_shell) what.push("run commands");
       if (body.approval_mode === "auto" && was.approval_mode !== "auto") what.push("act without asking you first");
-      if (!confirm("This lets the agent " + what.join(" and ") + " in " + (body.cwd || was.cwd) + ". Continue?")) return;
+      if (!confirm("This lets Sarina " + what.join(" and ") + ". The workspace is " + (body.cwd || was.cwd) + ". Continue?")) return;
       body.confirm_permissions = true;
     }
     try {
@@ -939,7 +940,7 @@
     const a = promptEl.selectionStart, b = promptEl.selectionEnd;
     promptEl.value = promptEl.value.slice(0, a) + token + " " + promptEl.value.slice(b);
     promptEl.selectionStart = promptEl.selectionEnd = a + token.length + 1;
-    addChip(id, "Pasted text #" + id + " (" + fmtNum(text.length) + " chars)");
+    addChip(id, "Pasted text #" + id + " (" + fmtNum(text.length) + " characters)");
     autoGrow();
   });
 
@@ -970,7 +971,7 @@
     const menu = $("slash-menu");
     if (!S.slash) { try { S.slash = await api("GET", "/api/slash-commands"); } catch (e) { S.slash = []; } }
     menu.textContent = "";
-    if (!S.slash.length) menu.appendChild(el("li", { class: "muted small", text: "No commands." }));
+    if (!S.slash.length) menu.appendChild(el("li", { class: "muted small", text: "There are no commands." }));
     for (const c of S.slash) {
       const b = el("button", { type: "button", role: "option" }, el("span", { class: "sname", text: "/" + c.primary }), el("span", { class: "sdesc", text: c.description }));
       b.addEventListener("click", () => { promptEl.value = "/" + c.primary + " "; closeSlash(); promptEl.focus(); autoGrow(); });

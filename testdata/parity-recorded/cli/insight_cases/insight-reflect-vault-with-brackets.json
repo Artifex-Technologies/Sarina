@@ -1,8 +1,9 @@
 {
  "case": "insight reflect vault with brackets",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:10aaeb8b4c9358af"},
+  "stdout": {"@shared": "text:3989e1915c228006"},
   "stderr": "",
   "exit": 0,
   "requests": {

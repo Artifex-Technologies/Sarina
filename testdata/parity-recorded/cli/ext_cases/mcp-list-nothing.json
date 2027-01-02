@@ -1,8 +1,9 @@
 {
  "case": "mcp list nothing",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": "No MCP servers configured. Define them in ~/.sarina/mcp.json or a file named by SARINA_MCP_FILE.\n",
+  "stdout": "No MCP servers yet. Add them to ~/.sarina/mcp.json or the file SARINA_MCP_FILE names.\n",
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

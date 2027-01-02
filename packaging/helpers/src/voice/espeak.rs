@@ -58,7 +58,7 @@ fn lib() -> Result<&'static Mutex<Lib>, String> {
         let c = CString::new(name.clone()).map_err(|e| e.to_string())?;
         let h = unsafe { libc::dlopen(c.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
         if h.is_null() {
-            return Err(format!("cannot load {name}: {}", dlerror()));
+            return Err(format!("couldn't load {name}: {}", dlerror()));
         }
         let init: Initialize = sym(h, "espeak_Initialize")?;
         let set_voice: SetVoiceByName = sym(h, "espeak_SetVoiceByName")?;
@@ -66,7 +66,7 @@ fn lib() -> Result<&'static Mutex<Lib>, String> {
         // 0x8000: espeakINITIALIZE_DONT_EXIT (a missing data folder is an error here, not the end of the process)
         let rate = unsafe { init(AUDIO_OUTPUT_SYNCHRONOUS, 0, std::ptr::null(), 0x8000) };
         if rate <= 0 {
-            return Err("espeak-ng could not start (is its data folder there?)".into());
+            return Err("espeak-ng couldn't start. Check that its data folder is there".into());
         }
         Ok(Mutex::new(Lib { set_voice, to_phonemes }))
     })

@@ -9,6 +9,13 @@ mod common;
 use sarina::cli::{memorycmd, Env};
 use serde_json::{json, Value};
 
+/// Go's sentences that are worded anew.
+const WORDS: [(&str, &str); 3] = [
+    ("workspace directory", "the folder Sarina works in"),
+    ("maximum number of hits", "how many results to show at most"),
+    ("session directory (default <cwd>", "where sessions are saved (default <cwd>"),
+];
+
 #[test]
 fn memory_commands_match_go() {
     std::env::set_var("HEIMDALL_REVIEW_URL", "");
@@ -63,7 +70,7 @@ fn memory_commands_match_go() {
             read(&format!("{ws}/.port_sessions/memory/AGENT_MEMORY.md")),
             read(&format!("{home}/.sarina/memory/USER_MEMORY.md"))
         ]);
-        check.eq(format!("run {}", c["in"]), &got, &c["out"]);
+        check.eq(format!("run {}", c["in"]), &got, &common::reworded(&c["out"], &WORDS));
     }
     let _ = std::fs::remove_dir_all(&tmp);
     check.done("memorycmd");

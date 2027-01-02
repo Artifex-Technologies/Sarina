@@ -1,15 +1,16 @@
 {
  "case": "daily command report help",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
   "stderr": {
    "@lines": [
     "Usage of daily-report:",
     "  -max-age int",
-    "    \tprint the note's status when it is at most this many minutes old; 0 probes every time",
+    "    \tprint the status from today's note if it's at most this many minutes old. With 0, always check again",
     "  -no-write",
-    "    \tprobe and print; change nothing in the vault",
+    "    \tcheck and print, but don't change the vault",
     "  -path string",
     "    \tthe vault folder (default $SARINA_VAULT) (default \"/tmp/parity/w/vault\")",
     ""

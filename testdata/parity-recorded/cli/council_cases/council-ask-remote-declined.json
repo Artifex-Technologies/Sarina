@@ -1,21 +1,10 @@
 {
  "case": "council_ask remote declined",
  "from": "sarina-rs",
- "changed": "SAR-170: the tokens of council_ask's members and comparison are in the session's usage, and since SAR-159 their requests are model calls of the session (budget_state.model_calls)",
+ "changed": "SAR-170: the tokens of council_ask's members and comparison are in the session's usage, and since SAR-159 their requests are model calls of the session (budget_state.model_calls); SAR-271: plainer texts",
  "result": {
   "stdout": "Asked.\n",
-  "stderr": {
-   "@lines": [
-    "[tool] council_ask",
-    "Sarina wants to ask other models for advice. This exact text would be sent to:",
-    "  - keyed (192.0.2.2, remote): secret-shaped values removed; refused if it holds a capture dump",
-    "  - far (192.0.2.1:9, remote): sent as written",
-    "---",
-    "Is it so?",
-    "---",
-    "Send it? [y/N] "
-   ]
-  },
+  "stderr": {"@shared": "text:7c60460357502c49"},
   "exit": 0,
   "requests": {
    "limbo": [],

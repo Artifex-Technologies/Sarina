@@ -9,8 +9,8 @@ use crate::goflag::{FlagSet, HELP};
 pub fn doctor(env: &mut Env, args: &[String]) -> i32 {
     let mut fs = FlagSet::new("doctor");
     fs.bool("json", false, "print the report as a JSON array of {id,status,finding,remedy}");
-    fs.string("cwd", ".", "workspace directory");
-    fs.string("session-dir", "", "session directory (default <cwd>/.port_sessions/agent)");
+    fs.string("cwd", ".", "the folder Sarina works in");
+    fs.string("session-dir", "", "where sessions are saved (default <cwd>/.port_sessions/agent)");
     let rest = match fs.parse(args, &mut env.stderr) {
         Ok(rest) => rest,
         Err(e) => {

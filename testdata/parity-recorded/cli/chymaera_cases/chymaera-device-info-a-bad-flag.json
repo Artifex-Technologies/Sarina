@@ -1,6 +1,7 @@
 {
  "case": "chymaera-device-info a bad flag",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
   "stderr": {
@@ -8,9 +9,9 @@
     "flag provided but not defined: -nope",
     "Usage of chymaera-device-info:",
     "  -expected-commit string",
-    "    \tcommit the device is expected to run",
+    "    \tthe commit the device should be running",
     "  -file string",
-    "    \tfile holding captured device_info text (default stdin)",
+    "    \tfile with the device_info text (default: standard input)",
     ""
    ]
   },

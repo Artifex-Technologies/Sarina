@@ -1,8 +1,9 @@
 {
  "case": "chymaera-console a line too long",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": "status: console sent a reply longer than 16777216 bytes\n",
+  "stdout": "status: the console's answer is longer than 16777216 bytes\n",
   "stderr": "",
   "exit": 1,
   "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"status\",\"id\":1}"]},

@@ -1,28 +1,15 @@
 {
  "case": "interactive plan revise",
  "from": "sarina-rs",
- "changed": "SAR-139: the stand-in model gives every call the id call_0; the two exit_plan_mode calls are new calls and run (Go refused the first as a call sent again), and the second plan question meets the end of the input, which leaves the plan pending",
+ "changed": "SAR-139: the stand-in model gives every call the id call_0; the two exit_plan_mode calls are new calls and run (Go refused the first as a call sent again), and the second plan question meets the end of the input, which leaves the plan pending; SAR-271: plainer texts",
  "result": {
-  "stdout": {
-   "@lines": [
-    "> ",
-    "--- plan awaiting your decision ---",
-    "1. do it",
-    "-----------------------------------",
-    "approve, revise or reject? [a/r/j] what should change? ",
-    "--- plan awaiting your decision ---",
-    "1a. half",
-    "-----------------------------------",
-    "approve, revise or reject? [a/r/j] 1a. half",
-    "> "
-   ]
-  },
+  "stdout": {"@shared": "text:21d7a8c74df969c6"},
   "stderr": {
    "@lines": [
     "[tool] enter_plan_mode",
     "[tool] exit_plan_mode",
     "[tool] exit_plan_mode",
-    "[plan pending approval] decide with: sarina resume --approve-plan|--reject-plan|--revise-plan \"feedback\" SESSIONID",
+    "[plan waiting for your decision] To decide, run: sarina resume --approve-plan|--reject-plan|--revise-plan \"feedback\" SESSIONID",
     ""
    ]
   },

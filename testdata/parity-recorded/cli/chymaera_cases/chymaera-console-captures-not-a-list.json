@@ -1,6 +1,7 @@
 {
  "case": "chymaera-console captures not a list",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": {
    "@lines": [
@@ -14,7 +15,7 @@
     "datastorePath: /data/argus.db",
     "eventCount: 4",
     "",
-    "No captures recorded.",
+    "There are no captures yet.",
     ""
    ]
   },

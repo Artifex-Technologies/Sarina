@@ -342,7 +342,7 @@ pub fn security_review(c: &Checkup, env: &Env, vault: &str, new: &[String]) -> P
         Err(_) => String::new(),
     };
     if answer.is_empty() {
-        return Ok(format!("Heimdall found {} new thing(s) ({}); Sarina could not review them", new.len(), joined));
+        return Ok(format!("Heimdall found {} new thing(s) ({}); Sarina couldn't review them", new.len(), joined));
     }
     let today = LocalTime::now().date_iso();
     let name = format!("{}.md", today);
@@ -404,7 +404,7 @@ pub fn security_review(c: &Checkup, env: &Env, vault: &str, new: &[String]) -> P
     };
     let first = answer.split('\n').next().unwrap_or("");
     let summary = py::strip(first.strip_prefix("Summary:").unwrap_or(first)).to_string();
-    let msg = format!("{}\n\nHer proposal: {}", summary, path);
+    let msg = format!("{}\n\nSarina's suggestions are in {}", summary, path);
     proc::run_inherit(&argv(&["notify-send", "-a", "Sarina", "-i", "security-high", "Security review", py::take(&msg, 800)]), None)
         .map_err(|_| Crash::new("FileNotFoundError: notify-send"))?;
     Ok(format!("security review of {} new finding(s) saved in {}", new.len(), path))
@@ -526,12 +526,12 @@ fn run_main(c: &Checkup, args: &[String]) -> PyResult<i32> {
                 let out = py::universal_newlines(py::decode_replace(&o.stdout));
                 let a = py::strip(&out).to_string();
                 if a.is_empty() {
-                    "(no answer)".to_string()
+                    "(Sarina didn't answer)".to_string()
                 } else {
                     a
                 }
             }
-            Err(_) => "(Sarina could not look at it)".to_string(),
+            Err(_) => "(Sarina couldn't look at it)".to_string(),
         };
         note(c, &vault, &format!("{}. {}", joined, answer.replace('\n', " ")))?;
         let msg = format!("{}\n\n{}", joined, answer);

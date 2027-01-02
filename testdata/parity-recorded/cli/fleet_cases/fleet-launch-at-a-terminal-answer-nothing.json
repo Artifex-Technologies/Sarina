@@ -1,15 +1,16 @@
 {
  "case": "fleet-launch at a terminal, answer nothing",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": {
    "@lines": [
-    "Proposed launch: codex",
+    "Agent to start: codex",
     "  command : codex -- <prompt>",
-    "  cwd     : /tmp/parity/w/ws",
+    "  folder  : /tmp/parity/w/ws",
     "  prompt  : 6 characters",
-    "  approval: Sarina passes no auto-approve flag; the agent will ask before acting",
-    "Launch? [y/N] Cancelled.",
+    "  approval: Sarina doesn't turn on automatic approval, so the agent asks before it does something",
+    "Start this agent? [y/N] Canceled. Nothing was started.",
     ""
    ]
   },

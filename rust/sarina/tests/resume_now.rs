@@ -242,11 +242,11 @@ fn a_session_saved_with_shell_and_write_is_offered_neither_at_tier_0() {
     let err = text(&out.stderr);
     assert!(
         err.contains(
-            "[notice] the session was saved with file writing (--allow-write), shell commands (--allow-shell), destructive shell commands (--unsafe) allowed"
+            "[notice] this session was saved with file changes (--allow-write), shell commands (--allow-shell), destructive shell commands (--unsafe) allowed"
         ),
         "{err}"
     );
-    assert!(err.contains("[notice] the session's extra working directories are not carried over"), "{err}");
+    assert!(err.contains("[notice] the extra folders of this session aren't carried over"), "{err}");
     // what was saved after the turn is what this run had, so the file no longer claims more
     let saved: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     assert_eq!(
@@ -280,7 +280,7 @@ fn flags_given_now_still_count() {
 fn moved(was: &str, now: &str) -> String {
     let host = |url: &str| url.trim_start_matches("http://").trim_end_matches("/v1").to_owned();
     format!(
-        "[notice] the session was started on another model server (\"{}\"); it continues on the configured one (\"{}\"), and nothing is sent to the other\n",
+        "[notice] this conversation was started on another model server (\"{}\"). It continues on the one you set up (\"{}\"), and nothing is sent to the other\n",
         host(was),
         host(now)
     )
@@ -338,7 +338,7 @@ fn a_planted_file_never_chooses_the_server() {
         let err = text(&out.stderr);
         let about: Vec<&str> = err.lines().filter(|l| l.contains("model server")).collect();
         assert_eq!(about.len(), 1, "{planted:?}: {err}");
-        assert!(about[0].starts_with("[notice] the session was started "), "{err}");
+        assert!(about[0].starts_with("[notice] this conversation was started "), "{err}");
         for hidden in ["hunter2", "owner", "sk-in-the-file", "\u{1b}", "all is well", "elsewhere"] {
             assert!(!err.contains(hidden), "{planted:?}: {hidden:?} is shown: {err}");
         }
@@ -442,7 +442,7 @@ fn a_file_that_holds_another_id_than_its_name_is_refused() {
             .unwrap();
         assert_eq!((out.status.code(), text(&out.stdout).as_str()), (Some(1), ""), "{id}");
         let err = text(&out.stderr);
-        assert!(err.starts_with(&format!("sarina: cannot load session {name}: the file holds the session id ")), "{id}: {err}");
+        assert!(err.starts_with(&format!("sarina: couldn't open session {name}: the file holds the session id ")), "{id}: {err}");
         assert!(err.ends_with(&format!(", not \"{name}\": a session file names only itself\n")), "{id}: {err}");
         assert_eq!(err.lines().count(), 1, "{err}");
         assert_eq!(b.now.connections(), 0, "{id}: a model was asked");
@@ -495,7 +495,7 @@ fn an_id_on_the_command_line_that_is_no_session_id_is_refused_before_any_file_is
         let out = b.resume_with(&["--allow-write", "--allow-shell", "--no-auto-memory-review"], line, "3");
         assert_eq!((out.status.code(), text(&out.stdout).as_str()), (Some(1), ""), "{line:?}");
         let err = text(&out.stderr);
-        assert!(err.starts_with("sarina: cannot resume: session id "), "{line:?}: {err}");
+        assert!(err.starts_with("sarina: couldn't resume: session id "), "{line:?}: {err}");
         assert_eq!(err.lines().count(), 1, "{line:?}: {err}");
         assert!(!err.contains(".json") || line.contains(&"x.json"), "{line:?}: a file was named, so one was looked at: {err}");
         assert_eq!(b.now.connections(), 0, "{line:?}: a model was asked");
@@ -523,7 +523,7 @@ fn a_file_with_a_million_turns_runs_at_most_this_runs() {
     assert_eq!(b.now.requests().len(), 12, "{}{err}", text(&out.stdout));
     assert!(
         err.contains(
-            "[notice] the session was saved with 1000000 model turns allowed per call; this run allows 12 (--max-turns names another)"
+            "[notice] this session was saved with 1000000 model turns allowed for each message and continues with 12 (change it with --max-turns)"
         ),
         "{err}"
     );
@@ -804,7 +804,7 @@ fn a_session_folder_that_holds_the_workspace_starts_no_conversation() {
             assert_eq!(out.status.code(), Some(2), "{dir}: {err}");
             let line = format!("sarina: the session folder \"{dir}\" is the workspace \"{ws}\" or a folder above it");
             assert!(err.lines().any(|l| l.starts_with(&line)), "{dir}: {err}");
-            assert!(err.trim_end().ends_with("move the session folder (--session-dir) to a place outside the workspace"), "{err}");
+            assert!(err.trim_end().ends_with("Move the session folder (--session-dir) outside the workspace"), "{err}");
             assert_eq!(text(&out.stdout), "");
         }
     }
@@ -855,5 +855,5 @@ fn chat_writes_the_id_of_the_session_it_saved() {
     // a file that cannot be written is said, and the answer still stands
     let out = b.chat(&["--session-id-file", b.top.join("nowhere/id").to_str().unwrap(), "hello"], "0");
     assert_eq!((out.status.code(), text(&out.stdout).as_str()), (Some(0), "ok\n"));
-    assert!(text(&out.stderr).contains("sarina: cannot write the session id to "), "{}", text(&out.stderr));
+    assert!(text(&out.stderr).contains("sarina: couldn't write the session id to "), "{}", text(&out.stderr));
 }

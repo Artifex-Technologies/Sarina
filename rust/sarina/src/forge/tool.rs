@@ -198,11 +198,11 @@ pub fn list_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         }
     };
     if names.is_empty() {
-        env.println("No agents yet.");
+        env.println("There are no agents yet.");
     }
     for n in names {
         match s.load(&n) {
-            Err(e) => env.println(&format!("{n}: unusable ({e})")),
+            Err(e) => env.println(&format!("{n}: can't be used ({e})")),
             // the purpose is a model's text: on its one line, with nothing hidden
             Ok((m, _)) => {
                 env.println(&format!("{n} [{}] approved={}: {}", m.language, s.approved(&n), crate::gotext::visible_line(&m.purpose)))
@@ -248,14 +248,14 @@ pub fn approval_text(m: &Manifest, files: &Files, hash: &str) -> String {
     }
     if !changed.is_empty() {
         out += &format!(
-            "\nCharacters that do not show on a terminal are written out above (as \\x1b or \\u{{202e}}; a backslash of the text's own is then shown twice) in: {}\n",
+            "\nThese parts contain characters that don't show in a terminal: {}\nThey're written out above, like \\x1b or \\u{{202e}}. A backslash in the text itself is shown twice there.\n",
             changed.join(", ")
         );
     }
     if !not_text.is_empty() {
-        out += &format!("\nBytes that are not text are shown as U+FFFD in: {}\n", not_text.join(", "));
+        out += &format!("\nThese files contain bytes that aren't text, shown as U+FFFD: {}\n", not_text.join(", "));
     }
-    out + &format!("\nVersion {}\nApprove exactly this version? Type yes: ", &hash[..12])
+    out + &format!("\nVersion {}\nApprove exactly this version? To approve it, type yes: ", &hash[..12])
 }
 
 /// `sarina forge-approve NAME`: everything the agent is, then the owner types yes at a terminal.
@@ -265,7 +265,7 @@ pub fn approve_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         return 2;
     }
     if !stdin_is_char_device() {
-        env.eprintln("forge-approve needs you at a terminal: it cannot be given its answer by a program.");
+        env.eprintln("forge-approve only works in a terminal, because a program can't answer for you.");
         return 2;
     }
     let s = default_store();
@@ -292,14 +292,14 @@ pub fn approve_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         }
     }
     if crate::gotext::trim_space(&crate::gotext::lossy(&line)) != "yes" {
-        env.println("Not approved.");
+        env.println("You didn't type yes, so nothing was approved.");
         return 1;
     }
     if let Err(e) = s.approve(&m.name, &hash) {
         env.eprintln(&e);
         return 1;
     }
-    env.println("Approved. Any later change to the agent voids this.");
+    env.println("Approved. If the agent changes, you have to approve it again.");
     0
 }
 

@@ -1,10 +1,10 @@
 {
  "case": "non-loopback without a token",
  "from": "sarina-rs",
- "changed": "SAR-120: a host beyond loopback is refused outright (CONTRACTS.md: loopback only), so the refusal no longer says a token would allow it",
+ "changed": "SAR-120: a host beyond loopback is refused outright (CONTRACTS.md: loopback only), so the refusal no longer says a token would allow it; SAR-271: plainer texts",
  "result": {
   "responses": [],
-  "stderr": "sarina service: refusing to listen on 0.0.0.0. The service answers only on a loopback address (127.0.0.1, ::1 or localhost).\n",
+  "stderr": "sarina service: can't listen on 0.0.0.0. The service is only available on your own computer (127.0.0.1, ::1, or localhost).\n",
   "stdout": "",
   "exit": 2,
   "requests": [],

@@ -1,6 +1,7 @@
 {
  "case": "validate bad timeout",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
   "stderr": {
@@ -8,7 +9,7 @@
     "invalid value \"soon\" for flag -timeout: parse error",
     "usage: sarina limbo-validate [--timeout SECONDS] PROFILE COMMAND [ARG ...]",
     "  -timeout int",
-    "    \tseconds for the command; Limbo caps this per profile (default 300)",
+    "    \tseconds the command can take; each Limbo profile has its own limit (default 300)",
     ""
    ]
   },

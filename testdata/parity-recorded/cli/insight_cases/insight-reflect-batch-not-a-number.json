@@ -1,5 +1,6 @@
 {
  "case": "insight reflect batch not a number",
- "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:e86438bdc5e00cca"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "", "stderr": {"@shared": "text:3c4484ba19f97698"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

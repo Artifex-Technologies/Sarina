@@ -1,6 +1,7 @@
 {
  "case": "chymaera-device-info version release",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": {
    "@lines": [
@@ -14,7 +15,7 @@
     "enclave_valid: true",
     "radio_alive: true",
     "",
-    "No warnings.",
+    "There are no warnings.",
     "",
     "## Notes",
     "- tracks upstream release 1.4.2",

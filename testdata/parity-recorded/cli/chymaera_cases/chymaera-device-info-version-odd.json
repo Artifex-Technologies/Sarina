@@ -1,5 +1,30 @@
 {
  "case": "chymaera-device-info version odd",
- "from": "go",
- "result": {"stdout": {"@shared": "text:6eaf8b41fcea499b"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {
+  "stdout": {
+   "@lines": [
+    "# Argus device (Flipper Zero)",
+    "",
+    "firmware_origin_fork: Argus",
+    "firmware_version: v9 ünï",
+    "firmware_commit: 1a2b3c4d",
+    "firmware_origin_git: https://example.org/argus.git",
+    "hardware_model: Flipper Zero",
+    "enclave_valid: true",
+    "radio_alive: true",
+    "",
+    "There are no warnings.",
+    "",
+    "## Notes",
+    "- v9 ünï isn't a known Argus version",
+    ""
+   ]
+  },
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
 }

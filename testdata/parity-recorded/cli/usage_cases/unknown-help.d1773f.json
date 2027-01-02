@@ -1,5 +1,6 @@
 {
  "case": "unknown '-help'",
- "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:57b7905b0c664dd3"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "", "stderr": {"@shared": "text:fcdfe5662b208454"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

@@ -578,7 +578,7 @@ fn the_console_deletes_no_conversation_in_use() {
         }
         let (code, why) = delete("one");
         assert_eq!((code, file.exists()), (409, true), "{why}");
-        assert!(why["detail"].as_str().unwrap().contains("has not named its session yet"), "{why}");
+        assert!(why["detail"].as_str().unwrap().contains("just starting a conversation"), "{why}");
         console.ask("POST", "/api/chat/cancel", serde_json::json!({}));
         chat.join().unwrap();
     });
@@ -586,7 +586,7 @@ fn the_console_deletes_no_conversation_in_use() {
         let m = marker(name, "one");
         let (code, why) = delete("one");
         assert_eq!(code, 409, "{name}: {why}");
-        assert!(why["detail"].as_str().unwrap().starts_with("that conversation is in use elsewhere"), "{name}: {why}");
+        assert!(why["detail"].as_str().unwrap().starts_with("that conversation is open somewhere else"), "{name}: {why}");
         marker(name, "");
         assert_eq!((delete("one").0, delete("two").0), (409, 409), "{name}");
         assert!(file.exists() && notes.exists() && two.exists(), "{name}");

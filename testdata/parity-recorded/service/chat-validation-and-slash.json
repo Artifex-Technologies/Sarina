@@ -1,7 +1,7 @@
 {
  "case": "chat validation and slash",
  "from": "sarina-rs",
- "changed": "SAR-132: the system message of a resumed session is this run's: the one a new session of this service sends is put first (the file has none), so the request, the transcript in the answer and the saved file begin with it, and system_prompt_parts are this run's",
+ "changed": "SAR-132: the system message of a resumed session is this run's: the one a new session of this service sends is put first (the file has none), so the request, the transcript in the answer and the saved file begin with it, and system_prompt_parts are this run's; SAR-271: plainer texts",
  "result": {
   "responses": [
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID0\",\"tools\":12}\n"}],
@@ -33,15 +33,15 @@
    ],
    [
     {
-     "@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 1164\r", "\r", ""]},
+     "@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 1134\r", "\r", ""]},
      "@text": {
       "@json": {
-       "final_output": {"@shared": "text:2d6aa0a2e7dd500a"},
+       "final_output": {"@shared": "text:3060ff405e620016"},
        "session_id": "ID1",
        "stop_reason": "slash_command",
        "tool_calls": 0,
        "total_cost_usd": 0,
-       "transcript": [{"content": "/help", "role": "user"}, {"content": {"@shared": "text:2d6aa0a2e7dd500a"}, "role": "assistant"}],
+       "transcript": [{"content": "/help", "role": "user"}, {"content": {"@shared": "text:3060ff405e620016"}, "role": "assistant"}],
        "turns": 0,
        "usage": {"cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0}
       },
@@ -51,15 +51,15 @@
    ],
    [
     {
-     "@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 1167\r", "\r", ""]},
+     "@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 1137\r", "\r", ""]},
      "@text": {
       "@json": {
-       "final_output": {"@shared": "text:2d6aa0a2e7dd500a"},
+       "final_output": {"@shared": "text:3060ff405e620016"},
        "session_id": "ID1",
        "stop_reason": "slash_command",
        "tool_calls": 0,
        "total_cost_usd": 0,
-       "transcript": [{"content": "/HELP me", "role": "user"}, {"content": {"@shared": "text:2d6aa0a2e7dd500a"}, "role": "assistant"}],
+       "transcript": [{"content": "/HELP me", "role": "user"}, {"content": {"@shared": "text:3060ff405e620016"}, "role": "assistant"}],
        "turns": 0,
        "usage": {"cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0}
       },
@@ -80,15 +80,15 @@
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:a71fccd161ef083d"}}],
    [
     {
-     "@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 1134\r", "\r", ""]},
+     "@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 1104\r", "\r", ""]},
      "@text": {
       "@json": {
-       "final_output": {"@shared": "text:2d6aa0a2e7dd500a"},
+       "final_output": {"@shared": "text:3060ff405e620016"},
        "session_id": "s2",
        "stop_reason": "slash_command",
        "tool_calls": 0,
        "total_cost_usd": 0,
-       "transcript": [{"content": "/help", "role": "user"}, {"content": {"@shared": "text:2d6aa0a2e7dd500a"}, "role": "assistant"}],
+       "transcript": [{"content": "/help", "role": "user"}, {"content": {"@shared": "text:3060ff405e620016"}, "role": "assistant"}],
        "turns": 0,
        "usage": {"cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0}
       },
@@ -105,7 +105,7 @@
    [{"@lines": ["HTTP/1.1 307 Temporary Redirect\r", "Location: /v1/sessions/chat\r", "Date: DATE\r", "Content-Length: 0\r", "\r", ""]}],
    [{"@pre": {"@lines": ["HTTP/1.1 404 Not Found\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 23\r", "\r", ""]}, "@text": "{\"detail\":\"not found\"}\n"}]
   ],
-  "stderr": {"@shared": "text:aa43e308d8e59bd7"},
+  "stderr": {"@shared": "text:c9397fedb68a9398"},
   "stdout": "",
   "exit": 0,
   "requests": [

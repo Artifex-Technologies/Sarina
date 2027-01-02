@@ -1,14 +1,15 @@
 {
  "case": "validate no profile",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
   "stderr": {
    "@lines": [
-    "sarina limbo-validate: a PROFILE is required",
+    "sarina limbo-validate: give a PROFILE",
     "usage: sarina limbo-validate [--timeout SECONDS] PROFILE COMMAND [ARG ...]",
     "  -timeout int",
-    "    \tseconds for the command; Limbo caps this per profile (default 300)",
+    "    \tseconds the command can take; each Limbo profile has its own limit (default 300)",
     ""
    ]
   },

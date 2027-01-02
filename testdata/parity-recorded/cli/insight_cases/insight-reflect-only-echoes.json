@@ -1,8 +1,9 @@
 {
  "case": "insight reflect only echoes",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@lines": ["skipped (my own voice heard back): \"feel free to ask me anything\"", "nothing new to reflect on", ""]},
+  "stdout": {"@lines": ["skipped (Sarina's own voice picked up by the microphone): \"feel free to ask me anything\"", "There's nothing new in the talks.", ""]},
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

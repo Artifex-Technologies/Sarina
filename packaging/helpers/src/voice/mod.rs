@@ -40,8 +40,8 @@ pub const PARSER: Parser = Parser {
         Opt::flag("--no-auto-memory-review"),
         Opt::store("--cwd"),
         Opt::store("--session-dir"),
-        Opt::store("--sarina-bin").help("the Go binary to run per turn"),
-        Opt::append("--agent-arg").help("extra flag passed to every chat/resume call (repeatable), e.g. --agent-arg=--allow-write"),
+        Opt::store("--sarina-bin").help("the sarina program to run for each turn"),
+        Opt::append("--agent-arg").help("an extra flag for every turn (can be repeated), for example --agent-arg=--allow-write"),
     ],
     positional: None,
 };
@@ -245,7 +245,7 @@ impl AgentTurns {
             let err = py::strip(&proc.stderr).to_string();
             let lines = py::splitlines(&err);
             let tail = lines.last().map(|s| s.to_string()).unwrap_or_else(|| "no output".into());
-            reply = format!("(agent turn failed, exit {}: {})", proc.code, tail);
+            reply = format!("(Sarina couldn't answer, exit {}: {})", proc.code, tail);
         }
         Ok((reply, proc.code))
     }
@@ -320,7 +320,7 @@ impl Voice {
             return Ok(Input::Interrupt);
         }
         let text = text?;
-        echo(&if text.is_empty() { "(heard nothing)".to_string() } else { format!("(heard: {text})") });
+        echo(&if text.is_empty() { "(Sarina didn't hear anything)".to_string() } else { format!("(heard: {text})") });
         Ok(Input::Text(text))
     }
 
@@ -354,8 +354,8 @@ impl Drop for TempDir {
 
 /// `run_loop`: the conversation; the exit status (130 on Ctrl-C at the prompt).
 pub fn run_loop(turns: &mut AgentTurns, voice: &mut Voice, stdin: &mut Stdin, auto_memory_review: bool) -> i32 {
-    echo("# Voice Chat");
-    echo("Say your request, or type /exit to stop.");
+    echo("# Voice chat");
+    echo("Say what you want, or type /exit to stop.");
     if let Some(sid) = &turns.session_id {
         echo(&format!("resuming_session_id={sid}"));
     }
@@ -405,7 +405,7 @@ pub fn run_loop(turns: &mut AgentTurns, voice: &mut Voice, stdin: &mut Stdin, au
             die_by_sigint();
         }
         if let Err(e) = spoken {
-            echo(&format!("(voice playback failed: {e})"));
+            echo(&format!("(couldn't play the voice: {e})"));
         }
     }
     if auto_memory_review && turns.session_id.is_some() {
@@ -457,7 +457,7 @@ pub fn main(args: &[String]) -> i32 {
     }
     if !missing.is_empty() {
         echo(&format!(
-            "missing {} - install them with your package manager (Arch: alsa-utils, whisper-cpp, espeak-ng, onnxruntime-cpu)",
+            "Voice chat needs {}. Install what's missing with your package manager (Arch: alsa-utils, whisper-cpp, espeak-ng, onnxruntime-cpu)",
             missing.join(", ")
         ));
         return 1;
@@ -472,20 +472,20 @@ pub fn main(args: &[String]) -> i32 {
     let stt = stt::SpeechToText { whisper: whisper.unwrap_or_default(), model, gpu: p.get("--stt-device") == Some("cuda") };
     let tts_model = p.get("--tts-model").unwrap_or_default();
     if !std::path::Path::new(tts_model).is_file() {
-        echo(&format!("no such TTS voice model: {}", pathlib_str(tts_model)));
+        echo(&format!("couldn't find the voice model {}", pathlib_str(tts_model)));
         return 1;
     }
     let tts_config = p.get("--tts-config").map(|c| c.to_string());
     if let Some(c) = &tts_config {
         if !std::path::Path::new(c).is_file() {
-            echo(&format!("no such TTS voice config: {}", pathlib_str(c)));
+            echo(&format!("couldn't find the voice's config {}", pathlib_str(c)));
             return 1;
         }
     }
     let tts = match piper::Voice::load(tts_model, tts_config.as_deref()) {
         Ok(v) => v,
         Err(e) => {
-            echo(&format!("failed to load TTS voice {}: {e}", pathlib_str(tts_model)));
+            echo(&format!("couldn't open the voice {}: {e}", pathlib_str(tts_model)));
             return 1;
         }
     };

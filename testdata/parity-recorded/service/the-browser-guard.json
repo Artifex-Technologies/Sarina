@@ -1,6 +1,7 @@
 {
  "case": "the browser guard",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "responses": [
    [
@@ -101,7 +102,7 @@
     }
    ]
   ],
-  "stderr": {"@shared": "text:aa43e308d8e59bd7"},
+  "stderr": {"@shared": "text:c9397fedb68a9398"},
   "stdout": "",
   "exit": 0,
   "requests": [],

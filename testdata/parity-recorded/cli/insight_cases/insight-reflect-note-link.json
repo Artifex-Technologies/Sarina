@@ -1,9 +1,10 @@
 {
  "case": "insight reflect note link",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": "skipped (my own voice heard back): \"i'm here whenever you need me\"\n",
-  "stderr": "sarina reflect: Entities/About the owner.md is not a regular file; not read\n",
+  "stdout": "skipped (Sarina's own voice picked up by the microphone): \"i'm here whenever you need me\"\n",
+  "stderr": "sarina reflect: Entities/About the owner.md isn't a regular file, so it wasn't read\n",
   "exit": 1,
   "requests": {"limbo": [], "http": []},
   "files": {"changed": {}, "removed": []}

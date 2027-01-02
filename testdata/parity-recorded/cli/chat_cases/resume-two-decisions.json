@@ -1,9 +1,10 @@
 {
  "case": "resume two decisions",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
-  "stderr": "sarina: give only one of --approve-plan, --reject-plan, --revise-plan\n",
+  "stderr": "sarina: use only one of --approve-plan, --reject-plan, and --revise-plan\n",
   "exit": 2,
   "requests": {"limbo": [], "http": []},
   "files": {"changed": {}, "removed": []}

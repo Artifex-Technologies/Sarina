@@ -1,8 +1,9 @@
 {
  "case": "insight ingest model refuses",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:119a41bf5fc372e6"},
+  "stdout": {"@shared": "text:9eb6d626f072f902"},
   "stderr": "",
   "exit": 0,
   "requests": {

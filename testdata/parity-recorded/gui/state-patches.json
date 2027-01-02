@@ -1,6 +1,7 @@
 {
  "case": "state patches",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "responses": [
    [
@@ -133,12 +134,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 37\r",
+       "Content-Length: 34\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"model must not be empty\"}\n"
+     "@text": "{\"detail\":\"model can't be empty\"}\n"
     }
    ],
    [
@@ -153,12 +154,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 37\r",
+       "Content-Length: 34\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"model must not be empty\"}\n"
+     "@text": "{\"detail\":\"model can't be empty\"}\n"
     }
    ],
    [
@@ -193,12 +194,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 37\r",
+       "Content-Length: 34\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"model must not be empty\"}\n"
+     "@text": "{\"detail\":\"model can't be empty\"}\n"
     }
    ],
    [
@@ -213,12 +214,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 40\r",
+       "Content-Length: 37\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"base_url must not be empty\"}\n"
+     "@text": "{\"detail\":\"base_url can't be empty\"}\n"
     }
    ],
    [
@@ -430,12 +431,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 73\r",
+       "Content-Length: 68\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"/tmp/parity/w/ws/empty does not exist or is not a directory\"}\n"
+     "@text": "{\"detail\":\"/tmp/parity/w/ws/empty doesn't exist or isn't a folder\"}\n"
     }
    ],
    [
@@ -627,12 +628,32 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 75\r",
+       "Content-Length: 70\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"/tmp/parity/w/ws/~nobody does not exist or is not a directory\"}\n"
+     "@text": "{\"detail\":\"/tmp/parity/w/ws/~nobody doesn't exist or isn't a folder\"}\n"
+    }
+   ],
+   [
+    {
+     "@pre": {
+      "@lines": [
+       "HTTP/1.1 400 Bad Request\r",
+       "Cache-Control: no-store\r",
+       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
+       "Content-Type: application/json\r",
+       "Referrer-Policy: no-referrer\r",
+       "X-Content-Type-Options: nosniff\r",
+       "X-Frame-Options: DENY\r",
+       "Date: DATE\r",
+       "Content-Length: 67\r",
+       "\r",
+       ""
+      ]
+     },
+     "@text": "{\"detail\":\"/tmp/parity/w/nowhere doesn't exist or isn't a folder\"}\n"
     }
    ],
    [
@@ -652,7 +673,7 @@
        ""
       ]
      },
-     "@text": "{\"detail\":\"/tmp/parity/w/nowhere does not exist or is not a directory\"}\n"
+     "@text": "{\"detail\":\"/tmp/parity/w/ws/notes.txt doesn't exist or isn't a folder\"}\n"
     }
    ],
    [
@@ -667,12 +688,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 77\r",
+       "Content-Length: 35\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"/tmp/parity/w/ws/notes.txt does not exist or is not a directory\"}\n"
+     "@text": "{\"detail\":\"type the folder first\"}\n"
     }
    ],
    [
@@ -687,32 +708,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 41\r",
+       "Content-Length: 35\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"directory must not be empty\"}\n"
-    }
-   ],
-   [
-    {
-     "@pre": {
-      "@lines": [
-       "HTTP/1.1 400 Bad Request\r",
-       "Cache-Control: no-store\r",
-       "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r",
-       "Content-Type: application/json\r",
-       "Referrer-Policy: no-referrer\r",
-       "X-Content-Type-Options: nosniff\r",
-       "X-Frame-Options: DENY\r",
-       "Date: DATE\r",
-       "Content-Length: 41\r",
-       "\r",
-       ""
-      ]
-     },
-     "@text": "{\"detail\":\"directory must not be empty\"}\n"
+     "@text": "{\"detail\":\"type the folder first\"}\n"
     }
    ],
    [
@@ -1121,12 +1122,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 139\r",
+       "Content-Length: 122\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"turning on shell or write access (or switching to auto-approve) needs an explicit confirmation: send confirm_permissions=true\"}\n"
+     "@text": "{\"detail\":\"turning on commands, file changes, or automatic approval needs a confirmation: send confirm_permissions=true\"}\n"
     }
    ],
    [
@@ -1141,12 +1142,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 139\r",
+       "Content-Length: 122\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"turning on shell or write access (or switching to auto-approve) needs an explicit confirmation: send confirm_permissions=true\"}\n"
+     "@text": "{\"detail\":\"turning on commands, file changes, or automatic approval needs a confirmation: send confirm_permissions=true\"}\n"
     }
    ],
    [
@@ -1181,12 +1182,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 139\r",
+       "Content-Length: 122\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"turning on shell or write access (or switching to auto-approve) needs an explicit confirmation: send confirm_permissions=true\"}\n"
+     "@text": "{\"detail\":\"turning on commands, file changes, or automatic approval needs a confirmation: send confirm_permissions=true\"}\n"
     }
    ],
    [
@@ -1319,12 +1320,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 139\r",
+       "Content-Length: 122\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"turning on shell or write access (or switching to auto-approve) needs an explicit confirmation: send confirm_permissions=true\"}\n"
+     "@text": "{\"detail\":\"turning on commands, file changes, or automatic approval needs a confirmation: send confirm_permissions=true\"}\n"
     }
    ],
    [
@@ -1733,12 +1734,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 43\r",
+       "Content-Length: 47\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"temperature must be \\u003e= 0\"}\n"
+     "@text": "{\"detail\":\"the temperature must be 0 or more\"}\n"
     }
    ],
    [
@@ -1970,12 +1971,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 46\r",
+       "Content-Length: 53\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"timeout_seconds must be \\u003e 0\"}\n"
+     "@text": "{\"detail\":\"the timeout must be more than 0 seconds\"}\n"
     }
    ],
    [
@@ -2049,12 +2050,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 46\r",
+       "Content-Length: 53\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"timeout_seconds must be \\u003e 0\"}\n"
+     "@text": "{\"detail\":\"the timeout must be more than 0 seconds\"}\n"
     }
    ],
    [
@@ -2069,12 +2070,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 56\r",
+       "Content-Length: 75\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"max_turns must be a whole number \\u003e= 1\"}\n"
+     "@text": "{\"detail\":\"the maximum number of turns must be a whole number, 1 or more\"}\n"
     }
    ],
    [
@@ -2089,12 +2090,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 56\r",
+       "Content-Length: 75\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"max_turns must be a whole number \\u003e= 1\"}\n"
+     "@text": "{\"detail\":\"the maximum number of turns must be a whole number, 1 or more\"}\n"
     }
    ],
    [
@@ -2109,12 +2110,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 56\r",
+       "Content-Length: 75\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"max_turns must be a whole number \\u003e= 1\"}\n"
+     "@text": "{\"detail\":\"the maximum number of turns must be a whole number, 1 or more\"}\n"
     }
    ],
    [
@@ -2346,12 +2347,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 70\r",
+       "Content-Length: 84\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"max_total_tokens must be a positive whole number or null\"}\n"
+     "@text": "{\"detail\":\"max_total_tokens must be a whole number above 0, or empty for no limit\"}\n"
     }
    ],
    [
@@ -2366,12 +2367,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 70\r",
+       "Content-Length: 84\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"max_total_tokens must be a positive whole number or null\"}\n"
+     "@text": "{\"detail\":\"max_total_tokens must be a whole number above 0, or empty for no limit\"}\n"
     }
    ],
    [
@@ -2386,12 +2387,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 70\r",
+       "Content-Length: 84\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"max_total_tokens must be a positive whole number or null\"}\n"
+     "@text": "{\"detail\":\"max_total_tokens must be a whole number above 0, or empty for no limit\"}\n"
     }
    ],
    [
@@ -2426,12 +2427,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 70\r",
+       "Content-Length: 84\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"max_total_tokens must be a positive whole number or null\"}\n"
+     "@text": "{\"detail\":\"max_total_tokens must be a whole number above 0, or empty for no limit\"}\n"
     }
    ],
    [
@@ -2564,12 +2565,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 57\r",
+       "Content-Length: 71\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"max_total_cost_usd must be positive or null\"}\n"
+     "@text": "{\"detail\":\"the cost limit must be more than 0, or empty for no limit\"}\n"
     }
    ],
    [
@@ -2860,12 +2861,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 59\r",
+       "Content-Length: 65\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"response_schema must be a JSON object or null\"}\n"
+     "@text": "{\"detail\":\"the response schema must be a JSON object, or empty\"}\n"
     }
    ],
    [
@@ -2880,12 +2881,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 59\r",
+       "Content-Length: 65\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"response_schema must be a JSON object or null\"}\n"
+     "@text": "{\"detail\":\"the response schema must be a JSON object, or empty\"}\n"
     }
    ],
    [
@@ -3018,12 +3019,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 52\r",
+       "Content-Length: 44\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"response_schema_name must not be empty\"}\n"
+     "@text": "{\"detail\":\"the schema name can't be empty\"}\n"
     }
    ],
    [
@@ -3117,12 +3118,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 72\r",
+       "Content-Length: 78\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"compact_preserve_messages must be a whole number \\u003e= 0\"}\n"
+     "@text": "{\"detail\":\"the number of messages to keep must be a whole number, 0 or more\"}\n"
     }
    ],
    [
@@ -3137,12 +3138,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 72\r",
+       "Content-Length: 78\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"compact_preserve_messages must be a whole number \\u003e= 0\"}\n"
+     "@text": "{\"detail\":\"the number of messages to keep must be a whole number, 0 or more\"}\n"
     }
    ],
    [
@@ -3334,12 +3335,12 @@
        "X-Content-Type-Options: nosniff\r",
        "X-Frame-Options: DENY\r",
        "Date: DATE\r",
-       "Content-Length: 72\r",
+       "Content-Length: 67\r",
        "\r",
        ""
       ]
      },
-     "@text": "{\"detail\":\"/tmp/parity/w/nowhere does not exist or is not a directory\"}\n"
+     "@text": "{\"detail\":\"/tmp/parity/w/nowhere doesn't exist or isn't a folder\"}\n"
     }
    ],
    [
@@ -4289,17 +4290,7 @@
     }
    ]
   ],
-  "stderr": {
-   "@lines": [
-    "sarina gui: http://127.0.0.1:PORT/?t=TOKEN",
-    "  workspace=/tmp/parity/w/ws",
-    "  model=made-up-model base_url=http://127.0.0.1:39001/v1",
-    "  session_dir=/tmp/parity/w/ws/.port_sessions/agent",
-    "  permissions=read-only approval=ask",
-    "  The link carries a token for this launch; keep it to yourself.",
-    ""
-   ]
-  },
+  "stderr": {"@shared": "text:3a9efa23e332521b"},
   "stdout": "",
   "exit": 0,
   "requests": [],

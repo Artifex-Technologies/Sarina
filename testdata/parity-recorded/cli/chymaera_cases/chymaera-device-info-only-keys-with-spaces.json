@@ -1,5 +1,12 @@
 {
  "case": "chymaera-device-info only keys with spaces",
- "from": "go",
- "result": {"stdout": "# Argus device (Flipper Zero)\n\nNo device_info fields parsed.\n", "stderr": "", "exit": 1, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {
+  "stdout": "# Argus device (Flipper Zero)\n\nThere are no device_info fields in this text.\n",
+  "stderr": "",
+  "exit": 1,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
 }

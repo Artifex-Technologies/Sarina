@@ -1,6 +1,7 @@
 {
  "case": "create validation",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "responses": [
    [
@@ -214,7 +215,7 @@
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID10\",\"tools\":12}\n"}],
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 37\r", "\r", ""]}, "@text": "{\"active_sessions\":11,\"status\":\"ok\"}\n"}]
   ],
-  "stderr": {"@shared": "text:aa43e308d8e59bd7"},
+  "stderr": {"@shared": "text:c9397fedb68a9398"},
   "stdout": "",
   "exit": 0,
   "requests": [],

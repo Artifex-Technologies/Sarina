@@ -50,12 +50,12 @@ struct Flags {
 }
 
 const USAGE: [(&str, bool, &str); 6] = [
-    ("baseline", false, "where the running averages are kept"),
-    ("forget", true, "delete the baseline and the mood history"),
-    ("history", false, "when each question was asked and the mood it was heard as"),
-    ("json", true, "print the measurements and the verdict as JSON"),
-    ("no-update", true, "measure and compare without learning from this recording"),
-    ("pattern", true, "print how the owner has sounded lately, or nothing"),
+    ("baseline", false, "the file with the averages of your voice"),
+    ("forget", true, "delete the averages and the mood history"),
+    ("history", false, "the file with the time of each question and how you sounded"),
+    ("json", true, "print the measurements and the result as JSON"),
+    ("no-update", true, "measure and compare, but don't learn from this recording"),
+    ("pattern", true, "print how you've sounded lately, or nothing"),
 ];
 
 /// Go's default `flag.Usage`: "Usage of ARGV0:" and `PrintDefaults` (a string flag's default quoted with %q).

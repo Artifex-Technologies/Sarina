@@ -1,15 +1,16 @@
 {
  "case": "fleet-launch pi --yes",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": {
    "@lines": [
-    "Proposed launch: pi",
+    "Agent to start: pi",
     "  command : pi <prompt>",
-    "  cwd     : /tmp/parity/w/proj",
+    "  folder  : /tmp/parity/w/proj",
     "  prompt  : 13 characters",
-    "  approval: Sarina passes no auto-approve flag",
-    "  warning : pi has no approval prompts of its own, so it will run unattended",
+    "  approval: Sarina doesn't turn on automatic approval",
+    "  warning : pi never asks for approval, so it does everything without asking you",
     ""
    ]
   },

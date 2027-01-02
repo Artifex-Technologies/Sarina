@@ -1,9 +1,10 @@
 {
  "case": "cwd missing",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "responses": [],
-  "stderr": "sarina gui: --cwd: /tmp/parity/w/nowhere does not exist or is not a directory\n",
+  "stderr": "sarina gui: --cwd: /tmp/parity/w/nowhere doesn't exist or isn't a folder\n",
   "stdout": "",
   "exit": 2,
   "requests": [],

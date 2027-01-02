@@ -1,5 +1,6 @@
 {
  "case": "insight ingest help",
- "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:a8eeba61dbf13f84"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "", "stderr": {"@shared": "text:0dc91d158596efbc"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

@@ -1,5 +1,12 @@
 {
  "case": "vault command note empty",
- "from": "go",
- "result": {"stdout": "", "stderr": "sarina note: nothing to note (give the text, or pipe it in)\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {
+  "stdout": "",
+  "stderr": "sarina note: there's no text. Type it after the command, or pipe it in\n",
+  "exit": 2,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
 }

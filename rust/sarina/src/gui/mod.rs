@@ -194,7 +194,7 @@ impl Server {
         }
         if ex.req.url.path.starts_with(b"/api/") {
             if !same_token(&self.token, ex.req.header(TOKEN_HEADER)) {
-                detail(&mut w, 401, "missing or invalid console token; open the console from the URL printed at startup");
+                detail(&mut w, 401, "this page isn't signed in to the console. Open the link that the console printed when it started");
                 return w;
             }
             if ex.req.method != "GET" && ex.req.method != "HEAD" && media_type(ex.req.header("Content-Type")) != "application/json" {
@@ -280,7 +280,7 @@ impl Server {
         if !ok {
             w.set("Content-Type", "text/plain; charset=utf-8");
             w.status = 403;
-            w.body = b"This console needs the link printed when it started (it carries a one-time token).\n".to_vec();
+            w.body = b"Open the link that the console printed when it started. It contains the token this page needs.\n".to_vec();
             return;
         }
         w.header.insert("Set-Cookie".into(), vec![format!("{COOKIE_NAME}={}; Path=/; HttpOnly; SameSite=Strict", self.token)]);

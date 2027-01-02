@@ -1,5 +1,12 @@
 {
  "case": "chat slash empty",
- "from": "go",
- "result": {"stdout": "Slash commands look like /command [args]. Try /help.\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {
+  "stdout": "A slash command looks like /command [args]. Type /help to see them all.\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
 }

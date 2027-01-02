@@ -1,11 +1,12 @@
 {
  "case": "banner with everything",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "responses": [
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":0,\"status\":\"ok\"}\n"}]
   ],
-  "stderr": {"@shared": "text:2a2c192d43aa1e40"},
+  "stderr": {"@shared": "text:d9339e5318cae6a1"},
   "stdout": "",
   "exit": 0,
   "requests": [],

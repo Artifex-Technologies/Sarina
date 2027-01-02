@@ -1209,13 +1209,13 @@ fn the_socket_path() {
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "keep");
     std::fs::remove_file(&sock).unwrap();
     std::fs::write(&sock, "a file").unwrap();
-    assert!(socket::bind(&sock).unwrap_err().contains("not a socket"));
+    assert!(socket::bind(&sock).unwrap_err().contains("isn't a socket"));
     // the folder itself a link: refused
     let other = top.join("other");
     std::fs::create_dir_all(&other).unwrap();
     let linked = top.join("linked");
     std::os::unix::fs::symlink(&other, &linked).unwrap();
-    assert!(socket::bind(&linked.join(socket::SOCKET)).unwrap_err().contains("not a folder of its own"));
+    assert!(socket::bind(&linked.join(socket::SOCKET)).unwrap_err().contains("isn't a folder"));
     let _ = std::fs::remove_dir_all(&top);
 }
 

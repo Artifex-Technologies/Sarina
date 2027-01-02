@@ -1,8 +1,9 @@
 {
  "case": "council status none",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": "Config: none (/tmp/parity/w/home/.sarina/council.json)\nNo council members.\n",
+  "stdout": {"@lines": ["Settings file: none (/tmp/parity/w/home/.sarina/council.json)", "The council has no members.", ""]},
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

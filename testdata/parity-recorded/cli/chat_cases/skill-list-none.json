@@ -1,8 +1,9 @@
 {
  "case": "skill list none",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": "No skills found. Put skill files in ~/.sarina/skills/ or a directory named by SARINA_SKILLS_DIR.\n",
+  "stdout": "There are no skills yet. Put skill files in ~/.sarina/skills/ or in the folder that SARINA_SKILLS_DIR names.\n",
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

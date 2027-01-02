@@ -1,6 +1,6 @@
 {
  "case": "bad flag",
  "from": "sarina-rs",
- "changed": "SAR-120: the help of --host says loopback only, since a host beyond loopback is refused with a token or without one",
- "result": {"responses": [], "stderr": {"@shared": "text:9db3b39c7246018e"}, "stdout": "", "exit": 2, "requests": [], "limbo": [], "files": {"changed": {}, "removed": []}}
+ "changed": "SAR-120: the help of --host says loopback only, since a host beyond loopback is refused with a token or without one; SAR-271: plainer texts",
+ "result": {"responses": [], "stderr": {"@shared": "text:5a7aa0ae1be25c6f"}, "stdout": "", "exit": 2, "requests": [], "limbo": [], "files": {"changed": {}, "removed": []}}
 }

@@ -405,8 +405,8 @@ impl Agent {
         let rt = &a.opts.runtime;
         if let Some(dir) = crate::tools::fsutil::session_folder_holds_workspace(&rt.cwd, &rt.session_directory) {
             return Err(format!(
-                "the session folder {} is the workspace {} or a folder above it, where a file written in the workspace could \
-                 become a saved conversation; move the session folder (--session-dir) to a place outside the workspace",
+                "the session folder {} is the workspace {} or a folder above it, so a file written in the workspace could \
+                 become a saved conversation. Move the session folder (--session-dir) outside the workspace",
                 gotext::quote(&dir),
                 gotext::quote(&rt.cwd)
             ));
@@ -834,7 +834,7 @@ impl Agent {
     pub fn resume(&mut self, ctx: &Ctx, prompt: &str, mut stored: Session) -> (Option<RunResult>, Option<String>) {
         if let Err(e) = crate::session::check_stored_id(&stored.id) {
             self.end_run();
-            return (None, Some(format!("cannot resume: {e}")));
+            return (None, Some(format!("couldn't resume: {e}")));
         }
         stored.floor_counts();
         stored.migrate_retired_tools();
@@ -3210,7 +3210,7 @@ mod resume_id_tests {
             let (res, err) = a.resume(&Ctx::background(), "go on", stored);
             assert!(res.is_none(), "{id:?} was resumed");
             let err = err.unwrap();
-            assert!(err.starts_with("cannot resume: session id "), "{id:?}: {err}");
+            assert!(err.starts_with("couldn't resume: session id "), "{id:?}: {err}");
             assert!(!err.contains('\0'), "the id is shown quoted: {err:?}");
             assert_eq!(tree(&top), before, "{id:?} left something behind");
             assert!(a.narrow.is_none(), "a refused resume kept the turn's tool narrowing");
@@ -3218,7 +3218,7 @@ mod resume_id_tests {
         }
         // an id that can name a file gets as far as the model, and its folder is the one under the scratchpad root
         let (res, err) = a.resume(&Ctx::background(), "go on", Session { id: "ok".into(), ..Session::default() });
-        assert!(err.as_deref().is_none_or(|e| !e.starts_with("cannot resume")), "{err:?}");
+        assert!(err.as_deref().is_none_or(|e| !e.starts_with("couldn't resume")), "{err:?}");
         assert_eq!(res.map(|r| r.scratchpad_directory), Some(format!("{d}/.port_sessions/scratchpad/ok")));
         assert!(ws.join(".port_sessions/scratchpad/ok").is_dir());
         let _ = std::fs::remove_dir_all(&top);
@@ -3249,7 +3249,7 @@ mod session_folder_tests {
         for dir in [d.clone(), format!("{d}/"), format!("{d}/sub/.."), ws.parent().unwrap().to_string_lossy().into_owned(), "/".into()] {
             let err = start(dir.clone()).unwrap_or_else(|| panic!("{dir:?} started"));
             assert!(err.starts_with("the session folder ") && err.contains("or a folder above it"), "{dir:?}: {err}");
-            assert!(err.ends_with("; move the session folder (--session-dir) to a place outside the workspace"), "{err}");
+            assert!(err.ends_with(". Move the session folder (--session-dir) outside the workspace"), "{err}");
             assert!(
                 err.contains(&format!(
                     "the session folder \"{}\" is the workspace \"{d}\"",

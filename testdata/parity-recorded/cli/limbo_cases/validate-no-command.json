@@ -1,8 +1,9 @@
 {
  "case": "validate no command",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": "limbo-validate needs a command to run, e.g.: sarina limbo-validate PROFILE uname -r\n",
+  "stdout": "limbo-validate needs a command to run, for example: sarina limbo-validate PROFILE uname -r\n",
   "stderr": "",
   "exit": 2,
   "requests": {"limbo": [], "http": []},

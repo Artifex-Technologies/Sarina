@@ -1,9 +1,10 @@
 {
  "case": "memory-review backend down",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
-  "stderr": "sarina: memory review failed: backend returned HTTP 503: down\n",
+  "stderr": "sarina: couldn't review the session for memories: backend returned HTTP 503: down\n",
   "exit": 1,
   "requests": {
    "limbo": [],

@@ -49,7 +49,7 @@ Reads Sarina's session files `<session-dir>/<id>.json` (default `<cwd>/.port_ses
 array of objects with string `role`/`content`. Excerpt = first user message left non-empty after stripping
 `<system-reminder>...</system-reminder>` blocks (task) + last non-empty assistant message (outcome), each capped at
 800 characters. Output, per result: `<score 3dp>  <session_id>`, `  task:    <text>`, `  outcome: <text>`.
-No sessions: `No saved sessions found.` (exit 0). ONNX Runtime or the model missing: the error text, exit 1.
+No sessions: `There are no conversations yet.` (exit 0). ONNX Runtime or the model missing: the error text, exit 1.
 
 ## `voice-chat`
 
@@ -68,7 +68,7 @@ Piper, sentence-split). Per turn it runs, capturing stdout as the reply (printed
 The bridge takes the session id from what `chat` wrote to `F` (a file in a private temporary folder of the bridge's):
 one line, 1 to 64 letters, digits, `_` or `-`. No such line (a turn that saved no session) is no id, and the next
 turn starts a new chat. Until 2026-12-10 it took the session file in `S` that appeared or was modified during the
-first call, so a newer file of another conversation in the same folder became the one it went on with. A non-zero exit with no stdout is shown as `(agent turn failed, exit N: <last
+first call, so a newer file of another conversation in the same folder became the one it went on with. A non-zero exit with no stdout is shown as `(Sarina couldn't answer, exit N: <last
 stderr line>)` and not spoken. At the end (`/exit`, `/quit`, a spoken-prompt quit word, EOF) it prints
 `chat_ended=user_exit|eof`, then unless `--no-auto-memory-review` runs `sarina memory-review --cwd C
 --session-dir S <id>` once. Ctrl-C at the prompt: `chat_ended=interrupt`, exit 130. Missing ALSA tools,

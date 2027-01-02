@@ -1,8 +1,9 @@
 {
  "case": "desktop-audit --apply a pipe at an entry's name",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:380eda460506b89f"},
+  "stdout": {"@shared": "text:bcca6c8400cfd7d0"},
   "stderr": "desktop-audit: open /tmp/parity/w/out/sarina-sqlmap.desktop: no such device or address\n",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

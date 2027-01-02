@@ -1,8 +1,9 @@
 {
  "case": "desktop-audit --apply the target a file",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:d0a75b98f17d8f35"},
+  "stdout": {"@shared": "text:31d236fef315702d"},
   "stderr": "desktop-audit: mkdir /tmp/parity/w/out: not a directory\n",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

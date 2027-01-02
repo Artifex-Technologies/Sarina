@@ -1,5 +1,12 @@
 {
  "case": "chat slash unknown",
- "from": "go",
- "result": {"stdout": "Unknown skill: frobnicate\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {
+  "stdout": "There's no command or skill /frobnicate. Type /help to see the commands.\n",
+  "stderr": "",
+  "exit": 0,
+  "requests": {"limbo": [], "http": []},
+  "files": {"changed": {}, "removed": []}
+ }
 }

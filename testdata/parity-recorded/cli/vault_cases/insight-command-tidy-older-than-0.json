@@ -1,8 +1,9 @@
 {
  "case": "insight command tidy older than 0",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:2a9ac8aa2db8c998"},
+  "stdout": {"@shared": "text:a59ae12e0ebe8b59"},
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

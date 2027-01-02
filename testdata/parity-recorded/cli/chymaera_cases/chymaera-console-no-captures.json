@@ -1,8 +1,9 @@
 {
  "case": "chymaera-console no captures",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": "# Argus App console\n\n\nNo captures recorded.\n",
+  "stdout": "# Argus App console\n\n\nThere are no captures yet.\n",
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"status\",\"id\":1}", "{\"cmd\":\"capture.list\",\"id\":2,\"limit\":10}"]},

@@ -1,8 +1,9 @@
 {
  "case": "tiers no pressure",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:6113926d93d7e9f6"},
+  "stdout": {"@shared": "text:a06aaa242a866f5a"},
   "stderr": "",
   "exit": 0,
   "requests": {

@@ -2100,6 +2100,7 @@ fn run(ctx: &Ctx, prog: &str, args: &[String], timing: &mut Timing) -> PyResult<
         // written about it (the Python checked this after the lookups and after the laugh note)
         let prev = state.as_ref().and_then(convmark::Conversation::last_turn);
         if prev.as_ref().is_some_and(|(_, ans)| is_echo(&said, ans)) {
+            // Yggdrasil's panel compares the start of this sentence ("I did not catch"): it is not reworded here alone
             py::print_flush("I did not catch that: it sounded like my own voice.");
             return Ok(Some(3));
         }

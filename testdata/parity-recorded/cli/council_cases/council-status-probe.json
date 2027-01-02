@@ -1,8 +1,9 @@
 {
  "case": "council status probe",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:7132c1a4b0630315"},
+  "stdout": {"@shared": "text:57d992b6a16d6ac8"},
   "stderr": "",
   "exit": 0,
   "requests": {

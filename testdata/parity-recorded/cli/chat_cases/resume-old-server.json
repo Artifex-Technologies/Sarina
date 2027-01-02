@@ -1,10 +1,10 @@
 {
  "case": "resume old server",
  "from": "sarina-rs",
- "changed": "SAR-133: a session whose file names another model server is no longer refused: it continues on this run's server, the file's is never dialled, and a notice on standard error says so | SAR-132: the system message of a resumed session is this run's: the one a new chat on this command line sends is put first (the file has none), and system_prompt_parts are this run's, not the file's",
+ "changed": "SAR-133: a session whose file names another model server is no longer refused: it continues on this run's server, the file's is never dialled, and a notice on standard error says so | SAR-132: the system message of a resumed session is this run's: the one a new chat on this command line sends is put first (the file has none), and system_prompt_parts are this run's, not the file's; SAR-271: plainer texts",
  "result": {
   "stdout": "ok\n",
-  "stderr": {"@shared": "text:982db885443ce022"},
+  "stderr": {"@shared": "text:25d4e2339ae47058"},
   "exit": 0,
   "requests": {
    "limbo": [],

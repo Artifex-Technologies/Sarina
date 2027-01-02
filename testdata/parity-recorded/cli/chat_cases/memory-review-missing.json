@@ -1,9 +1,10 @@
 {
  "case": "memory-review missing",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
-  "stderr": "sarina: cannot load session nope: open /tmp/parity/w/ws/.port_sessions/agent/nope.json: no such file or directory\n",
+  "stderr": "sarina: couldn't open session nope: open /tmp/parity/w/ws/.port_sessions/agent/nope.json: no such file or directory\n",
   "exit": 1,
   "requests": {"limbo": [], "http": []},
   "files": {"changed": {}, "removed": []}

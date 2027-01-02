@@ -1,14 +1,15 @@
 {
  "case": "fleet-launch opencode --yes",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": {
    "@lines": [
-    "Proposed launch: opencode",
+    "Agent to start: opencode",
     "  command : opencode --prompt <prompt>",
-    "  cwd     : /tmp/parity/w/proj",
+    "  folder  : /tmp/parity/w/proj",
     "  prompt  : 13 characters",
-    "  approval: Sarina passes no auto-approve flag; the agent will ask before acting",
+    "  approval: Sarina doesn't turn on automatic approval, so the agent asks before it does something",
     ""
    ]
   },

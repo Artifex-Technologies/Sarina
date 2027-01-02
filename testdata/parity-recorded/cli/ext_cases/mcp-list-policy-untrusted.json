@@ -1,5 +1,6 @@
 {
  "case": "mcp list policy untrusted",
- "from": "go",
- "result": {"stdout": "MCP servers are disabled: the operator policy sets trusted=false\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "MCP servers are turned off: your policy file sets trusted=false\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

@@ -1,5 +1,6 @@
 {
  "case": "unknown 'chat\\x01'",
- "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:b63f9f74516bea63"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "", "stderr": {"@shared": "text:c23cb9291ffc14b2"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

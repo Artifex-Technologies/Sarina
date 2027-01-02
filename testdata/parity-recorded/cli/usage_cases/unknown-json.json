@@ -1,5 +1,6 @@
 {
  "case": "unknown '--json'",
- "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:d9a22faf537bf5dc"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "", "stderr": {"@shared": "text:6ee2fe68b8cc50d8"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

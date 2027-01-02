@@ -18,17 +18,17 @@
 pkgname=sarina
 pkgver=1.5.0
 pkgrel=1
-pkgdesc="Local-model agent for Labyrinth OS and LykanOS (Rust core, optional ML/voice helper)"
+pkgdesc="AI assistant that runs on a local model, with optional voice"
 arch=('x86_64' 'aarch64')
 url="https://github.com/Artifex-Technologies/Sarina"
 license=('MPL2')
 depends=('glibc')
 optdepends=(
-  'onnxruntime-cpu: the ML/voice helper (memory-search, desktop-audit --model-dir, voice-chat), loaded at run time'
-  'alsa-utils: arecord/aplay, required by `sarina voice-chat` for audio I/O'
-  'whisper-cpp: speech-to-text for `sarina voice-chat` (whisper-cli and a ggml model)'
-  'espeak-ng: phonemes for `sarina voice-chat` speech (a Piper voice)'
-  'claude-code: hand off tasks to the real Claude Code CLI when local resources are insufficient'
+  'onnxruntime-cpu: search and sort by meaning, and voice chat (memory-search, desktop-audit --model-dir, voice-chat)'
+  'alsa-utils: record and play sound in `sarina voice-chat`'
+  'whisper-cpp: understand speech in `sarina voice-chat` (needs a ggml model)'
+  'espeak-ng: speak in `sarina voice-chat` (needs a Piper voice)'
+  'claude-code: pass a task on to Claude Code when the local model cannot do it'
 )
 makedepends=('cargo')
 # ring (TLS for the Rust build's model clients) does not link from GCC's LTO objects (makepkg's lto option)

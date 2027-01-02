@@ -23,7 +23,7 @@ being made.
 
   Where things are: models in ~/.local/share/labyrinth/tts/chatterbox/onnx (fp16 by default, LABYRINTH_VOICE_DTYPE), the
   voice to copy in ~/.local/share/labyrinth/tts/chatterbox/voice/sarina.wav (LABYRINTH_VOICE_REFERENCE; about 10 seconds
-  of clean speech; it never leaves this computer). ONNX Runtime and the CUDA libraries come from the voice's venv,
+  of clean speech; it never leaves your computer). ONNX Runtime and the CUDA libraries come from the voice's venv,
   ~/.local/share/labyrinth/tts/gpu-venv (LABYRINTH_VOICE_VENV; LABYRINTH_VOICE_ORT names the library itself).
   With the graphics card the next sentence is written while one is decoded (after the first); on the processor they are made
   one after the other. LABYRINTH_VOICE_PIPELINE=1 or =0 decides instead.
@@ -58,7 +58,7 @@ fn main() {
     let idle = match py::parse_float(env.get_or("LABYRINTH_VOICE_IDLE", "600")) {
         Some(v) => v,
         None => {
-            eprintln!("voiced: LABYRINTH_VOICE_IDLE is not a number");
+            eprintln!("voiced: LABYRINTH_VOICE_IDLE isn't a number");
             std::process::exit(1);
         }
     };

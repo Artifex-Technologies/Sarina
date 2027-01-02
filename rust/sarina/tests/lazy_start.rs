@@ -331,7 +331,7 @@ fn a_resumed_session_keeps_the_set_it_already_used() {
     // default one) shows the same calls, but no run made them there, so it is offered no set
     let (code, err, offered) = run(&["resume", &crypto, "and the next one"], &[], vec![says("ok")]);
     assert_eq!((code, offered.len()), (Some(1), 0), "{err}");
-    assert!(err.contains("cannot load session"), "{err}");
+    assert!(err.contains("couldn't open session"), "{err}");
     std::fs::create_dir_all(w.top.join("ws/.port_sessions/agent")).unwrap();
     std::fs::copy(format!("{dir}/{crypto}.json"), w.top.join(format!("ws/.port_sessions/agent/{crypto}.json"))).unwrap();
     let (code, err, offered) = run(&["resume", &crypto, "and the next one"], &[], vec![says("ok")]);

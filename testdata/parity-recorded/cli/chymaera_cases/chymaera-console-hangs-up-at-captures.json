@@ -1,8 +1,9 @@
 {
  "case": "chymaera-console hangs up at captures",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": "capture.list: console closed the connection without replying\n",
+  "stdout": "capture.list: the console closed the connection without an answer\n",
   "stderr": "",
   "exit": 1,
   "requests": {"limbo": [], "http": [], "console": ["{\"cmd\":\"status\",\"id\":1}", "{\"cmd\":\"capture.list\",\"id\":2,\"limit\":10}"]},

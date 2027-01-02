@@ -302,9 +302,9 @@ pub fn plan_shown(plan: &str) -> String {
     let note = if shown == plan {
         ""
     } else {
-        "(The plan holds characters that do not show on a terminal. They are written out above, as \\x1b or \\u{202e}; a backslash of the plan's own is shown twice.)\n"
+        "(The plan contains characters that don't show in a terminal. They're written out above, like \\x1b or \\u{202e}. A backslash in the plan itself is shown twice.)\n"
     };
-    format!("\n--- plan awaiting your decision ---\n{shown}\n-----------------------------------\n{note}")
+    format!("\n--- the plan, waiting for your decision ---\n{shown}\n-------------------------------------------\n{note}")
 }
 
 /// Go's `askPlanDecision`: the plan shown ([`plan_shown`]), a decision read; no answer leaves the plan pending.
@@ -325,12 +325,12 @@ fn ask_plan_decision(io: &Io, lines: &Lines, ints: &Interrupts, plan: &str) -> P
         }
     };
     loop {
-        let Some(ans) = read("approve, revise or reject? [a/r/j] ") else { return PlanDecision::default() };
+        let Some(ans) = read("Approve, revise, or reject? [a/r/j] ") else { return PlanDecision::default() };
         match gotext::to_lower(&ans).as_str() {
             "a" | "approve" | "y" | "yes" => return PlanDecision { action: PLAN_APPROVE.into(), feedback: String::new() },
             "j" | "reject" | "n" | "no" => return PlanDecision { action: PLAN_REJECT.into(), feedback: String::new() },
             "r" | "revise" => {
-                let Some(fb) = read("what should change? ") else { return PlanDecision::default() };
+                let Some(fb) = read("What should change? ") else { return PlanDecision::default() };
                 return PlanDecision { action: PLAN_REVISE.into(), feedback: fb };
             }
             _ => {}
@@ -434,10 +434,10 @@ impl Chat {
             self.io.errln(&format!("[notice] {n}"));
         }
         for c in &cat.collisions {
-            self.io.errln(&format!("[skills] {} is defined twice; using {}, ignoring {}", gotext::quote(&c.name), c.kept, c.shadowed));
+            self.io.errln(&format!("[skills] there are two skills named {}. Using {}, not {}", gotext::quote(&c.name), c.kept, c.shadowed));
         }
         if !cat.problems.is_empty() {
-            self.io.errln(&format!("[skills] {} skill file(s) were not loaded; 'sarina skill list' shows why", cat.problems.len()));
+            self.io.errln(&format!("[skills] skill files that weren't loaded: {}. To see why, run: sarina skill list", cat.problems.len()));
         }
         let cat = Arc::new(cat);
         self.cat = Some(cat.clone());
@@ -463,7 +463,7 @@ impl Chat {
         let g = self.getenv.clone();
         let (mut cfg, err) = load(&self.home, Some(&*g));
         if let Some(e) = err {
-            self.io.errln(&format!("[tier] ignoring the tiers config, staying on the local backend only: {e}"));
+            self.io.errln(&format!("[tier] your tiers file can't be used, so Sarina only uses the local model: {e}"));
             return None;
         }
         if let Some(mut eo) = self.o.escalation() {
@@ -508,7 +508,7 @@ impl Chat {
             // a spoken turn's standard error is kept silent, and this is the owner's own standing choice (`sarina mcp
             // list` says it)
             if gotext::trim_space(&(self.getenv)(crate::spoken::SAID)).is_empty() {
-                self.io.errln("[notice] MCP servers are disabled: the operator policy sets trusted=false");
+                self.io.errln("[notice] MCP servers are turned off: your policy file sets trusted=false");
             }
             return Vec::new();
         }
@@ -900,7 +900,7 @@ fn report(io: &Io, streamed: &AtomicBool, res: Option<&RunResult>, err: Option<&
         }
         STOP_PLAN_PENDING => {
             io.errln(&format!(
-                "[plan pending approval] decide with: sarina resume --approve-plan|--reject-plan|--revise-plan \"feedback\" {}",
+                "[plan waiting for your decision] To decide, run: sarina resume --approve-plan|--reject-plan|--revise-plan \"feedback\" {}",
                 res.session_id
             ));
             return EXIT_PLAN_PENDING;
@@ -929,10 +929,10 @@ struct SlashResult {
 }
 
 pub(crate) const SLASH: [(&str, &str); 4] = [
-    ("help", "list the slash commands"),
-    ("plan", "plan mode: /plan (enter), /plan show, /plan approve, /plan revise <feedback>, /plan reject"),
-    ("skill", "run a skill: /skill <name> [args]; /skill alone lists them"),
-    ("tier", "compute tiers: /tier status, /tier up (next turn starts one tier higher), /tier down"),
+    ("help", "show this list"),
+    ("plan", "plan mode: /plan (turn on), /plan show, /plan approve, /plan revise <feedback>, /plan reject"),
+    ("skill", "run a skill: /skill <name> [args], or /skill alone to list them"),
+    ("tier", "model tiers: /tier status, /tier up (start the next turn one tier higher), /tier down"),
 ];
 
 fn plain_name(n: &str) -> bool {
@@ -941,19 +941,19 @@ fn plain_name(n: &str) -> bool {
 
 fn plan_status(pending: &str) -> String {
     if pending.is_empty() {
-        "Plan mode is on. No plan has been submitted yet.".into()
+        "Plan mode is on. There's no plan yet.".into()
     } else {
-        format!("Plan mode is on. Submitted plan awaiting your decision:\n{pending}")
+        format!("Plan mode is on. This plan is waiting for your decision:\n{pending}")
     }
 }
 
 /// The /help text.
 fn help_text() -> String {
-    let mut b = String::from("# Slash Commands\n");
+    let mut b = String::from("# Slash commands\n");
     for (n, d) in SLASH {
         b.push_str(&format!("- /{n}: {d}\n"));
     }
-    b.push_str("These are handled locally; the model is not called for them.");
+    b.push_str("Sarina answers these without asking the model.");
     b
 }
 
@@ -978,14 +978,19 @@ impl Chat {
             None => (body, ""),
         };
         if name.is_empty() {
-            return Some(SlashResult { text: "Slash commands look like /command [args]. Try /help.".into(), ..Default::default() });
+            return Some(SlashResult {
+                text: "A slash command looks like /command [args]. Type /help to see them all.".into(),
+                ..Default::default()
+            });
         }
         let r = match gotext::to_lower(name).as_str() {
             "help" => SlashResult { text: help_text(), ..Default::default() },
             "plan" => self.plan_slash(a, current, args),
             "skill" => self.skill_slash(args),
             "tier" => self.tier_slash(args),
-            _ if plain_name(name) => SlashResult { text: format!("Unknown skill: {name}"), ..Default::default() },
+            _ if plain_name(name) => {
+                SlashResult { text: format!("There's no command or skill /{name}. Type /help to see the commands."), ..Default::default() }
+            }
             _ => return None,
         };
         Some(r)
@@ -1004,7 +1009,7 @@ impl Chat {
                     return text(plan_status(&st.pending));
                 }
                 a.enter_plan(current.as_mut());
-                text("Plan mode is on: the model can only read and search until you approve a plan.".into())
+                text("Plan mode is on. Sarina can only read and search until you approve a plan.".into())
             }
             "show" | "status" => {
                 if !st.active() {
@@ -1015,16 +1020,16 @@ impl Chat {
             s @ ("approve" | "revise" | "reject") => {
                 let d = PlanDecision { action: s.to_owned(), feedback: rest.to_owned() };
                 if let Err(e) = a.decide_plan(current.as_mut(), &d) {
-                    return text(format!("Cannot {}: {e}", d.action));
+                    return text(format!("Couldn't {} the plan: {e}", d.action));
                 }
                 text(match s {
-                    PLAN_APPROVE => "Plan approved. Plan mode is off; send a message to let the model proceed.".into(),
-                    PLAN_REVISE => "Feedback recorded. Plan mode stays on; send a message to let the model revise.".into(),
-                    _ => "Plan rejected. Plan mode is off.".into(),
+                    PLAN_APPROVE => "Plan approved, and plan mode is off. Send a message to let Sarina start.".into(),
+                    PLAN_REVISE => "Feedback saved. Plan mode stays on. Send a message to let Sarina change the plan.".into(),
+                    _ => "Plan rejected, and plan mode is off.".into(),
                 })
             }
             _ => text(format!(
-                "Unknown /plan option {}. Use /plan, /plan show, /plan approve, /plan revise <feedback> or /plan reject.",
+                "/plan has no option {}. Use /plan, /plan show, /plan approve, /plan revise <feedback>, or /plan reject.",
                 gotext::quote(sub)
             )),
         }
@@ -1042,9 +1047,12 @@ impl Chat {
                 b.push_str(&format!("- {}: {}\n", s.name, s.description));
             }
             if b.is_empty() {
-                return SlashResult { text: "No skills are available. Put skill files in ~/.sarina/skills/.".into(), ..Default::default() };
+                return SlashResult { text: "There are no skills yet. Put skill files in ~/.sarina/skills/.".into(), ..Default::default() };
             }
-            return SlashResult { text: format!("Skills (use /skill <name> [args]):\n{}", b.trim_end_matches('\n')), ..Default::default() };
+            return SlashResult {
+                text: format!("Skills (run one with /skill <name> [args]):\n{}", b.trim_end_matches('\n')),
+                ..Default::default()
+            };
         }
         let s = match find_user_skill(&cat, name) {
             Ok(s) => s.clone(),
@@ -1065,7 +1073,7 @@ impl Chat {
     fn tier_slash(&mut self, args: &str) -> SlashResult {
         let text = |t: String| SlashResult { text: t, ..Default::default() };
         let Some(r) = self.router.clone() else {
-            return text("Compute tiers are not configured: only the local backend is used. Define tiers in ~/.sarina/tiers.json.".into());
+            return text("No tiers are set up, so Sarina only uses the local model. To add tiers, edit ~/.sarina/tiers.json.".into());
         };
         let t = gotext::trim_space(args);
         let sub = t.split_once(' ').map_or(t, |(s, _)| s);
@@ -1074,11 +1082,13 @@ impl Chat {
                 text(super::tiercmd::render_tier_status(&r.status(&Ctx::background()), "", &super::tiercmd::resource_line(&r)))
             }
             "up" => match r.request_up() {
-                Ok(name) => text(format!("The next turn will start on tier {name}. Later turns go back to the lowest healthy tier.")),
-                Err(e) => text(format!("Cannot go up: {e}.")),
+                Ok(name) => {
+                    text(format!("The next turn starts on tier {name}. After that, Sarina goes back to the lowest tier that works."))
+                }
+                Err(e) => text(format!("Couldn't go up a tier: {e}.")),
             },
-            "down" => text(format!("Back on tier {}; any pending /tier up is cancelled.", r.request_down())),
-            _ => text(format!("Unknown /tier option {}. Use /tier status, /tier up or /tier down.", gotext::quote(sub))),
+            "down" => text(format!("Back on tier {}. A /tier up that was still waiting is canceled.", r.request_down())),
+            _ => text(format!("/tier has no option {}. Use /tier status, /tier up, or /tier down.", gotext::quote(sub))),
         }
     }
 }
@@ -1086,10 +1096,10 @@ impl Chat {
 /// Go's `findUserSkill`.
 fn find_user_skill<'a>(cat: &'a Catalog, name: &str) -> Result<&'a crate::skills::parse::Skill, String> {
     let Some(s) = cat.get(name) else {
-        return Err(format!("unknown skill {} (run 'sarina skill list' to see what exists)", gotext::quote(name)));
+        return Err(format!("there's no skill named {}. To see your skills, run: sarina skill list", gotext::quote(name)));
     };
     if !s.user_invocable {
-        return Err(format!("skill {} is not user-invocable", gotext::quote(name)));
+        return Err(format!("the skill {} can't be run by hand. Only Sarina uses it", gotext::quote(name)));
     }
     Ok(s)
 }
@@ -1119,7 +1129,7 @@ impl Chat {
             .open(crate::gopath::os_path(path.as_bytes()))
             .and_then(|mut f| f.write_all(format!("{id}\n").as_bytes()));
         if let Err(e) = wrote {
-            self.io.errln(&format!("sarina: cannot write the session id to {}: {e}", gotext::quote(&path)));
+            self.io.errln(&format!("sarina: couldn't write the session id to {}: {e}", gotext::quote(&path)));
         }
     }
 
@@ -1326,14 +1336,14 @@ fn owner_other_than(path: &str, me: u32) -> Option<u32> {
 
 /// The flags `chat` has beside the shared ones.
 fn chat_flags(fs: &mut crate::goflag::FlagSet) {
-    fs.string("session-id-file", "", "write the id of the session to this file once a turn has saved it");
+    fs.string("session-id-file", "", "write the session's id to this file once the session is saved");
 }
 
 /// The flags `resume` has beside the shared ones.
 fn resume_flags(fs: &mut crate::goflag::FlagSet) {
-    fs.bool("approve-plan", false, "approve the plan this session is waiting on, then continue");
-    fs.bool("reject-plan", false, "reject the plan this session is waiting on (plan mode ends), then continue");
-    fs.string("revise-plan", "", "ask for changes to the pending plan (feedback text); plan mode stays on");
+    fs.bool("approve-plan", false, "approve the plan that's waiting, then continue");
+    fs.bool("reject-plan", false, "reject the plan that's waiting and turn off plan mode, then continue");
+    fs.string("revise-plan", "", "ask for changes to the plan that's waiting (the text is your feedback). Plan mode stays on");
 }
 
 /// The words of the question as `chat`, `resume`, `skill run` and `memory-review` take them from their arguments: what
@@ -1428,7 +1438,7 @@ pub fn resume_command(env: &mut Env, args: &[String]) -> i32 {
     // named a file outside the folder), and the file must hold the same id (`load_by_id`): the id inside names the
     // scratchpad folder, the notes and the file the session is saved to.
     if let Err(e) = crate::session::check_stored_id(&id) {
-        c.io.errln(&format!("sarina: cannot resume: {e}"));
+        c.io.errln(&format!("sarina: couldn't resume: {e}"));
         return c.finish(env, EXIT_FAILURE);
     }
     // Not in Go: marked before the file is read and until this returns, so no other program deletes the conversation
@@ -1439,7 +1449,7 @@ pub fn resume_command(env: &mut Env, args: &[String]) -> i32 {
     if let Some(owner) = owned_by_other(&crate::session::path(&dir, &id)) {
         if !c.o.fs.is_true("accept-foreign-session") {
             c.io.errln(&format!(
-                "sarina: session {id} belongs to another account (uid {owner}), which could have written anything into it; add --accept-foreign-session to resume it as history only"
+                "sarina: session {id} belongs to another account (uid {owner}), which could have written anything into it. To resume it as history only, add --accept-foreign-session"
             ));
             return c.finish(env, EXIT_FAILURE);
         }
@@ -1447,7 +1457,7 @@ pub fn resume_command(env: &mut Env, args: &[String]) -> i32 {
     let mut stored = match crate::session::readfile::load_by_id(&dir, &id) {
         Ok(s) => s,
         Err(e) => {
-            c.io.errln(&format!("sarina: cannot load session {id}: {e}"));
+            c.io.errln(&format!("sarina: couldn't open session {id}: {e}"));
             return c.finish(env, EXIT_FAILURE);
         }
     };
@@ -1476,7 +1486,7 @@ pub fn resume_command(env: &mut Env, args: &[String]) -> i32 {
         d = PlanDecision { action: PLAN_REVISE.into(), feedback: c.o.fs.str("revise-plan") };
     }
     if n > 1 {
-        c.io.errln("sarina: give only one of --approve-plan, --reject-plan, --revise-plan");
+        c.io.errln("sarina: use only one of --approve-plan, --reject-plan, and --revise-plan");
         if let Some(m) = c.mcp.take() {
             m.close();
         }
@@ -1485,7 +1495,7 @@ pub fn resume_command(env: &mut Env, args: &[String]) -> i32 {
     if n == 1 {
         a.adopt_plan(&stored);
         if let Err(e) = a.decide_plan(Some(&mut stored), &d) {
-            c.io.errln(&format!("sarina: cannot apply the plan decision: {e}"));
+            c.io.errln(&format!("sarina: couldn't save your decision about the plan: {e}"));
             return c.finish(env, EXIT_FAILURE);
         }
         c.io.errln(&format!("[plan decision: {}]", d.action));
@@ -1507,7 +1517,7 @@ pub fn skill_command(env: &mut Env, args: &[String]) -> i32 {
         Some("list") => skill_list(env, &args[1..]),
         Some("run") => skill_run(env, &args[1..]),
         Some(other) => {
-            env.eprintln(&format!("sarina skill: unknown subcommand {} (want list or run)", gotext::quote(other)));
+            env.eprintln(&format!("sarina skill: there's no subcommand {}. Use list or run", gotext::quote(other)));
             EXIT_USAGE
         }
     }
@@ -1515,7 +1525,7 @@ pub fn skill_command(env: &mut Env, args: &[String]) -> i32 {
 
 fn skill_list(env: &mut Env, args: &[String]) -> i32 {
     let mut fs = crate::goflag::FlagSet::new("skill list");
-    fs.string("cwd", ".", "workspace directory");
+    fs.string("cwd", ".", "workspace folder");
     fs.bool("trust-workspace-skills", false, "also load skills from <cwd>/.sarina/skills");
     if let Err(e) = fs.parse(args, &mut env.stderr) {
         return if e == HELP { EXIT_OK } else { EXIT_USAGE };
@@ -1542,12 +1552,12 @@ fn skill_list(env: &mut Env, args: &[String]) -> i32 {
         env.println(&format!("NOTICE: {n}"));
     }
     if cat.skills.is_empty() {
-        env.println("No skills found. Put skill files in ~/.sarina/skills/ or a directory named by SARINA_SKILLS_DIR.");
+        env.println("There are no skills yet. Put skill files in ~/.sarina/skills/ or in the folder that SARINA_SKILLS_DIR names.");
     }
     let yn = |b: bool| if b { "yes" } else { "no" };
     for s in &cat.skills {
         env.println(&format!(
-            "{}\n    {}\n    source: {} ({})   model-invocable: {}   user-invocable: {}",
+            "{}\n    {}\n    source: {} ({})   Sarina can use it: {}   you can run it: {}",
             s.name,
             s.description,
             s.source,
@@ -1560,7 +1570,7 @@ fn skill_list(env: &mut Env, args: &[String]) -> i32 {
         }
     }
     for c in &cat.collisions {
-        env.println(&format!("COLLISION: {} is defined twice; using {}, ignoring {}", gotext::quote(&c.name), c.kept, c.shadowed));
+        env.println(&format!("TWO WITH THE SAME NAME: {}. Using {}, not {}", gotext::quote(&c.name), c.kept, c.shadowed));
     }
     for p in &cat.problems {
         env.println(&format!("NOT LOADED: {}: {}", p.path, p.message));
@@ -1626,7 +1636,7 @@ pub fn memory_review_command(env: &mut Env, args: &[String]) -> i32 {
     let sess = match crate::session::readfile::load_by_id(&dir, id) {
         Ok(s) => s,
         Err(e) => {
-            env.eprintln(&format!("sarina: cannot load session {id}: {e}"));
+            env.eprintln(&format!("sarina: couldn't open session {id}: {e}"));
             return EXIT_FAILURE;
         }
     };
@@ -1646,7 +1656,7 @@ pub fn memory_review_command(env: &mut Env, args: &[String]) -> i32 {
             EXIT_OK
         }
         Err(e) => {
-            env.eprintln(&format!("sarina: memory review failed: {e}"));
+            env.eprintln(&format!("sarina: couldn't review the session for memories: {e}"));
             EXIT_FAILURE
         }
     }

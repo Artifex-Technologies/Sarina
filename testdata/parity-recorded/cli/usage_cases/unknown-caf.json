@@ -1,5 +1,6 @@
 {
  "case": "unknown 'café'",
- "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:2117a40ca32ff2e2"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "", "stderr": {"@shared": "text:5a407c73839138fc"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

@@ -1,5 +1,6 @@
 {
  "case": "stdout closed ['bogus']",
- "from": "go",
- "result": {"stdout": "", "stderr": {"@shared": "text:c473cd25d8999e37"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "", "stderr": {"@shared": "text:5300176964dc189b"}, "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

@@ -1,5 +1,6 @@
 {
  "case": "fleet-status the folder a file",
- "from": "go",
- "result": {"stdout": "No agent usage records found.\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "There are no usage records of other agents yet.\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

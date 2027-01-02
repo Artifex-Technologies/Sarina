@@ -1,6 +1,7 @@
 {
  "case": "pool, resume and eviction",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "responses": [
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID0\",\"tools\":12}\n"}],
@@ -22,7 +23,7 @@
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 17\r", "\r", ""]}, "@text": "{\"evicted\":true}\n"}],
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 36\r", "\r", ""]}, "@text": "{\"active_sessions\":1,\"status\":\"ok\"}\n"}]
   ],
-  "stderr": {"@shared": "text:8daf701d645f9fb1"},
+  "stderr": {"@shared": "text:40d08766362aa7ff"},
   "stdout": "",
   "exit": 0,
   "requests": [

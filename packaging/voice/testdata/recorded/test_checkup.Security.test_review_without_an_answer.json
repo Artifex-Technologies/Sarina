@@ -1,9 +1,10 @@
 {
  "case": "test_checkup.Security.test_review_without_an_answer",
- "from": "python",
+ "from": "sarina-voice",
+ "changed": "SAR-271: plainer texts",
  "exchanges": [
   {
-   "from": "python",
+   "from": "sarina-voice",
    "result": [
     [
      [
@@ -42,7 +43,7 @@
        ]
       ],
       [],
-      "Heimdall found 2 new thing(s) (a; b); Sarina could not review them"
+      "Heimdall found 2 new thing(s) (a; b); Sarina couldn't review them"
      ]
     ],
     [

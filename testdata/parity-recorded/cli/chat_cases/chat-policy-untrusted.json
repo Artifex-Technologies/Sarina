@@ -1,9 +1,10 @@
 {
  "case": "chat policy untrusted",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "ok\n",
-  "stderr": "[notice] MCP servers are disabled: the operator policy sets trusted=false\n",
+  "stderr": "[notice] MCP servers are turned off: your policy file sets trusted=false\n",
   "exit": 0,
   "requests": {
    "limbo": [],

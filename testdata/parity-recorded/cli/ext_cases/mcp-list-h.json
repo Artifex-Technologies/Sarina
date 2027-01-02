@@ -1,9 +1,12 @@
 {
  "case": "mcp 'list -h'",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": "",
-  "stderr": {"@lines": ["Usage of mcp list:", "  -cwd string", "    \tworkspace directory (default \".\")", "  -trust-workspace-mcp", "    \talso read MCP definition files in the workspace", ""]},
+  "stderr": {
+   "@lines": ["Usage of mcp list:", "  -cwd string", "    \tthe folder Sarina works in (default \".\")", "  -trust-workspace-mcp", "    \talso read the MCP definition files in that folder", ""]
+  },
   "exit": 0,
   "requests": {"limbo": [], "http": []},
   "files": {"changed": {}, "removed": []}

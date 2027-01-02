@@ -1,8 +1,9 @@
 {
  "case": "insight ingest gate refuses",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:7cac680ce196efe0"},
+  "stdout": {"@shared": "text:26d7abe6a11d162c"},
   "stderr": "",
   "exit": 0,
   "requests": {

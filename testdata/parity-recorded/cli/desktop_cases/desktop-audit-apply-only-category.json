@@ -1,8 +1,9 @@
 {
  "case": "desktop-audit --apply --only-category",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:91df6295c20a5bc7"},
+  "stdout": {"@shared": "text:109805bc565acdb7"},
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

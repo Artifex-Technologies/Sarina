@@ -327,11 +327,11 @@ fn write_record(text: &str, dir: &[u8]) -> Result<Vec<u8>, String> {
 /// Go's `usageCommand`: `fleet-usage [--session-dir D ...] [--write] [--usage-dir D] [--force] [--limits-only]`.
 pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     let mut fs = crate::goflag::FlagSet::new("fleet-usage");
-    fs.list("session-dir", "directory of saved sessions (repeatable; replaces the defaults)");
-    fs.bool("write", false, "write sarina.json into the panel's usage directory instead of printing");
-    fs.string("usage-dir", "", "panel usage directory (default ~/.local/state/omarchy/agents/usage)");
-    fs.bool("force", false, "accepted and ignored (collector compatibility)");
-    fs.bool("limits-only", false, "accepted and ignored (collector compatibility)");
+    fs.list("session-dir", "a folder with saved sessions (can be repeated, and replaces the defaults)");
+    fs.bool("write", false, "write sarina.json to the panel's usage folder instead of printing it");
+    fs.string("usage-dir", "", "the panel's usage folder (default ~/.local/state/omarchy/agents/usage)");
+    fs.bool("force", false, "does nothing (only there for programs that pass it)");
+    fs.bool("limits-only", false, "does nothing (only there for programs that pass it)");
     if let Err(code) = super::parse_flags(&mut fs, args, env) {
         return code;
     }

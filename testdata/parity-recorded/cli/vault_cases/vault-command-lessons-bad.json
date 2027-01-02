@@ -1,5 +1,6 @@
 {
  "case": "vault command lessons bad",
- "from": "go",
- "result": {"stdout": "", "stderr": "sarina lessons: list or digest\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "", "stderr": "sarina lessons: use list or digest\n", "exit": 2, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

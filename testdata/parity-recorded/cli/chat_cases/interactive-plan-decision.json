@@ -1,9 +1,9 @@
 {
  "case": "interactive plan decision",
  "from": "sarina-rs",
- "changed": "SAR-139: the stand-in model gives every call the id call_0; the second call is another tool, so it is a new call and runs (Go refused it as a call sent again)",
+ "changed": "SAR-139: the stand-in model gives every call the id call_0; the second call is another tool, so it is a new call and runs (Go refused it as a call sent again); SAR-271: plainer texts",
  "result": {
-  "stdout": {"@lines": ["> ", "--- plan awaiting your decision ---", "1. do it", "-----------------------------------", "approve, revise or reject? [a/r/j] Proceeding.", "> "]},
+  "stdout": {"@lines": ["> ", "--- the plan, waiting for your decision ---", "1. do it", "-------------------------------------------", "Approve, revise, or reject? [a/r/j] Proceeding.", "> "]},
   "stderr": "[tool] enter_plan_mode\n[tool] exit_plan_mode\n",
   "exit": 0,
   "requests": {

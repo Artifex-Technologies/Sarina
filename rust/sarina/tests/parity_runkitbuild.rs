@@ -118,7 +118,17 @@ fn runkit_build_matches_go() {
                 out.insert("requests".into(), json!(reqs));
             }
         }
-        check.eq(sc["name"].as_str().unwrap(), &Value::Object(out), &c["out"]);
+        check.eq(
+            sc["name"].as_str().unwrap(),
+            &Value::Object(out),
+            &common::reworded(
+                &c["out"],
+                &[(
+                    "ignoring the tiers config, staying on the local backend only: ",
+                    "your tiers file can't be used, so Sarina only uses the local model: ",
+                )],
+            ),
+        );
     }
     let _ = std::fs::remove_dir_all(&top);
     let _ = std::fs::remove_dir_all(&trust);

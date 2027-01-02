@@ -1,5 +1,6 @@
 {
  "case": "chymaera-device-info a value with a colon",
- "from": "go",
- "result": {"stdout": {"@shared": "text:cd3830f1deff1ec5"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": {"@shared": "text:7bbd5777eb95bb8a"}, "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

@@ -1,8 +1,9 @@
 {
  "case": "desktop-audit --model-dir --apply --min-confidence at a score",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:871a00600f7a8985"},
+  "stdout": {"@shared": "text:dbf1281de1464c76"},
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

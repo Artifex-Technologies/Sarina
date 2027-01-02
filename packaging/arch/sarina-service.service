@@ -1,5 +1,5 @@
 [Unit]
-Description=Sarina integration service
+Description=Sarina service for other apps
 After=network.target
 # Not beside Heimdall's lock: the program would refuse and be started again every five seconds.
 ConditionPathExists=!/etc/heimdall/contained

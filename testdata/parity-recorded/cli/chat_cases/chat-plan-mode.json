@@ -1,10 +1,12 @@
 {
  "case": "chat plan mode",
  "from": "sarina-rs",
- "changed": "SAR-139: the stand-in model gives every call the id call_0; the second call is another tool, so it is a new call and runs (Go refused it as a call sent again)",
+ "changed": "SAR-139: the stand-in model gives every call the id call_0; the second call is another tool, so it is a new call and runs (Go refused it as a call sent again); SAR-271: plainer texts",
  "result": {
   "stdout": "1. read\n2. write\n",
-  "stderr": {"@lines": ["[tool] enter_plan_mode", "[tool] exit_plan_mode", "[plan pending approval] decide with: sarina resume --approve-plan|--reject-plan|--revise-plan \"feedback\" SESSIONID", ""]},
+  "stderr": {
+   "@lines": ["[tool] enter_plan_mode", "[tool] exit_plan_mode", "[plan waiting for your decision] To decide, run: sarina resume --approve-plan|--reject-plan|--revise-plan \"feedback\" SESSIONID", ""]
+  },
   "exit": 3,
   "requests": {
    "limbo": [],

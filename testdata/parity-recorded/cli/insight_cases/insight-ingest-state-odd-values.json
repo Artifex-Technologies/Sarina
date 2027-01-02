@@ -1,11 +1,12 @@
 {
  "case": "insight ingest state odd values",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "stdout": {
    "@lines": [
-    "skipped bad\\xff.md: its name is not valid UTF-8 (rename it)",
-    "skipped big.md: too large (split it)",
+    "skipped bad\\xff.md: its name isn't valid UTF-8. Rename it",
+    "skipped big.md: it's too large. Split it",
     "skipped c.pdf: only .md and .txt files are read",
     "skipped link.pdf: only .md and .txt files are read",
     "Inbox/a.md -> Sources/Cat trees how to build one x.md",

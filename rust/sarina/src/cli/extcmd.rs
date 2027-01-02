@@ -15,9 +15,9 @@ fn trust() -> std::sync::Arc<dyn Fn(&str) -> String + Send + Sync> {
 /// The flags after "list": the workspace (Go's `filepath.Abs` of `--cwd`, "" when that fails), or the exit status.
 fn list_flags(name: &'static str, with_trust: bool, env: &mut Env, args: &[String]) -> Result<(String, bool), i32> {
     let mut fs = crate::goflag::FlagSet::new(name);
-    fs.string("cwd", ".", "workspace directory");
+    fs.string("cwd", ".", "the folder Sarina works in");
     if with_trust {
-        fs.bool("trust-workspace-mcp", false, "also read MCP definition files in the workspace");
+        fs.bool("trust-workspace-mcp", false, "also read the MCP definition files in that folder");
     }
     let r = fs.parse(args, &mut env.stderr);
     env.flush();
@@ -51,7 +51,7 @@ pub fn mcp(env: &mut Env, args: &[String]) -> i32 {
     };
     let t = trust();
     if !policy(env, &ws, &*t).trusted {
-        env.println("MCP servers are disabled: the operator policy sets trusted=false");
+        env.println("MCP servers are turned off: your policy file sets trusted=false");
         return EXIT_OK;
     }
     // the command's environment (None: this process's, which the loader reads itself)
@@ -69,7 +69,7 @@ pub fn mcp(env: &mut Env, args: &[String]) -> i32 {
         env.println(&format!("NOTICE: {n}"));
     }
     if cfg.servers.is_empty() {
-        env.println("No MCP servers configured. Define them in ~/.sarina/mcp.json or a file named by SARINA_MCP_FILE.");
+        env.println("No MCP servers yet. Add them to ~/.sarina/mcp.json or the file SARINA_MCP_FILE names.");
     }
     for s in &cfg.servers {
         let ro = if s.read_only { "   read-only" } else { "" };
@@ -107,7 +107,7 @@ pub fn agents(env: &mut Env, args: &[String]) -> i32 {
     for p in &cat.profiles {
         let tools = match &p.tools {
             Some(t) => t.join(", "),
-            None => "everything a read-only helper may use".into(),
+            None => "everything a read-only helper can use".into(),
         };
         env.println(&format!("{}\n    {}\n    source: {}   tools: {tools}   shell: {}", p.name, p.description, p.source, p.shell));
     }

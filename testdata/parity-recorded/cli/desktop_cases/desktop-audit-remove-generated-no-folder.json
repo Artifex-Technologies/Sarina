@@ -1,5 +1,6 @@
 {
  "case": "desktop-audit --remove-generated no folder",
- "from": "go",
- "result": {"stdout": "0 generated entries removed.\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
+ "result": {"stdout": "Entries removed: 0\n", "stderr": "", "exit": 0, "requests": {"limbo": [], "http": []}, "files": {"changed": {}, "removed": []}}
 }

@@ -1,8 +1,9 @@
 {
  "case": "tiers disabled",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:0371573d28236b0b"},
+  "stdout": {"@shared": "text:5336e7daf5d2d48a"},
   "stderr": "",
   "exit": 0,
   "requests": {

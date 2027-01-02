@@ -255,7 +255,7 @@ fn vault_tidy_waits_for_the_answer_and_then_looks_again() {
         assert_eq!(out.read(&mut byte).unwrap(), 1, "the question never came: {}", shown(&asked));
         asked.push(byte[0]);
     }
-    assert!(shown(&asked).contains("Remove these 4 line(s)?"), "{}", shown(&asked));
+    assert!(shown(&asked).contains("Remove these lines (4)?"), "{}", shown(&asked));
     // meanwhile an exchange is spoken and logged, and the other month is edited by hand
     std::fs::OpenOptions::new().append(true).open(&file).unwrap().write_all(ADDED.as_bytes()).unwrap();
     std::fs::write(&other, "# Talks 2020-02\n\nrewritten by hand\n").unwrap();
@@ -264,7 +264,10 @@ fn vault_tidy_waits_for_the_answer_and_then_looks_again() {
     out.read_to_string(&mut rest).unwrap();
     let done = child.wait_with_output().unwrap();
     assert_eq!(done.status.code(), Some(0), "{}", shown(&done.stderr));
-    assert_eq!(rest, "Talks/2020-02.md changed while I was asking; left alone, run vault-tidy again\nremoved 2 line(s)\n");
+    assert_eq!(
+        rest,
+        "Talks/2020-02.md changed in the meantime, so it was left alone. To tidy it, run vault-tidy again\nLines removed: 2\n"
+    );
     assert_eq!(std::fs::read_to_string(&file).unwrap(), format!("{KEPT}{ADDED}"));
     assert_eq!(std::fs::read_to_string(&other).unwrap(), "# Talks 2020-02\n\nrewritten by hand\n");
     assert_eq!(names(&top.0.join("vault/Talks")), ["2020-01.md", "2020-02.md"]);

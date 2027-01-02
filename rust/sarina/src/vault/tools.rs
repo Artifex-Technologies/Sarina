@@ -263,7 +263,7 @@ fn open(env: &mut crate::cli::Env, name: &'static str, args: &[String]) -> Resul
     };
     let path = fs.str("path");
     if path.is_empty() {
-        env.eprintln(&format!("sarina {name}: no vault: give --path or set {ENV_VAR}"));
+        env.eprintln(&format!("sarina {name}: no vault is set. Add --path or set {ENV_VAR}"));
         return Err(2);
     }
     match Vault::open(&path) {
@@ -287,11 +287,11 @@ pub fn init_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
             1
         }
         Ok(made) if made.is_empty() => {
-            env.println("the vault is already set up; nothing changed");
+            env.println("The vault is already set up. Nothing was changed.");
             0
         }
         Ok(made) => {
-            env.println(&format!("made: {}", made.join(", ")));
+            env.println(&format!("Created: {}", made.join(", ")));
             0
         }
     }
@@ -308,7 +308,7 @@ pub fn lint_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     for p in &problems {
         env.println(&format!("{}: {}", p.path, p.what));
     }
-    env.println(&format!("{} notes, {} things to look at", notes.len(), problems.len()));
+    env.println(&format!("Notes: {}, things to look at: {}", notes.len(), problems.len()));
     i32::from(!problems.is_empty())
 }
 
@@ -324,7 +324,7 @@ pub fn search_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         env.println(&format!("{}  [{}]\n  {}", h.path, h.why.join(", "), h.snippet));
     }
     if hits.is_empty() {
-        env.println("no notes matched");
+        env.println("No notes match.");
     }
     0
 }
@@ -343,7 +343,7 @@ pub fn note_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         text = gotext::trim_space(&gotext::lossy(&b)).to_string();
     }
     if text.is_empty() {
-        env.eprintln("sarina note: nothing to note (give the text, or pipe it in)");
+        env.eprintln("sarina note: there's no text. Type it after the command, or pipe it in");
         return 2;
     }
     let (today, hm) = local_now();
@@ -358,7 +358,7 @@ pub fn note_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     }
     match v.write(None, &name, &line, mode, &today) {
         Ok(res) => {
-            env.println(&format!("noted in {}", res.path));
+            env.println(&format!("Saved in {}", res.path));
             0
         }
         Err(e) => {
@@ -390,7 +390,7 @@ pub fn lessons_command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
             env.flush();
         }
         _ => {
-            env.eprintln("sarina lessons: list or digest");
+            env.eprintln("sarina lessons: use list or digest");
             return 2;
         }
     }

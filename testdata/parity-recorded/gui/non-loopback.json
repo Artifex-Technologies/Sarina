@@ -1,9 +1,10 @@
 {
  "case": "non-loopback",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "responses": [],
-  "stderr": "sarina gui: refusing to listen on 0.0.0.0. The console has no accounts and may hold shell access, so it only binds to a loopback address.\n",
+  "stderr": "sarina gui: can't listen on 0.0.0.0. The console has no sign-in and might be allowed to run commands, so it's only available on your own computer (127.0.0.1, ::1, or localhost).\n",
   "stdout": "",
   "exit": 2,
   "requests": [],

@@ -43,6 +43,18 @@ pub fn bytes(v: &Value) -> Vec<u8> {
     }
 }
 
+/// A fixture's answer with Go's sentences replaced by the ones Sarina shows now: `words` holds each of Go's texts that was
+/// worded anew on purpose (SAR-271) beside the exact new one. The fixture itself stays as Go wrote it, and everything
+/// around a sentence must still be Go's.
+pub fn reworded(v: &Value, words: &[(&str, &str)]) -> Value {
+    match v {
+        Value::String(s) => Value::String(words.iter().fold(s.clone(), |t, (go, now)| t.replace(go, now))),
+        Value::Array(a) => Value::Array(a.iter().map(|x| reworded(x, words)).collect()),
+        Value::Object(m) => Value::Object(m.iter().map(|(k, x)| (k.clone(), reworded(x, words))).collect()),
+        _ => v.clone(),
+    }
+}
+
 /// Bytes as the fixture writes them.
 pub fn text(b: &[u8]) -> Value {
     match std::str::from_utf8(b) {

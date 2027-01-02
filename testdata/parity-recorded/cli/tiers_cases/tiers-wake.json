@@ -1,8 +1,9 @@
 {
  "case": "tiers wake",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:46deb7ea651980a7"},
+  "stdout": {"@shared": "text:665645ba515ac3b0"},
   "stderr": "",
   "exit": 0,
   "requests": {

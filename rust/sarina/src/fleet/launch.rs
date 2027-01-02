@@ -34,8 +34,8 @@ const FORMS: &[(&str, Kind, &[&str], &[&str])] = &[
 
 /// Go's `Unsupported`: agents Omarchy can launch that this deliberately does not, with why (sorted by name).
 const UNSUPPORTED: &[(&str, &str)] = &[
-    ("crush", "its only prompt-seeded mode (`crush run`) never asks for approval"),
-    ("openclaw", "it needs Omarchy's own launcher to attach to its gateway"),
+    ("crush", "its only mode that takes a prompt (`crush run`) never asks for approval"),
+    ("openclaw", "only Omarchy's own launcher can connect it to its gateway"),
 ];
 
 /// Go's `NoApprovalPrompts`: agents that never ask; launching one is unattended whatever Sarina passes.
@@ -72,19 +72,19 @@ struct Proposal {
 impl Proposal {
     /// Go's `AsText`: never the prompt itself.
     fn as_text(&self) -> String {
-        let mut approval = "  approval: Sarina passes no auto-approve flag".to_string();
+        let mut approval = "  approval: Sarina doesn't turn on automatic approval".to_string();
         if !no_approval_prompts(&self.agent) {
-            approval.push_str("; the agent will ask before acting");
+            approval.push_str(", so the agent asks before it does something");
         }
         let mut lines = vec![
-            format!("Proposed launch: {}", self.agent),
+            format!("Agent to start: {}", self.agent),
             format!("  command : {}", self.display),
-            format!("  cwd     : {}", crate::gotext::lossy(&self.cwd)),
+            format!("  folder  : {}", crate::gotext::lossy(&self.cwd)),
             format!("  prompt  : {} characters", self.prompt_length),
             approval,
         ];
         if self.binary_path.is_empty() {
-            lines.push(format!("  warning : `{}` was not found on PATH", self.argv[0]));
+            lines.push(format!("  warning : `{}` isn't installed, or isn't on PATH", self.argv[0]));
         }
         for w in &self.warnings {
             lines.push(format!("  warning : {w}"));
@@ -119,22 +119,22 @@ fn sha256_hex(b: &[u8]) -> String {
 /// Go's `PlanLaunch` with `exec.LookPath`: the launch described, or why it cannot be.
 fn plan(agent: &str, prompt: &str, cwd: &[u8]) -> Result<Proposal, String> {
     if let Some(reason) = unsupported(agent) {
-        return Err(format!("{agent} is not supported: {reason}."));
+        return Err(format!("Sarina can't start {agent}: {reason}."));
     }
     let Some((kind, head, attach)) = form(agent) else {
-        return Err(format!("unknown agent {}; supported: {}", crate::gotext::quote(agent), supported_agents().join(", ")));
+        return Err(format!("there's no agent {}. Sarina can start: {}", crate::gotext::quote(agent), supported_agents().join(", ")));
     };
     let n = prompt.chars().count();
     if n > MAX_PROMPT_LENGTH {
-        return Err(format!("prompt is {n} characters; the limit is {MAX_PROMPT_LENGTH}"));
+        return Err(format!("the prompt is {n} characters, and the limit is {MAX_PROMPT_LENGTH}"));
     }
     if prompt.contains('\0') {
-        return Err("prompt contains a NUL byte".into());
+        return Err("the prompt contains a NUL byte".into());
     }
     let display = build_argv(kind, head, attach, if prompt.is_empty() { "" } else { "<prompt>" }).join(" ");
     let mut warnings = Vec::new();
     if no_approval_prompts(agent) {
-        warnings.push(format!("{agent} has no approval prompts of its own, so it will run unattended"));
+        warnings.push(format!("{agent} never asks for approval, so it does everything without asking you"));
     }
     let cwd: &[u8] = if cwd.is_empty() { b"." } else { cwd };
     let mut abs = crate::gopath::abs(cwd).unwrap_or_else(|_| cwd.to_vec());
@@ -202,7 +202,7 @@ fn audit(p: &Proposal, prompt: &str, outcome: &str, log: &[u8], detail: &str) ->
         .open(crate::gopath::os_path(log))
         .map_err(|e| crate::goerr::path("open", log, &e))?;
     if !f.metadata().is_ok_and(|m| m.file_type().is_file()) {
-        return Err(format!("{} is not a regular file", crate::gotext::lossy(log)));
+        return Err(format!("{} isn't a regular file", crate::gotext::lossy(log)));
     }
     f.write_all(format!("{line}\n").as_bytes()).map_err(|e| crate::goerr::path("write", log, &e))
 }
@@ -212,21 +212,21 @@ fn audit(p: &Proposal, prompt: &str, outcome: &str, log: &[u8], detail: &str) ->
 fn launch(p: &Proposal, prompt: &str, confirmed: bool, log: &[u8]) -> Result<i32, String> {
     let refuse = |detail: &str, e: String| -> Result<i32, String> {
         if let Err(aerr) = audit(p, prompt, "refused", log, detail) {
-            return Err(format!("{e} (and the audit log could not be written: {aerr})"));
+            return Err(format!("{e} (the audit log couldn't be written either: {aerr})"));
         }
         Err(e)
     };
     if sha256_hex(prompt.as_bytes()) != p.prompt_sha256 {
-        return refuse("prompt differs from the proposal", "prompt does not match the proposal that was shown".into());
+        return refuse("prompt differs from the proposal", "the prompt isn't the one that was shown, so nothing was started".into());
     }
     if !confirmed {
-        return refuse("not confirmed by the operator", "launch was not confirmed".into());
+        return refuse("not confirmed by the operator", "you didn't confirm, so nothing was started".into());
     }
     if p.binary_path.is_empty() {
-        return refuse(&format!("{} not on PATH", p.argv[0]), format!("`{}` was not found on PATH", p.argv[0]));
+        return refuse(&format!("{} not on PATH", p.argv[0]), format!("`{}` isn't installed, or isn't on PATH", p.argv[0]));
     }
     if let Err(e) = audit(p, prompt, "launched", log, "") {
-        return Err(format!("not launching: the audit log could not be written: {e}"));
+        return Err(format!("nothing was started, because the audit log couldn't be written: {e}"));
     }
     // Go's exec.Command: the program found on PATH now, argv[0] as given, the folder entered at the start
     let path = crate::tools::exec::look_path_go(&p.argv[0])?;
@@ -273,14 +273,14 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     let usage_line =
         format!("usage: sarina fleet-launch AGENT [PROMPT] [--cwd DIR] [--yes]\n  supported agents: {}", supported_agents().join(", "));
     fs.usage_header(&usage_line);
-    fs.string("cwd", ".", "directory to launch the agent in");
-    fs.bool("yes", false, "skip the question; the launched agent still asks before acting");
+    fs.string("cwd", ".", "folder to start the agent in");
+    fs.bool("yes", false, "don't ask before starting. What the agent itself asks doesn't change");
     let pos = match split_args(&mut fs, args, env) {
         Ok(p) => p,
         Err(code) => return code,
     };
     if pos.is_empty() || pos.len() > 2 {
-        env.eprintln("sarina fleet-launch: expected AGENT and at most one PROMPT");
+        env.eprintln("sarina fleet-launch: give an AGENT and at most one PROMPT");
         fs.usage(&mut env.stderr);
         env.flush();
         return 2;
@@ -290,12 +290,12 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     if unsupported(agent).is_none() && form(agent).is_none() {
         let mut all = supported_agents();
         all.extend(UNSUPPORTED.iter().map(|u| u.0));
-        env.eprintln(&format!("sarina fleet-launch: invalid agent {} (choose from {})", crate::gotext::quote(agent), all.join(", ")));
+        env.eprintln(&format!("sarina fleet-launch: there's no agent {}. Choose one of: {}", crate::gotext::quote(agent), all.join(", ")));
         return 2;
     }
     let cwd = fs.str("cwd");
     if !super::stat(cwd.as_bytes()).is_some_and(|s| s.is_dir) {
-        env.println(&format!("fleet-launch: --cwd {} is not a directory", crate::gotext::quote(&cwd)));
+        env.println(&format!("fleet-launch: --cwd {} isn't a folder", crate::gotext::quote(&cwd)));
         return 2;
     }
     let proposal = match plan(agent, prompt, cwd.as_bytes()) {
@@ -309,10 +309,12 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
     let log = audit_log_path(&env.getenv_fn(), &super::home_of(env));
     if !fs.is_true("yes") {
         if !stdin_is_char_device() {
-            env.println("Not launching: standard input is not a terminal, so there is no one to confirm. Re-run interactively, or pass --yes to skip the question.");
+            env.println(
+                "Nothing was started, because nobody can confirm it here. Run this in a terminal, or add --yes to skip the question.",
+            );
             return 2;
         }
-        env.stdout.extend_from_slice(b"Launch? [y/N] ");
+        env.stdout.extend_from_slice(b"Start this agent? [y/N] ");
         env.flush();
         let mut line = Vec::new();
         {
@@ -322,12 +324,12 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
         // Go's ReadString: an error (the end of input too) with nothing read is no answer
         if line.is_empty() {
             env.println("");
-            env.println("Not launching: no answer was given.");
+            env.println("No answer, so nothing was started.");
             return 2;
         }
         let a = crate::gotext::to_lower(crate::gotext::trim_space(&crate::gotext::lossy(&line)));
         if a != "y" && a != "yes" {
-            env.println("Cancelled.");
+            env.println("Canceled. Nothing was started.");
             // the refusal is audited too: every attempt is recorded
             let _ = launch(&proposal, prompt, false, &log);
             return 1;

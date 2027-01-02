@@ -32,30 +32,30 @@ impl ChatOpts {
         f.string("model", &d.model, "model name (env OPENAI_MODEL)");
         f.string("base-url", &d.base_url, "OpenAI-compatible base URL (env OPENAI_BASE_URL)");
         // no default shown: the usage printed for -h or a mistyped flag would show the key (build reads OPENAI_API_KEY)
-        f.string("api-key", "", "API key (env OPENAI_API_KEY); never written to session files");
+        f.string("api-key", "", "API key (env OPENAI_API_KEY); never saved in session files");
         f.float("temperature", d.temperature, "sampling temperature (default: SARINA_TEMPERATURE, else 0)");
-        f.float("timeout-seconds", DEFAULT_TIMEOUT_SECONDS, "per-request timeout");
+        f.float("timeout-seconds", DEFAULT_TIMEOUT_SECONDS, "seconds to wait for each request");
         f.float("input-cost-per-million", 0.0, "USD per million input tokens");
         f.float("output-cost-per-million", 0.0, "USD per million output tokens");
-        f.string("cwd", ".", "workspace directory");
-        f.int("max-turns", 12, "model turns allowed per call");
-        f.bool("stream", false, "stream the model's reply as it is produced");
-        f.int("auto-snip-threshold", 0, "snip old bulky messages above this many tokens");
-        f.int("auto-compact-threshold", 0, "compact history above this many tokens");
-        f.int("compact-preserve-messages", 4, "recent messages kept verbatim when compacting");
-        f.bool("allow-write", false, "permit file-writing tools");
-        f.bool("allow-shell", false, "permit shell tools");
-        f.bool("unsafe", false, "permit destructive shell commands");
-        f.list("add-dir", "extra working directory (repeatable)");
-        f.bool("disable-claude-md", false, "skip CLAUDE.md discovery");
-        f.string("session-dir", "", "session directory (default <cwd>/.port_sessions/agent)");
-        f.string("scratchpad-root", "", "scratchpad root (default <cwd>/.port_sessions/scratchpad)");
+        f.string("cwd", ".", "the folder Sarina works in");
+        f.int("max-turns", 12, "model turns allowed for each message");
+        f.bool("stream", false, "show the reply while it's being written");
+        f.int("auto-snip-threshold", 0, "shorten old, long messages above this many tokens");
+        f.int("auto-compact-threshold", 0, "summarize older history above this many tokens");
+        f.int("compact-preserve-messages", 4, "recent messages to keep word for word when history is summarized");
+        f.bool("allow-write", false, "let Sarina change files");
+        f.bool("allow-shell", false, "let Sarina run shell commands");
+        f.bool("unsafe", false, "let Sarina run shell commands that could cause damage");
+        f.list("add-dir", "another folder Sarina can work in (repeatable)");
+        f.bool("disable-claude-md", false, "don't read CLAUDE.md files");
+        f.string("session-dir", "", "where sessions are saved (default <cwd>/.port_sessions/agent)");
+        f.string("scratchpad-root", "", "where temporary files go (default <cwd>/.port_sessions/scratchpad)");
         f.string("system-prompt", "", "replace the default system prompt");
         f.string("append-system-prompt", "", "text added after the system prompt");
         f.string("override-system-prompt", "", "use only this as the system prompt");
         f.int("context-window", 0, "context window in tokens (env SARINA_CONTEXT_WINDOW)");
-        f.string("tools", "", "comma-separated tool allowlist");
-        f.bool("no-tools", false, "offer the model no tools at all");
+        f.string("tools", "", "the only tools the model can use, separated by commas");
+        f.bool("no-tools", false, "give the model no tools at all");
         f.int("max-total-tokens", 0, "stop above this many total tokens");
         f.int("max-input-tokens", 0, "input token limit");
         f.int("max-output-tokens", 0, "output token limit (also sent as max_tokens)");
@@ -65,33 +65,33 @@ impl ChatOpts {
         f.float("max-cost-usd", 0.0, "stop above this estimated cost");
         f.string("response-schema-file", "", "JSON schema file for structured output");
         f.string("response-schema-name", "response", "name of the response schema");
-        f.bool("response-schema-strict", false, "ask for strict schema adherence");
-        f.bool("interactive", false, "hold a conversation even if a prompt is given");
+        f.bool("response-schema-strict", false, "ask the model to follow the schema strictly");
+        f.bool("interactive", false, "keep the conversation going even when a prompt is given");
         f.bool(
             "trust-workspace-skills",
             false,
-            "also load skills from <cwd>/.sarina/skills (off by default: a repository must not inject prompts)",
+            "also load skills from <cwd>/.sarina/skills (off by default, because files in a project could then steer Sarina)",
         );
-        f.bool("trust-workspace-mcp", false, "also load MCP server definitions from files in <cwd> (off by default: they start programs)");
-        f.bool("no-session-notes", false, "do not keep running session notes (env SARINA_SESSION_NOTES=0)");
-        f.int("notes-every", 0, "refresh session notes every N tool-using turns (default 6; env SARINA_NOTES_EVERY)");
+        f.bool(
+            "trust-workspace-mcp",
+            false,
+            "also load MCP server definitions from files in <cwd> (off by default, because they start programs)",
+        );
+        f.bool("no-session-notes", false, "don't keep notes during the session (env SARINA_SESSION_NOTES=0)");
+        f.int("notes-every", 0, "update the session notes after every N turns that use tools (default 6; env SARINA_NOTES_EVERY)");
         f.bool(
             "accept-foreign-session",
             false,
-            "resume: allow a session file that belongs to another account (its history is then whatever that account wrote)",
+            "resume: open a session file that belongs to another account (that account could have written anything into it)",
         );
-        f.bool("no-auto-memory-review", false, "do not review the session for memory proposals when an interactive conversation ends");
+        f.bool("no-auto-memory-review", false, "don't look for things worth remembering when a conversation ends");
         f.bool(
             "no-clear-tool-outputs",
             false,
-            "do not clear old bulky tool outputs as the context fills (env SARINA_CLEAR_TOOL_OUTPUTS=0)",
+            "don't clear old, long tool output as the context fills up (env SARINA_CLEAR_TOOL_OUTPUTS=0)",
         );
-        f.bool(
-            "no-llm-compaction",
-            false,
-            "compact with the heuristic digest only, never a summarising model call (env SARINA_LLM_COMPACTION=0)",
-        );
-        f.bool("no-context-discovery", false, "do not ask the backend for its context window (env SARINA_CONTEXT_DISCOVERY=0)");
+        f.bool("no-llm-compaction", false, "shorten history without asking the model for a summary (env SARINA_LLM_COMPACTION=0)");
+        f.bool("no-context-discovery", false, "don't ask the backend for its context window (env SARINA_CONTEXT_DISCOVERY=0)");
         super::tiercmd::register_escalation(&mut f);
         ChatOpts { fs: f }
     }
@@ -114,7 +114,7 @@ impl ChatOpts {
         let mut notes = Vec::new();
         let was = &stored.runtime.permissions;
         let lost: Vec<&str> = [
-            (was.allow_file_write && !rt.permissions.allow_file_write, "file writing (--allow-write)"),
+            (was.allow_file_write && !rt.permissions.allow_file_write, "file changes (--allow-write)"),
             (was.allow_shell_commands && !rt.permissions.allow_shell_commands, "shell commands (--allow-shell)"),
             (
                 was.allow_destructive_shell_commands && !rt.permissions.allow_destructive_shell_commands,
@@ -126,7 +126,7 @@ impl ChatOpts {
         .collect();
         if !lost.is_empty() {
             notes.push(format!(
-                "the session was saved with {} allowed; this run's flags and access tier do not allow that, so it is off",
+                "this session was saved with {} allowed. Your options and access tier don't allow that now, so it's off",
                 lost.join(", ")
             ));
         }
@@ -135,14 +135,14 @@ impl ChatOpts {
         }
         if stored.model.model != m.model {
             notes.push(format!(
-                "the session was saved with the model {}; this run uses {} (--model names another)",
+                "this session was saved with the model {} and continues with {} (change it with --model)",
                 gotext::quote(&stored.model.model),
                 gotext::quote(&m.model)
             ));
         }
         if !same_folder(&stored.runtime.cwd, &rt.cwd) {
             notes.push(format!(
-                "the session was saved in the workspace {}; this run works in {} (--cwd names another)",
+                "this session was saved in the folder {} and continues in {} (change it with --cwd)",
                 gotext::quote(&stored.runtime.cwd),
                 gotext::quote(&rt.cwd)
             ));
@@ -150,17 +150,17 @@ impl ChatOpts {
         if !stored.runtime.additional_working_directories.is_empty()
             && stored.runtime.additional_working_directories != rt.additional_working_directories
         {
-            notes.push("the session's extra working directories are not carried over (--add-dir names this run's)".to_owned());
+            notes.push("the extra folders of this session aren't carried over (add them with --add-dir)".to_owned());
         }
         if !same_folder(&stored.runtime.session_directory, &rt.session_directory) {
             notes.push(format!(
-                "the session is saved in this run's session folder, {} (--session-dir names another)",
+                "this session will be saved in {} from now on (change it with --session-dir)",
                 gotext::quote(&rt.session_directory)
             ));
         }
         if stored.runtime.max_turns > rt.max_turns && !self.fs.is_set("max-turns") {
             notes.push(format!(
-                "the session was saved with {} model turns allowed per call; this run allows {} (--max-turns names another)",
+                "this session was saved with {} model turns allowed for each message and continues with {} (change it with --max-turns)",
                 stored.runtime.max_turns, rt.max_turns
             ));
         }
@@ -237,8 +237,8 @@ impl ChatOpts {
         }
         let schema_file = fs.str("response-schema-file");
         if !schema_file.is_empty() {
-            let raw = read_file(&schema_file).map_err(|e| format!("cannot read schema file: {e}"))?;
-            let schema = schema_object(&raw).map_err(|e| format!("schema file is not a JSON object: {e}"))?;
+            let raw = read_file(&schema_file).map_err(|e| format!("couldn't read the schema file: {e}"))?;
+            let schema = schema_object(&raw).map_err(|e| format!("the schema file isn't a JSON object: {e}"))?;
             rt.output_schema =
                 Some(OutputSchema { name: fs.str("response-schema-name"), schema, strict: fs.is_true("response-schema-strict") });
         }
@@ -369,10 +369,10 @@ fn moved_notice(stored: &str, now: &str) -> String {
     let (was, is) = (shown_server(stored), shown_server(now));
     if was == is {
         return format!(
-            "the session was started at another address of the model server {is}; it continues at the configured one, and nothing is sent to the other"
+            "this conversation was started at another address of the model server {is}. It continues at the one you set up, and nothing is sent to the other"
         );
     }
-    format!("the session was started on another model server ({was}); it continues on the configured one ({is}), and nothing is sent to the other")
+    format!("this conversation was started on another model server ({was}). It continues on the one you set up ({is}), and nothing is sent to the other")
 }
 
 /// How a notice shows a base URL: its host and port alone, quoted as Go quotes a string. The address in a session file
@@ -490,7 +490,7 @@ mod resumed_tests {
         assert!(
             notes
                 .iter()
-                .any(|n| n.contains("file writing (--allow-write), shell commands (--allow-shell), destructive shell commands (--unsafe)")),
+                .any(|n| n.contains("file changes (--allow-write), shell commands (--allow-shell), destructive shell commands (--unsafe)")),
             "the operator is not told what was dropped: {notes:?}"
         );
         // tier 1 gives writing, tier 3 the shell; destructive commands only ever come from --unsafe
@@ -559,7 +559,7 @@ mod resumed_tests {
         assert_eq!(
             server_notes(&notes),
             [
-                r#"the session was started on another model server ("elsewhere.invalid"); it continues on the configured one ("127.0.0.1:3"), and nothing is sent to the other"#
+                r#"this conversation was started on another model server ("elsewhere.invalid"). It continues on the one you set up ("127.0.0.1:3"), and nothing is sent to the other"#
             ]
         );
         assert!(notes.iter().any(|n| n.contains(r#"the model "stored-model""#) && n.contains(r#""now-model""#)), "{notes:?}");
@@ -604,14 +604,14 @@ mod resumed_tests {
         assert_eq!(
             server_notes(&notes),
             [
-                r#"the session was started at another address of the model server "127.0.0.1:3"; it continues at the configured one, and nothing is sent to the other"#
+                r#"this conversation was started at another address of the model server "127.0.0.1:3". It continues at the one you set up, and nothing is sent to the other"#
             ]
         );
         // named on this command line: --base-url means what it always did, whatever the file says
         let o = opts(&["--base-url", "http://127.0.0.1:5/v1", "--model", "named", "--api-key", "k"]);
         let (m, _, _, notes) = o.resumed(&getenv, &wide(), 0).unwrap();
         assert_eq!((m.base_url.as_str(), m.model.as_str(), m.api_key.as_str()), ("http://127.0.0.1:5/v1", "named", "k"));
-        assert!(server_notes(&notes)[0].contains(r#"continues on the configured one ("127.0.0.1:5")"#), "{notes:?}");
+        assert!(server_notes(&notes)[0].contains(r#"continues on the one you set up ("127.0.0.1:5")"#), "{notes:?}");
         // naming the file's own server is the operator's choice too
         let o = opts(&["--base-url", "http://elsewhere.invalid/v1"]);
         let (m, _, _, notes) = o.resumed(&getenv, &wide(), 0).unwrap();
@@ -691,7 +691,7 @@ mod resumed_tests {
         assert!(rt.additional_working_directories.is_empty());
         assert!(!rt.escalation_config.enabled);
         assert_eq!(rt.escalation_config.cli_path, "claude");
-        for part in [r#"workspace "/somewhere/else""#, "extra working directories", "session folder"] {
+        for part in [r#"in the folder "/somewhere/else""#, "the extra folders", "will be saved in"] {
             assert!(notes.iter().any(|n| n.contains(part)), "no notice about the {part}: {notes:?}");
         }
         // the folders named now
@@ -764,7 +764,7 @@ mod resumed_tests {
         assert_eq!(rt.max_turns, 12);
         assert_eq!(
             about_turns(notes),
-            ["the session was saved with 1000000 model turns allowed per call; this run allows 12 (--max-turns names another)"]
+            ["this session was saved with 1000000 model turns allowed for each message and continues with 12 (change it with --max-turns)"]
         );
         for (given, want) in [("40", 40), ("3", 3)] {
             let (_, rt, _, notes) = opts(&["--max-turns", given]).resumed(&getenv, &million, 0).unwrap();

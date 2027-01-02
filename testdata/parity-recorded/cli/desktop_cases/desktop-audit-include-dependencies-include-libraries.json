@@ -1,8 +1,9 @@
 {
  "case": "desktop-audit --include-dependencies --include-libraries",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:1ef24f9ea6e7844c"},
+  "stdout": {"@shared": "text:cf44e8b1fcf9c383"},
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

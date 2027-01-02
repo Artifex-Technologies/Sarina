@@ -1,8 +1,9 @@
 {
  "case": "desktop-audit --remove-generated default target",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@lines": ["removed /tmp/parity/w/home/.local/share/applications/sarina-x.desktop", "1 generated entries removed.", ""]},
+  "stdout": {"@lines": ["removed /tmp/parity/w/home/.local/share/applications/sarina-x.desktop", "Entries removed: 1", ""]},
   "stderr": "",
   "exit": 0,
   "requests": {"limbo": [], "http": []},

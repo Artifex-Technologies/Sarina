@@ -1,6 +1,7 @@
 {
  "case": "session directories",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
   "responses": [
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID0\",\"tools\":12}\n"}],
@@ -14,7 +15,7 @@
    ],
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Transfer-Encoding: chunked\r", "\r", ""]}, "@text": {"@shared": "text:4d8741ce33f0be4f"}}]
   ],
-  "stderr": {"@shared": "text:0228461c3ec9bf9f"},
+  "stderr": {"@shared": "text:92caa57b5d56c679"},
   "stdout": "",
   "exit": 0,
   "requests": [

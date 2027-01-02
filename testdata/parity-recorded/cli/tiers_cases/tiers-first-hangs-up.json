@@ -1,8 +1,9 @@
 {
  "case": "tiers first hangs up",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:9fc92c98fcc1b1c9"},
+  "stdout": {"@shared": "text:8af6b8ee0cef357d"},
   "stderr": "",
   "exit": 0,
   "requests": {

@@ -85,22 +85,31 @@ pub fn service(env: &mut Env, args: &[String]) -> i32 {
     };
     let d = model_from_env(&*getenv);
     let mut fs = FlagSet::new("service");
-    fs.string("host", "127.0.0.1", "address to bind (a loopback address: the service answers on no other)");
+    fs.string("host", "127.0.0.1", "address to listen on (only your own computer's: 127.0.0.1, ::1, or localhost)");
     fs.int("port", 8899, "port to listen on");
-    fs.string("token", "", "bearer token required on every endpoint but /healthz (env SARINA_SERVICE_TOKEN); empty = no authentication");
+    fs.string("token", "", "bearer token needed for everything except /healthz (env SARINA_SERVICE_TOKEN); empty: no authentication");
     fs.string("model", &d.model, "default model (env OPENAI_MODEL)");
     fs.string("base-url", &d.base_url, "default OpenAI-compatible endpoint (env OPENAI_BASE_URL)");
     fs.string("api-key", "", "default API key (env OPENAI_API_KEY)");
-    fs.string("session-dir", ".port_sessions/agent", "where agent sessions persist");
-    fs.string("scratchpad-root", ".port_sessions/scratchpad", "scratchpad root");
-    fs.int("max-sessions", 20, "pool bound (least recently used sessions are evicted)");
-    fs.tribool("permit-shell", "let callers set allow_shell (default: only when a token is set; env SARINA_SERVICE_PERMIT_SHELL)");
-    fs.tribool("permit-write", "let callers set allow_write (default: only when a token is set; env SARINA_SERVICE_PERMIT_WRITE)");
+    fs.string("session-dir", ".port_sessions/agent", "where sessions are saved");
+    fs.string("scratchpad-root", ".port_sessions/scratchpad", "where temporary files go");
+    fs.int("max-sessions", 20, "how many sessions to keep open (the least recently used is closed first)");
+    fs.tribool(
+        "permit-shell",
+        "let callers allow shell commands with allow_shell (default: only if there's a token; env SARINA_SERVICE_PERMIT_SHELL)",
+    );
+    fs.tribool(
+        "permit-write",
+        "let callers allow file changes with allow_write (default: only if there's a token; env SARINA_SERVICE_PERMIT_WRITE)",
+    );
     fs.tribool(
         "permit-backend-override",
-        "let callers set base_url/api_key (default: only when a token is set; env SARINA_SERVICE_PERMIT_BACKEND)",
+        "let callers set base_url and api_key (default: only if there's a token; env SARINA_SERVICE_PERMIT_BACKEND)",
     );
-    fs.list("cwd-root", "restrict session cwd to this directory (repeatable; env SARINA_SERVICE_CWD_ROOTS, path list); none = anywhere");
+    fs.list(
+        "cwd-root",
+        "only let sessions work in this folder (repeatable; env SARINA_SERVICE_CWD_ROOTS, a path list); without it: anywhere",
+    );
     register_escalation(&mut fs);
     let mut err = Vec::new();
     let parsed = fs.parse(args, &mut err);
@@ -120,7 +129,7 @@ pub fn service(env: &mut Env, args: &[String]) -> i32 {
     let host = fs.str("host");
     if !is_loopback_host(&host) {
         env.eprintln(&format!(
-            "sarina service: refusing to listen on {host}. The service answers only on a loopback address (127.0.0.1, ::1 or localhost)."
+            "sarina service: can't listen on {host}. The service is only available on your own computer (127.0.0.1, ::1, or localhost)."
         ));
         return EXIT_USAGE;
     }
@@ -162,9 +171,9 @@ pub fn service(env: &mut Env, args: &[String]) -> i32 {
 /// Go's `banner`.
 fn banner(env: &mut Env, cfg: &Config, addr: &str) {
     if cfg.token.is_empty() {
-        env.eprintln("WARNING: no token is configured. Unauthenticated requests are accepted.");
+        env.eprintln("WARNING: no token is set, so any program on your computer can use this service.");
         env.eprintln(
-            "         Set SARINA_SERVICE_TOKEN or --token. Without a token callers cannot be granted shell, write or backend overrides.",
+            "         Set SARINA_SERVICE_TOKEN or --token. Without a token, callers can't turn on commands, file changes, or another model server unless a --permit flag allows it.",
         );
     }
     let auth = if cfg.token.is_empty() { "OFF" } else { "on" };
@@ -200,7 +209,7 @@ mod tests {
                 assert_eq!(service(&mut env, &args), EXIT_USAGE, "--host {host:?} {token:?}");
                 let err = String::from_utf8_lossy(&env.stderr).into_owned();
                 let want = format!(
-                    "sarina service: refusing to listen on {host}. The service answers only on a loopback address (127.0.0.1, ::1 or localhost).\n"
+                    "sarina service: can't listen on {host}. The service is only available on your own computer (127.0.0.1, ::1, or localhost).\n"
                 );
                 assert_eq!(err, want);
             }

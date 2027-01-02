@@ -240,7 +240,7 @@ fn conversation() -> Vec<Say> {
 
 /// The real question as it stands on the screen, whole.
 fn real_question() -> String {
-    let how = "secret-shaped values removed; refused if it holds a capture dump";
+    let how = "without what looks like a password or a key; not sent if it contains an RF or NFC capture";
     sarina::council::confirm_prompt(&[format!("  - far (advice.example.invalid, remote): {how}")], REAL)
 }
 

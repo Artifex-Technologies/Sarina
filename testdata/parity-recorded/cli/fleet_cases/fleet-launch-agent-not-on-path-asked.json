@@ -1,19 +1,9 @@
 {
  "case": "fleet-launch agent not on PATH, asked",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {
-   "@lines": [
-    "Proposed launch: codex",
-    "  command : codex -- <prompt>",
-    "  cwd     : /tmp/parity/w/ws",
-    "  prompt  : 1 characters",
-    "  approval: Sarina passes no auto-approve flag; the agent will ask before acting",
-    "  warning : `codex` was not found on PATH",
-    "Launch? [y/N] fleet-launch: `codex` was not found on PATH",
-    ""
-   ]
-  },
+  "stdout": {"@shared": "text:daed058ccffb7a1b"},
   "stderr": "",
   "exit": 2,
   "requests": {"limbo": [], "http": []},

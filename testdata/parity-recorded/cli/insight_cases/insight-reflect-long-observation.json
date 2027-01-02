@@ -1,8 +1,9 @@
 {
  "case": "insight reflect long observation",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": {"@shared": "text:c36bf45c7bdb7a0a"},
+  "stdout": {"@shared": "text:c70147f21b226a53"},
   "stderr": "",
   "exit": 0,
   "requests": {

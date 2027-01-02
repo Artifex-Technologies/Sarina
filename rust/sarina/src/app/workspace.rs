@@ -58,7 +58,7 @@ pub fn choose(flag: &str, home: &str) -> Result<Chosen, String> {
         return super::state::abs_dir(&named).map(Chosen::Given).map_err(|e| e.msg);
     }
     if default.is_empty() {
-        return Err("no home folder (HOME is not an absolute path), so no workspace".into());
+        return Err("there's no workspace, because HOME isn't set to an absolute path".into());
     }
     match prepare(home) {
         Ok(p) => Ok(Chosen::Default(p)),
@@ -78,11 +78,11 @@ fn euid() -> u32 {
 /// below the home folder without following a link; its path, links in the home folder's own path resolved.
 pub fn prepare(home: &str) -> Result<String, String> {
     let home = crate::testguard::checked_home(home);
-    let c = CString::new(home).map_err(|_| "the home folder is not a usable path".to_owned())?;
+    let c = CString::new(home).map_err(|_| "your home folder can't be used as a path".to_owned())?;
     // SAFETY: a NUL-terminated path; the descriptor is owned by the File below.
     let fd = unsafe { libc::open(c.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC) };
     if fd < 0 {
-        return Err(format!("cannot open the home folder {home}: {}", std::io::Error::last_os_error()));
+        return Err(format!("couldn't open your home folder {home}: {}", std::io::Error::last_os_error()));
     }
     // SAFETY: fd was just opened and is owned here.
     let mut dir = unsafe { std::fs::File::from_raw_fd(fd) };
@@ -98,13 +98,13 @@ pub fn prepare(home: &str) -> Result<String, String> {
 /// The folder `name` in `parent`, made (0700) when missing, opened without following a link and checked: a folder,
 /// this account's, not writable by the group or others.
 fn step(parent: &std::fs::File, name: &str, shown: &str) -> Result<std::fs::File, String> {
-    let c = CString::new(name).map_err(|_| format!("{shown} is not a usable path"))?;
+    let c = CString::new(name).map_err(|_| format!("{shown} can't be used as a path"))?;
     // mkdirat never follows a link at the name (it is EEXIST), and its mode is only ever narrowed by the umask
     // SAFETY: a descriptor of an open folder and a NUL-terminated name.
     if unsafe { libc::mkdirat(parent.as_raw_fd(), c.as_ptr(), 0o700) } != 0 {
         let e = std::io::Error::last_os_error();
         if e.raw_os_error() != Some(libc::EEXIST) {
-            return Err(format!("cannot make {shown}: {e}"));
+            return Err(format!("couldn't create {shown}: {e}"));
         }
     }
     // SAFETY: as above; O_NOFOLLOW refuses a link at the name, O_DIRECTORY anything that is not a folder.
@@ -121,18 +121,18 @@ fn step(parent: &std::fs::File, name: &str, shown: &str) -> Result<std::fs::File
         };
         return Err(match kind {
             libc::S_IFLNK => format!("{shown} is a symbolic link"),
-            0 | libc::S_IFDIR => format!("cannot open {shown}: {e}"),
-            _ => format!("{shown} is not a folder"),
+            0 | libc::S_IFDIR => format!("couldn't open {shown}: {e}"),
+            _ => format!("{shown} isn't a folder"),
         });
     }
     // SAFETY: fd was just opened and is owned here.
     let f = unsafe { std::fs::File::from_raw_fd(fd) };
-    let m = f.metadata().map_err(|e| format!("cannot read {shown}: {e}"))?;
+    let m = f.metadata().map_err(|e| format!("couldn't read {shown}: {e}"))?;
     if m.uid() != euid() {
         return Err(format!("{shown} belongs to another account"));
     }
     if m.mode() & 0o022 != 0 {
-        return Err(format!("{shown} may be written by other accounts (mode {:o})", m.mode() & 0o7777));
+        return Err(format!("{shown} can be changed by other accounts (mode {:o})", m.mode() & 0o7777));
     }
     Ok(f)
 }
@@ -239,7 +239,7 @@ mod tests {
             std::fs::set_permissions(h.ws(), std::fs::Permissions::from_mode(m)).unwrap();
             let got = choose("", &h.s()).unwrap();
             let Chosen::Home { why, .. } = &got else { panic!("{m:o}: {got:?}") };
-            assert!(why.contains("may be written by other accounts"), "{why}");
+            assert!(why.contains("can be changed by other accounts"), "{why}");
         }
     }
 
@@ -249,7 +249,7 @@ mod tests {
         let h = Home::new("given");
         assert_eq!(choose(&h.s(), &h.s()), Ok(Chosen::Given(h.s())));
         assert_eq!(choose("~", &h.s()), Ok(Chosen::Given(h.s())));
-        assert!(choose(&h.0.join("missing").to_string_lossy(), &h.s()).unwrap_err().contains("does not exist"));
+        assert!(choose(&h.0.join("missing").to_string_lossy(), &h.s()).unwrap_err().contains("doesn't exist"));
         assert!(!h.0.join("Documents").exists(), "the default was made for another --cwd");
         assert!(choose("", "relative/home").is_err());
     }

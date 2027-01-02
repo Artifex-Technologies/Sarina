@@ -1,8 +1,9 @@
 {
  "case": "insight reflect game running",
- "from": "go",
+ "from": "sarina-rs",
+ "changed": "SAR-271: plainer texts",
  "result": {
-  "stdout": "sarina reflect: a game is running (gamescope is running); not now, so the game keeps the graphics card (--force overrides)\n",
+  "stdout": "sarina reflect: not now, because a game is running (gamescope is running) and needs the graphics card. To run it anyway, add --force\n",
   "stderr": "",
   "exit": 75,
   "requests": {"limbo": [], "http": []},

@@ -811,7 +811,7 @@ def run_scenario(binary, sc, base, backend, limbo, busy_port):
     def pump():
         for line in iter(p.stderr.readline, b""):
             errbuf.append(line)
-            if b"keep it to yourself" in line:
+            if b"keep it to yourself" in line.lower():  # the last line of the banner, in sarina-rs's words and in Go's
                 ready.set()
         ready.set()
 

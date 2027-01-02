@@ -207,7 +207,7 @@ pub fn main(args: &[String], out: &mut (impl Write + IsTerminal), err: &mut (imp
     };
     match search_sessions(&p.words.join(" "), &mut |texts| model.embed(texts), &dir, top_k) {
         Ok(None) => {
-            let _ = writeln!(out, "No saved sessions found.");
+            let _ = writeln!(out, "There are no conversations yet.");
             0
         }
         Ok(Some(r)) => {
