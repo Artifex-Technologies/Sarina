@@ -413,6 +413,13 @@ impl Engine {
     }
 }
 
+/// The token ids the embedding graph gets for a text. It looks the last two up in the speech tokens' table (START + 2 = 6563
+/// rows; EOT is made START there), the others in the text tokens'.
+pub fn text_ids(tok: &Tokenizer, text: &str) -> Result<Vec<i64>, Fail> {
+    let enc = tok.encode(text, false).map_err(|e| Fail::Fatal(e.to_string()))?;
+    Ok(enc.get_ids().iter().chain([&EOT]).map(|&i| i as i64).collect())
+}
+
 impl Writer {
     /// The speech tokens for one sentence. `stop` is asked between steps: true abandons the sentence (Fatal "stopped").
     pub fn write(
@@ -423,9 +430,7 @@ impl Writer {
         temperature: f64,
         stop: &dyn Fn() -> bool,
     ) -> Result<Vec<i64>, Fail> {
-        let enc = self.tok.encode(text, false).map_err(|e| Fail::Fatal(e.to_string()))?;
-        let mut ids: Vec<i64> = enc.get_ids().iter().map(|&i| i as i64).collect();
-        ids.push(EOT as i64);
+        let mut ids = text_ids(&self.tok, text)?;
         let mut ids_shape = vec![1i64, ids.len() as i64];
         let mut tokens: Vec<i64> = vec![START];
         let mut past: Vec<DynValue> = Vec::new();

@@ -92,7 +92,7 @@ Results (2026-11-11, Labyrinth_OS `b7cdb5d`, everything the same):
 | reference recording: PCM 16/24/32/8-bit, float, double, 1 to 3 channels | 7 | bit for bit at 24 kHz; resampled (8, 16, 22.05, 44.1, 48 kHz): within 2.4e-7 (SciPy works in double precision in its own order) |
 | sentence files (16-bit PCM, libsndfile's conversion) | 786,780 samples, including every 16-bit level and its neighbours | byte for byte |
 | the engine: 8 sentences, seeds and temperatures of every delivery | 59 to 101 tokens each | **tokens the same, float samples bit for bit, wav files byte for byte** |
-| the same with a sentence ending in `[chuckle]` | 1 | both fail with the same ONNX Runtime error (below) |
+| the same with a text ending in `[chuckle]`, which the service no longer makes (below) | 1 | both fail with the same ONNX Runtime error |
 | whole requests through the service (four sentences, every delivery tag), in turn and pipelined | 4 seeds, with decodes forced to fail at chosen (sentence, attempt) pairs: retried twice, and failed for good | every message, file and error the same |
 
 The engine's numbers are only reachable because the sampling repeats NumPy's arithmetic exactly; libm's `expf` instead of
@@ -159,18 +159,22 @@ alternating order spreads that over all three, and it shows in the 90th percenti
 
 Kept on purpose (the Python's behaviour, so nothing Sarina says changes):
 
-- **A joke's chuckle at the end of a sentence fails on the processor.** `dress()` appends ` [chuckle]` to a joking sentence
-  six times in ten. The embedding graph (`embed_tokens.onnx`) embeds the last two input ids as *speech* tokens (it maps the
-  final `<|endoftext|>` to START), so `[chuckle]` (text id 50274) indexes past the 6,563-row speech table. On the processor
-  ONNX Runtime refuses it (`INVALID_ARGUMENT ... idx=50274`), the request ends with that error and the rest of the answer is
-  not said; both versions do exactly this (checked). On the card the CUDA Gather does not check indices as far as I know, so
-  it probably reads a row outside the table and the chuckle sounds like whatever is there. Not changed here: it changes what
-  Sarina says, so it is my decision. A fix would be to put the chuckle before the sentence's last word or punctuation, or to
-  drop it.
 - The decoder's noise comes from the clock (above), as before.
+- **A sentence whose last marks are one token of the tokenizer's can still fail.** "?!" is text id 12248, "!!!" 10185, "?)." 29865,
+  "%." (as in "20%.") 7225, all past 6,563, and the engine gives the graph one `<|endoftext|>`, as the Python did, where the model's own
+  tokenizer file adds two; so the sentence's last token is looked up in the speech tokens' table. ".", "!", "?", "," and "..." are
+  inside it. Two end marks would end this for every sentence, but would change how each one sounds.
 
-Better than the Python (a bug the port fixes; none changes what is said):
+Better than the Python (a bug the port fixes; none but the first changes what is said):
 
+- **A joke's chuckle is inside its sentence (SAR-8).** `dress()` put ` [chuckle]` after a joking sentence, six times in ten.
+  The embedding graph (`embed_tokens.onnx`) looks the last two ids of a text up in the *speech* tokens' table (6,563 rows; it
+  makes the final `<|endoftext|>` START), and `[chuckle]` is text id 50274. On the processor ONNX Runtime refused it
+  (`INVALID_ARGUMENT ... idx=50274`) and the rest of the answer was not said; what the card read there is not known. A tag at the
+  end now goes in front of the sentence's last mark ("Very efficient [chuckle]."), so the last id is that of ".", "!", "?", ","
+  or "...", all inside the table. This holds for every sound tag of the model (a pronunciation can bring one); a sentence
+  that is only such a sound keeps the full stop every sentence gets ("[laugh]."), and a text of tags alone is dropped. 105 of
+  the 1,200 recorded `dress()` answers differ for it, and `tests/recorded.rs` holds each to the same words and the same draws. `tests/tag_index.rs` checks the ids with a stand-in tokenizer; how it sounds has not been heard yet.
 - **Sentence files a caller left behind are removed.** A caller plays each sentence's file and removes it; one that was
   stopped or died left its files in the run folder until the session ended. After the last line of a `speak` the service
   waits until the caller closes the connection (ten minutes at most) and removes what is still there of the files it
