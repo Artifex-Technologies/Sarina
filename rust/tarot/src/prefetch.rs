@@ -1,7 +1,7 @@
 //! Go: `prefetch.go`: the tarot step a spoken turn plainly asks for, done before Sarina's model runs, so the model only
 //! has to speak (one pass instead of a tool call and a second pass). It acts on plain cases only: a spread named while
-//! the menu is up, "never mind", a request to pull cards, a drawn card told during a reading, "that's all". Anything else
-//! it leaves alone, and Sarina handles the turn as usual, with the tarot tools at hand.
+//! the menu is up, "never mind", a request to pull cards, a drawn card told during a reading, "take that card back",
+//! "stop", "that's all". Anything else it leaves alone, and Sarina handles the turn as usual, with the tarot tools at hand.
 //!
 //! What changed against the Go program, on purpose:
 //!
@@ -13,8 +13,11 @@
 //! - It decides first and writes after (`decide`, then the step): words it does not act on change no file, and a step
 //!   runs as the one writer of the tarot files ([`Store::lock`]), on the state as it is then.
 //! - A card is recorded only when the words tell of a drawn card (below). The Go program recorded the first card whose
-//!   name was anywhere in a sentence, so with a reading open "what's the temperature of the sun" drew The Sun, and a
-//!   card once recorded cannot be taken back by voice.
+//!   name was anywhere in a sentence, so with a reading open "what's the temperature of the sun" drew The Sun.
+//! - The last card recorded is taken back when the words ask for that and nothing else ([`says_take_back`]).
+//! - While a reading is open "stop", "be quiet" and "enough" only end the talking ([`says_quiet`]): the reading stays open,
+//!   no file changes, and the answer says so under the name of `tarot_state`, the tool that only reads. "That's all",
+//!   "finish the reading" and "we're done with the reading" end it.
 //! - While a reading is open, words about pulling cards ("let me draw a card") never put the spread menu up over it;
 //!   and words that ask about tarot instead of for a reading ("how am I doing with tarot") never put it up at all
 //!   ([`asks_about`]).
@@ -68,7 +71,7 @@ use crate::menu::{asks_about, asks_for_reading, begin_picked, menu_title, not_a_
 use crate::parse::{parse_card, MAJOR_NAMES, RANK_WORDS, SOUND_ALIKES, SUIT_WORDS};
 use crate::reading::{mark_active, Reading, STEP_SECONDS};
 use crate::store::Store;
-use crate::tools::{tool_begin, tool_cancel, tool_card, tool_finish, Args, SERVER_NAME};
+use crate::tools::{tool_begin, tool_cancel, tool_card, tool_finish, tool_state, tool_undo, Args, SERVER_NAME};
 use crate::words;
 
 /// What was said is acted on only up to this many bytes: a plain request is short.
@@ -100,15 +103,15 @@ fn split(lowered: &str) -> Vec<&str> {
     lowered.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect()
 }
 
-/// Whether what was said is one of `phrases` and nothing else: words that lead in ("okay", "um") may stand before it
-/// and any of `after` behind it. A question ("done?") is not.
-fn is_only(said: &str, phrases: &[&[&str]], after: &[&[&str]]) -> bool {
+/// Whether what was said is one of `phrases` and nothing else: words that lead in ("okay", "um") and any of `before` may
+/// stand before it and any of `after` behind it. A question ("done?") is not.
+fn is_only(said: &str, before: &[&str], phrases: &[&[&str]], after: &[&[&str]]) -> bool {
     if said.contains('?') {
         return false;
     }
     let lowered = spoken(said);
     let t = split(&lowered);
-    let lead_ins = t.iter().take_while(|w| LEAD_INS.contains(w)).count();
+    let lead_ins = t.iter().take_while(|w| LEAD_INS.contains(w) || before.contains(w)).count();
     (0..=lead_ins).any(|start| {
         phrases.iter().filter_map(|p| self::after(&t, start, p)).any(|mut i| {
             while let Some(end) = after.iter().find_map(|a| self::after(&t, i, a)) {
@@ -119,9 +122,51 @@ fn is_only(said: &str, phrases: &[&[&str]], after: &[&[&str]]) -> bool {
     })
 }
 
-/// The words end the reading, and say nothing else: "stop", "okay, that's all", "I'm done for today", "finish the
-/// reading". Go's `stopRx` looked only at how the words began, so with a reading open "done with the dishes", "end of
-/// the world" and "finish my coffee" closed it and put it in the journal.
+/// May stand before a wish for quiet, for the end and for a card to go, beside the words that lead in.
+const ASKING: &[&str] = &["please", "no", "wait", "hey"];
+
+/// The words only ask Sarina to stop talking, and say nothing else: "stop", "be quiet", "that's enough, thanks". With
+/// anything that names what is to end ("stop the reading", "stop for today") they are no such wish.
+pub fn says_quiet(said: &str) -> bool {
+    const PHRASES: &[&[&str]] = &[
+        &["stop"],
+        &["stop", "it"],
+        &["stop", "that"],
+        &["stop", "talking"],
+        &["stop", "speaking"],
+        &["no", "more", "talking"],
+        &["be", "quiet"],
+        &["quiet"],
+        &["silence"],
+        &["hush"],
+        &["shush"],
+        &["shut", "up"],
+        &["enough"],
+        &["thats", "enough"],
+        &["that", "is", "enough"],
+    ];
+    const AFTER: &[&[&str]] = &[
+        &["stop"],
+        &["here"],
+        &["there"],
+        &["now"],
+        &["then"],
+        &["for", "now"],
+        &["for", "a", "moment"],
+        &["for", "a", "minute"],
+        &["for", "a", "second"],
+        &["please"],
+        &["thanks"],
+        &["thank", "you"],
+        &["sarina"],
+    ];
+    is_only(said, ASKING, PHRASES, AFTER)
+}
+
+/// The words end the reading, and say nothing else: "okay, that's all", "I'm done for today", "finish the reading",
+/// "we're done with the reading". Go's `stopRx` looked only at how the words began, so with a reading open "done with the
+/// dishes", "end of the world" and "finish my coffee" closed it and put it in the journal. While a reading is open
+/// [`says_quiet`] is asked first: a bare "stop" is here because it closes the spread menu.
 pub fn says_stop(said: &str) -> bool {
     const PHRASES: &[&[&str]] = &[
         &["stop"],
@@ -134,17 +179,26 @@ pub fn says_stop(said: &str) -> bool {
         &["thats", "it"],
         &["that", "is", "it"],
         &["finish"],
+        &["finish", "it"],
         &["end"],
+        &["end", "it"],
         &["no", "more"],
         &["thats", "enough"],
         &["that", "is", "enough"],
         &["wrap", "up"],
         &["wrap", "it", "up"],
         &["lets", "stop"],
+        &["lets", "finish"],
+        &["lets", "end"],
+        &["lets", "wrap", "up"],
+        &["lets", "wrap", "it", "up"],
     ];
     const AFTER: &[&[&str]] = &[
         &["the", "reading"],
         &["this", "reading"],
+        &["with", "the", "reading"],
+        &["with", "this", "reading"],
+        &["and", "save", "it"],
         &["cards"],
         &["here"],
         &["there"],
@@ -157,7 +211,98 @@ pub fn says_stop(said: &str) -> bool {
         &["thank", "you"],
         &["sarina"],
     ];
-    is_only(said, PHRASES, AFTER)
+    is_only(said, ASKING, PHRASES, AFTER)
+}
+
+/// The words ask for the last card to be taken back, and say nothing else: "take that card back", "undo that", "that was
+/// the wrong card, take it back", "can you remove the last card?". Some(true) when they name a card; without it ("undo
+/// that", "take it back") they can be about anything that was just said or done.
+pub fn says_take_back(said: &str) -> Option<bool> {
+    const WRONG_CARD: &[&[&str]] = &[
+        &["that", "was", "the", "wrong", "card"],
+        &["that", "is", "the", "wrong", "card"],
+        &["thats", "the", "wrong", "card"],
+        &["it", "was", "the", "wrong", "card"],
+        &["its", "the", "wrong", "card"],
+        &["that", "wasnt", "the", "right", "card"],
+        &["thats", "not", "the", "right", "card"],
+        &["that", "wasnt", "my", "card"],
+        &["thats", "not", "my", "card"],
+        &["i", "said", "the", "wrong", "card"],
+        &["i", "told", "you", "the", "wrong", "card"],
+        &["i", "gave", "you", "the", "wrong", "card"],
+        &["i", "named", "the", "wrong", "card"],
+        &["wrong", "card"],
+    ];
+    const BEFORE: &[&[&str]] =
+        &[&["sorry"], &["oops"], &["actually"], &["my", "mistake"], &["i", "made", "a", "mistake"], &["i", "want", "to"], &["lets"]];
+    const ASKS: &[&[&str]] = &[&["can", "you"], &["could", "you"], &["can", "we"]];
+    const A_CARD: &[&[&str]] = &[
+        &["that", "card"],
+        &["this", "card"],
+        &["the", "card"],
+        &["my", "card"],
+        &["that", "last", "card"],
+        &["the", "last", "card"],
+        &["my", "last", "card"],
+        &["the", "last", "card", "i", "drew"],
+        &["the", "last", "card", "i", "said"],
+        &["the", "last", "card", "i", "told", "you"],
+        &["last", "card"],
+    ];
+    const ANYTHING: &[&[&str]] = &[&["that"], &["it"], &["this"], &["that", "one"], &["the", "last", "one"], &["that", "last", "one"]];
+    const AFTER: &[&[&str]] = &[
+        &["from", "the", "reading"],
+        &["from", "this", "reading"],
+        &["too"],
+        &["as", "well"],
+        &["now"],
+        &["again"],
+        &["please"],
+        &["thanks"],
+        &["thank", "you"],
+        &["sarina"],
+    ];
+    let lowered = spoken(said);
+    let t = split(&lowered);
+    let any = |i: usize, phrases: &[&[&str]]| phrases.iter().find_map(|p| after(&t, i, p));
+    let (mut i, mut wrong, mut asks) = (0, false, false);
+    loop {
+        if let Some(end) = any(i, WRONG_CARD) {
+            (i, wrong) = (end, true);
+        } else if let Some(end) = any(i, ASKS) {
+            (i, asks) = (end, true);
+        } else if let Some(end) = any(i, BEFORE) {
+            i = end;
+        } else if [LEAD_INS, ASKING].iter().any(|l| l.contains(&word(&t, i))) {
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    // "take that card back?" asks whether to; "can you take that card back?" asks for it
+    if said.contains('?') && !asks {
+        return None;
+    }
+    // what is to go, from word `i`: whether it is called a card, and the index after it
+    let what = |i: usize| {
+        let cards = A_CARD.iter().filter_map(|p| after(&t, i, p)).map(|end| (true, end));
+        cards.chain(ANYTHING.iter().filter_map(|p| after(&t, i, p)).map(|end| (wrong, end))).collect::<Vec<_>>()
+    };
+    let ways: Vec<(bool, usize)> = match word(&t, i) {
+        "take" if word(&t, i + 1) == "back" => what(i + 2),
+        "take" => what(i + 1).into_iter().filter(|(_, end)| word(&t, *end) == "back").map(|(card, end)| (card, end + 1)).collect(),
+        "undo" => what(i + 1).into_iter().chain([(wrong, i + 1)]).collect(),
+        // said of anything else, these are about a file or a note
+        "remove" | "delete" | "erase" | "scratch" => what(i + 1).into_iter().filter(|(card, _)| *card).collect(),
+        _ => Vec::new(),
+    };
+    ways.into_iter().find_map(|(card, mut end)| {
+        while let Some(next) = any(end, AFTER) {
+            end = next;
+        }
+        (end == t.len()).then_some(card)
+    })
 }
 
 /// The words close the spread menu, and say nothing else: "never mind", "cancel that", "not now, thanks". Go's
@@ -175,7 +320,7 @@ pub fn says_never_mind(said: &str) -> bool {
     ];
     const AFTER: &[&[&str]] =
         &[&["it"], &["that"], &["the", "reading"], &["then"], &["for", "now"], &["please"], &["thanks"], &["thank", "you"], &["sarina"]];
-    is_only(said, PHRASES, AFTER)
+    is_only(said, &[], PHRASES, AFTER)
 }
 
 /// Go's `learnModeRx`: the person wants to read the cards themselves.
@@ -199,6 +344,10 @@ enum Step {
     Menu(&'static str),
     Cancel,
     Finish,
+    /// stop talking, and nothing else
+    Quiet,
+    /// take the last card back
+    Undo,
     /// record this card (true: reversed)
     Card(&'static Card, bool),
 }
@@ -222,6 +371,9 @@ pub fn voice_prefetch(st: &Store, said: &str) -> Option<Ran> {
         Step::Menu(mode) => ("tarot_begin", show_menu(st, mode, "")),
         Step::Cancel => ("tarot_cancel", tool_cancel(st).0),
         Step::Finish => ("tarot_finish", tool_finish(st, &Args::none()).0),
+        // nothing changes, so the marker does not either
+        Step::Quiet => return Some(Ran { tool: "tarot_state", result: quiet(&tool_state(st).0) }),
+        Step::Undo => ("tarot_undo", tool_undo(st).0),
         Step::Card(card, reversed) => {
             let told = if reversed { format!("{} reversed", card.name) } else { card.name.clone() };
             ("tarot_card", tool_card(st, &Args::of(&[("card", &told)])).0)
@@ -229,6 +381,14 @@ pub fn voice_prefetch(st: &Store, said: &str) -> Option<Ran> {
     };
     mark_active(st);
     Some(Ran { tool, result })
+}
+
+/// The answer to a wish for quiet: the first line of `tarot_state`'s, and that there is nothing to tell.
+fn quiet(state: &str) -> String {
+    format!(
+        "{}\nThey only asked you to stop talking: the reading stays open and nothing was saved.\nNEXT STEP: Say only \"Okay.\" and nothing about the cards or the reading. Call no tool.",
+        state.lines().next().unwrap_or_default()
+    )
 }
 
 /// Whether the reading was started or given a card in the last ten minutes ([`STEP_SECONDS`]): `reading.json` was
@@ -258,6 +418,12 @@ fn decide(r: &Reading, waiting: bool, said: &str) -> Option<Step> {
             return Some(Step::Picked(sp));
         }
     }
+    if let Some(names_a_card) = says_take_back(said) {
+        // without the word "card" only right after one was recorded; in learn mode the card they mean may be the one that
+        // was asked about and not recorded yet, which Sarina knows
+        let meant = names_a_card || (r.active && waiting && !r.cards.is_empty());
+        return (meant && !(r.active && r.mode == "learn")).then_some(Step::Undo);
+    }
     if !r.active {
         // "let's pull some cards": the menu goes up at once (or the reading starts, when they named a spread plainly).
         // Never over an open reading, with or without cards: there "let me draw a card" is about the card to come
@@ -270,6 +436,9 @@ fn decide(r: &Reading, waiting: bool, said: &str) -> Option<Step> {
             return Some(Step::Begin { spread: sp, mode: mode.to_owned(), question: String::new(), said: said.to_owned() });
         }
         return Some(Step::Menu(mode));
+    }
+    if says_quiet(said) {
+        return Some(Step::Quiet);
     }
     if says_stop(said) {
         return Some(Step::Finish);
@@ -509,7 +678,7 @@ mod tests {
         assert!(result(&t.store, "I drew the tower").contains("Card 1 of 3: The Tower"));
         assert_eq!(voice_prefetch(&t.store, "tower"), None, "a card already drawn is left to Sarina");
         assert!(result(&t.store, "three of cups reversed").contains("Three of Cups"));
-        let ran = voice_prefetch(&t.store, "stop").unwrap();
+        let ran = voice_prefetch(&t.store, "finish the reading").unwrap();
         assert!(ran.tool == "tarot_finish" && !Reading::load(&t.store).active, "{ran:?}");
     }
 
@@ -728,10 +897,12 @@ mod tests {
             assert_eq!(says_learn(&s), learn_rx.is_match(&s), "learnModeRx {s:?}");
             // stopping and "never mind" are the whole of what was said here, where Go took them at the start or
             // anywhere. Whatever the stricter rule takes, Go's pattern took too, once the words are set one space
-            // apart and the words that lead in are set aside (Go knew one "okay")
+            // apart and the words that lead in are set aside (Go knew one "okay", and of "let's ..." only "let's stop")
             let lowered = spoken(&s);
-            let plain: Vec<&str> = split(&lowered).into_iter().skip_while(|w| ["ok", "okay", "now"].contains(w)).collect();
-            assert!(!says_stop(&s) || stop_rx.is_match(&plain.join(" ")), "stopRx {s:?}");
+            let words = split(&lowered);
+            let before = words.iter().take_while(|w| LEAD_INS.contains(w) || ASKING.contains(w) || **w == "lets").count();
+            let as_go = (0..=before).any(|from| stop_rx.is_match(&words[from..].join(" ")));
+            assert!(!says_stop(&s) || as_go, "stopRx {s:?}");
             assert!(!says_never_mind(&s) || never_mind_rx.is_match(&s), "neverMindRx {s:?}");
             stops += usize::from(says_stop(&s));
             never += usize::from(says_never_mind(&s));
@@ -772,6 +943,11 @@ mod tests {
             "um, that's all, thank you",
             "so that's it then",
             "Sarina, stop",
+            "we're done with the reading",
+            "I'm done with this reading, thanks",
+            "let's finish the reading",
+            "please end the reading and save it",
+            "okay, finish it",
         ] {
             assert!(says_stop(said), "{said:?}");
         }
@@ -853,6 +1029,187 @@ mod tests {
             assert!(Reading::load(&t.store).choosing(), "{said:?} closed the menu");
         }
         assert_eq!(voice_prefetch(&t.store, "okay, never mind").map(|r| r.tool), Some("tarot_cancel"));
+    }
+
+    /// A bare "stop" ends the talking and not the reading: the reading is open afterwards, no file has changed, and it goes
+    /// on with the next card. What names the reading, or says it is all, ends and keeps it.
+    #[test]
+    fn stop_ends_the_talking_and_not_the_reading() {
+        const QUIET: [&str; 18] = [
+            "stop",
+            "Stop!",
+            "okay, stop",
+            "please stop",
+            "stop, please",
+            "Sarina, stop",
+            "no, stop it",
+            "stop, stop",
+            "stop talking",
+            "okay stop talking now",
+            "stop speaking",
+            "be quiet",
+            "please be quiet for a moment",
+            "quiet, please",
+            "hush",
+            "enough",
+            "that's enough, thank you",
+            "that is enough for now",
+        ];
+        const END: [&str; 9] = [
+            "stop the reading",
+            "let's stop here",
+            "stop for today",
+            "that's enough for today",
+            "that's all",
+            "I'm done",
+            "end the reading",
+            "finish the reading",
+            "we're done with the reading",
+        ];
+        let t = Scratch::new("prefetch-quiet");
+        for mode in ["read", "learn"] {
+            tool_begin(&t.store, &args(&[("spread", "free"), ("mode", mode)]));
+            tool_card(&t.store, &args(&[("card", "the hermit"), ("guess", "a light")]));
+            mark_active(&t.store);
+            let before = t.files();
+            for said in QUIET {
+                assert!(says_quiet(said), "{said:?}");
+                let ran = voice_prefetch(&t.store, said).unwrap_or_else(|| panic!("{said:?} was left to the model"));
+                assert!(ran.tool == "tarot_state" && ran.result.starts_with("Open reading: a free pull, mode "), "{said:?}: {ran:?}");
+                assert!(ran.result.contains("the reading stays open") && !ran.result.contains("Hermit"), "{ran:?}");
+                assert!(t.files() == before, "{said:?} changed a file");
+            }
+            tool_cancel(&t.store);
+        }
+        assert!(crate::journal::load_journal(&t.store).is_empty());
+        for (n, said) in END.into_iter().enumerate() {
+            assert!(!says_quiet(said), "{said:?}");
+            tool_begin(&t.store, &args(&[("spread", "three"), ("said", "past present future")]));
+            voice_prefetch(&t.store, "I drew the tower").unwrap();
+            voice_prefetch(&t.store, "stop").unwrap();
+            // the reading goes on after it
+            assert!(result(&t.store, "the star").contains("Card 2 of 3: The Star"), "{said:?}");
+            assert_eq!(voice_prefetch(&t.store, said).map(|r| r.tool), Some("tarot_finish"), "{said:?}");
+            assert!(!Reading::load(&t.store).active && crate::journal::load_journal(&t.store).len() == n + 1, "{said:?}");
+        }
+        for said in
+            ["stop the music", "stop the timer", "enough salt", "quiet evening", "be quiet about the surprise", "stop?", "the silence", ""]
+        {
+            assert!(!says_quiet(said), "{said:?}");
+        }
+        // with no reading open it is not tarot's, and with the menu up "stop" still closes it
+        let before = t.files();
+        assert_eq!(voice_prefetch(&t.store, "stop"), None);
+        assert!(t.files() == before);
+        show_menu(&t.store, "read", "");
+        assert_eq!(voice_prefetch(&t.store, "be quiet"), None);
+        assert_eq!(voice_prefetch(&t.store, "stop").map(|r| r.tool), Some("tarot_cancel"));
+    }
+
+    /// The last card is taken back by words that ask for it and nothing else, one card each time it is said.
+    #[test]
+    fn the_last_card_is_taken_back_when_asked_for() {
+        const NAMES_A_CARD: [&str; 21] = [
+            "take that card back",
+            "Take the card back, please.",
+            "take the last card back",
+            "take back that card",
+            "take back the last card I drew",
+            "undo that card",
+            "undo the last card",
+            "remove the last card",
+            "remove that card from the reading",
+            "delete the last card",
+            "scratch that card",
+            "that was the wrong card, take it back",
+            "No, that's the wrong card. Undo that.",
+            "sorry, wrong card, remove it",
+            "oops, I said the wrong card, undo",
+            "that wasn't my card, take it back please",
+            "can you take that card back?",
+            "could you please remove the last card",
+            "okay Sarina, take my last card back",
+            "take that card back too",
+            "let's take that card back",
+        ];
+        const ANYTHING: [&str; 8] = [
+            "undo",
+            "undo that",
+            "undo it please",
+            "take it back",
+            "take that back",
+            "take that one back",
+            "no, take it back",
+            "take the last one back",
+        ];
+        const NOT_ASKED: [&str; 24] = [
+            "take that card back?",
+            "should we take that card back",
+            "don't take that card back",
+            "did you take that card back?",
+            "that was the wrong card",
+            "take the last card",
+            "take a card",
+            "take a step back",
+            "take me back",
+            "take the tower back",
+            "remove that",
+            "delete it",
+            "delete the last file",
+            "remove the last card from the deck",
+            "undo the last change",
+            "undo that setting",
+            "scratch that",
+            "I take it back to the shop tomorrow",
+            "take my credit card back",
+            "put that card back",
+            "the last card",
+            "remove",
+            "take back",
+            "",
+        ];
+        for said in NAMES_A_CARD {
+            assert_eq!(says_take_back(said), Some(true), "{said:?}");
+        }
+        for said in ANYTHING {
+            assert_eq!(says_take_back(said), Some(false), "{said:?}");
+        }
+        for said in NOT_ASKED {
+            assert_eq!(says_take_back(said), None, "{said:?}");
+        }
+        let t = Scratch::new("prefetch-undo");
+        tool_begin(&t.store, &args(&[("spread", "horseshoe")]));
+        // no card yet: said plainly it is answered, and "undo that" is left to Sarina
+        assert!(result(&t.store, "take that card back").starts_with("No card has been recorded in this reading yet"));
+        assert_eq!(voice_prefetch(&t.store, "undo that"), None);
+        for said in ["the tower", "the star reversed", "three of cups"] {
+            voice_prefetch(&t.store, said).unwrap();
+        }
+        let ran = voice_prefetch(&t.store, "take that card back").unwrap();
+        assert!(ran.tool == "tarot_undo" && ran.result.starts_with("Taken back: Three of Cups, the place Hidden influences."), "{ran:?}");
+        let ran = voice_prefetch(&t.store, "undo that").unwrap();
+        assert!(ran.result.starts_with("Taken back: The Star, reversed, the place The present. Cards left in the reading: 1."), "{ran:?}");
+        // its place is free again, for another card or the same one
+        assert!(result(&t.store, "the star").contains("Card 2 of 7: The Star.\nIts place in the spread: The present."));
+        // an hour later "undo that" is about something else
+        written(&t.store, 3600);
+        let before = t.files();
+        for said in ANYTHING.into_iter().chain(NOT_ASKED) {
+            assert_eq!(voice_prefetch(&t.store, said), None, "{said:?}");
+            assert!(t.files() == before, "{said:?} changed a file");
+        }
+        assert!(result(&t.store, "remove the last card").starts_with("Taken back: The Star, the place The present."));
+        // finished: the words change nothing and get a sentence
+        voice_prefetch(&t.store, "that's all").unwrap();
+        let journal = std::fs::read(t.store.data.join("journal.jsonl")).unwrap();
+        assert!(result(&t.store, "take that card back").starts_with("That reading is already finished"));
+        assert_eq!(voice_prefetch(&t.store, "undo that"), None);
+        assert_eq!(std::fs::read(t.store.data.join("journal.jsonl")).unwrap(), journal);
+        // learn mode: the card they mean may not be recorded yet, which only Sarina knows
+        tool_begin(&t.store, &args(&[("spread", "free"), ("mode", "learn")]));
+        tool_card(&t.store, &args(&[("card", "the sun"), ("guess", "joy")]));
+        assert_eq!(voice_prefetch(&t.store, "take that card back"), None);
+        assert_eq!(Reading::load(&t.store).cards.len(), 1);
     }
 
     /// The sentences that tell of a drawn card: the card, and whether reversed.

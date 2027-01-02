@@ -46,6 +46,8 @@ pub struct Store {
     pub data: PathBuf,
     /// settings.json.
     pub config: PathBuf,
+    /// Sarina's notes, where finished readings go too (None: no vault is set up, or not by an absolute path).
+    pub vault: Option<PathBuf>,
     pub window: Window,
 }
 
@@ -58,7 +60,7 @@ fn xdg(get: &dyn Fn(&str) -> String, var: &str) -> Option<PathBuf> {
 impl Store {
     /// The store the environment names: `SARINA_TAROT_STATE`, `SARINA_TAROT_DATA` and `SARINA_TAROT_CONFIG` as they are,
     /// else `sarina-tarot` under `XDG_STATE_HOME`, `XDG_DATA_HOME` and `XDG_CONFIG_HOME`, else under `~/.local/state`,
-    /// `~/.local/share` and `~/.config`.
+    /// `~/.local/share` and `~/.config`; and Sarina's vault, `SARINA_VAULT`.
     pub fn from_env() -> Result<Store, String> {
         let get = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned()).unwrap_or_default();
         let program = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join(WINDOW_PROGRAM)));
@@ -90,6 +92,8 @@ impl Store {
             state: folder("SARINA_TAROT_STATE", "XDG_STATE_HOME", &[".local", "state"])?,
             data: folder("SARINA_TAROT_DATA", "XDG_DATA_HOME", &[".local", "share"])?,
             config: folder("SARINA_TAROT_CONFIG", "XDG_CONFIG_HOME", &[".config"])?,
+            vault: Some(PathBuf::from(sarina::testguard::checked_dir("the vault", get(sarina::vault::tools::ENV_VAR))))
+                .filter(|v| v.is_absolute()),
             window: Window {
                 program,
                 display: !get("WAYLAND_DISPLAY").is_empty() || !get("DISPLAY").is_empty(),
@@ -172,7 +176,13 @@ impl Scratch {
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let root = std::env::temp_dir().join(format!("sarina-tarot-test-{}-{n}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let store = Store { state: root.join("state"), data: root.join("data"), config: root.join("config"), window: Window::default() };
+        let store = Store {
+            state: root.join("state"),
+            data: root.join("data"),
+            config: root.join("config"),
+            vault: None,
+            window: Window::default(),
+        };
         Scratch { store, root }
     }
 

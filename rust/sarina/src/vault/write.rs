@@ -56,27 +56,54 @@ pub fn local_now() -> (String, String) {
     (format!("{y:04}-{mo:02}-{d:02}"), format!("{h:02}:{mi:02}"))
 }
 
+/// Where a note is written ([`Vault::place`]): its path in the vault, its file with the links of its folder followed, and
+/// that folder.
+struct Place {
+    rel: String,
+    abs: String,
+    dir: Vec<u8>,
+}
+
+/// Why [`Vault::change`] left a note as it was.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Unchanged {
+    /// it may not be written there, or what is there is no note: another try ends the same way
+    Refused(String),
+    /// the folder was in use, or a write failed: another try may do it
+    Later(String),
+}
+
+/// A note's new text put in its place: written beside it as a new file (with `mode`, or a new note's), then renamed.
+fn put(abs: &str, out: &[u8], mode: Option<u32>) -> Result<(), String> {
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    // the copy is made anew: whatever was left under its name (a link too) is removed, not written through
+    let tmp = format!("{abs}.tmp");
+    let _ = std::fs::remove_file(&tmp);
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(mode.unwrap_or(0o644))
+        .open(&tmp)
+        .map_err(|e| goerr::path("open", tmp.as_bytes(), &e))?;
+    let written = f.write_all(out).and_then(|()| mode.map_or(Ok(()), |m| f.set_permissions(std::fs::Permissions::from_mode(m))));
+    drop(f);
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(goerr::path("write", tmp.as_bytes(), &e));
+    }
+    if let Err(e) = std::fs::rename(&tmp, abs) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("rename {tmp} {abs}: {}", goerr::text(&e)));
+    }
+    Ok(())
+}
+
 impl Vault {
     /// Go's `Write`: a note made, appended to or replaced, with its front matter kept up to date. `today` is the local
     /// date (Go's `now()`).
     pub fn write(&self, gate: Option<Gate>, name: &str, content: &str, mode: &str, today: &str) -> Result<WriteResult, String> {
-        let (rel, abs) = self.safe_path(name)?;
-        // where the note's file is, the links of its folder followed: the write names no link again
-        let dir = self.note_dir(abs.as_bytes())?;
-        let abs = lossy(&gopath::join(&[&dir, &gopath::base(abs.as_bytes())]));
-        crate::testguard::allow(abs.as_bytes())?;
-        // the name as it was asked for and the name of the file it is once the links are followed: Go judged only the
-        // first, so a folder link inside the vault (to Playbooks, to the vault itself, to a hidden folder) gave a note
-        // of the owner's, or a file in .git, a second name the rules below did not know
-        let real = lossy(&gopath::rel(self.root.as_bytes(), abs.as_bytes())?);
-        if real.split('/').any(|part| part.starts_with('.')) {
-            return Err(super::ERR_OUTSIDE.into());
-        }
-        for name in [&rel, &real] {
-            if protected(name) {
-                return Err(format!("{rel} belongs to the owner: you cannot change it (suggest a change to them instead)"));
-            }
-        }
+        let Place { rel, abs, dir } = self.place(name)?;
         if gotext::trim_space(content).is_empty() {
             return Err("the note is empty".into());
         }
@@ -131,32 +158,63 @@ impl Vault {
             self.make_folders(&dir)?;
             lock = crate::dirlock::exclusive(&dir).ok();
         }
-        // the copy is made anew: whatever was left under its name (a link too) is removed, not written through
-        let tmp = format!("{abs}.tmp");
-        let _ = std::fs::remove_file(&tmp);
-        {
-            use std::io::Write;
-            use std::os::unix::fs::OpenOptionsExt;
-            let mut f = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o644)
-                .open(&tmp)
-                .map_err(|e| goerr::path("open", tmp.as_bytes(), &e))?;
-            if let Err(e) = f.write_all(&out) {
-                let _ = std::fs::remove_file(&tmp);
-                return Err(goerr::path("write", tmp.as_bytes(), &e));
-            }
-        }
-        if let Err(e) = std::fs::rename(&tmp, &abs) {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(format!("rename {tmp} {abs}: {}", goerr::text(&e)));
-        }
+        put(&abs, &out, None)?;
         drop(lock);
         let notes = self.notes();
         let names = Resolver::new(&notes);
         let broken = parse_note(&rel, &lossy(&out), 0).links.into_iter().filter(|l| names.resolve(l).is_empty()).collect();
         Ok(WriteResult { path: rel, created: !exists, broken_links: broken, notes })
+    }
+
+    /// Where the note `name` is written, once every rule about that is kept: a note's name inside the vault, no link out of
+    /// it, nothing hidden, and none of the owner's own notes ([`PROTECTED`]).
+    fn place(&self, name: &str) -> Result<Place, String> {
+        let (rel, abs) = self.safe_path(name)?;
+        // where the note's file is, the links of its folder followed: the write names no link again
+        let dir = self.note_dir(abs.as_bytes())?;
+        let abs = lossy(&gopath::join(&[&dir, &gopath::base(abs.as_bytes())]));
+        crate::testguard::allow(abs.as_bytes())?;
+        // the name as it was asked for and the name of the file it is once the links are followed: Go judged only the
+        // first, so a folder link inside the vault (to Playbooks, to the vault itself, to a hidden folder) gave a note
+        // of the owner's, or a file in .git, a second name the rules below did not know
+        let real = lossy(&gopath::rel(self.root.as_bytes(), abs.as_bytes())?);
+        if real.split('/').any(|part| part.starts_with('.')) {
+            return Err(super::ERR_OUTSIDE.into());
+        }
+        for name in [&rel, &real] {
+            if protected(name) {
+                return Err(format!("{rel} belongs to the owner: you cannot change it (suggest a change to them instead)"));
+            }
+        }
+        Ok(Place { rel, abs, dir })
+    }
+
+    /// A note as a program keeps it, not a model (an add-on's own notes): `text` is given what the note holds ("" when there
+    /// is none) and says what it is to hold, or None to leave it. The rules about its name and its place are
+    /// [`Vault::write`]'s; the rest differs: the folder's lock has to be had within `wait` (the caller comes back later),
+    /// a note that exists keeps its mode, one that is not text or is too large for a note is left alone, and no other note
+    /// is read.
+    pub fn change(&self, name: &str, wait: std::time::Duration, text: &dyn Fn(&str) -> Option<String>) -> Result<(), Unchanged> {
+        use std::os::unix::fs::PermissionsExt;
+        let Place { rel, abs, dir } = self.place(name).map_err(Unchanged::Refused)?;
+        if std::fs::symlink_metadata(gopath::os_path(&dir)).is_err() {
+            self.make_folders(&dir).map_err(Unchanged::Later)?;
+        }
+        let _lock = crate::dirlock::exclusive_within(&dir, wait).map_err(Unchanged::Later)?;
+        let (mut old, mut mode) = (String::new(), None);
+        if let Ok(st) = std::fs::symlink_metadata(gopath::os_path(abs.as_bytes())) {
+            if !st.file_type().is_file() {
+                return Err(Unchanged::Refused(format!("{rel} is not a regular file: not written")));
+            }
+            let bytes = crate::session::readfile::read_regular(abs.as_bytes(), super::MAX_NOTE_BYTES).map_err(Unchanged::Refused)?;
+            old = String::from_utf8(bytes).map_err(|_| Unchanged::Refused(format!("{rel} is not UTF-8 text: not written")))?;
+            mode = Some(st.permissions().mode() & 0o777);
+        }
+        let Some(new) = text(&old).filter(|new| *new != old) else { return Ok(()) };
+        if new.len() as u64 > super::MAX_NOTE_BYTES {
+            return Err(Unchanged::Refused(format!("{rel} would be too large for a note: not written")));
+        }
+        put(&abs, new.as_bytes(), mode).map_err(Unchanged::Later)
     }
 
     /// The folders of a new note made one at a time below the vault (`dir` as [`Vault::note_dir`] gave it: every part

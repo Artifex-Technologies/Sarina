@@ -123,6 +123,17 @@ pub fn new_id(t: &Time) -> String {
     format!("{y:04}{m:02}{d:02}-{hh:02}{mm:02}{ss:02}.{:03}", t.nanos() / 1_000_000)
 }
 
+/// `t.Format("15:04")`.
+pub fn time_of_day(t: &Time) -> String {
+    let (_, _, _, hh, mm, ..) = t.civil();
+    format!("{hh:02}:{mm:02}")
+}
+
+/// `t.Format("Monday 2 January 2006")`.
+pub fn long_day(t: &Time) -> String {
+    format!("{} {:04}", weekday_day_month(t), t.civil().0)
+}
+
 /// `t.Format("Monday 2 January")`.
 fn weekday_day_month(t: &Time) -> String {
     const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];

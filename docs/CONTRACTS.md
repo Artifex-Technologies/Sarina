@@ -651,22 +651,37 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     that begins `NOT STARTED:`);
   - **`sarina-tarot voice-prefetch`**: what was said on standard input (or after `--`), and on standard output nothing or
     one JSON object on one line, `{"ran": "mcp__tarot__<tool>", "result": "<that tool's answer>"}`; `result` is
-    untrusted data and the only place stored text appears;
+    untrusted data and the only place stored text appears. While a reading is open a bare "stop", "stop talking", "be
+    quiet" or "enough" changes no file: `ran` is then `mcp__tarot__tarot_state` and `result` that tool's first line plus
+    the instruction to say only "Okay."; "that's all", "finish the reading", "end the reading" and "we're done with the
+    reading" run `tarot_finish`; "take that card back" and its variants run `tarot_undo`;
+  - **the tool `tarot_undo`** (no arguments, `{}`): takes the last recorded card out of the open reading. Its text begins
+    `Taken back: <card>, the place <place>. Cards left in the reading: <n>.` (`card <n>` for the place in a free pull), or
+    says in one sentence that no card is recorded yet, that the reading is already finished, or that none is open. It
+    never writes the journal;
   - **the live marker** `active` in the state folder: a Unix time in decimal digits until which the next thing said
     belongs to tarot (a day from a reading's start while one is open, ten minutes after any other step), written by
-    every tool but `tarot_state`, by the prefetch when it acted, and by `begin`;
+    every tool but `tarot_state`, by the prefetch when it acted (not for "stop" during a reading), and by `begin`;
   - **the state it keeps**: `reading.json`, `progress.json` (state), `journal.jsonl` (data,
     `$XDG_DATA_HOME/sarina-tarot`), `settings.json` (config, `$XDG_CONFIG_HOME/sarina-tarot`), with the Go program's
     keys plus `deck_name` in the settings; whoever changes them holds an exclusive `flock` on the state folder itself
     while it reads and writes (a reader of `view.json` needs none: every file is replaced whole by a rename); optional card pictures are `cards/<card id>.png` in the data folder;
+    `notes.json` (state) is `{"vault": "<folder>", "through": "<id of the last journal entry in the notes>"}`;
+  - **the notes in the vault** (`SARINA_VAULT`, which the core hands the program; without it, or without that folder,
+    none): `Tarot/Readings/YYYY-MM-DD.md`, `Tarot/Cards/<Card name>.md` and `Tarot/Progress.md`, written when a reading is
+    finished, through the core's own `Vault::change` (the place rules of `vault_write`, the lock on the note's folder, a
+    rename). The journal stays the source. What is written by hand stays: readings and card lines are only added, and the
+    program rewrites only what stands between `<!-- progress: ... -->` and `<!-- end of the progress -->`, and between
+    `<!-- reading <id> -->` and `<!-- end of this reading's interpretation -->` while that is still its own text. The
+    format is in [`rust/tarot/README.md`](../rust/tarot/README.md), "Notes in the vault";
   - **the add-on file's shape** (`addons/README.md`): `id`, `name`, `description`, `ask`, `words`, `mcpServers` (with
     `read_only_tools`, here only `tarot_state`), `enables`, `voice.tools`, `voice.prefetch`, `voice.rule`.
 - **Who uses it:** Yggdrasil's window (`sarina-tarot-window`: it reads `view.json`, writes `window.pid`, runs `begin`)
   and Labyrinth_OS's package recipe (the program and the files of `addons/tarot`). This side is live; those two are
   marked **agreed** in ECOSYSTEM.md.
-- **Where:** `rust/tarot/src/` (`view.rs`, `menu.rs`, `prefetch.rs`, `reading.rs`, `store.rs`, `tools.rs`),
-  `rust/tarot/VIEW.md`, `addons/`; the tests in `rust/tarot/tests/program.rs`. ECOSYSTEM.md section 1, "The Tarot
-  add-on".
+- **Where:** `rust/tarot/src/` (`view.rs`, `menu.rs`, `notes.rs`, `prefetch.rs`, `reading.rs`, `store.rs`,
+  `tools.rs`), `rust/tarot/VIEW.md`, `addons/`; the tests in `rust/tarot/tests/program.rs`. ECOSYSTEM.md section 1, "The
+  Tarot add-on".
 
 ## What Sarina uses from others
 

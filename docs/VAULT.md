@@ -23,6 +23,8 @@ for, who writes it, who reads it. Audited 2026-10-25.
 | `Lessons/`, `Decisions/`, `Projects/`, `Reflections/` | her vault tools while she works (`vault_write`), the lessons import, homework | `vault-search` (keywords, links, recency, meaning), `vault_read`; a lesson's `rule:` line when its `status:` is `active`: every session (below) | `Reflections/Lessons index.md` lists every lesson |
 | `Homework/` | Claude or the owner, after walking her through a failed test (by day, with the owner; not at night yet) | the owner (each homework links the lesson it taught) | `Homework index.md` lists them |
 | `Study/` | Claude for the owner; her learning log | `vault-search` | |
+| `Tarot/Readings/YYYY-MM-DD.md` | the Tarot add-on (`sarina-tarot`) when a reading is finished | the owner, `vault-search` | each reading under `## HH:MM, <spread>`: the cards with links, and the interpretation the tarot journal has |
+| `Tarot/Cards/<Card name>.md`, `Tarot/Progress.md` | the same | the same | every time the card came up, with a link to the day; what is known of the cards |
 | `Inbox/` | the owner (any file) | `sarina vault-ingest` (daily, after reflect) → `Sources/` | originals untouched |
 | `Sources/` | `sarina vault-ingest` | `vault-search` | |
 
@@ -34,6 +36,11 @@ rewrites or adds to a file in `Daily/`, `Talks/`, `Jokes/`, `Entities/` or `Secu
 check-up's line and security review, `sarina vault-tidy`, the talk, joke and laugh lines `labyrinth-ask-sarina` adds),
 from reading the file to putting the new one in place or adding the line (`rust/sarina/src/dirlock.rs`, `vaultdir` in
 `packaging/voice`). A file edited by hand needs no lock: vault-tidy leaves a file alone that changed while it asked.
+
+`sarina-tarot` writes `Tarot/` through the vault's own code (`Vault::change`), so the rules of `vault_write` about links,
+hidden folders and the owner's notes hold for it too. It waits 0.3 seconds for the lock; what could not be written comes
+with the next finished reading. It adds to what is in a note and rewrites only the parts between its own comments
+(`rust/tarot/README.md`, "Notes in the vault"). It makes no commit: its notes are in the next one `vault_write` makes.
 
 A `Talks`, `Daily`, `Jokes`, `Entities` or `Security` that is a link is written to only when it stays inside the vault:
 one that leads out of the vault, or nowhere, gets no talk line, no day's note, no joke line and no laugh line, and the
