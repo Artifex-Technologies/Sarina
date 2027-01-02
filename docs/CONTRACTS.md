@@ -441,6 +441,8 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   `DELETE /api/sessions/ID` read both kinds and refuse by the same rules (the console with status 409). The packaged
   service runs as the account `sarina` without a run-time folder and so keeps no marker; what it saves is that account's
   own file, which neither of them deletes.
+  With `--voice`, `labyrinth-ask-sarina` exits with 3 and writes nothing to stdout when it was Sarina's own voice that was
+  heard; `labyrinth-sarina-ask` (labyrinth-tools) then says so once, and Yggdrasil's panel listens again (LAB-293).
 - **Who uses it:** Labyrinth_OS's image (its `/usr/local/bin` names link to `/usr/bin/sarina-voice`), Yggdrasil's talk key
   (through the panel and `labyrinth-sarina-ask`); the core (`SARINA_SAID`, `SARINA_SPOKEN_ROUTE`,
   `SARINA_SAID_AGAIN`, `sarina open-app`); the conversation marker: Yggdrasil's panel (removes it), Heimdall (reads its

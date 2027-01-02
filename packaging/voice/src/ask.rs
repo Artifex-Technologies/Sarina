@@ -2130,8 +2130,8 @@ fn run(ctx: &Ctx, prog: &str, args: &[String], timing: &mut Timing) -> PyResult<
         let which_app = prev.as_ref().is_some_and(|(_, ans)| ans.contains(WHICH_APP));
         let opened = if heard(ctx) && (!echo || which_app) { open_app(&said, &a.cwd, &env) } else { None };
         if echo && opened.is_none() {
-            // Yggdrasil's panel compares the start of this sentence ("I did not catch"): it is not reworded here alone
-            py::print_flush("I did not catch that: it sounded like my own voice.");
+            // no answer (LAB-293): labyrinth-sarina-ask, which hands the questions over, knows the 3 and says it once
+            eprintln!("This sounded like Sarina's own voice, so it wasn't answered.");
             return Ok(Some(3));
         }
         if let Some(answer) = opened {

@@ -466,9 +466,9 @@ arguments to a file in the order given).
   does; the Python ran it into the next line ("Steps Stir it."). One that ends in a colon leads into what follows, as
   before. Both in `tests/spoken_marks.rs`.
 - **Plainer texts (2027-01-01, SAR-271).** The help of `labyrinth-ask-sarina` and the check-up's notifications are worded
-  anew (`packaging/voice/src/argparse.rs`, `checkup.rs`); five recordings hold it (`--list-changed`). "I did not catch
-  that: it sounded like my own voice." stays as it was: Yggdrasil's panel knows by the sentence's start ("I did not
-  catch") that it should listen once more in a conversation. `tests/turns.rs` holds the sentence.
+  anew (`packaging/voice/src/argparse.rs`, `checkup.rs`); five recordings hold it (`--list-changed`). An echo of
+  Sarina's own voice has no answer on stdout any more (LAB-293): `labyrinth-ask-sarina` exits with 3 and says why on
+  stderr, and Labyrinth's `labyrinth-sarina-ask` says once that nothing was understood. Both used to say it. `tests/turns.rs`.
 - **The gaming setup once a week (SAR-62).** The check-up asks `labyrinth-gaming check` when its last answer is a week old
   (`gaming` in `checkup.json`, a date) and puts its WARN and FAIL lines into the day's note as one line ([VAULT.md](VAULT.md),
   "The day's note"). The Python had nothing like it; no recording changed. `src/gaming.rs`, `tests/gaming_note.rs`.
