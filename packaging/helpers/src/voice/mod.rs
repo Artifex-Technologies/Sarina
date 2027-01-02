@@ -517,7 +517,6 @@ pub fn main(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     /// A stand-in `sarina` that writes its arguments, one a line, to `args.txt` beside it and answers "ok". Nothing of it is
     /// looked up on PATH: the stand-in is started by its full name and uses only what the shell has built in.
@@ -526,7 +525,7 @@ mod tests {
         let log = dir.join("args.txt");
         std::fs::write(&bin, format!("#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > '{}'\nprintf 'ok\\n'\n", log.display()))
             .unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_program::runnable(&bin);
         bin.to_str().unwrap().to_string()
     }
 
@@ -584,7 +583,7 @@ printf 'ok\n'
 "#
         );
         std::fs::write(&bin, script).unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_program::runnable(&bin);
         bin.to_str().unwrap().to_string()
     }
 

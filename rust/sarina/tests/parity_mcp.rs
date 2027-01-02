@@ -207,5 +207,8 @@ fn tempdir() -> String {
 fn write(path: &str, b: &[u8], mode: u32) {
     use std::os::unix::fs::PermissionsExt;
     std::fs::write(path, b).unwrap();
+    if mode == 0o755 {
+        return common::program::runnable(path);
+    }
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
 }

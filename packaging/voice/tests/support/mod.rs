@@ -4,10 +4,11 @@
 //! points at a port nothing listens on unless a test gives its own stand-in.
 #![allow(dead_code)] // each test file uses its own part of this
 
+#[path = "../../../../rust/testing/program.rs"]
+pub mod program;
 pub mod terminal;
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -63,7 +64,7 @@ impl World {
         );
         let p = self.root.join("bin").join(name);
         std::fs::write(&p, script).unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        program::runnable(&p);
     }
 
     /// A stand-in `sarina`: `cases` is the body of a `case "$1" in`, one arm per subcommand it answers.

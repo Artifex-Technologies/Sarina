@@ -12,7 +12,6 @@
 
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -63,7 +62,7 @@ impl Lab {
     /// A stand-in program: a bash script under the name, first on PATH.
     fn standin(&self, name: &str, body: &str) {
         let p = self.write(&format!("bin/{name}"), &format!("#!{}\n{body}\n", self.bash));
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        common::program::runnable(&p);
     }
 
     fn tc(&self) -> Context {

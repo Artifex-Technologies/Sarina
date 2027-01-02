@@ -8,7 +8,6 @@ use sarina::goany::Any;
 use sarina::helpers::{available, passthrough, Server, BIN_ENV};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::os::unix::fs::PermissionsExt;
 
 #[test]
 fn helpers_matches_go() {
@@ -22,7 +21,7 @@ fn helpers_matches_go() {
     for (name, key) in [("sarina-helpers", "sarina-helpers"), ("other", "other")] {
         let p = root.join(name);
         std::fs::write(&p, scripts[key].as_str().unwrap()).unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        common::program::runnable(&p);
     }
     let helper = format!("{rs}/sarina-helpers");
     let missing = format!("{rs}/no-such-helper");

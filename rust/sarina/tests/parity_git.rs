@@ -13,7 +13,6 @@ use sarina::tools::git::git_tool;
 use sarina::tools::registry::{Context, Registry};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 
 #[test]
@@ -41,7 +40,7 @@ fn git_matches_go() {
             "standin" => {
                 let script = c["in"].as_str().unwrap().replacen("BASH", &bash, 1);
                 std::fs::write(format!("{bin}/git"), script).unwrap();
-                std::fs::set_permissions(format!("{bin}/git"), std::fs::Permissions::from_mode(0o755)).unwrap();
+                common::program::runnable(format!("{bin}/git"));
             }
             "scenario" => {
                 let n = c["in"][0].as_u64().unwrap() as u8;

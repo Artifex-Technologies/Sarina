@@ -1,9 +1,11 @@
 //! The check-up's weekly line about the gaming setup, with a stand-in for `labyrinth-gaming`. The whole check-up runs in a
 //! network and mount namespace of its own with a made-up /sys, so neither the real Heimdall nor the real graphics card is asked.
 
+#[path = "../../../rust/testing/program.rs"]
+mod program;
+
 use sarina_voice::gaming::setup_line;
 use sarina_voice::py::LocalTime;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, MutexGuard};
@@ -41,7 +43,7 @@ impl Top {
     fn program(&self, name: &str, body: &str) -> String {
         let p = self.0.join("bin").join(name);
         std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        program::runnable(&p);
         self.at(&format!("bin/{name}"))
     }
 

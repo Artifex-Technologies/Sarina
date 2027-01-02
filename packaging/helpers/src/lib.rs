@@ -15,6 +15,9 @@ pub mod memory_search;
 pub mod ortrt;
 pub mod pyjson;
 pub mod serve;
+#[cfg(test)]
+#[path = "../../../rust/testing/program.rs"]
+mod test_program;
 pub mod voice;
 
 /// What the module printed when run without a mode (exit 2); Sarina's core starts the helper that way to see it runs.
