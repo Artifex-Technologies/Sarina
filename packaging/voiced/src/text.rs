@@ -294,12 +294,12 @@ pub fn take_delivery(sentence: &str) -> (String, String) {
     (name, py::strip(&out).to_string())
 }
 
-/// The words as the model should say them for this delivery: a chuckle after a joke, a hesitation when unsure (each only
-/// sometimes, drawn from the request's generator), an exclamation when urgent.
+/// The words as the model should say them for this delivery: a chuckle in a joke, a hesitation when unsure (each only
+/// sometimes, drawn from the request's generator), an exclamation when urgent. Every text the model gets comes from here.
 pub fn dress(sentence: &str, name: &str, rng: &mut Generator) -> String {
     let s = sentence;
     let last = s.chars().last();
-    if name == "joking" && matches!(last, Some('.' | '!' | '?')) && rng.random() < 0.6 {
+    let spoken = if name == "joking" && matches!(last, Some('.' | '!' | '?')) && rng.random() < 0.6 {
         format!("{} [chuckle]", s)
     } else if name == "unsure" && rng.random() < 0.7 {
         if s.is_empty() {
@@ -313,7 +313,35 @@ pub fn dress(sentence: &str, name: &str, rng: &mut Generator) -> String {
         format!("{}{}", s.trim_end_matches('.'), if keep { "" } else { "!" })
     } else {
         s.to_string()
+    };
+    tags_inside(&spoken)
+}
+
+/// The start of the model's sound tag ("[chuckle]", "[clear throat]") that `s` ends with.
+fn tag_at_end(s: &str) -> Option<usize> {
+    let open = s.strip_suffix(']')?.rfind('[')?;
+    let name = &s[open + 1..s.len() - 1];
+    (!name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c == ' ')).then_some(open)
+}
+
+/// The sound tags at the end of a text moved in front of its last mark ("Very efficient [chuckle]."). The model's embedding
+/// graph looks the last token of a text up among the 6563 speech tokens, and a tag's number (50257 to 50275) is past them
+/// (SAR-8); ".", "!", "?", "," and "..." are not. A text without a mark gets a full stop, one that is only tags is empty.
+pub fn tags_inside(text: &str) -> String {
+    let mut words = text.trim_end();
+    while let Some(open) = tag_at_end(words) {
+        words = words[..open].trim_end();
     }
+    let tags = text[words.len()..].trim();
+    if tags.is_empty() {
+        return text.to_string();
+    }
+    if words.is_empty() {
+        return String::new();
+    }
+    let mark = ["...", ".", "!", "?", ","].into_iter().find(|m| words.ends_with(m));
+    let words = words.strip_suffix(mark.unwrap_or("")).unwrap_or(words);
+    format!("{} {}{}", words, tags, mark.unwrap_or(".")).trim_start().to_string()
 }
 
 /// Plain words: no emoji, no [tags] or <tags> (the model would act them out), no markup, one space between words, no

@@ -39,6 +39,13 @@ def check(name, ok, detail=""):
         FAILS.append(name)
 
 
+def inside(spoken):
+    """A joke's chuckle where the port says it: in front of the sentence's last mark (SAR-8; the README says why)."""
+    s = spoken.removesuffix(" [chuckle]")
+    mark = "..." if s.endswith("...") else s[-1:]
+    return spoken if s == spoken else s.removesuffix(mark) + " [chuckle]" + mark
+
+
 def python_sources():
     """The two Python files at REF, written to the scratch folder; returns (voiced module, engine module)."""
     src = os.path.join(SCRATCH, "py")
@@ -59,6 +66,8 @@ def python_sources():
     # never load CUDA libraries in a check: the CPU venv has none of its own, and the card is not to be touched
     if hasattr(ce.ort, "preload_dlls"):
         ce.ort.preload_dlls = lambda *a, **k: None
+    dress = v.dress
+    v.dress = lambda *a: inside(dress(*a))
     return v, ce
 
 
@@ -298,7 +307,7 @@ SENTENCES = [
     ("Back it up before you try anything else.", 0, 0.55),
     ("[chuckle] My script ate its own log. Very efficient.", 4242, 0.92),
     ("Suhreenuh is ready when you are, my friend.", 31337, 0.8),
-    # what dress() makes of a joke 60 % of the time: on the processor the embedding graph refuses it (see the README)
+    # a tag as the last token, which dress() no longer makes: on the processor the embedding graph refuses it (see the README)
     ("My script ate its own log. Very efficient. [chuckle]", 4242, 0.92),
 ]
 

@@ -464,6 +464,9 @@ arguments to a file in the order given).
   anew (`packaging/voice/src/argparse.rs`, `checkup.rs`); five recordings hold it (`--list-changed`). "I did not catch
   that: it sounded like my own voice." stays as it was: Yggdrasil's panel knows by the sentence's start ("I did not
   catch") that it should listen once more in a conversation. `tests/turns.rs` holds the sentence.
+- **The gaming setup once a week (SAR-62).** The check-up asks `labyrinth-gaming check` when its last answer is a week old
+  (`gaming` in `checkup.json`, a date) and puts its WARN and FAIL lines into the day's note as one line ([VAULT.md](VAULT.md),
+  "The day's note"). The Python had nothing like it; no recording changed. `src/gaming.rs`, `tests/gaming_note.rs`.
 
 ## Not ported, on purpose
 

@@ -157,6 +157,17 @@ fn a_sentence_is_dressed_with_numpys_draws() {
     let rec = recorded("text.json");
     let cases = arr(get(&rec, "dress"));
     assert_eq!(cases.len(), 600);
+    // the Python put a joke's chuckle after the sentence, where the model cannot look it up (SAR-8): here it is in front of
+    // the last mark
+    let mut moved = 0;
+    let mut inside = |want: String| match want.strip_suffix(" [chuckle]") {
+        Some(s) => {
+            moved += 1;
+            let (words, mark) = s.split_at(s.len() - 1);
+            format!("{words} [chuckle]{mark}")
+        }
+        None => want,
+    };
     for (i, c) in cases.iter().enumerate() {
         let (t, name) = (st(get(c, "text")), st(get(c, "name")));
         let mut g = Generator::new(num(get(c, "seed")));
@@ -164,8 +175,10 @@ fn a_sentence_is_dressed_with_numpys_draws() {
         let b = text::dress(t, name, &mut g);
         // the generator is left where NumPy's is: the next number drawn is the same
         let next = g.random().to_bits().to_string();
-        assert_eq!(vec![a, b, next], strs(get(c, "want")), "dress, case {i}: {t:?} as {name:?}");
+        let want: Vec<String> = strs(get(c, "want")).into_iter().map(&mut inside).collect();
+        assert_eq!(vec![a, b, next], want, "dress, case {i}: {t:?} as {name:?}");
     }
+    assert_eq!(moved, 105, "the recorded chuckles that are said inside the sentence");
 }
 
 #[test]

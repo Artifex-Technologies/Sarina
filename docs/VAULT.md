@@ -18,7 +18,7 @@ for, who writes it, who reads it. Audited 2026-10-25.
 | `Entities/Inside jokes.md` | `labyrinth-ask-sarina` when the owner laughed | `labyrinth-ask-sarina` (`recall()`: found by `vault-search`, kept when they share a word with the question, at most three lines) | |
 | `Talks/YYYY-MM.md` | `labyrinth-ask-sarina` after every spoken exchange that was not about the computer | `sarina reflect`, `recall()`, `sarina vault-tidy` | one line per exchange: `- YYYY-MM-DD HH:MM \| they said: ... \| I said: ...` |
 | `Jokes/YYYY-MM.md` | `labyrinth-ask-sarina` when she told a joke | `labyrinth-ask-sarina` (a joke told before is asked for again) | |
-| `Daily/YYYY-MM-DD.md` | `labyrinth-sarina-checkup` (one `- HH:MM check-up:` line per run), `sarina daily-report` (the `## Status` and `## Numbers` sections) | `sarina daily-report --max-age` (a status question reads it when fresh), `sarina trends` | format below |
+| `Daily/YYYY-MM-DD.md` | `labyrinth-sarina-checkup` (one `- HH:MM check-up:` line per run, one more for a security review, and once a week one when the gaming setup needs a look), `sarina daily-report` (the `## Status` and `## Numbers` sections) | `sarina daily-report --max-age` (a status question reads it when fresh), `sarina trends` | format below |
 | `Security/YYYY-MM-DD.md` | `labyrinth-sarina-checkup` (the security-advisor skill's proposal for Heimdall's new findings) | the owner (one notification names the note) | she never runs the commands in it |
 | `Lessons/`, `Decisions/`, `Projects/`, `Reflections/` | her vault tools while she works (`vault_write`), the lessons import, homework | `vault-search` (keywords, links, recency, meaning), `vault_read`; a lesson's `rule:` line when its `status:` is `active`: every session (below) | `Reflections/Lessons index.md` lists every lesson |
 | `Homework/` | Claude or the owner, after walking her through a failed test (by day, with the owner; not at night yet) | the owner (each homework links the lesson it taught) | `Homework index.md` lists them |
@@ -79,6 +79,11 @@ tags: [daily]
 ```
 
 - The check-up's lines stay above the status: the check-up inserts them there, and `daily.Parse` moves a stray one back up.
+- Once a week the check-up asks Labyrinth's `labyrinth-gaming check`; what it warns about or finds broken is one line of its own
+  ("The gaming setup needs a look: ..."), with no notification and no question to the model. Nothing is written when all passes,
+  when a warning is only about something that isn't set up (it says "optional" or "yet"),
+  when Steam or the program itself is not installed, or when it does not finish within 30 seconds. It asks nvidia-smi and
+  vulkaninfo, which can wake a sleeping graphics card, so it waits for the next day's check-up while one sleeps or a game runs.
 - `sarina daily-report` probes the computer (`daily.Probe`: /proc, `systemctl --failed`, `coredumpctl`, the kernel log,
   Heimdall's `/v1/audit`; about half a second, no model) and replaces the status section; every probe appends one numbers line
   (at most 48 a day). With `--max-age MINUTES` it prints the note's status instead when it is at most that old (5 ms).
