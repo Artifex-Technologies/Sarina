@@ -39,6 +39,12 @@ fn policy(env: &Env, ws: &str, trust: &(dyn Fn(&str) -> String + Send + Sync)) -
     })
 }
 
+/// The policy of a session that starts in this folder.
+pub fn policy_here(env: &Env) -> crate::policy::Policy {
+    let ws = crate::gopath::abs(b"").map(|b| crate::gotext::lossy(&b)).unwrap_or_default();
+    policy(env, &ws, &*trust())
+}
+
 /// Go's `mcpCommand`: `sarina mcp list [--cwd DIR] [--trust-workspace-mcp]`.
 pub fn mcp(env: &mut Env, args: &[String]) -> i32 {
     if args.first().is_none_or(|a| a != "list") {

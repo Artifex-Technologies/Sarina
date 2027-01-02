@@ -4,6 +4,8 @@ The short version is the [README](../README.md).
 
 - **Answers by voice and text.** Super+S (or Ctrl+Alt+S) on the Labyrinth desktop: hold for one question,
   tap for a conversation; short plain answers, read aloud by her own voice.
+- **Opens your apps.** Say "open Steam" or "Sarina, open the file manager please": the app opens at once, or comes
+  forward when it is open already. When two fit, Sarina asks which one.
 - **Troubleshoots the computer.** She reads how it is doing (performance, network, disks, logs, failed
   services, boot, sound, kernel, temperatures) and explains it; her spoken answers come with that report
   already looked up.

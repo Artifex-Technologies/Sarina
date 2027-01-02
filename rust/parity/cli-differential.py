@@ -975,6 +975,8 @@ CRYPTO_SUMMARY_NORM = [(re.escape("identify, decode, hash or crack a string in c
 # a difference on purpose in the usage (2026-12-10, SAR-138): sarina-rs has the `app-host` command, which the Go build
 # never had. Its one line is taken out of sarina-rs's usage, so the rest must still be Go's byte for byte
 APP_HOST_NORM = [(r"  app-host {11}[^\n]*\n", "")]
+# the same for `open-app` (SAR-81)
+OPEN_APP_NORM = [(r"  open-app {11}[^\n]*\n", "")]
 
 
 def usage_cases():
@@ -985,7 +987,7 @@ def usage_cases():
     cs = []
 
     def add(name, args, closed=None, **k):
-        c = C(name, args, norm=TOOLCHAIN_NORM + CRYPTO_SUMMARY_NORM + APP_HOST_NORM, **k)
+        c = C(name, args, norm=TOOLCHAIN_NORM + CRYPTO_SUMMARY_NORM + APP_HOST_NORM + OPEN_APP_NORM, **k)
         if closed:
             c["closed_stdout"] = closed
         cs.append(c)

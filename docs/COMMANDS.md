@@ -73,6 +73,7 @@ Read from the environment (Labyrinth keeps them in `~/.config/labyrinth/sarina.e
 | `limbo-profiles`, `limbo-validate` | run commands in a disposable Limbo guest |
 | `system-status TOPIC`, `crash-detail PROGRAM` | how the computer is doing (performance, network, disk, logs, services, hardware, crashes, boot, audio, kernel, gaming, security), and the latest crash of one program (read-only) |
 | `system-fix --list`, `system-fix ACTION` | the named repairs the `system_fix` tool can do (restart the audio, restart Bluetooth): fixed commands at user level, each with a check afterwards |
+| `open-app WHAT WAS SAID` | open the installed apps a sentence asks for, when it asks for nothing else ("open Steam"); the voice program runs it first |
 | `route QUESTION` | what to look up before answering a spoken question, decided by meaning |
 | `vault-init`, `vault-search`, `vault-lint` | her notes: starting folders, search (words and meaning), broken links |
 | `forge-list`, `forge-approve NAME`, `forge-remove NAME` | the agents she wrote; approving needs you at a terminal |

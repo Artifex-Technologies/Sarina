@@ -36,16 +36,24 @@ pub fn allow(path: &[u8]) -> Result<(), String> {
     if !active() {
         return Ok(());
     }
+    if in_test_folders(path) {
+        return Ok(());
+    }
+    Err(format!("not written: this is a test run ({ENV}=1), and {} is outside the test's folders", crate::gotext::lossy(path)))
+}
+
+/// Whether path lies in the temporary folder or a folder of SARINA_TEST_ROOT.
+fn in_test_folders(path: &[u8]) -> bool {
     let p = resolve(path);
     let mut roots = vec![temp_dir()];
     roots.extend(getenv(ROOT_ENV).split(|&c| c == b':').filter(|r| !r.is_empty()).map(<[u8]>::to_vec));
-    for r in roots {
-        let r = resolve(&r);
-        if p == r || p.len() > r.len() && p.starts_with(&r) && p[r.len()] == b'/' {
-            return Ok(());
-        }
-    }
-    Err(format!("not written: this is a test run ({ENV}=1), and {} is outside the test's folders", crate::gotext::lossy(path)))
+    roots.iter().map(|r| resolve(r)).any(|r| p == r || p.len() > r.len() && p.starts_with(&r) && p[r.len()] == b'/')
+}
+
+/// Whether the program that starts the owner's apps may be run: in an eval run or a build for tests only a stand-in in the
+/// test's own folders, so a test never starts a real app.
+pub fn may_run(program: &str) -> bool {
+    !(active() || cfg!(any(test, feature = "testhook"))) || in_test_folders(program.as_bytes())
 }
 
 /// Makes path absolute and follows links in the part that exists (a link must not lead a test out of its folder).
