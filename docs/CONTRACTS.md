@@ -678,3 +678,4 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
 | `POST /v1/review` (`HEIMDALL_REVIEW_URL`), the grant gate, `POST /v1/rules/drafts`, the containment lock, the signed list of behaviour files | Heimdall | its docs; `rust/sarina/src/heimdall.rs`, `guard.rs`, `tiers/`, `reverse.rs`, `trust.rs` |
 | The decision socket (`$XDG_RUNTIME_DIR/norn/norn.sock`): one request line, one answer line | Norn | its `docs/CONTRACTS.md`; `rust/sarina/src/tools/norn.rs` |
 | The `sarina-git` recipe and the voice unit | Labyrinth_OS | `packages/pkgbuilds/sarina-git`, `labyrinth-voiced.service` |
+| The gaming check's output (`labyrinth-gaming check`): the `[WARN]` and `[FAIL]` marks, `optional` or `yet` in a warning about something that isn't set up, `[FAIL] steam missing`, the closing `Result:` line | Labyrinth_OS | its `docs/CONTRACTS.md`; `packaging/voice/src/gaming.rs` |

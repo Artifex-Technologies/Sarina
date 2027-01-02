@@ -6,6 +6,7 @@
 //! busy, try later).
 
 use crate::ask::read_env_file;
+use crate::gaming;
 use crate::json::{self, Value};
 use crate::proc;
 use crate::py::{self, Crash, Env, LocalTime, PyResult};
@@ -30,7 +31,7 @@ impl Checkup {
     }
 }
 
-fn argv(parts: &[&str]) -> Vec<String> {
+pub fn argv(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|p| p.to_string()).collect()
 }
 
@@ -491,6 +492,8 @@ fn run_main(c: &Checkup, args: &[String]) -> PyResult<i32> {
         }
         return Ok(0);
     }
+    // (before nvidia-smi is asked, which wakes a card)
+    let card_sleeps = gaming::card_asleep("/sys");
     if gpu_busy() {
         py::print_flush("the graphics card is busy; trying again later");
         return Ok(75);
@@ -537,6 +540,15 @@ fn run_main(c: &Checkup, args: &[String]) -> PyResult<i32> {
         let msg = format!("{}\n\n{}", joined, answer);
         proc::run_inherit(&argv(&["notify-send", "-a", "Sarina", "-i", "dialog-information", "Daily check-up", py::take(&msg, 800)]), None)
             .map_err(|_| Crash::new("FileNotFoundError: notify-send"))?;
+    }
+    let asked = st.get("gaming").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    if py::isdir(&vault) && gaming::due(&asked) && !card_sleeps && !gaming::game_runs() {
+        if let Some(line) = gaming::setup_line("labyrinth-gaming", 30.0) {
+            if !line.is_empty() {
+                note(c, &vault, &line)?;
+            }
+            st.set("gaming", json::s(&LocalTime::now().date_iso()));
+        }
     }
     if let Some(mut audit) = heimdall_audit() {
         if !matches!(audit, Value::Obj(_)) {
