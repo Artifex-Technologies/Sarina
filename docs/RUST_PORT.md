@@ -1958,6 +1958,11 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
   resumed session keeps the message it started with. Tests: `tests/spoken_context.rs` (the binary in a made-up git
   workspace with a guidance file and a memory entry: talk with discovery on and off, the computer, typed with no
   `SARINA_SAID`, a blank one, the route alone or another route value).
+- **"Open Steam"** (2027-01-02, SAR-81; docs/CONTRACTS.md "The spoken-question programs"): Go had nothing that opens an
+  app. New are the command `open-app` and the tool `open_app` (`src/openapp/`), which a session has only while what was
+  said asks for an app. Every other request is what it was: no case of the three differentials was recorded again, and
+  the command's line is taken out of the usage before it is compared (`OPEN_APP_NORM`). Tests: `tests/open_app.rs` (the
+  binary with stand-ins for every program it would run, and the list of every tool a spoken turn can reach).
 - **Paths**: `realRoot` follows links with a port of Go's `EvalSymlinks` (not `std::fs::canonicalize`, which differs for
   relative paths and missing parts).
 - **Plainer texts (2027-01-01, SAR-271).** The sentences for a person in the commands, their help, the console's page and

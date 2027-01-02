@@ -37,9 +37,12 @@ The short version is the [README](../README.md).
   advice to turn off a security piece. Secret values read from files are blanked from answers.
 - **File tools protect your files.** A file is never replaced unread, never erased or emptied, a binary
   file is never written as text, and private folders (`SARINA_PRIVATE_DIRS`) stay closed, also to searches.
-- **Spoken questions change nothing.** By voice she has read-only tools and her vault only; she gives you
-  the command instead of running it. The one tool that changes the real system, `system_fix`, is a table of
-  named user-level repairs behind `--allow-shell`.
+- **Spoken questions change nothing, with one exception.** By voice Sarina has read-only tools and the vault only, and
+  gives you the command instead of running it. The exception is "open Steam": it opens an installed app that your own
+  words name, and nothing else. Fixed code decides it, not the model: a web page, a note or a file that says "open
+  Steam" opens nothing, and no file, address or option is passed on. It is refused while the screen is locked and while
+  Heimdall contains Sarina, and a tool policy that denies `open_app` turns it off. The one tool that changes the real
+  system, `system_fix`, is a table of named user-level repairs behind `--allow-shell`.
 - **Her agents run only in Limbo.** No network, none of your files, no sudo; output is capped and labelled
   as untrusted evidence; you approve exact versions; there is no tool that approves anything.
 - **Tool-less sessions.** `tool_allowlist: []` on the service creates a session

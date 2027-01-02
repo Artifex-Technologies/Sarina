@@ -97,6 +97,7 @@ const BUILTIN: &[(&str, &[&str])] = &[
             "TaskStop",
             "enter_plan_mode",
             "exit_plan_mode",
+            crate::openapp::TOOL,
             LOAD_TOOLS,
         ],
     ),
