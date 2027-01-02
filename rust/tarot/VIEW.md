@@ -19,7 +19,7 @@ that only writes `window.pid` or reads `view.json`, as the window does, does not
 | `view.json` | `sarina-tarot` | the window |
 | `window.pid` | the window | `sarina-tarot` |
 | `active` | `sarina-tarot` | Sarina's core (the live marker, see `addons/README.md`) |
-| `reading.json`, `progress.json` | `sarina-tarot` | `sarina-tarot` only |
+| `reading.json`, `progress.json`, `notes.json` | `sarina-tarot` | `sarina-tarot` only |
 
 Card pictures are optional: `<data folder>/cards/<card id>.png`, where the data folder is `$XDG_DATA_HOME/sarina-tarot`
 or `~/.local/share/sarina-tarot`. The program never fetches them.

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use common::{names, shown, Top};
 use sarina::gotext;
+use sarina::vault::write::Unchanged;
 use sarina::vault::{self, Note, Resolver, Vault, ERR_OUTSIDE};
 use serde_json::{json, Value};
 
@@ -87,6 +88,72 @@ fn a_link_inside_the_vault_gives_the_owners_notes_no_second_name() {
     v.write(None, "In/Note", "text", "create", "2026-12-09").unwrap();
     v.write(None, "Here/Lessons/Other", "text", "create", "2026-12-09").unwrap();
     assert_eq!(names(&root.join("Lessons")), ["Note.md", "Other.md"]);
+}
+
+/// A note as a program keeps it (`Vault::change`, the tarot add-on's notes) is held to the rules of `vault_write` about its
+/// place, and leaves alone what is no note: a pipe, a link, text that is not UTF-8.
+#[test]
+fn a_programs_own_note_keeps_every_rule_of_a_vault_write() {
+    let top = Top::new("vault-change");
+    let root = top.dir("vault");
+    let outside = top.dir("outside");
+    top.write("vault/Persona.md", "the owner's\n");
+    top.write("vault/Playbooks/Pentest.md", "the owner's\n");
+    top.write("vault/.git/config", "[core]\n");
+    top.write("outside/Mine.md", "mine\n");
+    for (to, at) in [(outside.as_path(), "Out"), ("Playbooks".as_ref(), "Mine"), (".git".as_ref(), "Git"), ("nowhere".as_ref(), "Dead")] {
+        std::os::unix::fs::symlink(to, root.join(at)).unwrap();
+    }
+    std::fs::create_dir_all(root.join("Own")).unwrap();
+    std::os::unix::fs::symlink(outside.join("Mine.md"), root.join("Own/Link.md")).unwrap();
+    std::fs::write(root.join("Own/Latin.md"), b"caf\xe9").unwrap();
+    assert!(std::process::Command::new("/usr/bin/mkfifo").arg(root.join("Own/Pipe.md")).status().unwrap().success());
+    let v = Vault::open(root.to_str().unwrap()).unwrap();
+    let wait = Duration::from_millis(50);
+    for name in [
+        "Out/Note",
+        "Out/new/Note",
+        "Dead/Note",
+        "../Note",
+        "Persona",
+        "Playbooks/Pentest",
+        "Playbooks/New",
+        "Mine/Pentest",
+        "Git/config",
+        ".git/Note",
+        "Own/Link",
+        "Own/Latin",
+        "Own/Pipe",
+    ] {
+        let got = v.change(name, wait, &|_| Some("changed".into()));
+        assert!(matches!(got, Err(Unchanged::Refused(_))), "{name}: {got:?}");
+    }
+    assert_eq!((names(&outside), std::fs::read_to_string(outside.join("Mine.md")).unwrap()), (vec!["Mine.md".into()], "mine\n".into()));
+    assert_eq!((names(&root.join("Playbooks")), names(&root.join(".git"))), (vec!["Pentest.md".into()], vec!["config".into()]));
+    assert_eq!(std::fs::read(root.join("Own/Latin.md")).unwrap(), b"caf\xe9");
+
+    // a new note and its folders are made with the modes of any other, and nothing is left beside it
+    let mode = |name: &str| std::fs::metadata(root.join(name)).unwrap().permissions().mode() & 0o777;
+    v.change("New/er/Note", wait, &|old| Some(format!("{old}one\n"))).unwrap();
+    assert_eq!((mode("New/er"), mode("New/er/Note.md")), (0o755 & !umask(), 0o644 & !umask()));
+    // one that exists is given as it is and keeps its mode; None, and the same text, leave it alone
+    let file = root.join("New/er/Note.md");
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    v.change("New/er/Note", wait, &|old| Some(format!("{old}two\n"))).unwrap();
+    assert_eq!((std::fs::read_to_string(&file).unwrap().as_str(), mode("New/er/Note.md")), ("one\ntwo\n", 0o600));
+    let written = std::fs::metadata(&file).unwrap().modified().unwrap();
+    v.change("New/er/Note", wait, &|_| None).unwrap();
+    v.change("New/er/Note", wait, &|old| Some(old.to_owned())).unwrap();
+    assert_eq!(std::fs::metadata(&file).unwrap().modified().unwrap(), written);
+    let large = v.change("New/er/Note", wait, &|_| Some("x".repeat(vault::MAX_NOTE_BYTES as usize + 1)));
+    assert!(matches!(large, Err(Unchanged::Refused(_))), "{large:?}");
+
+    // a folder somebody else writes in: not written without the lock, and worth another try
+    let held = sarina::dirlock::exclusive(root.join("New/er").to_str().unwrap().as_bytes()).unwrap();
+    let busy = v.change("New/er/Note", wait, &|_| Some("changed".into()));
+    assert!(matches!(busy, Err(Unchanged::Later(_))), "{busy:?}");
+    drop(held);
+    assert_eq!((std::fs::read_to_string(&file).unwrap().as_str(), names(&root.join("New/er"))), ("one\ntwo\n", vec!["Note.md".into()]));
 }
 
 #[test]

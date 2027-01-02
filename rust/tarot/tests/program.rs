@@ -106,6 +106,8 @@ impl Home {
         assert_eq!(names, ["ran", "result"], "one object with the two members and nothing else");
         let (ran, result) = (json::text_or_empty(&doc, "ran"), json::text_or_empty(&doc, "result"));
         assert!(addon_strings(&["voice", "tools"]).contains(&ran), "{ran} is one of the add-on's voice tools");
+        let gate = sarina::guard::Gate::default().scan_local(result.as_bytes());
+        assert!(!gate.blocked, "the core would drop this answer after the step was taken: {}", gate.reason);
         Some((ran, result))
     }
 
@@ -217,6 +219,16 @@ fn a_spoken_reading_from_the_menu_to_the_end() {
     assert_eq!(home.marker(), Some(started + A_DAY), "still a day from the reading's start");
     assert_eq!(home.say("hmm, what does that mean for me?"), None, "a question is left to Sarina");
 
+    // a card told by mistake goes again, and "stop" only ends the talking
+    let (ran, _) = home.say("the star").unwrap();
+    assert_eq!(ran, "mcp__tarot__tarot_card");
+    let (ran, result) = home.say("that was the wrong card, take it back").unwrap();
+    assert!(ran == "mcp__tarot__tarot_undo" && result.starts_with("Taken back: The Star, the place Present."), "{ran}: {result}");
+    let (ran, result) = home.say("stop").unwrap();
+    assert!(ran == "mcp__tarot__tarot_state" && result.contains("the reading stays open"), "{ran}: {result}");
+    assert!(!home.root.join("data").exists(), "nothing is in the journal yet");
+    assert_eq!(home.marker(), Some(started + A_DAY), "and the next words are still tarot's");
+
     let (ran, result) = home.say("that's all").unwrap();
     assert!(
         ran == "mcp__tarot__tarot_finish"
@@ -233,6 +245,37 @@ fn a_spoken_reading_from_the_menu_to_the_end() {
     // a marker further ahead than a day is not honoured either
     std::fs::write(home.state().join("active"), (now() + A_DAY + 60).to_string()).unwrap();
     assert!(!chosen(&home, "that's all"));
+}
+
+/// The core gives the program the vault's folder in `SARINA_VAULT`: a reading finished by voice or by the tool becomes notes
+/// in it. With none there, the same words finish the reading all the same.
+#[test]
+fn a_finished_reading_is_in_the_vault() {
+    assert!(!sarina::tools::exec::is_secret_env_name("SARINA_VAULT"), "the core leaves it in a program's environment");
+    let home = Home::new("vault");
+    let vault = home.root.join("vault");
+    let notes = |folder: &str| -> Vec<String> {
+        let Ok(dir) = std::fs::read_dir(vault.join("Tarot").join(folder)) else { return Vec::new() };
+        let mut names: Vec<String> = dir.map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        names
+    };
+    let pull = |said: &[&str]| {
+        for words in said {
+            let mut c = home.command(&["voice-prefetch"]);
+            c.env("SARINA_VAULT", &vault);
+            let out = run(c, words.as_bytes());
+            assert!(out.status.success() && out.stderr.is_empty() && !out.stdout.is_empty(), "{words}: {out:?}");
+        }
+    };
+    pull(&["let's pull some tarot cards", "past present future", "the tower reversed", "end the reading"]);
+    assert!(!vault.exists(), "no folder there: none is made");
+    std::fs::create_dir(&vault).unwrap();
+    pull(&["let's pull some tarot cards", "past present future", "I drew the moon", "I drew the star", "take that card back", "stop"]);
+    assert!(!vault.join("Tarot").exists(), "the reading is still open");
+    pull(&["end the reading"]);
+    assert_eq!(notes("Cards"), ["The Moon.md", "The Tower.md"], "the reading from before too, and not the card taken back");
+    assert!(!notes("Readings").is_empty() && vault.join("Tarot/Progress.md").exists());
 }
 
 #[test]
@@ -327,7 +370,7 @@ fn stored_text_comes_back_only_inside_the_result() {
     let (ran, result) = home.say("the horseshoe please").unwrap();
     assert_eq!(ran, "mcp__tarot__tarot_begin");
     assert!(result.contains(&format!("Their question: {question}\n")), "{result}");
-    let (ran, result) = home.say("stop").unwrap();
+    let (ran, result) = home.say("end the reading").unwrap();
     assert!(ran == "mcp__tarot__tarot_finish" && result.starts_with("No cards were drawn in this reading"), "{result}");
 }
 

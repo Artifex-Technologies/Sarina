@@ -12,6 +12,7 @@ use crate::json;
 use crate::learn::{course, Progress, KNOWN_BOX};
 use crate::menu::{open_with_cards, show_menu};
 use crate::methods::{dignity, dignity_note, spread_about, tool_settings, yes_no, Settings};
+use crate::notes;
 use crate::parse::parse_card;
 use crate::reading::{mark_active, positions, spread, spread_name, unix_now, Drawn, Reading};
 use crate::store::Store;
@@ -139,8 +140,8 @@ impl ToolDef {
 
 const ON_OFF: &[&str] = &["on", "off"];
 
-/// The fourteen tools, in the order they are listed.
-pub const TOOLS: [ToolDef; 14] = [
+/// The fifteen tools, in the order they are listed.
+pub const TOOLS: [ToolDef; 15] = [
     ToolDef {
         name: "tarot_begin",
         description: concat!(
@@ -184,7 +185,8 @@ pub const TOOLS: [ToolDef; 14] = [
     ToolDef {
         name: "tarot_finish",
         description: concat!(
-            "Call this when the owner says stop, done or that's all during a tarot reading (or the spread is full), before giving the overall reading: it returns every card with its place and the patterns between them. Never give an overall reading without it. ",
+            "Call this when the owner ends a tarot reading (finish the reading, I'm done, that's all) or the spread is full, before giving the overall reading: it returns every card with its place and the patterns between them. Never give an overall reading without it. ",
+            "Not for a bare stop, enough or be quiet: that only asks you to stop talking, and the reading stays open. ",
             "After you have spoken the overall reading, call it once more with summary set to what you said, so the reading is kept in their journal."
         ),
         props: &[text("summary", "Only on the second call: your overall reading as you said it, in one to three sentences, for the journal.")],
@@ -193,6 +195,12 @@ pub const TOOLS: [ToolDef; 14] = [
     ToolDef {
         name: "tarot_cancel",
         description: "Throw away the reading in progress without an overall reading (the owner wants to start over or stop entirely), or close the spread menu when they do not want a reading after all.",
+        props: &[],
+        required: &[],
+    },
+    ToolDef {
+        name: "tarot_undo",
+        description: "Take back the last card recorded in the open reading, when the owner says it was the wrong card or asks to undo or remove it. Once for each card they want gone; it never changes a finished reading. In learn mode a card you only asked about is not recorded yet, so there is nothing to take back.",
         props: &[],
         required: &[],
     },
@@ -280,6 +288,7 @@ pub fn call(st: &Store, name: &str, args: &Args) -> Option<Reply> {
         "tarot_state" => tool_state(st),
         "tarot_finish" => tool_finish(st, args),
         "tarot_cancel" => tool_cancel(st),
+        "tarot_undo" => tool_undo(st),
         "tarot_lesson" => tool_lesson(st, args),
         "tarot_quiz" => tool_quiz(st),
         "tarot_answer" => tool_answer(st, args),
@@ -502,7 +511,7 @@ pub fn tool_card(st: &Store, args: &Args) -> Reply {
         ));
         b.push_str(learn_tail(&r));
     } else {
-        b.push_str("Then ask: \"What did you draw next, or would you like to stop?\" If they then say stop, done or that's all, call tarot_finish first and give the overall reading from its answer.");
+        b.push_str("Then ask: \"What did you draw next, or shall we finish the reading?\" If they then say finish, done or that's all, call tarot_finish first and give the overall reading from its answer.");
     }
     (b, false)
 }
@@ -543,11 +552,13 @@ pub fn tool_finish(st: &Store, args: &Args) -> Reply {
         let Some(last) = es.iter_mut().rev().find(|e| e.kind == "reading") else {
             return ("There is no finished reading to add the summary to.".to_owned(), false);
         };
-        last.summary = summary.clone();
+        let was = std::mem::replace(&mut last.summary, summary.clone());
+        let last = last.clone();
         if let Err(e) = save_journal(st, &es) {
             return (format!("Could not keep the summary: {e}"), true);
         }
         write_view(st, &Shown::Reading(reading_view(st, &r, true, &summary)));
+        notes::reinterpreted(st, &last, &was);
         return (
             "Kept in the journal.\nNEXT STEP: Nothing more to say about it; ask whether they want another reading, a lesson, or to stop."
                 .to_owned(),
@@ -581,7 +592,7 @@ fn learn_tail(r: &Reading) -> &'static str {
 
 /// Closes the open reading: the cards with their meanings and the patterns for the overall reading (text ending in a
 /// newline), saved in the journal (the patterns stand in for a summary: in a spoken conversation Sarina has no second
-/// turn to add one) and shown in the window.
+/// turn to add one) and in Sarina's notes, and shown in the window.
 fn finish_reading(st: &Store, r: &mut Reading) -> Result<String, String> {
     let mut b = format!("The reading is complete: {}, {} card(s).\n", spread_name(&r.spread), r.cards.len());
     if !r.question.is_empty() {
@@ -615,6 +626,8 @@ fn finish_reading(st: &Store, r: &mut Reading) -> Result<String, String> {
         },
     );
     write_view(st, &Shown::Reading(reading_view(st, r, true, "")));
+    // last: the vault's folders may be in use, and the window waits for nothing
+    notes::keep(st);
     Ok(b)
 }
 
@@ -633,6 +646,42 @@ pub fn tool_cancel(st: &Store) -> Reply {
         return ("The tarot spread menu was closed; no reading was started.".to_owned(), false);
     }
     (format!("The reading was set aside ({n} card(s) drawn)."), false)
+}
+
+/// `tarot_undo`: takes the last recorded card out of the open reading, and out of the count of cards drawn. Only the open
+/// reading is ever touched: one that is finished is in the journal, and stays as it is.
+pub fn tool_undo(st: &Store) -> Reply {
+    let mut r = Reading::load(st);
+    if !r.active {
+        // a reading that was finished still has its cards in the file; one that was left open for over a day is not finished
+        let finished = !r.cards.is_empty() && st.read_state("reading.json").is_some_and(|v| json::flag(&v, "active") == Some(false));
+        let why = if finished {
+            "That reading is already finished, so its cards stay as they are."
+        } else {
+            "No tarot reading is open, so there's no card to take back."
+        };
+        return (format!("{why}\nNEXT STEP: Say that in one short sentence. If they mean today's card of the day, ask which card it was and call tarot_daily with it: it takes the other one's place."), false);
+    }
+    let Some(d) = r.cards.pop() else {
+        return ("No card has been recorded in this reading yet, so there's nothing to take back.\nNEXT STEP: Say that in one short sentence and ask which card they drew.".to_owned(), false);
+    };
+    if let Err(e) = r.save(st) {
+        return (format!("Could not take the card back: {e}"), true);
+    }
+    write_view(st, &Shown::Reading(reading_view(st, &r, false, "")));
+    let mut pr = Progress::load(st);
+    pr.unsaw(&d.id);
+    let _ = pr.save(st);
+
+    let title = deck().card(&d.id).map(|c| c.title(d.reversed)).unwrap_or_default();
+    let place = if d.position.is_empty() { format!("card {}", r.cards.len() + 1) } else { format!("the place {}", d.position) };
+    (
+        format!(
+            "Taken back: {title}, {place}. Cards left in the reading: {}.\nNEXT STEP: Say in one short sentence that you took back {title} ({place}), then ask which card they drew. It is done: call tarot_undo again only when they ask for another card to go.",
+            r.cards.len()
+        ),
+        false,
+    )
 }
 
 /// `tarot_lesson`: the next lesson of the course (or the last one again).
@@ -1002,10 +1051,10 @@ mod tests {
 
     #[test]
     fn the_tool_list_is_what_sarina_can_take() {
-        assert_eq!(TOOLS.len(), 14);
+        assert_eq!(TOOLS.len(), 15);
         let mut names: Vec<&str> = TOOLS.iter().map(|t| t.name).collect();
         names.dedup();
-        assert_eq!(names.len(), 14);
+        assert_eq!(names.len(), 15);
         for t in &TOOLS {
             // Sarina's core cuts a description at 600 characters and withholds one its scan gate refuses
             assert_eq!(sarina::mcp::manager::clean_description(t.description), t.description, "{}", t.name);
@@ -1024,7 +1073,7 @@ mod tests {
             r#"{"properties":{"card":{"description":"The card as the owner said it, with 'reversed' or 'upside down' if they said so.","type":"string"},"guess":{"description":"Learn mode only: what the owner thinks the card means or what they notice on it, in their words.","type":"string"}},"required":["card"],"type":"object"}"#
         );
         assert_eq!(TOOLS[2].schema(), r#"{"properties":{},"type":"object"}"#);
-        assert!(TOOLS[5]
+        assert!(TOOLS[6]
             .schema()
             .contains(r#""again":{"description":"true: repeat the last lesson instead of moving on.","type":"boolean"}"#));
         assert!(TOOLS[0].schema().contains(r#""enum":["read","learn"]"#));
@@ -1142,6 +1191,76 @@ mod tests {
         let r = Reading::load(st);
         assert!(!r.active && r.cards.is_empty());
         assert!(load_journal(st).is_empty(), "a reading set aside is not kept in the journal");
+    }
+
+    /// The last card goes, out of the window and the count too, and the answer names it and its place; said twice, two go.
+    #[test]
+    fn undo_takes_the_last_card_back() {
+        let t = Scratch::new("tools-undo");
+        let st = &t.store;
+        let undo = || call(st, "tarot_undo", &Args::none()).unwrap();
+        assert!(undo().0.starts_with("No tarot reading is open, so there's no card to take back."));
+        tool_begin(st, &args(&[("spread", "three"), ("said", "past present future"), ("question", "work")]));
+        assert!(undo().0.starts_with("No card has been recorded in this reading yet"));
+        tool_card(st, &args(&[("card", "the tower")]));
+        let (reading, progress) = (Reading::load(st), Progress::load(st));
+        tool_card(st, &args(&[("card", "three of cups reversed")]));
+        let (out, err) = undo();
+        assert!(
+            !err && out.starts_with("Taken back: Three of Cups, reversed, the place Present. Cards left in the reading: 1.\n"),
+            "{out}"
+        );
+        assert!(out.contains("call tarot_undo again only when they ask"), "{out}");
+        assert_eq!((Reading::load(st), Progress::load(st)), (reading, progress), "as if the card had never been told");
+        let v = view(st);
+        let shown = json::member(&v, "reading").unwrap();
+        assert!(json::list(shown, "cards").len() == 1 && json::int(shown, "last") == Some(0));
+        assert!(undo().0.starts_with("Taken back: The Tower, the place Past. Cards left in the reading: 0."));
+        assert!(undo().0.starts_with("No card has been recorded"));
+        let r = Reading::load(st);
+        assert!(r.active && r.cards.is_empty() && r.question == "work" && Progress::load(st).cards.is_empty(), "{r:?}");
+        // a card the quizzes know keeps what they know of it
+        let mut p = Progress::load(st);
+        p.record("the-sun", "right", unix_now());
+        p.save(st).unwrap();
+        tool_card(st, &args(&[("card", "the sun")]));
+        undo();
+        assert_eq!(Progress::load(st).cards["the-sun"], p.cards["the-sun"]);
+        // in a free pull a card has a number for a place
+        tool_begin(st, &args(&[("spread", "free")]));
+        tool_card(st, &args(&[("card", "the moon")]));
+        assert!(undo().0.starts_with("Taken back: The Moon, card 1. "));
+    }
+
+    /// Nothing that is in the journal is lost by taking cards back, however often: not after the last card closed the
+    /// reading by itself, not with the menu or a new reading up after it, not after a day.
+    #[test]
+    fn undo_never_touches_a_finished_reading() {
+        let t = Scratch::new("tools-undo-finished");
+        let st = &t.store;
+        let undo = || call(st, "tarot_undo", &Args::none()).unwrap().0;
+        let journal = || std::fs::read(st.data.join("journal.jsonl")).unwrap();
+        tool_begin(st, &args(&[("spread", "yesno")]));
+        assert!(tool_card(st, &args(&[("card", "the sun")])).0.contains("the reading is complete"));
+        let (kept, file) = (journal(), std::fs::read(st.state.join("reading.json")).unwrap());
+        for _ in 0..3 {
+            assert!(undo().starts_with("That reading is already finished, so its cards stay as they are."));
+        }
+        assert_eq!(std::fs::read(st.state.join("reading.json")).unwrap(), file);
+        tool_begin(st, &Args::none());
+        assert!(undo().starts_with("No tarot reading is open") && Reading::load(st).choosing(), "the menu stays up");
+        tool_begin(st, &args(&[("spread", "free")]));
+        assert!(undo().starts_with("No card has been recorded"));
+        // left open for more than a day: over, and not called finished
+        let old = Reading {
+            started: unix_now() - READING_OPEN_SECONDS - 5,
+            cards: vec![Drawn { id: "the-moon".into(), ..Drawn::default() }],
+            ..Reading::load(st)
+        };
+        old.save(st).unwrap();
+        assert!(undo().starts_with("No tarot reading is open"));
+        assert_eq!(journal(), kept);
+        assert_eq!(Progress::load(st).cards["the-sun"].seen, 1);
     }
 
     #[test]

@@ -10,7 +10,7 @@ so a reading, the progress and the journal carry over as they are.
 
 ## What it does
 
-Sarina sees fourteen tools (`src/tools.rs`):
+Sarina sees fifteen tools (`src/tools.rs`):
 
 | Tool | What it does |
 |---|---|
@@ -19,6 +19,7 @@ Sarina sees fourteen tools (`src/tools.rs`):
 | `tarot_state` | the reading in progress (the one tool that writes nothing) |
 | `tarot_finish` | closes the reading: every card with its place, and the patterns for the overall reading |
 | `tarot_cancel` | sets the reading aside, or closes the spread menu |
+| `tarot_undo` | takes the last recorded card back out of the open reading; a finished reading stays as it is |
 | `tarot_lesson` | the next lesson of the course |
 | `tarot_quiz`, `tarot_answer` | a quiz card picked by spaced repetition, and how well I knew it |
 | `tarot_progress` | how many cards I know well, lessons done |
@@ -59,14 +60,24 @@ object on one line:
 `ran` is the tool as Sarina names it; `result` is that tool's whole answer. Otherwise it prints nothing, and the turn is
 handled as usual. It acts on: a request to pull cards while no reading is open (the spread menu goes up, or the reading
 starts when a spread was named with it), a spread named while the menu is up, "never mind" while the menu is up, a drawn
-card told during a reading in read mode, and "stop" or "that's all" during a reading. It never acts on lessons, quizzes,
+card told during a reading in read mode, "take that card back" during a reading in read mode, and "stop" or "that's all"
+during a reading. It never acts on lessons, quizzes,
 the card of the day or questions, on more than 160 bytes, or on input that is not text. Words it does not act on change
 no file.
 
-Stopping, "never mind" and a spread are taken only when they are the whole of what was said: "stop", "okay, that's all",
-"finish the reading" end a reading and "done with the dishes", "end of the world" and "finish my coffee" do not; "let's
-do mind, body, spirit" and "the celtic cross please" choose a spread and "what does the future hold", "I'm thinking about
-my relationship" and "never mind" choose none. The menu's numbers ("number three") count only while the menu is up.
+"Stop", "stop talking", "be quiet" and "enough" during a reading only end the talking: the reading stays open, no file
+changes, and the answer is given under the name of `tarot_state`. The next card goes on with it.
+
+"Take that card back", "undo that card", "remove the last card" and "that was the wrong card, take it back" take the last
+recorded card out of the reading, and said twice they take two. "Undo that" and "take it back", which name no card,
+count only in the ten minutes after a card was recorded. In learn mode all of them are left to Sarina, who knows whether
+the card was recorded yet.
+
+Finishing, "never mind" and a spread are taken only when they are the whole of what was said: "okay, that's all",
+"finish the reading", "we're done with the reading" end a reading and "done with the dishes", "end of the world" and
+"finish my coffee" do not; "let's do mind, body, spirit" and "the celtic cross please" choose a spread and "what does the
+future hold", "I'm thinking about my relationship" and "never mind" choose none. The menu's numbers ("number three") count
+only while the menu is up.
 
 A card is recorded only when every word of what was said belongs to the telling of one drawn card: words that lead in
 ("okay", "and then"), optionally the telling ("I drew", "I've got", "it's", "the next card is", "card two is"), the
@@ -89,7 +100,7 @@ no sentence of its own around it; the caller treats `result` as untrusted data.
 
 | Folder | Default | Files |
 |---|---|---|
-| state | `$XDG_STATE_HOME/sarina-tarot` or `~/.local/state/sarina-tarot` | `reading.json`, `progress.json`, `view.json`, `window.pid`, `active` |
+| state | `$XDG_STATE_HOME/sarina-tarot` or `~/.local/state/sarina-tarot` | `reading.json`, `progress.json`, `view.json`, `window.pid`, `active`, `notes.json` |
 | data | `$XDG_DATA_HOME/sarina-tarot` or `~/.local/share/sarina-tarot` | `journal.jsonl`, optional card pictures `cards/<id>.png` |
 | config | `$XDG_CONFIG_HOME/sarina-tarot` or `~/.config/sarina-tarot` | `settings.json` |
 
@@ -103,11 +114,45 @@ written (it waits at most five seconds for another writer, then goes on without)
 itself under a name of the writer's own before it is renamed into place.
 
 `active` is the live marker: a Unix time until which the next thing said belongs to tarot. Every tool but `tarot_state`,
-the prefetch when it acted, and `begin` write it: a day from the start of a reading while one is open, ten minutes from
-now otherwise.
+the prefetch when it acted (not for "stop" during a reading), and `begin` write it: a day from the start of a reading
+while one is open, ten minutes from now otherwise.
 
 `settings.json` holds `reversals`, `courts`, `dignities`, `numerology`, `window` and `deck_name`. No deck's name is
 written into the program: `deck_name` is empty until I tell Sarina which deck I use, and "none" clears it.
+
+## Notes in the vault
+
+When Sarina has a vault (`SARINA_VAULT`, which Sarina's core hands this program), a finished reading also becomes plain
+Markdown there, for the Notes app or Obsidian. The journal stays the source. Without a vault, or when its folder is not
+there, nothing is written and nothing fails.
+
+| Note | What is in it |
+|---|---|
+| `Tarot/Readings/YYYY-MM-DD.md` | each reading of the day under `## HH:MM, <spread>`: `- Past: [[Tarot/Cards/The Tower\|The Tower]], upright` for every card, then the interpretation |
+| `Tarot/Cards/<Card name>.md` | under `## When it came up` one line each time: `- 2026-10-26 21:04, Past, upright: [[Tarot/Readings/2026-10-26\|<spread>]]` |
+| `Tarot/Progress.md` | what `progress.json` knows: cards known well, lessons, and every card met so far |
+
+Only names, places and the interpretation the journal has go in. The meanings from `data/` are not copied, and neither
+are the question of a reading and my guesses in learn mode, because other turns can read the vault. A card of the day is
+no reading and gets no note. An interpretation that Sarina's text check refuses stays in the journal only, and its note
+says so.
+
+What I write into these notes by hand is never lost:
+
+- A reading and a card's line are only ever added: the reading at the end of the day's note, the line after the last such
+  line and whatever is written indented under it. A note that was there before gets them at its end.
+- The progress is written anew between `<!-- progress: ... -->` and `<!-- end of the progress -->`, and nothing outside
+  the two is touched. What is written between them is replaced.
+- A reading's interpretation stands between `<!-- reading <id> -->` and `<!-- end of this reading's interpretation -->`.
+  When Sarina gives the journal her own words later, they take its place, but only while it is still what the program
+  wrote.
+
+`notes.json` says which vault the notes are in and up to which journal entry. So the readings from before the vault, or
+from before this was built, are written once, with the first reading that is finished, and a note I delete stays away. A
+note's folder that is in use for more than 0.3 seconds is left, and what is missing comes with the next finished reading.
+Where a note may be written is decided by the core's own code for the vault (`Vault::change`): never through a link that
+leads out of it, nor into my own notes there. This program makes no commit; in a vault
+that is a git repository the notes are in the next one `vault_write` makes.
 
 ## The tarot window
 
@@ -131,6 +176,8 @@ shape of `view.json`, the pid file and the `begin` command are in [VIEW.md](VIEW
 - `voice-prefetch` ends a reading, closes the menu or takes a spread only when that is the whole of what was said. The
   Go program ended a reading on words that began with "done" or "end", closed the menu for "cancel" anywhere, and took
   a spread from one word of it ("mind", "future", "relationship") anywhere in a sentence.
+- "Stop" during a reading only ends the talking. The Go program finished the reading and put it in the journal.
+- `tarot_undo` and the notes in the vault are new.
 - `tarot_card` reads "to", "too", "for", "ate" and "won" before "of" and a suit as the numbers they sound like.
 - While a reading is open, words about pulling cards ("let me draw a card") no longer put the spread menu up over it,
   and a question about tarot ("how am I doing with tarot"), a sentence that says no, and "play cards" without the word
