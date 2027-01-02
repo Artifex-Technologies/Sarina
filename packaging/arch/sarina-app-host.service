@@ -1,8 +1,8 @@
 # Started by sarina-app-host.socket; ends by itself after five idle minutes (no client, no run, no background process).
 # The model and the access tier come from sarina.env, as for the voice path; a changed file applies from the next start.
-# Sarina works in ~/Documents/Sarina (made 0700 when missing; a link there, or a folder of another account, and the host
-# works in the home folder instead, where every write is asked). Another folder: `systemctl --user edit
-# sarina-app-host.service` with an empty `ExecStart=` line, then this one with another `--cwd`.
+# Sarina works in the folder Sarina of the desktop's documents folder (made 0700 when missing), or in ~/Documents/Sarina
+# when that one has files in it. Another folder: `systemctl --user edit sarina-app-host.service` with an empty
+# `ExecStart=` line, then this one with `--cwd FOLDER`.
 [Unit]
 Description=Background service of the Sarina app
 Requires=sarina-app-host.socket
@@ -12,7 +12,7 @@ ConditionPathExists=!/etc/heimdall/contained
 [Service]
 Type=simple
 EnvironmentFile=-%h/.config/labyrinth/sarina.env
-ExecStart=/usr/bin/sarina app-host --cwd %h/Documents/Sarina
+ExecStart=/usr/bin/sarina app-host
 NoNewPrivileges=yes
 UMask=0077
 # A tool that starts processes without end stays in here (a big build needs some hundreds).

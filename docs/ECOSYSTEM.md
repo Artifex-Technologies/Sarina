@@ -436,6 +436,10 @@ is never written). A workspace's `.port_sessions/agent/` has the same shape but
 is not what the live Heimdall reads. Heimdall's `agentsource` is the reader; `sarina doctor`'s
 `session_contract` check reports files that do not have the shape it expects.
 
+Since 2027-01-02 the file holds no secret value in clear: a rule that looks at a
+call's arguments or a result finds `[REDACTED:<kind>]` in its place
+(docs/CONTRACTS.md, "Session files").
+
 The shape is Sarina's persistence format, kept stable on purpose because
 something outside the repo now reads it. A change to it needs a
 handoff note (docs/plans/LOG.md, private) and a matching change in Heimdall.
@@ -823,8 +827,9 @@ answers approval cards (allow once, deny, and for a file write inside the worksp
 stops, resumes and deletes conversations (the voice path's folder, so spoken ones are listed too; one the host's run
 is using is never deleted), reviews memory and shows the tiers; it cannot raise what Sarina may do, which comes from the
 access tier alone. Sarina works in
-`~/Documents/Sarina` (decided 2026-12-11; made when missing), where a write may be allowed for the rest of a task; a
-write outside it is asked every time.
+the folder `Sarina` of the desktop's documents folder (decided 2026-12-11, following the desktop since 2027-01-02; made
+when missing; an older `~/Documents/Sarina` with files in it stays), where a write may be allowed for the rest of a task;
+a write outside it is asked every time.
 
 | | |
 | --- | --- |

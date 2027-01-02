@@ -823,7 +823,7 @@ fn mode(p: &Path) -> u32 {
 }
 
 /// With no `--cwd`, the host works in ~/Documents/Sarina, made (with ~/Documents) 0700 under umask 0, and says
-/// nothing about it; the unit's spelling (`--cwd %h/Documents/Sarina`) is the same folder, used as it is.
+/// nothing about it; named with `--cwd` it is the same folder, used as it is.
 #[test]
 fn the_default_workspace_is_made_0700_and_used() {
     let t = top("ws-default");
@@ -835,6 +835,47 @@ fn the_default_workspace_is_made_0700_and_used() {
     let (got, err) = workspace_of(workspace_host(&t, &[], &["--cwd".as_ref(), ws.as_os_str()], "", "0"), &t);
     assert_eq!(got, ws.to_string_lossy());
     assert!(!err.contains("couldn't use"), "{err}");
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+/// The desktop's documents folder is followed, and a start of the host leaves nothing in ~/Documents/Sarina that would
+/// keep the workspace there; a folder that can't be used is named in one line.
+#[test]
+fn the_default_workspace_follows_the_desktops_documents_folder() {
+    let t = top("ws-desktop");
+    let (got, _) = workspace_of(workspace_host(&t, &[], &[], "", "0"), &t);
+    assert_eq!(got, t.join("home/Documents/Sarina").to_string_lossy());
+    std::fs::create_dir_all(t.join("home/.config")).unwrap();
+    let dirs = |value: &str| std::fs::write(t.join("home/.config/user-dirs.dirs"), format!("XDG_DOCUMENTS_DIR=\"{value}\"\n")).unwrap();
+    dirs("$HOME/Dokumente");
+    let (got, err) = workspace_of(workspace_host(&t, &[], &[], "", "0"), &t);
+    assert_eq!(got, t.join("home/Dokumente/Sarina").to_string_lossy());
+    assert_eq!((mode(&t.join("home/Dokumente")), mode(&t.join("home/Dokumente/Sarina"))), (0o700, 0o700));
+    assert!(!err.contains("couldn't use"), "{err}");
+    dirs("$HOME/.config");
+    let (got, err) = workspace_of(workspace_host(&t, &[], &[], "", "0"), &t);
+    assert_eq!(got, t.join("home/Documents/Sarina").to_string_lossy());
+    assert_eq!(err.lines().filter(|l| l.contains("couldn't use") && l.contains("home/Documents/Sarina instead")).count(), 1, "{err}");
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+/// A documents folder outside the home folder, a disk's say, is used too (in a mount namespace of the test's own, with a
+/// file system of this account's at /mnt).
+#[test]
+fn a_documents_folder_on_another_disk_is_used() {
+    let mount = "mount -t tmpfs -o mode=755 tmpfs /mnt && mkdir -m 755 /mnt/disk && exec \"$@\"";
+    let wrap = ["/usr/bin/unshare", "-r", "-m", "--", "/usr/bin/sh", "-c", mount, "sh"];
+    let probe = Command::new(wrap[0]).args(&wrap[1..]).arg("/usr/bin/true").env_clear().env("HOME", common::home::top()).output();
+    if !probe.is_ok_and(|o| o.status.success()) {
+        eprintln!("SKIPPED: no user namespaces here (unshare -r -m), so there is no other disk");
+        return;
+    }
+    let t = top("ws-disk");
+    std::fs::create_dir_all(t.join("home/.config")).unwrap();
+    std::fs::write(t.join("home/.config/user-dirs.dirs"), "XDG_DOCUMENTS_DIR=\"/mnt/disk/Papers\"\n").unwrap();
+    let (got, err) = workspace_of(workspace_host(&t, &wrap, &[], "", "0"), &t);
+    assert_eq!(got, "/mnt/disk/Papers/Sarina", "{err}");
+    assert!(!t.join("home/Documents").exists() && !err.contains("couldn't use"), "{err}");
     let _ = std::fs::remove_dir_all(&t);
 }
 

@@ -44,6 +44,14 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
   in any role but `user`, `assistant` and `tool` is not sent and not saved again. The service's and the console's
   answers to a resumed chat begin their `transcript` with that message, as a new session's do. `runtime_config`'s
   `disable_claude_md_discovery` is not read back either (`--disable-claude-md` on the turn's command line).
+- **No secret in clear (since 2027-01-02):** whatever a run keeps in the file has secret values hidden: a tool result, a
+  call's `arguments`, the person's prompt, an assistant message, a plan, `metadata`, `file_history`, `system_prompt_parts`
+  and the two contexts. A reader meets `[REDACTED:<kind>]` (`assignment` for a setting's value, `key`, `pem` and the
+  other kinds as before, and `secret` for a value known from elsewhere in the session), and `[hidden]` in the text of an
+  assistant message. Nothing else changes: `arguments` and a result stay JSON, though one that something was hidden in is
+  written again (compact, a member given twice once). A file from before is read as before and hidden when its session
+  goes on; until then it stays as it is on the disk. The events of a run (`tool_start`, `tool_delta`) and approval cards
+  still show the person what a call really holds; they are not kept.
 - **Limits only ever lower (since 2026-12-09):** `runtime_config`'s `max_turns`, `command_timeout_seconds` and
   `max_output_chars` and `model_config`'s `timeout_seconds` are read back only where they are above nothing and at most
   what this run has without a flag (12 turns, 30 s, 12,000 characters, 120 s); any other value is this run's. A caller
@@ -133,8 +141,8 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     ignores it), the socket is removed when the host bound it itself (one the socket unit handed over stays: the unit owns
     it), and the exit status is 0. The model comes from the environment (`OPENAI_*`;
     the unit reads `~/.config/labyrinth/sarina.env`, so a changed file applies from the host's next start); the workspace
-    is `~/Documents/Sarina` (`--cwd`; the unit names it, `--cwd %h/Documents/Sarina`, and it is also the default; see
-    the workspace, below); conversations are kept where the voice path keeps them (`SARINA_SESSION_DIR`, else
+    is the folder `Sarina` in the desktop's documents folder (`--cwd` names another; the unit gives no `--cwd`; see the
+    workspace, below); conversations are kept where the voice path keeps them (`SARINA_SESSION_DIR`, else
     `/var/lib/sarina/sessions`; `--session-dir`).
   - **Beside Heimdall's lock** (since 2026-12-24). While `/etc/heimdall/contained` exists the unit does not start the
     host, and a client is turned away at once: its connection ends before any hello, and it tries again later, as with a
@@ -152,15 +160,25 @@ commit, flag the commit `CONTRACT:`, and tell the other side.
     descriptor; a link, a named pipe or another account's file under the name is left exactly as it is, and then the
     host keeps no marker. Since 2026-12-31 it holds the id of that conversation, and nothing while the run has not named
     its own, so the web console does not delete it. No run-time folder, no marker.
-  - **The workspace.** I decided on 2026-12-11 that Sarina works in `~/Documents/Sarina`, not in the home folder, where
-    a grant for the rest of a task is never offered (it would cover shell start files, SSH keys, autostart entries and
-    Sarina's own settings), so every write there is asked. The folder, and `~/Documents`, are made when missing (0700),
-    and used only when each is a real folder (a link at either is refused, never followed, and nothing is made through
-    it) of this account that the group and others cannot write to; a folder that is already there keeps its mode. When
-    one is refused the host works in the home folder instead and writes one line to its log (the journal) saying why;
-    `state`'s `workspace` names the folder in use. `--cwd` with any other folder (it must exist; nothing is made) is used
-    as named, the home folder too (`--cwd ~`), where no grant is offered. To use another folder, override the unit's
-    `ExecStart` (`systemctl --user edit sarina-app-host.service`).
+  - **The workspace.** I decided on 2026-12-11 that Sarina works in a folder of the documents folder, not in the home
+    folder, where a grant for the rest of a task is never offered (it would cover shell start files, SSH keys, autostart
+    entries and Sarina's own settings), so every write there is asked. Since 2027-01-02 it follows the desktop. The first
+    of these that applies: (1) `~/Documents/Sarina`, when it is a real folder of this account with anything in it, a
+    hidden file included; it wins also when the other folder has files in it, and nothing is moved. One that holds only
+    `.port_sessions`, which every conversation makes, doesn't count when the other folder has something in it. (2)
+    `Sarina` in the folder that `XDG_DOCUMENTS_DIR` names in `~/.config/user-dirs.dirs` (`"$HOME/..."` or an absolute
+    path, in double quotes; the last such line counts; read as text, no program is run). (3) `~/Documents/Sarina`, when
+    the file is missing or over 64 KiB, or the line is missing, broken, `$HOME/` alone or can't be used. The documents
+    folder and `Sarina` are made when missing (0700), and used only when each is a real folder (a link is refused, never
+    followed, and nothing is made through it) of this account that the group and others cannot write to; a folder that is
+    already there keeps its mode. The same goes for every folder between the home folder and the documents folder. Outside
+    the home folder those on the way have to be there, and may be root's. A path with a hidden folder or `..` in it is
+    refused. The host writes one line to its log (the journal) saying why when it uses `~/Documents/Sarina` instead of the
+    folder the desktop names, and when `~/Documents/Sarina` is refused too and it works in the home folder; `state`'s
+    `workspace` names the folder in use. `--cwd ~/Documents/Sarina` is that folder, made and checked the same way,
+    whatever the desktop says. `--cwd` with any other folder (it must exist; nothing is made) is used as named, the home
+    folder too (`--cwd ~`), where no grant is offered. To use another folder, override the unit's `ExecStart` (`systemctl
+    --user edit sarina-app-host.service`).
   - **Hello.** The host's first line is
     `{"hello":"sarina","protocol":"1.0","ops":["state",...],"first_seq":F,"last_seq":L}`. The client's first line must be
     `{"hello":"<its name>","protocol":"1.<minor>"}` within 10 seconds; a different major version, anything else, or

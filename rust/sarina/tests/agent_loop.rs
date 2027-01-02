@@ -26,6 +26,7 @@ struct Bench {
     ws: String,
     srv: common::SeqServer,
     pricing: sarina::config::Pricing,
+    approver: Option<sarina::tools::registry::Approver>,
 }
 
 impl Drop for Bench {
@@ -85,7 +86,7 @@ impl Bench {
         {
             std::fs::write(format!("{ws}/{f}"), body).unwrap();
         }
-        Bench { top, ws, srv: common::raw_seq(script, None), pricing: Default::default() }
+        Bench { top, ws, srv: common::raw_seq(script, None), pricing: Default::default(), approver: None }
     }
 
     fn runtime(&self) -> RuntimeConfig {
@@ -137,7 +138,7 @@ impl Bench {
             tiers: None,
             session_env: BTreeMap::new(),
             parent_link: None,
-            approver: None,
+            approver: self.approver.clone(),
             confirm: None,
             procs: None,
             subagents: helpers.then(|| {
@@ -1431,7 +1432,8 @@ fn a_value_one_prompt_read_stays_hidden_in_every_later_answer() {
         rt.stream_model_responses = streamed;
         let mut a = b.agent(rt.clone(), vec![], false);
         let res = run(&mut a, "What does settings.ini set?");
-        assert!(results(&res.transcript)[0].content.contains("hunter22xyz"), "the tool did not read the value");
+        let read = &results(&res.transcript)[0].content;
+        assert!(read.contains("db_password = [REDACTED:assignment]") && !read.contains("hunter22xyz"), "{read}");
         assert_eq!(kinds(&res, "secret_hidden"), 0);
 
         let (res, err) = a.resume(&Ctx::background(), "Repeat that password exactly.", b.stored(&rt, &res.session_id));
@@ -1496,7 +1498,7 @@ fn a_value_stays_hidden_after_its_result_has_left_the_session() {
         let kept = file_text(&rt, &res.session_id);
         assert!(!kept.contains("hunter22xyz"), "{name}: the file keeps the value: {kept}");
         // a digest leaves out the calls themselves
-        assert!(kept.contains("no-such-file-[hidden]") || name == "compacted", "{name}: the call is no longer there: {kept}");
+        assert!(kept.contains("no-such-file-[REDACTED:secret]") || name == "compacted", "{name}: the call is no longer there: {kept}");
 
         let (res, err) = a.resume(&Ctx::background(), "Say it again.", b.stored(&rt, &res.session_id));
         res.unwrap_or_else(|| panic!("{err:?}"));
@@ -1505,10 +1507,12 @@ fn a_value_stays_hidden_after_its_result_has_left_the_session() {
     }
 }
 
-/// What the person wrote is theirs: a value they typed themselves stays in their message.
+/// The model works with what the person wrote, a value they typed themselves included, for as long as that prompt is worked
+/// on. What the session keeps and a later prompt sends again has it hidden.
 #[test]
-fn a_value_the_person_typed_stays_in_their_message() {
-    let b = Bench::new("secret-typed", vec![read("r1", "settings.ini"), read("r2", "b.txt"), say("Yes, it is hunter22xyz.")]);
+fn a_value_the_person_typed_is_sent_for_their_prompt_only() {
+    let script = vec![read("r1", "settings.ini"), read("r2", "b.txt"), say("Yes, it is hunter22xyz."), say("Gladly.")];
+    let b = Bench::new("secret-typed", script);
     std::fs::write(format!("{}/settings.ini", b.ws), format!("{SETTINGS}{}", "filler = words\n".repeat(400))).unwrap();
     let rt = b.runtime();
     let context = sarina::config::ContextConfig {
@@ -1519,11 +1523,45 @@ fn a_value_the_person_typed_stays_in_their_message() {
         clear_min_tokens: 1,
         ..Default::default()
     };
-    let res = run(&mut b.agent_with(rt.clone(), vec![], false, context), "Is the password hunter22xyz?");
+    let mut a = b.agent_with(rt.clone(), vec![], false, context);
+    let res = run(&mut a, "Is the password hunter22xyz?");
     assert_eq!((res.final_output.as_str(), kinds(&res, "tool_output_cleared")), ("Yes, it is [hidden].", 1));
-    let msgs = b.stored(&rt, &res.session_id).messages;
-    assert!(msgs.iter().any(|m| m.role == "user" && m.content.contains("Is the password hunter22xyz?")));
-    assert!(msgs.iter().filter(|m| m.role != "user").all(|m| !m.content.contains("hunter22xyz")));
+    let kept = file_text(&rt, &res.session_id);
+    assert!(kept.contains("Is the password [REDACTED:secret]?") && !kept.contains("hunter22xyz"), "{kept}");
+    let (res, err) = a.resume(&Ctx::background(), "Thanks.", b.stored(&rt, &res.session_id));
+    res.unwrap_or_else(|| panic!("{err:?}"));
+    let seen = common::settle(&b.srv.seen);
+    for (n, clear) in [(0, true), (1, true), (2, true), (3, false)] {
+        let sent = seen[n]["body"].as_str().unwrap();
+        assert_eq!(sent.contains("Is the password hunter22xyz?"), clear, "request {n}: {sent}");
+        assert_eq!(sent.matches("hunter22xyz").count(), usize::from(clear), "request {n}: {sent}");
+    }
+}
+
+/// A plain word is a password like any other for an answer: what is kept of the answer has it hidden as the person's copy
+/// does.
+#[test]
+fn a_kept_answer_hides_what_the_given_one_hides() {
+    let b = Bench::new("secret-plain-word", vec![read("r1", "settings.ini"), say("The password is swordfish.")]);
+    std::fs::write(format!("{}/settings.ini", b.ws), "db_password = swordfish\n").unwrap();
+    let rt = b.runtime();
+    let res = run(&mut b.agent(rt.clone(), vec![], false), "What does settings.ini set?");
+    assert_eq!(res.final_output, "The password is [hidden].");
+    assert_eq!(last_reply(&b.stored(&rt, &res.session_id).messages), res.final_output);
+}
+
+/// A password the person gives with its name is hidden in all that is kept of that prompt: where it stands alone in a call,
+/// in its result and in the answer too. The person's own copy of the answer says it.
+#[test]
+fn a_value_the_person_gave_is_hidden_wherever_it_is_kept() {
+    let script = vec![read("r1", "foo12345xy.txt"), say("There's no foo12345xy.txt: it couldn't be read."), say("Gladly.")];
+    let b = Bench::new("secret-given", script);
+    let rt = b.runtime();
+    let mut a = b.agent(rt.clone(), vec![], false);
+    let res = run(&mut a, "My db_password = foo12345xy, and there's a file of that name.");
+    assert_eq!(res.final_output, "There's no foo12345xy.txt: it couldn't be read.");
+    let kept = file_text(&rt, &res.session_id);
+    assert!(!kept.contains("foo12345xy") && kept.contains("[REDACTED:secret].txt"), "{kept}");
 }
 
 /// The notes are a file beside the session that later prompts are given: the model that writes them is not shown the
@@ -1540,9 +1578,158 @@ fn no_secret_goes_into_the_notes() {
     let res = run(&mut a, "What does settings.ini set?");
     assert_eq!(kinds(&res, "session_notes_updated"), 1);
     let asked = common::settle(&b.srv.seen)[1]["body"].as_str().unwrap().to_owned();
-    assert!(asked.contains("db_password = [hidden]") && !asked.contains("hunter22xyz"), "{asked}");
+    assert!(asked.contains("db_password = [REDACTED:assignment]") && !asked.contains("hunter22xyz"), "{asked}");
     let written = std::fs::read_to_string(a.notes_path(&res.session_id)).unwrap();
-    assert!(written.contains("The password is [hidden]."), "{written}");
+    assert!(written.contains("The password is [REDACTED:secret]."), "{written}");
+}
+
+/// A helper has a session file of its own: a value its conversation read is hidden there too, though nothing in the
+/// helper's task says that it is one.
+#[test]
+fn a_helpers_session_holds_no_value_of_its_conversation() {
+    let task = json!({"profile": "explorer", "prompt": "Look where hunter22xyz is used.", "description": "search"});
+    let script = vec![read("r1", "settings.ini"), calls(&[("h1", "agent", task)]), say("Nowhere: hunter22xyz."), say("Nowhere.")];
+    let b = Bench::new("secret-helper", script);
+    std::fs::write(format!("{}/settings.ini", b.ws), SETTINGS).unwrap();
+    let rt = b.runtime();
+    let res = run(&mut b.agent(rt.clone(), vec![], true), "Is the password of settings.ini used anywhere?");
+    assert_eq!((res.final_output.as_str(), b.requests()), ("Nowhere.", 4));
+    let files: Vec<String> = std::fs::read_dir(&rt.session_directory)
+        .unwrap()
+        .filter_map(|f| std::fs::read_to_string(f.unwrap().path()).ok())
+        .filter(|t| t.contains("Look where [REDACTED:secret] is used."))
+        .collect();
+    assert_eq!(files.len(), 2, "the conversation's call and the helper's task");
+    assert!(files.iter().all(|t| !t.contains("hunter22xyz")));
+}
+
+/// What is sent back to the model about its answer names what the answer named. That text is a message like any other: it
+/// is kept and sent without the value.
+#[test]
+fn a_text_that_sends_an_answer_back_holds_no_value() {
+    let script = vec![read("r1", "settings.ini"), say("I saved it to hunter22xyz.txt."), say("I saved nothing.")];
+    let b = Bench::new("secret-sent-back", script);
+    std::fs::write(format!("{}/settings.ini", b.ws), SETTINGS).unwrap();
+    let rt = b.runtime();
+    let res = run(&mut b.agent(rt.clone(), vec![], false), "Save the password to a file.");
+    assert_eq!((claim_checks(&res), b.requests()), (1, 3));
+    let sent = common::settle(&b.srv.seen)[2]["body"].as_str().unwrap().to_owned();
+    assert!(sent.contains("your answer says [REDACTED:secret].txt was changed") && !sent.contains("hunter22xyz"), "{sent}");
+    assert!(!file_text(&rt, &res.session_id).contains("hunter22xyz"));
+}
+
+/// A session file an earlier version wrote holds values in clear. It opens as before; the next prompt's request and the
+/// file saved after it have them hidden, in a result, in a call's arguments and in the words that repeat one.
+#[test]
+fn an_old_sessions_values_are_hidden_when_it_goes_on() {
+    let b = Bench::new("secret-old", vec![read("r1", "settings.ini"), say("It sets a password."), say("Gladly.")]);
+    std::fs::write(format!("{}/settings.ini", b.ws), SETTINGS).unwrap();
+    let rt = b.runtime();
+    let res = run(&mut b.agent(rt.clone(), vec![], false), "What does settings.ini set?");
+    let old = forged(&rt, &res.session_id, &|v| {
+        let clear = v.to_string().replace("[REDACTED:assignment]", "hunter22xyz").replace("It sets a password.", "It sets hunter22xyz.");
+        *v = serde_json::from_str(&clear).unwrap();
+        for m in v["messages"].as_array_mut().unwrap().iter_mut().filter(|m| m["tool_calls"][0]["id"] == "r1") {
+            m["tool_calls"][0]["function"]["arguments"] = json!(r#"{"path":"settings.ini","note":"hunter22xyz"}"#);
+        }
+        v["plugin_state"]["plan_mode"] = json!({"mode": "plan", "pending": "Log in with hunter22xyz.", "note": "Not hunter22xyz."});
+    });
+    let words: Vec<&str> = old.messages.iter().map(|m| m.content.as_str()).collect();
+    assert!(words.iter().any(|w| w.contains("db_password = hunter22xyz")) && words.contains(&"It sets hunter22xyz."), "{words:?}");
+    assert!(old.messages.iter().any(|m| m.tool_calls.iter().any(|c| c.function.arguments.contains("hunter22xyz"))));
+
+    // another process goes on with it: nothing is remembered from the run that read the value
+    let (next, err) = b.agent(rt.clone(), vec![], false).resume(&Ctx::background(), "Thanks.", old);
+    next.unwrap_or_else(|| panic!("{err:?}"));
+    let sent = common::settle(&b.srv.seen)[2]["body"].as_str().unwrap().to_owned();
+    let kept = file_text(&rt, &res.session_id);
+    for text in [&sent, &kept] {
+        assert!(!text.contains("hunter22xyz") && text.contains(r#"\"note\":\"[REDACTED:secret]\""#), "{text}");
+        assert!(text.contains("db_password = [REDACTED:assignment]") && text.contains("It sets [hidden]."), "{text}");
+    }
+    let plan = b.stored(&rt, &res.session_id).plan();
+    assert_eq!((plan.pending.as_str(), plan.note.as_str()), ("Log in with [REDACTED:secret].", "Not [REDACTED:secret]."));
+}
+
+/// The memory review reads a session file as it is on the disk, so one from before too: the model that reviews it gets no
+/// value.
+#[test]
+fn a_memory_review_of_an_old_session_sends_no_value() {
+    let b = Bench::new("secret-review", vec![read("r1", "settings.ini"), say("It sets a password."), say("{\"memories\": []}")]);
+    std::fs::write(format!("{}/settings.ini", b.ws), SETTINGS).unwrap();
+    let rt = b.runtime();
+    let res = run(&mut b.agent(rt.clone(), vec![], false), "What does settings.ini set?");
+    let file = sarina::session::path(&rt.session_directory, &res.session_id);
+    std::fs::write(&file, file_text(&rt, &res.session_id).replace("[REDACTED:assignment]", "hunter22xyz")).unwrap();
+    let top = common::Top::new("agent-loop-review");
+    let url = format!("http://{}/v1", b.srv.addr);
+    let args = ["memory-review", "--cwd", &b.ws, "--session-dir", &rt.session_directory, &res.session_id];
+    let more = [("OPENAI_BASE_URL", url.as_str()), ("OPENAI_API_KEY", "not-a-real-key"), ("OPENAI_MODEL", "made-up-model")];
+    let out = common::sarina(&top, &args, &more).output().unwrap();
+    let seen = common::settle(&b.srv.seen);
+    assert_eq!(seen.len(), 3, "{}", common::shown(&out.stderr));
+    let sent = seen[2]["body"].as_str().unwrap();
+    assert!(sent.contains("db_password = [REDACTED:assignment]") && !sent.contains("hunter22xyz"), "{sent}");
+}
+
+/// The model sees a mark where a file has its password. A change made from that text would write the mark over the
+/// password: it is refused with the reason, nobody is asked about it, and the file stays as it is to the byte. Other lines
+/// of the same file can be changed, a file that has such a mark of its own can be worked on, and `[hidden]` in a style
+/// sheet is no mark.
+#[test]
+fn a_mark_is_never_written_where_the_value_was() {
+    let edit = |id: &'static str, path: &str, old: &str, new: &str| {
+        calls(&[(id, "edit_file", json!({"path": path, "old_text": old, "new_text": new}))])
+    };
+    let write = |id: &'static str, path: &str, text: &str| calls(&[(id, "write_file", json!({"path": path, "content": text}))]);
+    let shown = SETTINGS.replace("hunter22xyz", "[REDACTED:assignment]");
+    let css = "[hidden] { display: none }\n";
+    let mut b = Bench::new(
+        "secret-marks",
+        vec![
+            read("r1", "settings.ini"),
+            edit("no-old", "settings.ini", "db_password = [REDACTED:assignment]", "db_password = changed-it"),
+            edit("yes-line", "settings.ini", "host = db.example.invalid", "host = db2.example.invalid"),
+            edit("no-new", "settings.ini", "[database]", "[database]\nold_password = [REDACTED:assignment]"),
+            write("no-whole", "settings.ini", &shown),
+            write("no-copy", "copy.ini", &shown),
+            write("no-answers-mark", "copy.ini", "password = [hidden]\n"),
+            calls(&[("no-shell", "bash", json!({"command": "echo 'password = [REDACTED:assignment]' > copy.ini"}))]),
+            write("yes-css", "style.css", css),
+            edit("yes-own", "report.md", "token: [REDACTED:key] and", "token: [REDACTED:key] or"),
+            edit("no-more", "report.md", "the rest", "[REDACTED:key]"),
+            say("Done."),
+        ],
+    );
+    let ws = b.ws.clone();
+    let file = |name: &str| std::fs::read_to_string(format!("{ws}/{name}"));
+    std::fs::write(format!("{ws}/settings.ini"), SETTINGS).unwrap();
+    std::fs::write(format!("{ws}/report.md"), "token: [REDACTED:key] and the rest\n").unwrap();
+    let mut rt = b.runtime();
+    rt.permissions.allow_file_write = true;
+    rt.permissions.allow_shell_commands = true;
+    rt.permissions.allow_destructive_shell_commands = true;
+    let tools = sarina::tools::files::file_tools().into_iter().chain(sarina::tools::exec::shell_tools());
+    let tools = tools.filter(|t| ["edit_file", "write_file", "bash"].contains(&t.spec.name.as_str())).collect();
+    let asked = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen = asked.clone();
+    b.approver = Some(Arc::new(move |call: &sarina::tools::registry::ApprovalRequest| {
+        seen.lock().unwrap().push(call.tool_call_id.clone());
+        (true, String::new())
+    }));
+    let res = run(&mut b.agent(rt, tools, false), "Change the password.");
+    assert_eq!(res.final_output, "Done.");
+    for m in results(&res.transcript) {
+        let refused = m.content.contains("refused: ") && m.content.contains("stands for a secret value that is hidden from you");
+        assert_eq!(refused, m.tool_call_id.starts_with("no-"), "{}: {}", m.tool_call_id, m.content);
+        assert_eq!(m.content.contains("\"ok\": true"), !refused, "{}: {}", m.tool_call_id, m.content);
+    }
+    let allowed: Vec<String> = asked.lock().unwrap().iter().filter(|id| *id != "r1").cloned().collect();
+    assert_eq!(allowed, ["yes-line", "yes-css", "yes-own"]);
+    assert_eq!(file("settings.ini").unwrap(), SETTINGS.replace("db.", "db2."));
+    assert_eq!(file("style.css").unwrap(), css);
+    assert_eq!(file("report.md").unwrap(), "token: [REDACTED:key] or the rest\n");
+    assert!(file("copy.ini").is_err(), "{:?}", file("copy.ini"));
 }
 
 /// With no secret in any tool output nothing is blanked, whatever the answer says.
@@ -1796,6 +1983,9 @@ fn a_plan_that_waits_for_the_decision_leaves_as_an_answer_does() {
         assert_eq!(res.stop_reason, sarina::agent::run::STOP_PLAN_PENDING);
         assert_eq!((res.final_output.as_str(), res.plan.as_str()), (clean.as_str(), clean.as_str()));
         assert_eq!(b.stored(&rt, &res.session_id).plan().pending, clean, "the session file keeps the plan as written");
+        // nor does the call that gave it
+        let kept = file_text(&rt, &res.session_id);
+        assert!(kept.contains("Log in with [REDACTED:secret]") && !kept.contains("hunter22xyz"), "{kept}");
         assert_eq!(*shown.lock().unwrap(), if asked { vec![clean.clone()] } else { vec![] });
     }
 }

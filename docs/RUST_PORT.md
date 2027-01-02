@@ -557,13 +557,48 @@ How each corpus is made (the Go side, `go/internal/parity` and each `*parity_tes
 - **A value stays hidden after its result has left the session (SAR-143, 2026-12-29).** The values were looked for in the
   tool messages each time they were needed, three to four times a turn, so once a result was cleared to one line, snipped
   or folded into a digest its values were forgotten, though the model had read them. Now a run reads each result once and
-  keeps what it held until the run ends (`agent::secrets::Known`; in memory only). What outlives a result does not carry
-  the value: the previews and digests are hidden before they are cut to length, the model that writes notes or a summary
-  is not shown it, and notes from before are given on without it. When the run ends, a value no result shows as a secret
-  any more is blanked in everything the session file keeps but the person's own messages (a call's arguments, a result
-  that shows it without a name, the record of commands), since the next prompt's run could not know it for one. A session
-  whose history an earlier version folded away may still hold a value in its digest. `tests/agent_loop.rs`,
-  `tests/hiding.rs`.
+  keeps what it held until the run ends (`agent::secrets::Known`; in memory only). Notes from before are given on
+  without it. A session whose history an earlier version folded away may still hold a value in its digest.
+  `tests/agent_loop.rs`, `tests/hiding.rs`.
+- **The session holds no secret in clear, on the disk or in what the local model is sent again (SAR-144, 2027-01-02).**
+  Before, a result with `db_password = ...` stood in the session file and went to the local model on every later turn;
+  only the log, the answers and what leaves the computer were covered. Now one place (`Known::keep`) hides the session
+  itself, before each request and before the file is written, so the two hold the same text:
+  - *What*: results, also on the turn they first come back; calls' arguments, the plan's among them; every message's text
+    and metadata, so also a text that sends an answer back; the record of commands and files; the contexts; notes,
+    summaries, the to-do and plan files, a helper's session (which is given the values of the one that started it), the
+    preview of a prompt in `agent-launch.jsonl`. `sarina memory-review` hides an older file before the model reads it.
+    The finder is the redactor's (`tiers::guard`), and a value it found under its
+    name is then hidden wherever it stands alone. The live events and the approval cards still show the person what a
+    call really does.
+  - *The person's own prompt* is sent as it was typed for as long as it is worked on (they may have given the password to
+    use); the kept message has the value hidden, and the next prompt sends it that way. A value with a digit in it that
+    they gave with its name, or that a call set, is hidden wherever it is kept after that, the kept answer included; the
+    answer the person gets may say it.
+  - *Cost*: a message is read once and known by its hash after that. A value found later is looked for in the messages
+    before it, without the patterns.
+  - *Source code stays readable* for the local model (`agent/source_text.rs`): in a source file, a diff or a fenced block
+    `let token = read(path)` names no password, so there only quoted texts, numbers and comments are hidden. Online the
+    rule is as strict as before.
+  - *Plain words* (`password: changeme`), numbers under six digits, dates, versions, addresses in numbers and paths are
+    hidden behind their name only, or every "changeme" of a text and every path the work is about would go. A kept answer
+    has the plain words of results hidden too, as the one the person gets does.
+  - *A mark is not the file's text* (`tools/marks.rs`). `edit_file` and `write_file` refuse a call that would put a mark
+    into a file that has none there, or whose old text holds one the file does not: the file is left as it is, nobody is
+    asked, and the model is told to edit other lines or to tell the user what to change. Any other tool that changes
+    something refuses a mark in its arguments. A file that holds such a mark itself can be edited, and `[hidden]` in a
+    style sheet is no mark.
+  - *A test's result line* (`PASS: tests/parser`) is left where the value is a path, a test's name or a count, or a plain
+    word at a line's start beside another result line; the rest stays hidden (`PASS: hunter2-like-value`, and a list of
+    single plain words that all say PASS). The redactor let every `PASS: ...` through before.
+  - *An address* under `token_uri` or `auth_url` is left when it has no sign-in, no query and no part that may be a key.
+
+  By hand, for these reasons: in `agentrun.json` the three records of `streamed with a secret` (the tool's events, the
+  session and the second request have the password hidden), in `tiers.json` the two of `secret:12345` (the shortest value
+  hidden is four characters now, as in the answers). Recorded again: two scenarios of the service and two of the console.
+  `tests/agent_loop.rs`, `tests/hiding.rs`.
+- **The app host's workspace follows the desktop's documents folder (SAR-218, 2027-01-02).** docs/CONTRACTS.md, "The
+  workspace"; `app/workspace.rs`.
 
 - **The name decides what is a secret, not three letters in it** (2026-12-09): Go's pattern took every setting whose
   name holds `pass`, `token` or `auth` anywhere, so after a `git log` the answer said "by [hidden] Doe" (`Author:

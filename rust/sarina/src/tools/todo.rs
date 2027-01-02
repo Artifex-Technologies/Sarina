@@ -1260,14 +1260,23 @@ pub fn update_plan(args: &BTreeMap<String, Any>, tc: &Context) -> Output {
 
 /// The to-do and plan tools with the Go build's definitions, in Go's order.
 pub fn todo_tools() -> Vec<Tool> {
-    use crate::tools::defs::tool;
+    use crate::tools::defs;
+    // the lists are files beside the sessions: they hold no secret either
+    let tool = |name: &str, run: fn(&BTreeMap<String, Any>, &Context) -> Output| {
+        let kept = move |args: &BTreeMap<String, Any>, tc: &Context| {
+            let mut args = Any::Object(args.clone());
+            crate::tiers::guard::redact_any(&mut args, false, &crate::tiers::guard::redact_kept);
+            run(&args.into_object().unwrap_or_default(), tc)
+        };
+        defs::tool(name, Arc::new(kept))
+    };
     vec![
-        tool("task_list", Arc::new(task_list)),
-        tool("task_create", Arc::new(task_create)),
-        tool("task_update", Arc::new(task_update)),
-        tool("todo_write", Arc::new(todo_write)),
-        tool("plan_get", Arc::new(plan_get)),
-        tool("update_plan", Arc::new(update_plan)),
+        tool("task_list", task_list),
+        tool("task_create", task_create),
+        tool("task_update", task_update),
+        tool("todo_write", todo_write),
+        tool("plan_get", plan_get),
+        tool("update_plan", update_plan),
     ]
 }
 

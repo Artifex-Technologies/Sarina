@@ -1,7 +1,7 @@
 {
  "case": "a shell command denied, an approval cancelled",
  "from": "sarina-rs",
- "changed": "SAR-143: the console is told when an answer is sent back, withdrawn or replaced; SAR-139: the stand-in model gives every tool call the id call_0, and a call with an id already used that is another tool or has other arguments runs under a name of the loop's own (Go refused it as a duplicate); SAR-271: plainer texts",
+ "changed": "SAR-144: a secret value is hidden in the session file, in what the local model is sent again and in the transcript; SAR-143: the console is told when an answer is sent back, withdrawn or replaced; SAR-139: the stand-in model gives every tool call the id call_0, and a call with an id already used that is another tool or has other arguments runs under a name of the loop's own (Go refused it as a duplicate); SAR-271: plainer texts",
  "result": {
   "responses": [
    [
@@ -330,7 +330,7 @@
        {
         "role": "assistant",
         "content": "",
-        "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"rm -rf build && echo api_key=sk-abcdefghijk\"}"}}]
+        "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"rm -rf build && echo api_key=[REDACTED:assignment]\"}"}}]
        },
        {
         "role": "tool",
@@ -364,7 +364,7 @@
        {
         "role": "assistant",
         "content": "",
-        "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"rm -rf build && echo api_key=sk-abcdefghijk\"}"}}]
+        "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"rm -rf build && echo api_key=[REDACTED:assignment]\"}"}}]
        },
        {
         "role": "tool",
@@ -393,7 +393,7 @@
   "files": {
    "changed": {
     "ws/.port_sessions/agent/ID0.json": {
-     "@pre": "file 600 17599 ",
+     "@pre": "file 600 17613 ",
      "@text": {
       "@json": {
        "session_id": "ID0",
@@ -420,8 +420,8 @@
         {
          "role": "assistant",
          "content": "",
-         "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"rm -rf build && echo api_key=sk-abcdefghijk\"}"}}],
-         "blocks": [{"arguments": "{\"command\":\"rm -rf build && echo api_key=sk-abcdefghijk\"}", "id": "call_0", "name": "bash", "type": "tool_call"}],
+         "tool_calls": [{"id": "call_0", "type": "function", "function": {"name": "bash", "arguments": "{\"command\":\"rm -rf build && echo api_key=[REDACTED:assignment]\"}"}}],
+         "blocks": [{"arguments": "{\"command\":\"rm -rf build && echo api_key=[REDACTED:assignment]\"}", "id": "call_0", "name": "bash", "type": "tool_call"}],
          "message_id": "assistant_3",
          "stop_reason": "tool_calls",
          "usage": {"input_tokens": 12, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "reasoning_tokens": 0, "total_tokens": 17}

@@ -1,7 +1,7 @@
 {
  "case": "tools and Heimdall",
  "from": "sarina-rs",
- "changed": "SAR-139: the stand-in model gives every tool call the id call_0; a call with an id already used that is another tool or has other arguments is a new call and runs under a name of the loop's own (Go refused it as a duplicate of the first)",
+ "changed": "SAR-144: a secret value is hidden in the session file, in what the local model is sent again and in the transcript; SAR-139: the stand-in model gives every tool call the id call_0; a call with an id already used that is another tool or has other arguments is a new call and runs under a name of the loop's own (Go refused it as a duplicate of the first)",
  "result": {
   "responses": [
    [{"@pre": {"@lines": ["HTTP/1.1 200 OK\r", "Content-Type: application/json\r", "Date: DATE\r", "Content-Length: 61\r", "\r", ""]}, "@text": "{\"session_id\":\"ID0\",\"tools\":12}\n"}],
@@ -78,7 +78,7 @@
        },
        {
         "role": "tool",
-        "content": "{\n  \"tool\": \"read_file\",\n  \"ok\": true,\n  \"content\": \"the widget is blue\\npassword=hunter2hunter2\\n\"\n}",
+        "content": "{\n  \"tool\": \"read_file\",\n  \"ok\": true,\n  \"content\": \"the widget is blue\\npassword=[REDACTED:assignment]\\n\"\n}",
         "name": "read_file",
         "tool_call_id": "call_0"
        },
@@ -121,7 +121,7 @@
        },
        {
         "role": "tool",
-        "content": "{\n  \"tool\": \"read_file\",\n  \"ok\": true,\n  \"content\": \"the widget is blue\\npassword=hunter2hunter2\\n\"\n}",
+        "content": "{\n  \"tool\": \"read_file\",\n  \"ok\": true,\n  \"content\": \"the widget is blue\\npassword=[REDACTED:assignment]\\n\"\n}",
         "name": "read_file",
         "tool_call_id": "call_0"
        },
@@ -166,7 +166,7 @@
        },
        {
         "role": "tool",
-        "content": "{\n  \"tool\": \"read_file\",\n  \"ok\": true,\n  \"content\": \"the widget is blue\\npassword=hunter2hunter2\\n\"\n}",
+        "content": "{\n  \"tool\": \"read_file\",\n  \"ok\": true,\n  \"content\": \"the widget is blue\\npassword=[REDACTED:assignment]\\n\"\n}",
         "name": "read_file",
         "tool_call_id": "call_0"
        },
@@ -231,7 +231,7 @@
        },
        {
         "role": "tool",
-        "content": "{\n  \"tool\": \"read_file\",\n  \"ok\": true,\n  \"content\": \"the widget is blue\\npassword=hunter2hunter2\\n\"\n}",
+        "content": "{\n  \"tool\": \"read_file\",\n  \"ok\": true,\n  \"content\": \"the widget is blue\\npassword=[REDACTED:assignment]\\n\"\n}",
         "name": "read_file",
         "tool_call_id": "call_0"
        },
@@ -298,7 +298,7 @@
        },
        {
         "role": "tool",
-        "content": "{\n  \"tool\": \"read_file\",\n  \"ok\": true,\n  \"content\": \"the widget is blue\\npassword=hunter2hunter2\\n\"\n}",
+        "content": "{\n  \"tool\": \"read_file\",\n  \"ok\": true,\n  \"content\": \"the widget is blue\\npassword=[REDACTED:assignment]\\n\"\n}",
         "name": "read_file",
         "tool_call_id": "call_0"
        },
@@ -385,7 +385,7 @@
        },
        {
         "role": "tool",
-        "content": "{\n  \"tool\": \"read_file\",\n  \"ok\": true,\n  \"content\": \"the widget is blue\\npassword=hunter2hunter2\\n\"\n}",
+        "content": "{\n  \"tool\": \"read_file\",\n  \"ok\": true,\n  \"content\": \"the widget is blue\\npassword=[REDACTED:assignment]\\n\"\n}",
         "name": "read_file",
         "tool_call_id": "call_0"
        },
@@ -712,7 +712,7 @@
   "files": {
    "changed": {
     "ws/.port_sessions/agent/ID1.json": {
-     "@pre": "file 600 26564 ",
+     "@pre": "file 600 26578 ",
      "@text": {
       "@json": {
        "session_id": "ID1",
@@ -753,13 +753,13 @@
         },
         {
          "role": "tool",
-         "content": "{\n  \"tool\": \"read_file\",\n  \"ok\": true,\n  \"content\": \"the widget is blue\\npassword=hunter2hunter2\\n\"\n}",
+         "content": "{\n  \"tool\": \"read_file\",\n  \"ok\": true,\n  \"content\": \"the widget is blue\\npassword=[REDACTED:assignment]\\n\"\n}",
          "name": "read_file",
          "tool_call_id": "call_0",
          "blocks": [
           {
            "name": "read_file",
-           "text": "{\n  \"tool\": \"read_file\",\n  \"ok\": true,\n  \"content\": \"the widget is blue\\npassword=hunter2hunter2\\n\"\n}",
+           "text": "{\n  \"tool\": \"read_file\",\n  \"ok\": true,\n  \"content\": \"the widget is blue\\npassword=[REDACTED:assignment]\\n\"\n}",
            "tool_call_id": "call_0",
            "type": "tool_result"
           }

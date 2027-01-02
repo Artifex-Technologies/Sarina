@@ -540,6 +540,9 @@ impl Registry {
                 }
             }
         }
+        if let Some(why) = super::marks::refusal(t, &args, tc) {
+            return ToolResult { name: name.into(), content: why, metadata: md("tool_execution_error"), ..ToolResult::default() };
+        }
         if let (Some(approver), true) = (&tc.approver, needs_approval(t)) {
             let (allow, mut why) = approver(&ApprovalRequest {
                 tool: name.into(),

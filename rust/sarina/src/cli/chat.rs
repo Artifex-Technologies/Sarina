@@ -1638,7 +1638,11 @@ pub fn memory_review_command(env: &mut Env, args: &[String]) -> i32 {
         dir = crate::config::default_runtime(&o.fs.str("cwd")).session_directory;
     }
     let sess = match crate::session::readfile::load_by_id(&dir, id) {
-        Ok(s) => s,
+        // a file an earlier version wrote may hold a secret
+        Ok(mut s) => {
+            crate::agent::secrets::Known::default().keep(&mut s);
+            s
+        }
         Err(e) => {
             env.eprintln(&format!("sarina: couldn't open session {id}: {e}"));
             return EXIT_FAILURE;

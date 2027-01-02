@@ -179,7 +179,9 @@ fn audit_time() -> String {
 fn audit(p: &Proposal, prompt: &str, outcome: &str, log: &[u8], detail: &str) -> Result<(), String> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
-    let preview: String = prompt.chars().take(PROMPT_PREVIEW_LENGTH).collect::<String>().replace('\n', " ");
+    // hidden before it is cut: half of a value is not found any more
+    let preview: String =
+        crate::tiers::guard::redact_secrets(prompt, &[]).0.chars().take(PROMPT_PREVIEW_LENGTH).collect::<String>().replace('\n', " ");
     let line = ascii(&format!(
         "{{\"time\":{},\"agent\":{},\"argv0\":{},\"cwd\":{},\"promptSha256\":{},\"promptLength\":{},\"promptPreview\":{},\
          \"outcome\":{},\"detail\":{}}}",
@@ -342,5 +344,24 @@ pub fn command(env: &mut crate::cli::Env, args: &[String]) -> i32 {
             env.println(&format!("fleet-launch: {e}"));
             2
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The log's preview of the prompt holds no secret, also none the cut would leave half of.
+    #[test]
+    fn the_log_holds_no_secret_of_the_prompt() {
+        let dir = std::env::temp_dir().join(format!("sarina-fleet-launch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let log = dir.join("agent-launch.jsonl");
+        let prompt = format!("{} password=hunter22xyz and go on", "x".repeat(PROMPT_PREVIEW_LENGTH - 15));
+        let p = plan("claude", &prompt, dir.parent().unwrap().as_os_str().as_encoded_bytes()).unwrap();
+        audit(&p, &prompt, "refused", log.as_os_str().as_encoded_bytes(), "").unwrap();
+        let line = std::fs::read_to_string(&log).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(line.contains("x password=[REDA") && !line.contains("hunter"), "{line}");
     }
 }
