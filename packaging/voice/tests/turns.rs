@@ -122,8 +122,8 @@ fn an_echo_of_sarinas_own_voice_looks_nothing_up_and_writes_no_note() {
     let env = [("SARINA_VAULT", "<D>/vault")];
     // the microphone heard Sarina's last answer: the words match a laugh ("that's funny"), and nobody laughed
     let (code, out) = w.ask(&["--voice", "--conversation", "e1", "that's funny you named the router bob again"], &env);
-    // Yggdrasil's panel listens once more in a conversation when an answer starts with "I did not catch"
-    assert_eq!((code, out.as_str()), (3, "I did not catch that: it sounded like my own voice.\n"));
+    // labyrinth-sarina-ask says why there is no answer, and Yggdrasil's panel then listens once more (LAB-293)
+    assert_eq!((code, out.as_str()), (3, ""));
     assert_eq!(w.calls(), Vec::<Vec<String>>::new(), "nothing is started for an echo");
     assert!(!w.root.join("vault/Entities/Inside jokes.md").exists(), "an echo is no laugh");
     assert!(!w.root.join("run/labyrinth-sarina/route-cache.json").exists());
@@ -443,5 +443,5 @@ fn the_answer_to_which_one_is_no_echo_of_the_question() {
     assert_eq!(w.read(last).as_deref(), Some("open Files from Flatpak\nOpening Files."));
     // the question itself coming back still is one
     let (code, out) = ask("Which one: files from Flatpak or files from the system? Say open and the name.");
-    assert_eq!((code, out.starts_with("I did not catch that")), (3, true), "{out}");
+    assert_eq!((code, out.as_str()), (3, ""));
 }

@@ -1,7 +1,7 @@
 {
  "case": "test_ask_programs.Programs.test_turns_of_one_conversation",
  "from": "sarina-voice",
- "changed": "SAR-115: the spoken brief asks for one or two short sentences, about 30 words (changed on purpose after the switch, commit 6c3221e, 2026-11-11); the Python original asks for at most three, about 60 | SAR-125: an echo of Sarina's own voice is turned away before anything is looked up, so the third turn asks no route, tone or vault-search and leaves no route-cache entry",
+ "changed": "SAR-115: the spoken brief asks for one or two short sentences, about 30 words (changed on purpose after the switch, commit 6c3221e, 2026-11-11); the Python original asks for at most three, about 60 | SAR-125: an echo of Sarina's own voice is turned away before anything is looked up, so the third turn asks no route, tone or vault-search and leaves no route-cache entry | LAB-293: an echo of Sarina's own voice has no answer on stdout, only exit code 3",
  "exchanges": [
   {
    "from": "sarina-voice",
@@ -291,7 +291,7 @@
       [
        "out/3",
        "0o644",
-       "I did not catch that: it sounded like my own voice.\n"
+       ""
       ],
       [
        "out/rc",

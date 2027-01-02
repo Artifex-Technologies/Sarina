@@ -313,7 +313,7 @@ class Programs(unittest.TestCase):
         self.assertEqual(out["python"], out["rust"])
         files = dict((f[0], f[2]) for f in out["rust"][3])
         self.assertIn("cardio for both of us", files["vault/Entities/Inside jokes.md"])
-        self.assertEqual(files["out/3"], "I did not catch that: it sounded like my own voice.\n")
+        self.assertEqual(files["out/3"], "")  # exit 3, and the reason on stderr (LAB-293)
 
     # -- the answer, not streamed
 
